@@ -10,7 +10,8 @@ enum class EDuckVfxShape : uint8
 	SphereBurst,
 	ShockwaveRing,
 	BeamArc,
-	PillarBeam
+	PillarBeam,
+	SlashArc
 };
 
 UCLASS()
@@ -23,6 +24,14 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
+	/** Null-safe helper to spawn any Niagara system asset by path (e.g. /Game/Duck/VFX/NS_HitImpact.NS_HitImpact) */
+	static void SpawnNiagaraEffect(
+		UWorld* World,
+		const TCHAR* SystemAssetPath,
+		const FVector& Location,
+		const FRotator& Rotation = FRotator::ZeroRotator,
+		const FVector& Scale = FVector::OneVector);
+
 	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")
 	static ADuckVfxBurst* SpawnBurst(
 		UWorld* World,
@@ -32,6 +41,16 @@ public:
 		float EndRadius = 180.f,
 		float Duration = 0.35f,
 		EDuckVfxShape Shape = EDuckVfxShape::SphereBurst);
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")
+	static ADuckVfxBurst* SpawnSlashArc(
+		UWorld* World,
+		const FVector& Location,
+		const FRotator& Orientation,
+		FLinearColor Color,
+		float Radius = 190.f,
+		float Duration = 0.22f,
+		bool bReverseSweep = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")
 	static ADuckVfxBurst* SpawnBeam(
@@ -56,6 +75,8 @@ protected:
 	float Elapsed = 0.f;
 	float BeamLength = 100.f;
 	float BeamWidth = 0.15f;
+	FRotator SlashBaseRot = FRotator::ZeroRotator;
+	float SlashSweepDegrees = 75.f;
 	FLinearColor BaseColor = FLinearColor::White;
 
 	void InitVisual(FLinearColor Color, EDuckVfxShape InShape);

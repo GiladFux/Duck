@@ -1,6 +1,7 @@
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckGameMode.h"
+#include "Core/DuckGameState.h"
 #include "Core/DuckContentRegistry.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -84,7 +85,7 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	DefaultIMC->MapKey(IA_ToggleClassMenu, EKeys::C);
 	DefaultIMC->MapKey(IA_Slot1, EKeys::One);
 	DefaultIMC->MapKey(IA_Slot2, EKeys::Two);
-	DefaultIMC->MapKey(IA_DebugBoss, EKeys::F5);
+	DefaultIMC->MapKey(IA_DebugBoss, EKeys::F8);
 	DefaultIMC->MapKey(IA_DebugRestart, EKeys::F6);
 	DefaultIMC->MapKey(IA_DebugLoot, EKeys::F7);
 }
@@ -192,11 +193,30 @@ void ADuckPlayerController::HandleInteract()
 void ADuckPlayerController::HandleToggleInventory()
 {
 	bShowInventoryOverlay = !bShowInventoryOverlay;
+	if (bShowInventoryOverlay)
+	{
+		bShowClassSelectOverlay = false;
+	}
 }
 
 void ADuckPlayerController::HandleToggleClassMenu()
 {
+	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+	const ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn());
+	const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
+
+	// Prevent opening class swap during defeat/team-wipe or while dead/downed
+	if ((GS && GS->StagePhase == EDuckStagePhase::TeamWipe) || !Char || Char->IsDead() || (PS && PS->IsDowned()))
+	{
+		bShowClassSelectOverlay = false;
+		return;
+	}
+
 	bShowClassSelectOverlay = !bShowClassSelectOverlay;
+	if (bShowClassSelectOverlay)
+	{
+		bShowInventoryOverlay = false;
+	}
 }
 
 void ADuckPlayerController::HandleSlot1()
@@ -258,9 +278,26 @@ void ADuckPlayerController::ServerInteract_Implementation()
 
 void ADuckPlayerController::ServerSelectClassByIndex_Implementation(int32 ClassIndex)
 {
+	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+	if (GS && GS->StagePhase == EDuckStagePhase::TeamWipe)
+	{
+		return;
+	}
+
+	const ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn());
+	if (!Char || Char->IsDead())
+	{
+		return;
+	}
+
 	ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
+	if (!PS || PS->IsDowned())
+	{
+		return;
+	}
+
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
-	if (PS && Reg)
+	if (Reg)
 	{
 		if (UDuckCharacterClassData* Cls = Reg->GetClassByIndex(ClassIndex))
 		{

@@ -27,6 +27,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
 	TObjectPtr<UStaticMeshComponent> LidMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
+	TObjectPtr<UStaticMeshComponent> RarityBeamMesh;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
 	int32 GoldCost = 35;
 
@@ -42,6 +45,8 @@ public:
 	virtual void Interact_Implementation(ADuckPlayerCharacter* Interactor) override;
 
 protected:
+	bool bUsingCustomMesh = false;
+
 	UFUNCTION()
 	void OnRep_Opened();
 };

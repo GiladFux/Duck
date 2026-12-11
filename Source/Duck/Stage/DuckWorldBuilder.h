@@ -39,6 +39,9 @@ public:
 	void BuildWorldIfNeeded();
 	void PopulateStageInteractables(int32 StageIndex);
 
+	/** Traces vertically downward against WorldStatic terrain to snap props, interactables, and spawns onto rolling hills */
+	float SampleGroundZ(const FVector2D& XY, float FallbackZ = 0.f) const;
+
 protected:
 	TArray<TWeakObjectPtr<AActor>> DynamicStageActors;
 	bool bGeometryBuilt = false;
@@ -51,4 +54,31 @@ protected:
 		FLinearColor Color,
 		bool bEmissive = false,
 		const TCHAR* MeshPath = TEXT("/Engine/BasicShapes/Cube.Cube"));
+
+	UStaticMeshComponent* AddGroundSurface(
+		const FName& Name,
+		const FVector& WorldLoc,
+		const FVector& Scale,
+		const FRotator& Rot,
+		FLinearColor BaseColor,
+		FLinearColor SecondaryColor,
+		const TCHAR* MeshPath = TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+
+	/** Places an imported Blender mesh while preserving its multi-material slots; falls back to basic shape if missing */
+	UStaticMeshComponent* AddStylizedProp(
+		const FName& Name,
+		const FVector& WorldLoc,
+		const FVector& Scale,
+		const FRotator& Rot,
+		const TCHAR* CustomMeshPath,
+		const TCHAR* FallbackMeshPath,
+		FLinearColor FallbackColor,
+		bool bEnableCollision = true);
+
+	/** Adds an invisible collision-only boundary blocker */
+	UStaticMeshComponent* AddInvisibleBlocker(
+		const FName& Name,
+		const FVector& WorldLoc,
+		const FVector& Scale,
+		const FRotator& Rot);
 };

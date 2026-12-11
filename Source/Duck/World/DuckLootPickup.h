@@ -35,6 +35,9 @@ public:
 	TObjectPtr<USphereComponent> InteractSphere;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")
+	TObjectPtr<UStaticMeshComponent> PedestalMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")
 	TObjectPtr<UStaticMeshComponent> CoreMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")

@@ -1,25 +1,14 @@
 #include "Combat/DuckVfxBurst.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/ConstructorHelpers.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 
-static UMaterialInterface* LoadDuckBaseMaterial()
+static UMaterialInterface* LoadDuckEmissiveFallback()
 {
-	static TWeakObjectPtr<UMaterialInterface> CachedMat;
-	if (!CachedMat.IsValid())
-	{
-		// Prefer custom stylized emissive material if created in Content/Duck/Materials, fallback to Engine BasicShapeMaterial
-		UMaterialInterface* CustomMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-		if (CustomMat)
-		{
-			CachedMat = CustomMat;
-		}
-		else
-		{
-			CachedMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-		}
-	}
-	return CachedMat.Get();
+	UMaterialInterface* CustomMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+	if (CustomMat) return CustomMat;
+	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 }
 
 ADuckVfxBurst::ADuckVfxBurst()
@@ -34,35 +23,104 @@ ADuckVfxBurst::ADuckVfxBurst()
 	MeshComp->SetGenerateOverlapEvents(false);
 }
 
+void ADuckVfxBurst::SpawnNiagaraEffect(
+	UWorld* World,
+	const TCHAR* SystemAssetPath,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const FVector& Scale)
+{
+	if (!World || !SystemAssetPath || !*SystemAssetPath)
+	{
+		return;
+	}
+
+	if (UNiagaraSystem* System = LoadObject<UNiagaraSystem>(nullptr, SystemAssetPath))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+			World,
+			System,
+			Location,
+			Rotation,
+			Scale,
+			true,
+			true,
+			ENCPoolMethod::AutoRelease);
+	}
+}
+
 void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
 {
 	VfxShape = InShape;
 	BaseColor = Color;
 
 	UStaticMesh* Mesh = nullptr;
-	if (InShape == EDuckVfxShape::ShockwaveRing || InShape == EDuckVfxShape::PillarBeam || InShape == EDuckVfxShape::BeamArc)
+	UMaterialInterface* BaseMat = nullptr;
+
+	if (InShape == EDuckVfxShape::SlashArc)
+	{
+		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxSlashArc.SM_VfxSlashArc"));
+		if (!Mesh)
+		{
+			Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+		}
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckSlashArc.M_DuckSlashArc"));
+		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
+	}
+	else if (InShape == EDuckVfxShape::ShockwaveRing)
+	{
+		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
+		if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
+	}
+	else if (InShape == EDuckVfxShape::PillarBeam || InShape == EDuckVfxShape::BeamArc)
 	{
 		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
 	}
-	else
+	else // SphereBurst: sleek subtle translucent energy shimmer (never a giant opaque ball!)
 	{
 		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
 	}
 
-	if (Mesh)
+	if (Mesh && MeshComp)
 	{
 		MeshComp->SetStaticMesh(Mesh);
 	}
 
-	if (UMaterialInterface* BaseMat = LoadDuckBaseMaterial())
+	if (BaseMat && MeshComp)
 	{
 		DynMat = UMaterialInstanceDynamic::Create(BaseMat, this);
 		if (DynMat)
 		{
-			DynMat->SetVectorParameterValue(TEXT("Color"), Color * 3.0f);
+			if (InShape == EDuckVfxShape::SlashArc)
+			{
+				DynMat->SetVectorParameterValue(TEXT("SlashColor"), Color);
+				DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), 1.0f);
+			}
+			else if (InShape == EDuckVfxShape::ShockwaveRing)
+			{
+				DynMat->SetVectorParameterValue(TEXT("RingColor"), Color);
+				DynMat->SetScalarParameterValue(TEXT("FillProgress"), 0.08f);
+				DynMat->SetScalarParameterValue(TEXT("PulseSpeed"), 4.2f);
+			}
+			else
+			{
+				DynMat->SetVectorParameterValue(TEXT("ShieldColor"), Color);
+				DynMat->SetScalarParameterValue(TEXT("OpacityScale"), InShape == EDuckVfxShape::SphereBurst ? 0.45f : 0.65f);
+				DynMat->SetScalarParameterValue(TEXT("PulseSpeed"), 3.2f);
+				DynMat->SetScalarParameterValue(TEXT("RimPower"), InShape == EDuckVfxShape::SphereBurst ? 2.8f : 1.6f);
+			}
+
+			// Fallback params if M_DuckEmissive was used
+			DynMat->SetVectorParameterValue(TEXT("Color"), Color * 2.6f);
 			DynMat->SetVectorParameterValue(TEXT("BaseColor"), Color);
-			DynMat->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 5.0f);
-			DynMat->SetScalarParameterValue(TEXT("Opacity"), 0.85f);
+			DynMat->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 4.5f);
+			DynMat->SetScalarParameterValue(TEXT("Opacity"), 0.75f);
 			MeshComp->SetMaterial(0, DynMat);
 		}
 	}
@@ -82,9 +140,39 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 		return nullptr;
 	}
 
+	// Trigger matching stylized Niagara particle system alongside clean translucent mesh VFX
+	if (Shape == EDuckVfxShape::ShockwaveRing)
+	{
+		SpawnNiagaraEffect(World, TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"), Location);
+	}
+	else if (Shape == EDuckVfxShape::SphereBurst)
+	{
+		SpawnNiagaraEffect(World, TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst"), Location);
+	}
+	else if (Shape == EDuckVfxShape::SlashArc)
+	{
+		return SpawnSlashArc(World, Location, FRotator::ZeroRotator, Color, EndRadius, Duration, false);
+	}
+
+	FVector SpawnLoc = Location;
+	if (Shape == EDuckVfxShape::ShockwaveRing)
+	{
+		// Lift slightly above ground to prevent Z-fighting on terrain
+		FHitResult GroundHit;
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckRingGround), true);
+		if (World->LineTraceSingleByChannel(GroundHit, Location + FVector(0.f, 0.f, 180.f), Location - FVector(0.f, 0.f, 220.f), ECC_WorldStatic, TraceParams))
+		{
+			SpawnLoc.Z = GroundHit.ImpactPoint.Z + 8.f;
+		}
+		else
+		{
+			SpawnLoc.Z += 6.f;
+		}
+	}
+
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	ADuckVfxBurst* Burst = World->SpawnActor<ADuckVfxBurst>(Location, FRotator::ZeroRotator, Params);
+	ADuckVfxBurst* Burst = World->SpawnActor<ADuckVfxBurst>(SpawnLoc, FRotator::ZeroRotator, Params);
 	if (Burst)
 	{
 		Burst->StartScale = StartRadius / 50.f;
@@ -94,18 +182,58 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 
 		if (Shape == EDuckVfxShape::ShockwaveRing)
 		{
-			Burst->SetActorScale3D(FVector(Burst->StartScale, Burst->StartScale, 0.08f));
+			Burst->SetActorScale3D(FVector(Burst->StartScale, Burst->StartScale, 1.f));
 		}
 		else if (Shape == EDuckVfxShape::PillarBeam)
 		{
-			Burst->SetActorScale3D(FVector(Burst->StartScale, Burst->StartScale, 18.f));
+			Burst->SetActorScale3D(FVector(Burst->StartScale * 0.55f, Burst->StartScale * 0.55f, 14.f));
 		}
-		else
+		else // SphereBurst: keep compact subtle translucent energy sphere
 		{
+			Burst->StartScale *= 0.35f;
+			Burst->EndScale *= 0.48f;
 			Burst->SetActorScale3D(FVector(Burst->StartScale));
 		}
 	}
 	return Burst;
+}
+
+ADuckVfxBurst* ADuckVfxBurst::SpawnSlashArc(
+	UWorld* World,
+	const FVector& Location,
+	const FRotator& Orientation,
+	FLinearColor Color,
+	float Radius,
+	float Duration,
+	bool bReverseSweep)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	// Accompanying Niagara melee sparks
+	SpawnNiagaraEffect(World, TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks"), Location, Orientation);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADuckVfxBurst* Slash = World->SpawnActor<ADuckVfxBurst>(Location, Orientation, Params);
+	if (Slash)
+	{
+		const float ScaleFactor = FMath::Clamp(Radius / 160.f, 0.75f, 2.4f);
+		Slash->StartScale = ScaleFactor * 0.82f;
+		Slash->EndScale = ScaleFactor * 1.18f;
+		Slash->LifeDuration = FMath::Max(0.10f, Duration);
+		Slash->SlashBaseRot = Orientation;
+		Slash->SlashSweepDegrees = bReverseSweep ? -76.f : 76.f;
+		Slash->InitVisual(Color, EDuckVfxShape::SlashArc);
+
+		FRotator InitRot = Orientation;
+		InitRot.Yaw -= Slash->SlashSweepDegrees * 0.5f;
+		Slash->SetActorRotation(InitRot);
+		Slash->SetActorScale3D(FVector(Slash->StartScale, bReverseSweep ? -Slash->StartScale : Slash->StartScale, Slash->StartScale));
+	}
+	return Slash;
 }
 
 ADuckVfxBurst* ADuckVfxBurst::SpawnBeam(
@@ -151,8 +279,29 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 
 	Elapsed += DeltaTime;
 	const float Alpha = FMath::Clamp(Elapsed / LifeDuration, 0.f, 1.f);
+	const float Fade = 1.f - Alpha;
 
-	if (VfxShape == EDuckVfxShape::BeamArc)
+	if (VfxShape == EDuckVfxShape::SlashArc)
+	{
+		// Fast snappy ease-out sweep across ~76 degrees
+		const float EaseAlpha = 1.f - FMath::Pow(1.f - Alpha, 2.2f);
+		FRotator SweptRot = SlashBaseRot;
+		SweptRot.Yaw += FMath::Lerp(-SlashSweepDegrees * 0.5f, SlashSweepDegrees * 0.5f, EaseAlpha);
+		SetActorRotation(SweptRot);
+
+		const float S = FMath::Lerp(StartScale, EndScale, EaseAlpha);
+		const float SignY = (SlashSweepDegrees < 0.f) ? -1.f : 1.f;
+		SetActorScale3D(FVector(S, S * SignY, S));
+
+		if (DynMat)
+		{
+			// Bright crisp slash peak early, smooth clean fade-out
+			const float FadeAlpha = FMath::Clamp(FMath::Pow(Fade, 1.15f), 0.f, 1.f);
+			DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), FadeAlpha);
+			DynMat->SetVectorParameterValue(TEXT("SlashColor"), BaseColor);
+		}
+	}
+	else if (VfxShape == EDuckVfxShape::BeamArc)
 	{
 		const float W = FMath::Lerp(BeamWidth, 0.01f, Alpha);
 		SetActorScale3D(FVector(W, W, BeamLength));
@@ -160,26 +309,30 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 	else if (VfxShape == EDuckVfxShape::ShockwaveRing)
 	{
 		const float S = FMath::Lerp(StartScale, EndScale, FMath::Sqrt(Alpha));
-		const float H = FMath::Lerp(0.18f, 0.02f, Alpha);
-		SetActorScale3D(FVector(S, S, H));
+		SetActorScale3D(FVector(S, S, 1.f));
+		if (DynMat)
+		{
+			DynMat->SetScalarParameterValue(TEXT("FillProgress"), FMath::Lerp(0.10f, 1.0f, Alpha));
+			DynMat->SetVectorParameterValue(TEXT("RingColor"), BaseColor * FMath::Clamp(Fade * 1.4f, 0.f, 1.4f));
+		}
 	}
 	else if (VfxShape == EDuckVfxShape::PillarBeam)
 	{
-		const float S = FMath::Lerp(StartScale, EndScale * 0.1f, Alpha);
-		SetActorScale3D(FVector(S, S, 18.f));
+		const float S = FMath::Lerp(StartScale * 0.55f, EndScale * 0.08f, Alpha);
+		SetActorScale3D(FVector(S, S, 14.f));
 	}
 	else
 	{
-		const float S = FMath::Lerp(StartScale, EndScale, Alpha);
+		const float S = FMath::Lerp(StartScale, EndScale, FMath::Sqrt(Alpha));
 		SetActorScale3D(FVector(S));
 	}
 
-	if (DynMat)
+	if (DynMat && VfxShape != EDuckVfxShape::SlashArc && VfxShape != EDuckVfxShape::ShockwaveRing)
 	{
-		const float Fade = 1.f - Alpha;
-		DynMat->SetVectorParameterValue(TEXT("Color"), BaseColor * (3.0f * Fade));
-		DynMat->SetVectorParameterValue(TEXT("EmissiveColor"), BaseColor * (5.0f * Fade));
-		DynMat->SetScalarParameterValue(TEXT("Opacity"), Fade * 0.85f);
+		DynMat->SetScalarParameterValue(TEXT("OpacityScale"), Fade * (VfxShape == EDuckVfxShape::SphereBurst ? 0.45f : 0.65f));
+		DynMat->SetVectorParameterValue(TEXT("Color"), BaseColor * (2.6f * Fade));
+		DynMat->SetVectorParameterValue(TEXT("EmissiveColor"), BaseColor * (4.5f * Fade));
+		DynMat->SetScalarParameterValue(TEXT("Opacity"), Fade * 0.75f);
 	}
 
 	if (Elapsed >= LifeDuration)

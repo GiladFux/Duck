@@ -57,6 +57,21 @@ void ADuckBossPylon::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Swap primitive cylinder+cone to imported Blender SM_BossPylon (preserving multi-material slots)
+	if (UStaticMesh* CustomPylon = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_BossPylon.SM_BossPylon")))
+	{
+		bUsingCustomMesh = true;
+		PedestalMesh->SetStaticMesh(CustomPylon);
+		PedestalMesh->SetRelativeScale3D(FVector(1.05f));
+
+		if (CrystalMesh)
+		{
+			// Energy core spire floating above the pylon apex (~323cm) to signal Active vs Shattered state
+			CrystalMesh->SetRelativeLocation(FVector(0.f, 0.f, 340.f));
+			CrystalMesh->SetRelativeScale3D(FVector(0.38f, 0.38f, 1.05f));
+		}
+	}
+
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(this, this);
@@ -116,23 +131,42 @@ void ADuckBossPylon::RefreshVisuals()
 {
 	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
 	if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	if (!BaseMat) return;
 
 	const FLinearColor CrystalColor = bIsPylonActive
 		? FLinearColor(0.25f, 0.95f, 1.0f, 1.f)
 		: FLinearColor(0.18f, 0.20f, 0.28f, 1.f);
 
-	if (UMaterialInstanceDynamic* PedMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+	if (bUsingCustomMesh)
 	{
-		PedMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.18f, 0.24f, 1.f));
-		PedMID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.05f, 0.06f, 0.1f, 1.f));
-		PedestalMesh->SetMaterial(0, PedMID);
+		// Preserve SM_BossPylon multi-material slots; convey active vs shattered via scale/tilt + hovering energy core
+		if (PedestalMesh)
+		{
+			PedestalMesh->SetRelativeScale3D(bIsPylonActive ? FVector(1.08f) : FVector(0.96f, 0.96f, 0.88f));
+		}
+		if (CrystalMesh)
+		{
+			CrystalMesh->SetVisibility(bIsPylonActive);
+		}
 	}
-	if (UMaterialInstanceDynamic* CrysMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+	else if (BaseMat && PedestalMesh)
 	{
-		CrysMID->SetVectorParameterValue(TEXT("Color"), CrystalColor * (bIsPylonActive ? 3.f : 0.7f));
-		CrysMID->SetVectorParameterValue(TEXT("EmissiveColor"), CrystalColor * (bIsPylonActive ? 5.f : 0.15f));
-		CrystalMesh->SetMaterial(0, CrysMID);
+		if (UMaterialInstanceDynamic* PedMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+		{
+			PedMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.18f, 0.24f, 1.f));
+			PedMID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.05f, 0.06f, 0.1f, 1.f));
+			PedestalMesh->SetMaterial(0, PedMID);
+		}
+	}
+
+	if (BaseMat && CrystalMesh)
+	{
+		if (UMaterialInstanceDynamic* CrysMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+		{
+			CrysMID->SetVectorParameterValue(TEXT("Color"), CrystalColor * (bIsPylonActive ? 3.f : 0.7f));
+			CrysMID->SetVectorParameterValue(TEXT("EmissiveColor"), CrystalColor * (bIsPylonActive ? 5.f : 0.15f));
+			CrysMID->SetScalarParameterValue(TEXT("PulseSpeed"), bIsPylonActive ? 4.0f : 0.5f);
+			CrystalMesh->SetMaterial(0, CrysMID);
+		}
 	}
 }
 
@@ -143,10 +177,11 @@ void ADuckBossPylon::Tick(float DeltaTime)
 	if (!bIsPylonActive) return;
 
 	SpinTime += DeltaTime;
+	const float BaseCrystalZ = bUsingCustomMesh ? 340.f : 190.f;
 	if (CrystalMesh)
 	{
 		CrystalMesh->AddLocalRotation(FRotator(0.f, 140.f * DeltaTime, 0.f));
-		CrystalMesh->SetRelativeLocation(FVector(0.f, 0.f, 190.f + FMath::Sin(SpinTime * 4.f) * 24.f));
+		CrystalMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseCrystalZ + FMath::Sin(SpinTime * 4.f) * 20.f));
 	}
 
 	// Render periodic visible tether beam from active pylon to the Prism Warden boss!
@@ -156,7 +191,7 @@ void ADuckBossPylon::Tick(float DeltaTime)
 		BeamTimer = 0.f;
 		ADuckVfxBurst::SpawnBeam(
 			GetWorld(),
-			GetActorLocation() + FVector(0.f, 0.f, 210.f),
+			GetActorLocation() + FVector(0.f, 0.f, bUsingCustomMesh ? 330.f : 210.f),
 			LinkedBoss->GetActorLocation() + FVector(0.f, 0.f, 140.f),
 			FLinearColor(0.22f, 0.95f, 1.0f, 1.f),
 			22.f,

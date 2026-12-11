@@ -33,6 +33,7 @@ protected:
 	bool bIsPaused = false;
 	float DirectorCredits = 22.f;
 	float SpawnWaveTimer = 2.0f;
+	float StageGraceTimer = 3.5f;
 	int32 MaxActiveEnemies = 18;
 
 	int32 CountActiveEnemies() const;

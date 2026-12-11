@@ -40,29 +40,58 @@ void ADuckCraftingStation::BeginPlay()
 {
 	Super::BeginPlay();
 
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
-	if (!BaseMat)
-	{
-		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	}
-	if (BaseMat)
-	{
-		FLinearColor GlowColor = FLinearColor(1.0f, 0.55f, 0.12f, 1.f);
-		if (StationAction == EDuckStationAction::CraftHealthPotion) GlowColor = FLinearColor(0.2f, 0.95f, 0.45f, 1.f);
-		else if (StationAction == EDuckStationAction::ForgeRandomRelic) GlowColor = FLinearColor(0.75f, 0.30f, 1.0f, 1.f);
+	FLinearColor GlowColor = FLinearColor(1.0f, 0.55f, 0.12f, 1.f);
+	if (StationAction == EDuckStationAction::CraftHealthPotion) GlowColor = FLinearColor(0.2f, 0.95f, 0.45f, 1.f);
+	else if (StationAction == EDuckStationAction::ForgeRandomRelic) GlowColor = FLinearColor(0.75f, 0.30f, 1.0f, 1.f);
 
-		if (UMaterialInstanceDynamic* BaseMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+	// Swap primitive cylinder to imported Blender SM_CraftingStation (preserving multi-material slots)
+	bool bUsingCustomMesh = false;
+	if (UStaticMesh* CustomForge = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_CraftingStation.SM_CraftingStation")))
+	{
+		bUsingCustomMesh = true;
+		AnvilBaseMesh->SetStaticMesh(CustomForge);
+		AnvilBaseMesh->SetRelativeLocation(FVector::ZeroVector);
+		AnvilBaseMesh->SetRelativeScale3D(FVector(1.08f));
+
+		if (CrystalCoreMesh)
 		{
-			BaseMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.18f, 0.20f, 0.26f, 1.f));
-			BaseMID->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.18f, 0.20f, 0.26f, 1.f));
-			AnvilBaseMesh->SetMaterial(0, BaseMID);
+			// Sleek glowing action-indicator crystal hovering above the forge
+			CrystalCoreMesh->SetRelativeLocation(FVector(0.f, 0.f, 185.f));
+			CrystalCoreMesh->SetRelativeScale3D(FVector(0.26f, 0.26f, 0.52f));
+			CrystalCoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
-		if (UMaterialInstanceDynamic* CoreMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+	}
+
+	if (!bUsingCustomMesh)
+	{
+		UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
+		if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (BaseMat)
 		{
-			CoreMID->SetVectorParameterValue(TEXT("Color"), GlowColor * 2.f);
-			CoreMID->SetVectorParameterValue(TEXT("BaseColor"), GlowColor);
-			CoreMID->SetVectorParameterValue(TEXT("EmissiveColor"), GlowColor * 4.f);
-			CrystalCoreMesh->SetMaterial(0, CoreMID);
+			if (UMaterialInstanceDynamic* BaseMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+			{
+				BaseMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.18f, 0.20f, 0.26f, 1.f));
+				BaseMID->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.18f, 0.20f, 0.26f, 1.f));
+				AnvilBaseMesh->SetMaterial(0, BaseMID);
+			}
+		}
+	}
+
+	if (CrystalCoreMesh)
+	{
+		UMaterialInterface* EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
+		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (EmissiveMat)
+		{
+			if (UMaterialInstanceDynamic* CoreMID = UMaterialInstanceDynamic::Create(EmissiveMat, this))
+			{
+				CoreMID->SetVectorParameterValue(TEXT("Color"), GlowColor * 2.f);
+				CoreMID->SetVectorParameterValue(TEXT("BaseColor"), GlowColor);
+				CoreMID->SetVectorParameterValue(TEXT("EmissiveColor"), GlowColor * 4.2f);
+				CoreMID->SetScalarParameterValue(TEXT("PulseSpeed"), 2.4f);
+				CrystalCoreMesh->SetMaterial(0, CoreMID);
+			}
 		}
 	}
 }

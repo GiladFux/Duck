@@ -121,11 +121,19 @@ void ADuckCharacterBase::SetStylizedColors(FLinearColor PrimaryColor, FLinearCol
 void ADuckCharacterBase::PlayHitFlash(FLinearColor FlashColor)
 {
 	BuildStylizedMaterials();
-	HitFlashTimer = 0.14f;
+	HitFlashTimer = HitFlashDuration;
 	if (BodyMID)
 	{
+		BodyMID->SetScalarParameterValue(TEXT("HitFlash"), 1.0f);
 		BodyMID->SetVectorParameterValue(TEXT("Color"), FlashColor * 3.0f);
 		BodyMID->SetVectorParameterValue(TEXT("EmissiveColor"), FlashColor * 4.5f);
+	}
+	for (UMaterialInstanceDynamic* CustomMID : CustomMeshMIDs)
+	{
+		if (CustomMID)
+		{
+			CustomMID->SetScalarParameterValue(TEXT("HitFlash"), 1.0f);
+		}
 	}
 }
 
@@ -155,6 +163,19 @@ bool ADuckCharacterBase::TryApplyCustomMesh(const FString& MeshAssetPath, float 
 		CustomStylizedMesh->SetStaticMesh(LoadedMesh);
 		CustomStylizedMesh->SetRelativeScale3D(FVector(UniformScale));
 		CustomStylizedMesh->SetVisibility(true);
+
+		// Create per-slot MIDs preserving imported materials so HitFlash scalar parameter can be driven cleanly
+		CustomMeshMIDs.Reset();
+		const int32 NumMats = CustomStylizedMesh->GetNumMaterials();
+		for (int32 SlotIdx = 0; SlotIdx < NumMats; ++SlotIdx)
+		{
+			if (UMaterialInstanceDynamic* SlotMID = CustomStylizedMesh->CreateAndSetMaterialInstanceDynamic(SlotIdx))
+			{
+				SlotMID->SetScalarParameterValue(TEXT("HitFlash"), 0.0f);
+				CustomMeshMIDs.Add(SlotMID);
+			}
+		}
+
 		if (BodyMesh) BodyMesh->SetVisibility(false);
 		if (HeadMesh) HeadMesh->SetVisibility(false);
 		if (VisorMesh) VisorMesh->SetVisibility(false);
@@ -189,11 +210,24 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 
 	if (HitFlashTimer > 0.f)
 	{
-		HitFlashTimer -= DeltaTime;
-		if (HitFlashTimer <= 0.f && BodyMID)
+		HitFlashTimer = FMath::Max(0.f, HitFlashTimer - DeltaTime);
+		const float FlashAlpha = FMath::Clamp(HitFlashTimer / HitFlashDuration, 0.f, 1.f);
+
+		if (BodyMID)
 		{
-			BodyMID->SetVectorParameterValue(TEXT("Color"), StoredPrimaryColor);
-			BodyMID->SetVectorParameterValue(TEXT("EmissiveColor"), StoredPrimaryColor * 0.25f);
+			BodyMID->SetScalarParameterValue(TEXT("HitFlash"), FlashAlpha);
+			if (HitFlashTimer <= 0.f)
+			{
+				BodyMID->SetVectorParameterValue(TEXT("Color"), StoredPrimaryColor);
+				BodyMID->SetVectorParameterValue(TEXT("EmissiveColor"), StoredPrimaryColor * 0.25f);
+			}
+		}
+		for (UMaterialInstanceDynamic* CustomMID : CustomMeshMIDs)
+		{
+			if (CustomMID)
+			{
+				CustomMID->SetScalarParameterValue(TEXT("HitFlash"), FlashAlpha);
+			}
 		}
 	}
 
@@ -239,6 +273,29 @@ void ADuckCharacterBase::MulticastSpawnVfx_Implementation(
 	ADuckVfxBurst::SpawnBurst(GetWorld(), Location, Color, StartRadius, EndRadius, Duration, Shape);
 }
 
+void ADuckCharacterBase::MulticastSpawnSlashArc_Implementation(
+	FVector Location,
+	FRotator Orientation,
+	FLinearColor Color,
+	float Radius,
+	float Duration,
+	bool bReverseSweep)
+{
+	ADuckVfxBurst::SpawnSlashArc(GetWorld(), Location, Orientation, Color, Radius, Duration, bReverseSweep);
+}
+
+void ADuckCharacterBase::MulticastSpawnNiagara_Implementation(
+	FVector Location,
+	FRotator Rotation,
+	FName SystemAssetPath,
+	float Scale)
+{
+	if (!SystemAssetPath.IsNone())
+	{
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), *SystemAssetPath.ToString(), Location, Rotation, FVector(Scale));
+	}
+}
+
 void ADuckCharacterBase::MulticastSpawnBeam_Implementation(
 	FVector Start,
 	FVector End,
@@ -254,6 +311,10 @@ void ADuckCharacterBase::MulticastDamageNumber_Implementation(FVector WorldLoc, 
 	if (!bIsHeal)
 	{
 		PlayHitFlash(bIsCrit ? FLinearColor(1.0f, 0.85f, 0.15f, 1.f) : FLinearColor(1.0f, 0.25f, 0.2f, 1.f));
+		ADuckVfxBurst::SpawnNiagaraEffect(
+			GetWorld(),
+			bIsCrit ? TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion") : TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact"),
+			WorldLoc);
 		if (CombatJuice)
 		{
 			CombatJuice->TriggerSquashStretch(

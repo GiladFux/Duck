@@ -47,5 +47,6 @@ protected:
 	UPROPERTY()
 	TWeakObjectPtr<ADuckPlayerCharacter> DownedPlayer;
 
+	bool bUsingCustomMesh = false;
 	float PulseTime = 0.f;
 };

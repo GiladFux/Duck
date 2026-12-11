@@ -27,8 +27,17 @@ ADuckRiskShrine::ADuckRiskShrine()
 	ObeliskMesh->SetRelativeLocation(FVector(0.f, 0.f, 140.f));
 	ObeliskMesh->SetRelativeScale3D(FVector(0.65f, 0.65f, 2.8f));
 
+	DangerAuraMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DangerAuraMesh"));
+	DangerAuraMesh->SetupAttachment(InteractSphere);
+	DangerAuraMesh->SetRelativeLocation(FVector(0.f, 0.f, 5.f));
+	DangerAuraMesh->SetRelativeScale3D(FVector(2.8f, 2.8f, 0.06f));
+	DangerAuraMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	DangerAuraMesh->SetCastShadow(false);
+
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	if (ConeMesh.Succeeded()) ObeliskMesh->SetStaticMesh(ConeMesh.Object);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (CylMesh.Succeeded()) DangerAuraMesh->SetStaticMesh(CylMesh.Object);
 }
 
 void ADuckRiskShrine::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -42,16 +51,43 @@ void ADuckRiskShrine::BeginPlay()
 {
 	Super::BeginPlay();
 
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
-	if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	if (BaseMat)
+	// Swap primitive cone to imported Blender SM_RiskShrine (preserving multi-material slots)
+	if (UStaticMesh* CustomShrine = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_RiskShrine.SM_RiskShrine")))
 	{
-		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
+		ObeliskMesh->SetStaticMesh(CustomShrine);
+		ObeliskMesh->SetRelativeLocation(FVector::ZeroVector);
+		ObeliskMesh->SetRelativeScale3D(FVector(1.05f));
+	}
+	else
+	{
+		UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
+		if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (BaseMat)
 		{
-			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.95f, 0.14f, 0.25f, 1.f));
-			MID->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.95f, 0.14f, 0.25f, 1.f));
-			MID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(2.8f, 0.25f, 0.45f, 1.f));
-			ObeliskMesh->SetMaterial(0, MID);
+			if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
+			{
+				MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.95f, 0.14f, 0.25f, 1.f));
+				MID->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.95f, 0.14f, 0.25f, 1.f));
+				MID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(2.8f, 0.25f, 0.45f, 1.f));
+				ObeliskMesh->SetMaterial(0, MID);
+			}
+		}
+	}
+
+	// Crimson glowing danger aura disc around the shrine base
+	if (DangerAuraMesh)
+	{
+		UMaterialInterface* EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (EmissiveMat)
+		{
+			if (UMaterialInstanceDynamic* AuraMID = UMaterialInstanceDynamic::Create(EmissiveMat, this))
+			{
+				AuraMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.12f, 0.22f, 1.f));
+				AuraMID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(3.6f, 0.28f, 0.42f, 1.f));
+				AuraMID->SetScalarParameterValue(TEXT("PulseSpeed"), 3.0f);
+				DangerAuraMesh->SetMaterial(0, AuraMID);
+			}
 		}
 	}
 }
@@ -82,6 +118,20 @@ void ADuckRiskShrine::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 void ADuckRiskShrine::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	if (DangerAuraMesh)
+	{
+		if (bCleared)
+		{
+			DangerAuraMesh->SetVisibility(false);
+		}
+		else
+		{
+			AuraPulseTime += DeltaTime * (bActivated ? 5.5f : 2.4f);
+			const float Pulse = 2.75f + FMath::Sin(AuraPulseTime) * (bActivated ? 0.35f : 0.18f);
+			DangerAuraMesh->SetRelativeScale3D(FVector(Pulse, Pulse, 0.06f));
+		}
+	}
 
 	if (!HasAuthority() || !bActivated || bCleared) return;
 

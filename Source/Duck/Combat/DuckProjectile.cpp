@@ -273,12 +273,13 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 
 void ADuckProjectile::MulticastSpawnImpactVfx_Implementation(FVector ImpactLocation, float Radius)
 {
-	ADuckVfxBurst::SpawnBurst(
-		GetWorld(),
-		ImpactLocation,
-		ProjectileColor,
-		15.f,
-		Radius,
-		ExplosionRadius > 10.f ? 0.35f : 0.18f,
-		ExplosionRadius > 10.f ? EDuckVfxShape::ShockwaveRing : EDuckVfxShape::SphereBurst);
+	if (ExplosionRadius > 10.f)
+	{
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion"), ImpactLocation);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLocation, ProjectileColor, 18.f, Radius, 0.32f, EDuckVfxShape::ShockwaveRing);
+	}
+	else
+	{
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact"), ImpactLocation);
+	}
 }

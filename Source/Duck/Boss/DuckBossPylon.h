@@ -55,6 +55,7 @@ protected:
 	UPROPERTY(Replicated)
 	TWeakObjectPtr<ADuckBossCharacter> LinkedBoss;
 
+	bool bUsingCustomMesh = false;
 	float BeamTimer = 0.f;
 	float SpinTime = 0.f;
 

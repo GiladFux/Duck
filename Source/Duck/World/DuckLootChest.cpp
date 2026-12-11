@@ -31,11 +31,23 @@ ADuckLootChest::ADuckLootChest()
 	LidMesh->SetRelativeLocation(FVector(0.f, 0.f, 72.f));
 	LidMesh->SetRelativeScale3D(FVector(1.10f, 0.76f, 0.22f));
 
+	RarityBeamMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RarityBeamMesh"));
+	RarityBeamMesh->SetupAttachment(InteractSphere);
+	RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, 120.f));
+	RarityBeamMesh->SetRelativeScale3D(FVector(0.14f, 0.14f, 2.2f));
+	RarityBeamMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RarityBeamMesh->SetCastShadow(false);
+
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeMesh.Succeeded())
 	{
 		BaseMesh->SetStaticMesh(CubeMesh.Object);
 		LidMesh->SetStaticMesh(CubeMesh.Object);
+	}
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (CylMesh.Succeeded())
+	{
+		RarityBeamMesh->SetStaticMesh(CylMesh.Object);
 	}
 }
 
@@ -51,35 +63,90 @@ void ADuckLootChest::BeginPlay()
 {
 	Super::BeginPlay();
 
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
-	if (!BaseMat)
-	{
-		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	}
-	if (BaseMat)
-	{
-		const FLinearColor ChestBase = bGuaranteedRareOrBetter ? FLinearColor(0.28f, 0.14f, 0.55f, 1.f) : FLinearColor(0.45f, 0.28f, 0.14f, 1.f);
-		const FLinearColor TrimColor = bGuaranteedRareOrBetter ? FLinearColor(0.95f, 0.55f, 1.0f, 1.f) : FLinearColor(1.0f, 0.80f, 0.22f, 1.f);
+	const FLinearColor TrimColor = bGuaranteedRareOrBetter
+		? FLinearColor(0.86f, 0.36f, 1.0f, 1.f)
+		: FLinearColor(1.0f, 0.80f, 0.22f, 1.f);
 
-		if (UMaterialInstanceDynamic* BaseMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+	// Swap primitive box to imported Blender SM_LootChest (preserving multi-material slots)
+	if (UStaticMesh* CustomChest = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest.SM_LootChest")))
+	{
+		bUsingCustomMesh = true;
+		BaseMesh->SetStaticMesh(CustomChest);
+		BaseMesh->SetRelativeLocation(FVector::ZeroVector);
+		const float Scale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
+		BaseMesh->SetRelativeScale3D(FVector(Scale));
+
+		if (LidMesh)
 		{
-			BaseMID->SetVectorParameterValue(TEXT("Color"), ChestBase);
-			BaseMID->SetVectorParameterValue(TEXT("BaseColor"), ChestBase);
-			BaseMesh->SetMaterial(0, BaseMID);
+			LidMesh->SetVisibility(false);
+			LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
-		if (UMaterialInstanceDynamic* LidMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+	}
+	else
+	{
+		UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
+		if (!BaseMat)
 		{
-			LidMID->SetVectorParameterValue(TEXT("Color"), TrimColor);
-			LidMID->SetVectorParameterValue(TEXT("BaseColor"), TrimColor);
-			LidMID->SetVectorParameterValue(TEXT("EmissiveColor"), TrimColor * 1.4f);
-			LidMesh->SetMaterial(0, LidMID);
+			BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 		}
+		if (BaseMat)
+		{
+			const FLinearColor ChestBase = bGuaranteedRareOrBetter ? FLinearColor(0.28f, 0.14f, 0.55f, 1.f) : FLinearColor(0.45f, 0.28f, 0.14f, 1.f);
+
+			if (UMaterialInstanceDynamic* BaseMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+			{
+				BaseMID->SetVectorParameterValue(TEXT("Color"), ChestBase);
+				BaseMID->SetVectorParameterValue(TEXT("BaseColor"), ChestBase);
+				BaseMesh->SetMaterial(0, BaseMID);
+			}
+			if (UMaterialInstanceDynamic* LidMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+			{
+				LidMID->SetVectorParameterValue(TEXT("Color"), TrimColor);
+				LidMID->SetVectorParameterValue(TEXT("BaseColor"), TrimColor);
+				LidMID->SetVectorParameterValue(TEXT("EmissiveColor"), TrimColor * 1.4f);
+				LidMesh->SetMaterial(0, LidMID);
+			}
+		}
+	}
+
+	// Emissive rarity glow beam / beacon above the chest
+	if (RarityBeamMesh)
+	{
+		UMaterialInterface* EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (EmissiveMat)
+		{
+			if (UMaterialInstanceDynamic* BeamMID = UMaterialInstanceDynamic::Create(EmissiveMat, this))
+			{
+				BeamMID->SetVectorParameterValue(TEXT("Color"), TrimColor * 2.5f);
+				BeamMID->SetVectorParameterValue(TEXT("EmissiveColor"), TrimColor * (bGuaranteedRareOrBetter ? 4.5f : 2.8f));
+				BeamMID->SetScalarParameterValue(TEXT("PulseSpeed"), bGuaranteedRareOrBetter ? 3.2f : 1.8f);
+				RarityBeamMesh->SetMaterial(0, BeamMID);
+			}
+		}
+		RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, bGuaranteedRareOrBetter ? 170.f : 135.f));
+		RarityBeamMesh->SetRelativeScale3D(bGuaranteedRareOrBetter ? FVector(0.16f, 0.16f, 3.0f) : FVector(0.10f, 0.10f, 2.0f));
+		RarityBeamMesh->SetVisibility(!bIsOpened);
 	}
 }
 
 void ADuckLootChest::OnRep_Opened()
 {
-	if (bIsOpened && LidMesh)
+	if (!bIsOpened) return;
+
+	if (RarityBeamMesh)
+	{
+		RarityBeamMesh->SetVisibility(false);
+	}
+
+	if (bUsingCustomMesh && BaseMesh)
+	{
+		// Satisfying open-pop scale settle on the custom chest mesh
+		const float BaseScale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
+		BaseMesh->SetRelativeScale3D(FVector(BaseScale * 1.08f, BaseScale * 1.08f, BaseScale * 0.84f));
+		BaseMesh->SetRelativeRotation(FRotator(-8.f, 0.f, 0.f));
+	}
+	else if (LidMesh)
 	{
 		LidMesh->SetRelativeLocation(FVector(-32.f, 0.f, 92.f));
 		LidMesh->SetRelativeRotation(FRotator(-65.f, 0.f, 0.f));

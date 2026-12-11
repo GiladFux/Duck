@@ -50,6 +50,12 @@ public:
 	void MulticastSpawnVfx(FVector Location, FLinearColor Color, float StartRadius, float EndRadius, float Duration, EDuckVfxShape Shape);
 
 	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastSpawnSlashArc(FVector Location, FRotator Orientation, FLinearColor Color, float Radius, float Duration, bool bReverseSweep);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastSpawnNiagara(FVector Location, FRotator Rotation, FName SystemAssetPath, float Scale = 1.0f);
+
+	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastSpawnBeam(FVector Start, FVector End, FLinearColor Color, float Thickness, float Duration);
 
 	UFUNCTION(NetMulticast, Unreliable)
@@ -83,9 +89,13 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> AccentMID;
 
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> CustomMeshMIDs;
+
 	FLinearColor StoredPrimaryColor = FLinearColor(0.2f, 0.72f, 1.f, 1.f);
 	FLinearColor StoredAccentColor = FLinearColor(1.f, 0.8f, 0.2f, 1.f);
 	float HitFlashTimer = 0.f;
+	static constexpr float HitFlashDuration = 0.12f;
 	float AttackPulseTimer = 0.f;
 	float WalkBobPhase = 0.f;
 

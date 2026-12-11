@@ -17,6 +17,7 @@ void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
 	ClearAllNonBossEnemies();
 	DirectorCredits = 28.f + StageIndex * 14.f;
 	SpawnWaveTimer = 2.5f;
+	StageGraceTimer = 3.5f;
 	bIsPaused = false;
 }
 
@@ -58,6 +59,13 @@ void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick Tic
 	ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring)
 	{
+		return;
+	}
+
+	// Stage-start spawn grace delay so enemies don't ambush on frame 1
+	if (StageGraceTimer > 0.f)
+	{
+		StageGraceTimer = FMath::Max(0.f, StageGraceTimer - DeltaTime);
 		return;
 	}
 
@@ -132,13 +140,48 @@ void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
 			if (DirectorCredits < Pick->DirectorCreditCost) break;
 		}
 
-		const float Angle = FMath::FRandRange(0.f, 2.f * PI);
-		const float Dist = FMath::FRandRange(1050.f, 1750.f);
-		FVector SpawnLoc = Anchor->GetActorLocation() + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 120.f);
+		constexpr float MinPlayerSpawnDist = 1050.f;
+		constexpr float MaxStageSpawnRadius = 2850.f;
+		FVector SpawnLoc = FVector::ZeroVector;
+		bool bFoundValidLoc = false;
 
-		// Keep spawns inside stage bounds (~3200 radius around origin)
-		SpawnLoc.X = FMath::Clamp(SpawnLoc.X, -2900.f, 2900.f);
-		SpawnLoc.Y = FMath::Clamp(SpawnLoc.Y, -2900.f, 2900.f);
+		for (int32 Attempt = 0; Attempt < 12; ++Attempt)
+		{
+			const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+			const float Dist = FMath::FRandRange(MinPlayerSpawnDist + 50.f, 1850.f);
+			FVector Candidate = Anchor->GetActorLocation() + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 120.f);
+
+			// Keep spawns inside circular stage bounds
+			const float RadialDist = FVector2D(Candidate.X, Candidate.Y).Size();
+			if (RadialDist > MaxStageSpawnRadius)
+			{
+				const float ScaleBack = MaxStageSpawnRadius / RadialDist;
+				Candidate.X *= ScaleBack;
+				Candidate.Y *= ScaleBack;
+			}
+
+			bool bSafeFromAllPlayers = true;
+			for (const ADuckPlayerCharacter* Player : LivingPlayers)
+			{
+				if (Player && FVector::Dist2D(Candidate, Player->GetActorLocation()) < MinPlayerSpawnDist)
+				{
+					bSafeFromAllPlayers = false;
+					break;
+				}
+			}
+
+			if (bSafeFromAllPlayers)
+			{
+				SpawnLoc = Candidate;
+				bFoundValidLoc = true;
+				break;
+			}
+		}
+
+		if (!bFoundValidLoc)
+		{
+			break;
+		}
 
 		if (SpawnSingleEnemy(Pick, SpawnLoc, ThreatLevel, Affix))
 		{
@@ -185,13 +228,26 @@ ADuckEnemyCharacter* UDuckThreatDirectorComponent::SpawnSingleEnemy(
 {
 	if (!Data || !GetWorld()) return nullptr;
 
+	// Raycast onto undulating open-world terrain so enemies spawn cleanly on hills/valleys without floating or sinking
+	FVector GroundedSpawnLoc = SpawnLoc;
+	{
+		FHitResult GroundHit;
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckEnemySpawnGround), true);
+		const FVector TraceStart(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z + 1200.f);
+		const FVector TraceEnd(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z - 800.f);
+		if (GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
+		{
+			GroundedSpawnLoc.Z = GroundHit.ImpactPoint.Z + 95.f;
+		}
+	}
+
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 
-	if (ADuckEnemyCharacter* Enemy = GetWorld()->SpawnActor<ADuckEnemyCharacter>(SpawnLoc, FRotator::ZeroRotator, Params))
+	if (ADuckEnemyCharacter* Enemy = GetWorld()->SpawnActor<ADuckEnemyCharacter>(GroundedSpawnLoc, FRotator::ZeroRotator, Params))
 	{
 		Enemy->InitializeEnemy(Data, ThreatLevel, Affix);
-		Enemy->MulticastSpawnVfx(SpawnLoc, Affix != EDuckEliteAffix::None ? DuckColors::GetEliteColor(Affix) : Data->AccentColor, 20.f, 160.f, 0.4f, EDuckVfxShape::PillarBeam);
+		Enemy->MulticastSpawnVfx(GroundedSpawnLoc, Affix != EDuckEliteAffix::None ? DuckColors::GetEliteColor(Affix) : Data->AccentColor, 20.f, 160.f, 0.4f, EDuckVfxShape::PillarBeam);
 		return Enemy;
 	}
 	return nullptr;

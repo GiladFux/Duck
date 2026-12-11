@@ -76,6 +76,15 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 			}
 		}
 
+		if (ADuckCharacterBase* Char = GetDuckCharacter())
+		{
+			Char->MulticastSpawnNiagara(
+				StartLoc,
+				BaseRot,
+				FName(TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")),
+				ProjectileCount > 1 ? 1.15f : 0.85f);
+		}
+
 		BroadcastAbilityUsedEvent();
 	}
 
@@ -157,7 +166,20 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 		// Small forward lunge for responsive combat feel
 		Char->LaunchCharacter(FlatDir * (bFinisher ? 520.f : 260.f), false, false);
 		Char->PlayAttackPulse(Color);
-		Char->MulticastSpawnVfx(CleaveCenter, Color, 25.f, Radius, bFinisher ? 0.32f : 0.2f, EDuckVfxShape::ShockwaveRing);
+
+		if (Char->HasAuthority())
+		{
+			// Sweeping curved melee blade crescent arc alternating left-to-right / right-to-left on combo steps
+			const float SlashRoll = (ComboStep == 0) ? -14.f : (ComboStep == 1 ? 16.f : 0.f);
+			const bool bReverseSweep = (ComboStep == 1);
+			const FRotator SlashRot(0.f, FlatDir.Rotation().Yaw, SlashRoll);
+			const FVector SlashOrigin = Char->GetActorLocation() + FlatDir * 60.f + FVector(0.f, 0.f, 15.f);
+			Char->MulticastSpawnSlashArc(SlashOrigin, SlashRot, Color, Radius, bFinisher ? 0.26f : 0.20f, bReverseSweep);
+			if (bFinisher)
+			{
+				Char->MulticastSpawnNiagara(CleaveCenter, SlashRot, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.1f);
+			}
+		}
 
 		if (Char->HasAuthority() && ASC)
 		{
@@ -239,7 +261,10 @@ void UGA_DuckDash::ActivateAbility(
 		DashDir = FVector(DashDir.X, DashDir.Y, 0.f).GetSafeNormal();
 
 		Char->LaunchCharacter(DashDir * DashImpulse + FVector(0.f, 0.f, 140.f), true, false);
-		Char->MulticastSpawnVfx(Char->GetActorLocation(), AbilityAccentColor, 20.f, 140.f, 0.28f, EDuckVfxShape::SphereBurst);
+		if (Char->HasAuthority())
+		{
+			Char->MulticastSpawnNiagara(Char->GetActorLocation(), DashDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.0f);
+		}
 
 		if (Char->HasAuthority() && ASC)
 		{
@@ -289,7 +314,11 @@ void UGA_DuckAoEBlast::ActivateAbility(
 	if (Char)
 	{
 		const FVector Origin = Char->GetActorLocation();
-		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 35.f, BlastRadius, 0.42f, EDuckVfxShape::ShockwaveRing);
+		if (Char->HasAuthority())
+		{
+			Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 35.f, BlastRadius, 0.42f, EDuckVfxShape::ShockwaveRing);
+			Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
+		}
 
 		if (Char->HasAuthority() && ASC)
 		{
@@ -371,7 +400,10 @@ void UGA_DuckLeapSlam::ActivateAbility(
 		const FVector FlatDir = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
 
 		Char->LaunchCharacter(FlatDir * 1100.f + FVector(0.f, 0.f, 680.f), true, true);
-		Char->MulticastSpawnVfx(Char->GetActorLocation(), AbilityAccentColor, 20.f, 180.f, 0.3f, EDuckVfxShape::SphereBurst);
+		if (Char->HasAuthority())
+		{
+			Char->MulticastSpawnNiagara(Char->GetActorLocation(), FlatDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.25f);
+		}
 
 		if (Char->HasAuthority())
 		{
@@ -395,8 +427,9 @@ void UGA_DuckLeapSlam::ExecuteSlamImpact()
 	if (Char && Char->HasAuthority() && ASC)
 	{
 		const FVector Origin = Char->GetActorLocation();
-		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 40.f, SlamRadius, 0.5f, EDuckVfxShape::ShockwaveRing);
-		Char->MulticastSpawnVfx(Origin, FLinearColor(1.0f, 0.75f, 0.25f, 1.f), 80.f, 20.f, 0.45f, EDuckVfxShape::PillarBeam);
+		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 40.f, SlamRadius, 0.48f, EDuckVfxShape::ShockwaveRing);
+		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.35f);
+		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact")), 1.15f);
 
 		TArray<FOverlapResult> Overlaps;
 		FCollisionQueryParams QParams;
@@ -467,6 +500,7 @@ void UGA_DuckDeployTurret::ActivateAbility(
 		Params.Instigator = Char;
 		Params.Owner = Char;
 		Char->GetWorld()->SpawnActor<ADuckTurretActor>(SpawnLoc, FRotator::ZeroRotator, Params);
+		Char->MulticastSpawnNiagara(SpawnLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")), 1.0f);
 		BroadcastAbilityUsedEvent();
 	}
 

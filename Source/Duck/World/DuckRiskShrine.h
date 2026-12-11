@@ -27,6 +27,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shrine")
 	TObjectPtr<UStaticMeshComponent> ObeliskMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shrine")
+	TObjectPtr<UStaticMeshComponent> DangerAuraMesh;
+
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Shrine")
 	bool bActivated = false;
 
@@ -40,4 +43,5 @@ public:
 
 protected:
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> SpawnedEnemies;
+	float AuraPulseTime = 0.f;
 };

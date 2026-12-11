@@ -19,26 +19,36 @@ ADuckLootPickup::ADuckLootPickup()
 	SetReplicateMovement(true);
 
 	InteractSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractSphere"));
-	InteractSphere->InitSphereRadius(95.f);
+	InteractSphere->InitSphereRadius(110.f);
 	InteractSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	InteractSphere->SetCollisionObjectType(ECC_WorldDynamic);
 	InteractSphere->SetCollisionResponseToAllChannels(ECR_Overlap);
 	SetRootComponent(InteractSphere);
 
+	// Carved stone loot/relic pedestal (min_z = 0.0, preserves imported materials)
+	PedestalMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PedestalMesh"));
+	PedestalMesh->SetupAttachment(InteractSphere);
+	PedestalMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PedestalMesh->SetRelativeLocation(FVector::ZeroVector);
+	PedestalMesh->SetRelativeScale3D(FVector(0.95f));
+	PedestalMesh->SetVisibility(false);
+
+	// Smaller glowing floating orb/crystal hovering above the pedestal
 	CoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CoreMesh"));
 	CoreMesh->SetupAttachment(InteractSphere);
 	CoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CoreMesh->SetRelativeScale3D(FVector(0.35f));
+	CoreMesh->SetRelativeScale3D(FVector(0.28f));
 
+	// Thin tasteful vertical rarity shimmer beam
 	RarityBeamMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RarityBeamMesh"));
 	RarityBeamMesh->SetupAttachment(InteractSphere);
 	RarityBeamMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, 180.f));
-	RarityBeamMesh->SetRelativeScale3D(FVector(0.08f, 0.08f, 3.6f));
+	RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, 175.f));
+	RarityBeamMesh->SetRelativeScale3D(FVector(0.045f, 0.045f, 3.2f));
 	RarityBeamMesh->SetCastShadow(false);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeMesh.Succeeded()) CoreMesh->SetStaticMesh(CubeMesh.Object);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (SphereMesh.Succeeded()) CoreMesh->SetStaticMesh(SphereMesh.Object);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (CylMesh.Succeeded()) RarityBeamMesh->SetStaticMesh(CylMesh.Object);
 }
@@ -56,7 +66,7 @@ void ADuckLootPickup::BeginPlay()
 {
 	Super::BeginPlay();
 	BaseLocation = GetActorLocation();
-	LaunchVelocity = FVector(FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(280.f, 420.f));
+	LaunchVelocity = FVector(FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(240.f, 360.f));
 	RefreshVisuals();
 }
 
@@ -99,51 +109,113 @@ void ADuckLootPickup::RefreshVisuals()
 {
 	FLinearColor Color = FLinearColor(1.0f, 0.84f, 0.14f, 1.f);
 	bool bShowBeam = true;
+	bool bShowPedestal = false;
 
 	switch (PickupKind)
 	{
 	case EDuckPickupKind::Gold:
 		Color = FLinearColor(1.0f, 0.82f, 0.12f, 1.f);
-		CoreMesh->SetRelativeScale3D(FVector(0.24f));
+		if (CoreMesh) CoreMesh->SetRelativeScale3D(FVector(0.20f, 0.20f, 0.12f));
 		bShowBeam = false;
+		bShowPedestal = false;
 		break;
 	case EDuckPickupKind::RiftShard:
 		Color = FLinearColor(0.85f, 0.28f, 1.0f, 1.f);
-		CoreMesh->SetRelativeScale3D(FVector(0.26f, 0.26f, 0.48f));
+		if (CoreMesh)
+		{
+			if (UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")))
+			{
+				CoreMesh->SetStaticMesh(Cone);
+			}
+			CoreMesh->SetRelativeScale3D(FVector(0.22f, 0.22f, 0.42f));
+		}
 		bShowBeam = true;
+		bShowPedestal = false;
 		break;
 	case EDuckPickupKind::NormalItem:
 		Color = ItemData ? DuckColors::GetRarityColor(ItemData->Rarity) : FLinearColor::White;
-		CoreMesh->SetRelativeScale3D(FVector(0.42f, 0.42f, 0.34f));
+		if (CoreMesh)
+		{
+			if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+			{
+				CoreMesh->SetStaticMesh(Sphere);
+			}
+			CoreMesh->SetRelativeScale3D(FVector(0.26f, 0.26f, 0.34f));
+		}
 		bShowBeam = true;
+		bShowPedestal = true;
 		break;
 	case EDuckPickupKind::Relic:
 		Color = RelicData ? DuckColors::GetRarityColor(RelicData->Rarity) : FLinearColor(0.25f, 0.9f, 1.f, 1.f);
-		CoreMesh->SetRelativeScale3D(FVector(0.38f));
+		if (CoreMesh)
+		{
+			if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+			{
+				CoreMesh->SetStaticMesh(Sphere);
+			}
+			CoreMesh->SetRelativeScale3D(FVector(0.28f));
+		}
 		bShowBeam = true;
+		bShowPedestal = true;
 		break;
 	}
 
-	RarityBeamMesh->SetVisibility(bShowBeam);
-
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-	if (!BaseMat)
+	// Load carved stone SM_LootPedestal preserving imported materials
+	if (PedestalMesh)
 	{
-		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	}
-	if (BaseMat)
-	{
-		if (UMaterialInstanceDynamic* CoreMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+		if (bShowPedestal)
 		{
-			CoreMID->SetVectorParameterValue(TEXT("Color"), Color * 2.5f);
+			if (UStaticMesh* CustomPedestal = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootPedestal.SM_LootPedestal")))
+			{
+				PedestalMesh->SetStaticMesh(CustomPedestal);
+				PedestalMesh->SetVisibility(true);
+			}
+			else
+			{
+				PedestalMesh->SetVisibility(false);
+			}
+		}
+		else
+		{
+			PedestalMesh->SetVisibility(false);
+		}
+	}
+
+	if (RarityBeamMesh)
+	{
+		RarityBeamMesh->SetVisibility(bShowBeam);
+	}
+
+	// Glowing orb/crystal material
+	UMaterialInterface* CoreMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+	if (!CoreMat)
+	{
+		CoreMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	}
+	if (CoreMat && CoreMesh)
+	{
+		if (UMaterialInstanceDynamic* CoreMID = UMaterialInstanceDynamic::Create(CoreMat, this))
+		{
+			CoreMID->SetVectorParameterValue(TEXT("Color"), Color * 2.2f);
 			CoreMID->SetVectorParameterValue(TEXT("BaseColor"), Color);
-			CoreMID->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 4.5f);
+			CoreMID->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 4.2f);
 			CoreMesh->SetMaterial(0, CoreMID);
 		}
-		if (UMaterialInstanceDynamic* BeamMID = UMaterialInstanceDynamic::Create(BaseMat, this))
+	}
+
+	// Translucent vertical rarity shimmer beam
+	UMaterialInterface* BeamMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+	if (!BeamMat) BeamMat = CoreMat;
+	if (BeamMat && RarityBeamMesh)
+	{
+		if (UMaterialInstanceDynamic* BeamMID = UMaterialInstanceDynamic::Create(BeamMat, this))
 		{
+			BeamMID->SetVectorParameterValue(TEXT("ShieldColor"), Color);
+			BeamMID->SetScalarParameterValue(TEXT("OpacityScale"), 0.42f);
+			BeamMID->SetScalarParameterValue(TEXT("PulseSpeed"), 2.2f);
+			BeamMID->SetScalarParameterValue(TEXT("RimPower"), 1.5f);
 			BeamMID->SetVectorParameterValue(TEXT("Color"), Color * 1.4f);
-			BeamMID->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 2.6f);
+			BeamMID->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 2.4f);
 			RarityBeamMesh->SetMaterial(0, BeamMID);
 		}
 	}
@@ -154,15 +226,18 @@ void ADuckLootPickup::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	BobTime += DeltaTime;
+	const bool bHasVisiblePedestal = PedestalMesh && PedestalMesh->IsVisible();
+	const float HoverBaseZ = bHasVisiblePedestal ? 108.f : 32.f;
+
 	if (CoreMesh)
 	{
-		CoreMesh->AddLocalRotation(FRotator(0.f, 110.f * DeltaTime, 0.f));
-		CoreMesh->SetRelativeLocation(FVector(0.f, 0.f, 24.f + FMath::Sin(BobTime * 3.5f) * 12.f));
+		CoreMesh->AddLocalRotation(FRotator(0.f, 115.f * DeltaTime, 0.f));
+		CoreMesh->SetRelativeLocation(FVector(0.f, 0.f, HoverBaseZ + FMath::Sin(BobTime * 3.4f) * 10.f));
 	}
 
 	if (!HasAuthority()) return;
 
-	// Simple pop-out bounce physics
+	// Pop-out bounce physics settling flush onto rolling terrain
 	if (!bSettled)
 	{
 		LaunchVelocity.Z -= 980.f * DeltaTime;
@@ -171,9 +246,11 @@ void ADuckLootPickup::Tick(float DeltaTime)
 		FHitResult Hit;
 		FCollisionQueryParams Params;
 		Params.AddIgnoredActor(this);
-		if (LaunchVelocity.Z < 0.f && GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation(), NextLoc - FVector(0.f, 0.f, 35.f), ECC_WorldStatic, Params))
+		if (LaunchVelocity.Z < 0.f && GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation() + FVector(0.f, 0.f, 40.f), NextLoc - FVector(0.f, 0.f, 45.f), ECC_WorldStatic, Params))
 		{
-			NextLoc = Hit.ImpactPoint + FVector(0.f, 0.f, 42.f);
+			// SM_LootPedestal has min_z = 0.0 so flush with terrain; loose Gold/Shards sit slightly above ground
+			const float GroundOffset = (PickupKind == EDuckPickupKind::Relic || PickupKind == EDuckPickupKind::NormalItem) ? 0.f : 16.f;
+			NextLoc = Hit.ImpactPoint + FVector(0.f, 0.f, GroundOffset);
 			bSettled = true;
 		}
 		else if (BobTime > 1.8f)

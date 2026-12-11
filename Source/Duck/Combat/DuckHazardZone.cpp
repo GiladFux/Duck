@@ -24,13 +24,14 @@ ADuckHazardZone::ADuckHazardZone()
 	InnerFillDisc->SetupAttachment(TelegraphDisc);
 	InnerFillDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	InnerFillDisc->SetCastShadow(false);
-	InnerFillDisc->SetRelativeLocation(FVector(0.f, 0.f, 4.f));
+	InnerFillDisc->SetRelativeLocation(FVector(0.f, 0.f, 2.f));
+	InnerFillDisc->SetVisibility(false);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (CylMesh.Succeeded())
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMesh(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (PlaneMesh.Succeeded())
 	{
-		TelegraphDisc->SetStaticMesh(CylMesh.Object);
-		InnerFillDisc->SetStaticMesh(CylMesh.Object);
+		TelegraphDisc->SetStaticMesh(PlaneMesh.Object);
+		InnerFillDisc->SetStaticMesh(PlaneMesh.Object);
 	}
 
 	ElementTag = DuckTags::Damage_Fire;
@@ -74,32 +75,53 @@ void ADuckHazardZone::BeginPlay()
 {
 	Super::BeginPlay();
 
-	const float BaseScale = Radius / 50.f;
-	TelegraphDisc->SetWorldScale3D(FVector(BaseScale, BaseScale, 0.04f));
-	InnerFillDisc->SetRelativeScale3D(FVector(0.05f, 0.05f, 1.1f));
-
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-	if (!BaseMat)
+	// Snap telegraph plane cleanly onto undulating terrain (Z + 6cm to prevent Z-fighting)
+	if (GetWorld())
 	{
-		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		FHitResult GroundHit;
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckHazardGround), true);
+		TraceParams.AddIgnoredActor(this);
+		const FVector CurLoc = GetActorLocation();
+		if (GetWorld()->LineTraceSingleByChannel(GroundHit, CurLoc + FVector(0.f, 0.f, 600.f), CurLoc - FVector(0.f, 0.f, 600.f), ECC_WorldStatic, TraceParams))
+		{
+			SetActorLocation(FVector(CurLoc.X, CurLoc.Y, GroundHit.ImpactPoint.Z + 6.f));
+		}
+		else
+		{
+			SetActorLocation(CurLoc + FVector(0.f, 0.f, 6.f));
+		}
 	}
-	if (BaseMat)
+
+	const float BaseScale = Radius / 50.f;
+	TelegraphDisc->SetWorldScale3D(FVector(BaseScale, BaseScale, 1.f));
+
+	UMaterialInterface* TelegraphMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
+	if (TelegraphMat)
 	{
-		OuterMID = UMaterialInstanceDynamic::Create(BaseMat, this);
-		InnerMID = UMaterialInstanceDynamic::Create(BaseMat, this);
+		OuterMID = UMaterialInstanceDynamic::Create(TelegraphMat, this);
 		if (OuterMID)
 		{
-			OuterMID->SetVectorParameterValue(TEXT("Color"), ZoneColor * 0.6f);
-			OuterMID->SetVectorParameterValue(TEXT("BaseColor"), ZoneColor * 0.5f);
-			OuterMID->SetVectorParameterValue(TEXT("EmissiveColor"), ZoneColor * 1.4f);
+			OuterMID->SetVectorParameterValue(TEXT("RingColor"), ZoneColor);
+			OuterMID->SetScalarParameterValue(TEXT("FillProgress"), 0.0f);
+			OuterMID->SetScalarParameterValue(TEXT("PulseSpeed"), 3.2f);
 			TelegraphDisc->SetMaterial(0, OuterMID);
 		}
-		if (InnerMID)
+		InnerFillDisc->SetVisibility(false);
+	}
+	else
+	{
+		// Fallback only if M_DuckTelegraphRing is missing
+		UMaterialInterface* FallbackMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+		if (!FallbackMat) FallbackMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (FallbackMat)
 		{
-			InnerMID->SetVectorParameterValue(TEXT("Color"), ZoneColor * 2.5f);
-			InnerMID->SetVectorParameterValue(TEXT("BaseColor"), ZoneColor);
-			InnerMID->SetVectorParameterValue(TEXT("EmissiveColor"), ZoneColor * 4.5f);
-			InnerFillDisc->SetMaterial(0, InnerMID);
+			OuterMID = UMaterialInstanceDynamic::Create(FallbackMat, this);
+			if (OuterMID)
+			{
+				OuterMID->SetVectorParameterValue(TEXT("Color"), ZoneColor * 0.8f);
+				OuterMID->SetVectorParameterValue(TEXT("EmissiveColor"), ZoneColor * 2.0f);
+				TelegraphDisc->SetMaterial(0, OuterMID);
+			}
 		}
 	}
 }
@@ -113,7 +135,10 @@ void ADuckHazardZone::Tick(float DeltaTime)
 	if (!bHasDetonated)
 	{
 		const float Alpha = TelegraphDuration > 0.f ? FMath::Clamp(Elapsed / TelegraphDuration, 0.f, 1.f) : 1.f;
-		InnerFillDisc->SetRelativeScale3D(FVector(FMath::Lerp(0.08f, 1.0f, Alpha), FMath::Lerp(0.08f, 1.0f, Alpha), 1.2f));
+		if (OuterMID)
+		{
+			OuterMID->SetScalarParameterValue(TEXT("FillProgress"), Alpha);
+		}
 
 		if (Elapsed >= TelegraphDuration)
 		{
@@ -202,6 +227,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount)
 
 void ADuckHazardZone::MulticastDetonateVfx_Implementation()
 {
-	ADuckVfxBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 20.f), ZoneColor, 20.f, Radius * 1.1f, 0.4f, EDuckVfxShape::ShockwaveRing);
-	ADuckVfxBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 20.f), ZoneColor, Radius * 0.3f, 10.f, 0.45f, EDuckVfxShape::PillarBeam);
+	const FVector ImpactLoc = GetActorLocation() + FVector(0.f, 0.f, 10.f);
+	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), ImpactLoc);
+	ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 20.f, Radius * 1.08f, 0.36f, EDuckVfxShape::ShockwaveRing);
 }

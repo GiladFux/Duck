@@ -1,6 +1,8 @@
 #include "GAS/DuckDamageExecCalculation.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Core/DuckPlayerState.h"
 #include "AbilitySystemComponent.h"
 
 struct FDuckDamageStatics
@@ -63,7 +65,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	EvalParams.TargetTags = Spec.CapturedTargetTags.GetAggregatedTags();
 
 	float AttackPower = 20.f;
-	float CritChance = 0.05f;
+	float CritChance = 0.0f;
 	float CritMult = 1.75f;
 	float ArmorPen = 0.f;
 	float LifeSteal = 0.f;
@@ -92,9 +94,20 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 		RawDamage *= 1.5f;
 	}
 
-	// Critical hit roll
+	// Critical hit roll — restricted to Player-owned sources so enemy/meteor hits cannot randomly crit-delete players
+	bool bSourceIsPlayer = false;
+	if (SourceASC)
+	{
+		AActor* OwnerActor = SourceASC->GetOwnerActor();
+		AActor* AvatarActor = SourceASC->GetAvatarActor();
+		bSourceIsPlayer =
+			(Cast<ADuckPlayerState>(OwnerActor) != nullptr) ||
+			(Cast<ADuckPlayerCharacter>(OwnerActor) != nullptr) ||
+			(Cast<ADuckPlayerCharacter>(AvatarActor) != nullptr);
+	}
+
 	FGameplayEffectSpec* MutableSpec = ExecutionParams.GetOwningSpecForPreExecuteMod();
-	const bool bIsCrit = (CritChance > 0.f) && (FMath::FRand() < FMath::Clamp(CritChance, 0.f, 1.f));
+	const bool bIsCrit = bSourceIsPlayer && (CritChance > 0.f) && (FMath::FRand() < FMath::Clamp(CritChance, 0.f, 1.f));
 	if (bIsCrit)
 	{
 		RawDamage *= FMath::Max(1.2f, CritMult);

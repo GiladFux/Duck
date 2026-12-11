@@ -21,7 +21,7 @@ UDuckStageThemeComponent::UDuckStageThemeComponent()
 void UDuckStageThemeComponent::SetActiveTheme(UDuckStageThemeData* NewTheme)
 {
 	ActiveTheme = NewTheme;
-	EventTimer = 3.0f;
+	EventTimer = 0.0f;
 
 	if (ActiveTheme)
 	{
@@ -62,6 +62,12 @@ void UDuckStageThemeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		return;
 	}
 
+	// Stage-1 14-second grace period so players can orient before environmental hazards trigger
+	if (GS->StageIndex == 1 && GS->RunElapsedSeconds < 14.0f)
+	{
+		return;
+	}
+
 	// Events get more frequent as Threat rises!
 	const float Interval = FMath::Max(2.8f, ActiveTheme->EventIntervalSeconds - (GS->ThreatLevel - 1.0f) * 0.45f);
 	EventTimer += DeltaTime;
@@ -89,13 +95,40 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 	{
 	case EDuckStageThemeMechanic::MeteorStorm:
 	{
-		// Drop 2–4 telegraphed meteors near players (damages BOTH players AND enemies if you bait them!)
-		const int32 Count = FMath::Clamp(2 + FMath::FloorToInt(ThreatLevel * 0.5f), 2, 5);
+		// Drop 2 telegraphed meteors at Threat 1.0, scaling up with Threat, with minimum spread so they don't stack on one pixel
+		const int32 Count = FMath::Clamp(2 + FMath::FloorToInt(FMath::Max(0.f, ThreatLevel - 1.0f) * 0.65f), 2, 5);
+		TArray<FVector> SpawnedMeteorLocs;
+		constexpr float MinMeteorSpread = 380.f;
+
 		for (int32 i = 0; i < Count; ++i)
 		{
 			ADuckPlayerCharacter* Anchor = LivingPlayers[i % LivingPlayers.Num()];
-			const FVector Offset(FMath::FRandRange(-550.f, 550.f), FMath::FRandRange(-550.f, 550.f), 0.f);
-			const FVector SpawnLoc = Anchor->GetActorLocation() + Offset - FVector(0.f, 0.f, 80.f);
+			FVector SpawnLoc = Anchor->GetActorLocation() - FVector(0.f, 0.f, 80.f);
+
+			for (int32 Attempt = 0; Attempt < 10; ++Attempt)
+			{
+				const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+				const float Dist = FMath::FRandRange(180.f, 620.f);
+				const FVector Candidate = Anchor->GetActorLocation()
+					+ FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, -80.f);
+
+				bool bTooClose = false;
+				for (const FVector& Existing : SpawnedMeteorLocs)
+				{
+					if (FVector::Dist2D(Candidate, Existing) < MinMeteorSpread)
+					{
+						bTooClose = true;
+						break;
+					}
+				}
+				SpawnLoc = Candidate;
+				if (!bTooClose)
+				{
+					break;
+				}
+			}
+
+			SpawnedMeteorLocs.Add(SpawnLoc);
 
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

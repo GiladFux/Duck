@@ -49,14 +49,21 @@ void ADuckBossCharacter::BeginPlay()
 	SetStylizedColors(FLinearColor(0.22f, 0.10f, 0.42f, 1.f), FLinearColor(0.25f, 0.95f, 1.0f, 1.f));
 	TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_BossDuck.SM_BossDuck"), 0.55f);
 
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+	if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
 	if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	if (BaseMat && BarrierDomeMesh)
 	{
 		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
 		{
-			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.2f, 0.95f, 1.0f, 1.f));
-			MID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.4f, 2.2f, 2.8f, 1.f));
+			const FLinearColor ShieldCol(0.20f, 0.92f, 1.0f, 1.f);
+			MID->SetVectorParameterValue(TEXT("ShieldColor"), ShieldCol);
+			MID->SetScalarParameterValue(TEXT("OpacityScale"), 0.85f);
+			MID->SetScalarParameterValue(TEXT("PulseSpeed"), 2.6f);
+			MID->SetScalarParameterValue(TEXT("RimPower"), 2.6f);
+			// Fallback parameters in case M_DuckEmissive / BasicShapeMaterial was loaded
+			MID->SetVectorParameterValue(TEXT("Color"), ShieldCol);
+			MID->SetVectorParameterValue(TEXT("EmissiveColor"), ShieldCol * 2.2f);
 			MID->SetScalarParameterValue(TEXT("Opacity"), 0.28f);
 			BarrierDomeMesh->SetMaterial(0, MID);
 		}

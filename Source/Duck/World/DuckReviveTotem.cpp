@@ -50,16 +50,32 @@ void ADuckReviveTotem::BeginPlay()
 {
 	Super::BeginPlay();
 
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-	if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	if (BaseMat)
+	// Swap primitive cylinder to imported Blender SM_ReviveTotem (preserving multi-material slots)
+	if (UStaticMesh* CustomTotem = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_ReviveTotem.SM_ReviveTotem")))
 	{
-		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
+		bUsingCustomMesh = true;
+		TotemMesh->SetStaticMesh(CustomTotem);
+		TotemMesh->SetRelativeLocation(FVector::ZeroVector);
+		TotemMesh->SetRelativeScale3D(FVector(0.95f));
+	}
+
+	UMaterialInterface* EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+	if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (EmissiveMat)
+	{
+		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(EmissiveMat, this))
 		{
-			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.2f, 1.0f, 0.6f, 1.f));
-			MID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.4f, 3.2f, 1.8f, 1.f));
-			TotemMesh->SetMaterial(0, MID);
-			BeaconMesh->SetMaterial(0, MID);
+			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.18f, 0.92f, 1.0f, 1.f));
+			MID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.35f, 3.0f, 3.8f, 1.f));
+			MID->SetScalarParameterValue(TEXT("PulseSpeed"), 2.8f);
+			if (!bUsingCustomMesh && TotemMesh)
+			{
+				TotemMesh->SetMaterial(0, MID);
+			}
+			if (BeaconMesh)
+			{
+				BeaconMesh->SetMaterial(0, MID);
+			}
 		}
 	}
 }
@@ -68,9 +84,14 @@ void ADuckReviveTotem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	PulseTime += DeltaTime;
-	if (TotemMesh)
+	if (!bUsingCustomMesh && TotemMesh)
 	{
 		TotemMesh->AddLocalRotation(FRotator(0.f, 75.f * DeltaTime, 0.f));
+	}
+	if (BeaconMesh)
+	{
+		const float Width = 0.14f + FMath::Sin(PulseTime * 3.8f) * 0.03f;
+		BeaconMesh->SetRelativeScale3D(FVector(Width, Width, 9.0f));
 	}
 }
 
