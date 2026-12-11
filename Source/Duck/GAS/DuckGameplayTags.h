@@ -1,0 +1,60 @@
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+namespace DuckTags
+{
+	// Actor States
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Dead);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Downed);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Stunned);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Chilled);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Burning);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Dashing);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_BossShattered);
+
+	// Ability Input / Slot Tags
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Primary);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Secondary);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Utility);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Special);
+
+	// Cooldown Tags
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Primary);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Secondary);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Utility);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Special);
+
+	// Damage Element / Modifiers
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Physical);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Fire);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Lightning);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Frost);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Arcane);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_True);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Critical);
+
+	// Combat Events (for Roguelike Relics & Mechanics)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnHit);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnCrit);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnDamaged);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnKill);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnDodge);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnAbilityUsed);
+
+	// SetByCaller Data Keys
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_DamageScale);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_ProcCoefficient);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Heal);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Duration);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Cooldown);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_StaminaCost);
+
+	// Elite Affix Tags
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Elite_Blazing);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Elite_Voltaic);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Elite_Glacial);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Elite_Vampiric);
+}

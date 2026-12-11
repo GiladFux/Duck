@@ -1,0 +1,32 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "DuckStageThemeComponent.generated.h"
+
+class UDuckStageThemeData;
+
+/** Executes active Stage Theme mechanics (Meteor Storm, Blood Moon, Arcane Tempest) and tints world atmosphere */
+UCLASS(ClassGroup=(Duck), meta=(BlueprintSpawnableComponent))
+class DUCK_API UDuckStageThemeComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UDuckStageThemeComponent();
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	void SetActiveTheme(UDuckStageThemeData* NewTheme);
+	UDuckStageThemeData* GetActiveTheme() const { return ActiveTheme; }
+
+	void ApplyAtmosphereVisuals(const UDuckStageThemeData* Theme);
+
+protected:
+	UPROPERTY()
+	TObjectPtr<UDuckStageThemeData> ActiveTheme;
+
+	float EventTimer = 0.f;
+
+	void TriggerThemeEvent(float ThreatLevel);
+};

@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "DuckContentRegistry.generated.h"
+
+class UDuckCharacterClassData;
+class UDuckItemData;
+class UDuckRelicData;
+class UDuckEnemyData;
+class UDuckStageThemeData;
+
+/**
+ * Central generic content catalog (GameInstanceSubsystem).
+ * Automatically discovers Data Assets placed in /Game/Duck/Data/ and merges/falls back
+ * to built-in default definitions so adding/modifying content in the Editor works seamlessly!
+ */
+UCLASS()
+class DUCK_API UDuckContentRegistry : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	static UDuckContentRegistry* Get(const UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	const TArray<UDuckCharacterClassData*>& GetAllClasses() const { return Classes; }
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	const TArray<UDuckItemData*>& GetAllItems() const { return Items; }
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	const TArray<UDuckRelicData*>& GetAllRelics() const { return Relics; }
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	const TArray<UDuckEnemyData*>& GetAllEnemies() const { return Enemies; }
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	const TArray<UDuckStageThemeData*>& GetAllThemes() const { return StageThemes; }
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	UDuckCharacterClassData* GetClassByIndex(int32 Index) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	UDuckRelicData* GetRandomRelic(bool bRareOrBetter = false) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	UDuckItemData* GetRandomNormalItem() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	UDuckItemData* GetHealthPotionItem() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
+	UDuckStageThemeData* GetThemeForStage(int32 StageIndex) const;
+
+protected:
+	UPROPERTY() TArray<TObjectPtr<UDuckCharacterClassData>> Classes;
+	UPROPERTY() TArray<TObjectPtr<UDuckItemData>> Items;
+	UPROPERTY() TArray<TObjectPtr<UDuckRelicData>> Relics;
+	UPROPERTY() TArray<TObjectPtr<UDuckEnemyData>> Enemies;
+	UPROPERTY() TArray<TObjectPtr<UDuckStageThemeData>> StageThemes;
+
+	void ScanAssetDirectory();
+	void PopulateBuiltInFallbacks();
+};

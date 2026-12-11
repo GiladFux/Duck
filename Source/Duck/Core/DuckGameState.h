@@ -1,0 +1,70 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameStateBase.h"
+#include "DuckTypes.h"
+#include "DuckGameState.generated.h"
+
+UCLASS()
+class DUCK_API ADuckGameState : public AGameStateBase
+{
+	GENERATED_BODY()
+
+public:
+	ADuckGameState();
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	float RunElapsedSeconds = 0.f;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	int32 StageIndex = 1;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	float ThreatLevel = 1.0f;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	EDuckStagePhase StagePhase = EDuckStagePhase::Exploring;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	FString ActiveThemeName;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	FString ActiveThemeDesc;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	FLinearColor ActiveThemeColor = FLinearColor(1.f, 0.45f, 0.15f, 1.f);
+
+	// --- Boss HUD State ---
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
+	bool bBossActive = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
+	FString BossTitle;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
+	FString BossGimmickPrompt;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
+	float BossHealthPercent = 0.f;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
+	bool bBossBarrierActive = false;
+
+	// --- Announcement Banner ---
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "HUD")
+	FString BannerTitle;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "HUD")
+	FString BannerSubtitle;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "HUD")
+	float BannerExpireServerTime = 0.f;
+
+	void SetStageBanner(const FString& Title, const FString& Subtitle, float Duration = 4.5f);
+	void UpdateBossHudState(bool bActive, const FString& Title, const FString& GimmickPrompt, float HealthPct, bool bBarrier);
+
+	UFUNCTION(BlueprintCallable, Category = "Stage")
+	FString GetThreatTierLabel() const;
+};

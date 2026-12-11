@@ -1,0 +1,198 @@
+#include "Stage/DuckThreatDirectorComponent.h"
+#include "Core/DuckGameState.h"
+#include "Core/DuckContentRegistry.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Enemies/DuckEnemyCharacter.h"
+#include "Enemies/DuckEnemyData.h"
+#include "Combat/DuckVfxBurst.h"
+#include "EngineUtils.h"
+
+UDuckThreatDirectorComponent::UDuckThreatDirectorComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+}
+
+void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
+{
+	ClearAllNonBossEnemies();
+	DirectorCredits = 28.f + StageIndex * 14.f;
+	SpawnWaveTimer = 2.5f;
+	bIsPaused = false;
+}
+
+int32 UDuckThreatDirectorComponent::CountActiveEnemies() const
+{
+	int32 Count = 0;
+	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It && !(*It)->IsDead() && !(*It)->IsBoss())
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+void UDuckThreatDirectorComponent::ClearAllNonBossEnemies()
+{
+	TArray<ADuckEnemyCharacter*> ToDestroy;
+	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It && !(*It)->IsBoss())
+		{
+			ToDestroy.Add(*It);
+		}
+	}
+	for (ADuckEnemyCharacter* E : ToDestroy)
+	{
+		E->Destroy();
+	}
+}
+
+void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (!GetOwner() || !GetOwner()->HasAuthority() || bIsPaused) return;
+
+	ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring)
+	{
+		return;
+	}
+
+	const float Threat = GS->ThreatLevel;
+	const float CreditsPerSecond = 4.5f + Threat * 2.2f;
+	DirectorCredits = FMath::Min(DirectorCredits + CreditsPerSecond * DeltaTime, 280.f);
+
+	SpawnWaveTimer -= DeltaTime;
+	if (SpawnWaveTimer <= 0.f)
+	{
+		SpawnWaveTimer = FMath::Max(3.5f, 8.0f - Threat * 0.45f);
+		if (CountActiveEnemies() < MaxActiveEnemies)
+		{
+			SpendCreditsOnWave(Threat);
+		}
+	}
+}
+
+EDuckEliteAffix UDuckThreatDirectorComponent::RollEliteAffix(float ThreatLevel, bool bForceElite) const
+{
+	const float EliteChance = bForceElite ? 1.0f : FMath::Clamp((ThreatLevel - 1.35f) * 0.14f, 0.f, 0.48f);
+	if (FMath::FRand() > EliteChance)
+	{
+		return EDuckEliteAffix::None;
+	}
+
+	const int32 Roll = FMath::RandRange(0, 3);
+	switch (Roll)
+	{
+	case 0:  return EDuckEliteAffix::Blazing;
+	case 1:  return EDuckEliteAffix::Voltaic;
+	case 2:  return EDuckEliteAffix::Glacial;
+	default: return EDuckEliteAffix::Vampiric;
+	}
+}
+
+void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
+{
+	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+	if (!Reg) return;
+
+	TArray<ADuckPlayerCharacter*> LivingPlayers;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It && !(*It)->IsDead()) LivingPlayers.Add(*It);
+	}
+	if (LivingPlayers.Num() == 0) return;
+
+	TArray<UDuckEnemyData*> Eligible;
+	for (UDuckEnemyData* Data : Reg->GetAllEnemies())
+	{
+		if (Data && ThreatLevel >= Data->MinThreatLevel)
+		{
+			Eligible.Add(Data);
+		}
+	}
+	if (Eligible.Num() == 0) return;
+
+	ADuckPlayerCharacter* Anchor = LivingPlayers[FMath::RandRange(0, LivingPlayers.Num() - 1)];
+	int32 SpawnedThisWave = 0;
+
+	while (DirectorCredits >= 10.f && SpawnedThisWave < 5 && CountActiveEnemies() < MaxActiveEnemies)
+	{
+		UDuckEnemyData* Pick = Eligible[FMath::RandRange(0, Eligible.Num() - 1)];
+		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel, false);
+		const float Cost = Pick->DirectorCreditCost * (Affix != EDuckEliteAffix::None ? 2.1f : 1.0f);
+
+		if (DirectorCredits < Cost)
+		{
+			// Fallback to cheapest enemy
+			Pick = Eligible[0];
+			if (DirectorCredits < Pick->DirectorCreditCost) break;
+		}
+
+		const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+		const float Dist = FMath::FRandRange(1050.f, 1750.f);
+		FVector SpawnLoc = Anchor->GetActorLocation() + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 120.f);
+
+		// Keep spawns inside stage bounds (~3200 radius around origin)
+		SpawnLoc.X = FMath::Clamp(SpawnLoc.X, -2900.f, 2900.f);
+		SpawnLoc.Y = FMath::Clamp(SpawnLoc.Y, -2900.f, 2900.f);
+
+		if (SpawnSingleEnemy(Pick, SpawnLoc, ThreatLevel, Affix))
+		{
+			DirectorCredits -= Cost;
+			SpawnedThisWave++;
+		}
+		else
+		{
+			break;
+		}
+	}
+}
+
+TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnAmbushPack(const FVector& AroundLocation, float ThreatLevel, bool bForceElites)
+{
+	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> Result;
+	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+	if (!Reg) return Result;
+
+	const TArray<UDuckEnemyData*>& All = Reg->GetAllEnemies();
+	if (All.Num() == 0) return Result;
+
+	const int32 PackSize = 4;
+	for (int32 i = 0; i < PackSize; ++i)
+	{
+		UDuckEnemyData* Pick = All[i % All.Num()];
+		const float Angle = (2.f * PI / PackSize) * i;
+		const FVector Loc = AroundLocation + FVector(FMath::Cos(Angle) * 460.f, FMath::Sin(Angle) * 460.f, 120.f);
+		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel + 1.5f, bForceElites && (i < 2));
+
+		if (ADuckEnemyCharacter* Enemy = SpawnSingleEnemy(Pick, Loc, ThreatLevel + 0.6f, Affix))
+		{
+			Result.Add(Enemy);
+		}
+	}
+	return Result;
+}
+
+ADuckEnemyCharacter* UDuckThreatDirectorComponent::SpawnSingleEnemy(
+	UDuckEnemyData* Data,
+	const FVector& SpawnLoc,
+	float ThreatLevel,
+	EDuckEliteAffix Affix)
+{
+	if (!Data || !GetWorld()) return nullptr;
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+	if (ADuckEnemyCharacter* Enemy = GetWorld()->SpawnActor<ADuckEnemyCharacter>(SpawnLoc, FRotator::ZeroRotator, Params))
+	{
+		Enemy->InitializeEnemy(Data, ThreatLevel, Affix);
+		Enemy->MulticastSpawnVfx(SpawnLoc, Affix != EDuckEliteAffix::None ? DuckColors::GetEliteColor(Affix) : Data->AccentColor, 20.f, 160.f, 0.4f, EDuckVfxShape::PillarBeam);
+		return Enemy;
+	}
+	return nullptr;
+}

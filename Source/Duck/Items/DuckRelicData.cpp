@@ -1,0 +1,24 @@
+#include "Items/DuckRelicData.h"
+
+float UDuckRelicData::ComputeStackScale(int32 StackCount) const
+{
+	if (StackCount <= 0)
+	{
+		return 0.f;
+	}
+
+	switch (StackingMode)
+	{
+	case EDuckRelicStackingMode::Hyperbolic:
+	{
+		// Diminishing returns curve similar to Risk of Rain 2: 1 - 1 / (1 + 0.5 * Stacks) normalized
+		const float Raw = 1.f - (1.f / (1.f + 0.5f * StackCount));
+		return Raw * 3.0f;
+	}
+	case EDuckRelicStackingMode::Logarithmic:
+		return 1.f + FMath::Log2(static_cast<float>(StackCount));
+	case EDuckRelicStackingMode::Linear:
+	default:
+		return static_cast<float>(StackCount);
+	}
+}

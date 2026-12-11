@@ -1,0 +1,38 @@
+using UnrealBuildTool;
+
+public class Duck : ModuleRules
+{
+	public Duck(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicIncludePaths.AddRange(new string[]
+		{
+			ModuleDirectory
+		});
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"InputCore",
+			"EnhancedInput",
+			"GameplayAbilities",
+			"GameplayTags",
+			"GameplayTasks",
+			"AIModule",
+			"NavigationSystem",
+			"NetCore",
+			"UMG",
+			"Slate",
+			"SlateCore"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"OnlineSubsystem",
+			"OnlineSubsystemUtils"
+		});
+	}
+}

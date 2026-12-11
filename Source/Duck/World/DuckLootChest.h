@@ -1,0 +1,47 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "World/DuckInteractableInterface.h"
+#include "DuckLootChest.generated.h"
+
+class USphereComponent;
+
+UCLASS()
+class DUCK_API ADuckLootChest : public AActor, public IDuckInteractableInterface
+{
+	GENERATED_BODY()
+
+public:
+	ADuckLootChest();
+
+	virtual void BeginPlay() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
+	TObjectPtr<USphereComponent> InteractSphere;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
+	TObjectPtr<UStaticMeshComponent> BaseMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
+	TObjectPtr<UStaticMeshComponent> LidMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
+	int32 GoldCost = 35;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
+	bool bGuaranteedRareOrBetter = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Opened, BlueprintReadOnly, Category = "Chest")
+	bool bIsOpened = false;
+
+	virtual bool CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const override;
+	virtual FText GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const override;
+	virtual int32 GetInteractCost_Implementation() const override { return GoldCost; }
+	virtual void Interact_Implementation(ADuckPlayerCharacter* Interactor) override;
+
+protected:
+	UFUNCTION()
+	void OnRep_Opened();
+};
