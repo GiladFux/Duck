@@ -54,13 +54,16 @@ void ADuckVfxBurst::SpawnMuzzleFlash(UWorld* World, const FVector& Location, con
 {
 	if (!World) return;
 
-	// The system's ArcaneFlash emitter is one fixed-size sprite (a head-sized ball) that ignores component scale,
-	// so switch it off here and draw a streak that does scale. Not pooled: the switch would leak into other users.
+	// Keep only the fine glints for casting. The full pickup flash and trailing
+	// ribbons obscure the spell core. Don't pool components with disabled emitters.
 	if (UNiagaraSystem* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")))
 	{
 		if (UNiagaraComponent* Motes = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Location, Rotation, FVector(Scale), true, false))
 		{
 			Motes->SetEmitterEnable(TEXT("ArcaneFlash"), false);
+			Motes->SetEmitterEnable(TEXT("RibbonTrailFollower"), false);
+			Motes->SetEmitterEnable(TEXT("Ribbon_Trail_Leader"), false);
+			Motes->SetEmitterEnable(TEXT("OmnidirectionalBurst"), false);
 			Motes->Activate();
 		}
 	}
@@ -183,10 +186,12 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 	FVector SpawnLoc = Location;
 	if (Shape == EDuckVfxShape::ShockwaveRing)
 	{
-		// Lift slightly above ground to prevent Z-fighting on terrain
+		// A channel trace also hits pawn capsules. Keep rings on the floor
+		// even when their center is directly beneath a boss or a player.
 		FHitResult GroundHit;
 		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckRingGround), true);
-		if (World->LineTraceSingleByChannel(GroundHit, Location + FVector(0.f, 0.f, 180.f), Location - FVector(0.f, 0.f, 220.f), ECC_WorldStatic, TraceParams))
+		if (World->LineTraceSingleByObjectType(GroundHit, Location + FVector(0.f, 0.f, 180.f),
+			Location - FVector(0.f, 0.f, 360.f), FCollisionObjectQueryParams(ECC_WorldStatic), TraceParams))
 		{
 			SpawnLoc.Z = GroundHit.ImpactPoint.Z + 8.f;
 		}

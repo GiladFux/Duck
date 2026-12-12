@@ -8,6 +8,7 @@
 class USphereComponent;
 class UProjectileMovementComponent;
 class UNiagaraComponent;
+class UMaterialInstanceDynamic;
 
 UCLASS()
 class DUCK_API ADuckProjectile : public AActor
@@ -79,6 +80,18 @@ public:
 protected:
 	TSet<TWeakObjectPtr<AActor>> AlreadyHitActors;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CoreMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FinMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WakeMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HaloMaterial;
+
 	UFUNCTION()
 	void OnRep_ProjectileColor();
 
@@ -100,8 +113,9 @@ protected:
 		const FHitResult& Hit);
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastSpawnImpactVfx(FVector ImpactLocation, float Radius);
+	void MulticastSpawnImpactVfx(FVector ImpactLocation, float Radius, bool bBurst);
 
 	void HandleImpact(AActor* HitActor, const FHitResult& HitResult);
+	void CreateSpellVisuals();
 	void ApplyColorToMesh();
 };

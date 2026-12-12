@@ -97,8 +97,11 @@ class DUCK_API UGA_DuckDash : public UDuckGameplayAbility
 public:
 	UGA_DuckDash();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash")
-	float DashImpulse = 1650.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "1.0", Units = "cm/s"))
+	float DashSpeed = 2650.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.05", Units = "s"))
+	float DashDuration = 0.18f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash")
 	float InvulnDuration = 0.35f;

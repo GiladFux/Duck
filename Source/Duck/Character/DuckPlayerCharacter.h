@@ -77,7 +77,7 @@ public:
 
 	bool ConsumeDashCharge();
 	void RefillDashCharges();
-	void BeginDashPhysicsWindow(const FVector& InDashDir, float WindowDuration = 0.20f);
+	void BeginPhaseDash(const FVector& Direction, float Speed, float Duration);
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	AActor* FindFocusedInteractable(FText& OutPrompt, int32& OutCost) const;
@@ -121,9 +121,6 @@ protected:
 	bool bCanCoyoteJump = true;
 	float CachedBaseMoveSpeed = 640.f;
 	float SprintGraceTimer = 0.f;
-
-	float DashPhysicsWindowTimer = 0.f;
-	FVector ActiveDashDir = FVector::ForwardVector;
 
 	float StaminaRegenTimer = 0.f;
 	bool bASCInitialized = false;

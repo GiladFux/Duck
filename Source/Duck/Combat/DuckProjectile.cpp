@@ -2,6 +2,7 @@
 #include "Combat/DuckVfxBurst.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Character/DuckCharacterBase.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Boss/DuckBossPylon.h"
@@ -72,26 +73,81 @@ void ADuckProjectile::BeginPlay()
 	CollisionComp->OnComponentBeginOverlap.AddDynamic(this, &ADuckProjectile::OnSphereOverlap);
 	CollisionComp->OnComponentHit.AddDynamic(this, &ADuckProjectile::OnSphereHit);
 
-	if (MeshComp)
-	{
-		if (UStaticMesh* BoltMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxProjectileBolt.SM_VfxProjectileBolt")))
-		{
-			MeshComp->SetStaticMesh(BoltMesh);
-			MeshComp->SetRelativeScale3D(FVector(1.0f));
-			MeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-		}
-	}
+	if (GetNetMode() == NM_DedicatedServer) return;
+	CreateSpellVisuals();
 
 	if (TrailVfxComp)
 	{
 		if (UNiagaraSystem* TrailSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_ProjectileTrail.NS_ProjectileTrail")))
 		{
 			TrailVfxComp->SetAsset(TrailSys);
+			TrailVfxComp->SetRelativeLocation(FVector(-18.f, 0.f, 0.f));
 			TrailVfxComp->Activate(true);
 		}
 	}
 
 	ApplyColorToMesh();
+}
+
+void ADuckProjectile::CreateSpellVisuals()
+{
+	if (!MeshComp) return;
+
+	UStaticMesh* BoltMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxProjectileBolt.SM_VfxProjectileBolt"));
+	if (BoltMesh)
+	{
+		MeshComp->SetStaticMesh(BoltMesh);
+		MeshComp->SetRelativeScale3D(FVector::OneVector);
+	}
+	if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive")))
+	{
+		CoreMaterial = MeshComp->CreateDynamicMaterialInstance(0, Emissive);
+		if (MeshComp->GetNumMaterials() > 1)
+		{
+			FinMaterial = MeshComp->CreateDynamicMaterialInstance(1, Emissive);
+		}
+	}
+	if (!BoltMesh) return;
+
+	// Parent the brush strokes to the spinning visual only. All pieces share its transform.
+	auto AddLayer = [this](UStaticMesh* Mesh, UMaterialInterface* Material, const FTransform& Transform)
+	{
+		UStaticMeshComponent* Layer = NewObject<UStaticMeshComponent>(this);
+		Layer->SetupAttachment(MeshComp);
+		Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Layer->SetGenerateOverlapEvents(false);
+		Layer->SetCanEverAffectNavigation(false);
+		Layer->SetCastShadow(false);
+		Layer->SetStaticMesh(Mesh);
+		Layer->SetMaterial(0, Material);
+		Layer->SetRelativeTransform(Transform);
+		Layer->RegisterComponent();
+	};
+
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UMaterialInterface* Shield = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+	if (Sphere && Shield)
+	{
+		HaloMaterial = UMaterialInstanceDynamic::Create(Shield, this);
+		HaloMaterial->SetScalarParameterValue(TEXT("OpacityScale"), 0.34f);
+		HaloMaterial->SetScalarParameterValue(TEXT("RimPower"), 1.7f);
+		HaloMaterial->SetScalarParameterValue(TEXT("PulseSpeed"), 8.f);
+		AddLayer(Sphere, HaloMaterial, FTransform(FQuat::Identity, FVector(-6.f, 0.f, 0.f), FVector(0.84f, 0.26f, 0.26f)));
+	}
+
+	UStaticMesh* Arc = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxSlashArc.SM_VfxSlashArc"));
+	UMaterialInterface* Ink = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckSlashArc.M_DuckSlashArc"));
+	if (Arc && Ink)
+	{
+		WakeMaterial = UMaterialInstanceDynamic::Create(Ink, this);
+		WakeMaterial->SetScalarParameterValue(TEXT("FadeAlpha"), 0.88f);
+		WakeMaterial->SetScalarParameterValue(TEXT("SwipeProgress"), 1.f);
+		// Turn the crescent's long Y axis down the wake, staggering the tips.
+		const FQuat AlongFlight(FVector::UpVector, UE_DOUBLE_HALF_PI);
+		const FQuat Offset(FVector::ForwardVector, FMath::DegreesToRadians(144.f));
+		AddLayer(Arc, WakeMaterial, FTransform(AlongFlight, FVector(-56.f, -5.f, 0.f), FVector(0.12f, 0.42f, 0.42f)));
+		AddLayer(Arc, WakeMaterial, FTransform(Offset * AlongFlight, Offset.RotateVector(FVector(-39.f, -4.f, 0.f)), FVector(0.10f, 0.32f, 0.32f)));
+	}
 }
 
 void ADuckProjectile::OnRep_ProjectileColor()
@@ -101,21 +157,19 @@ void ADuckProjectile::OnRep_ProjectileColor()
 
 void ADuckProjectile::ApplyColorToMesh()
 {
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-	if (!BaseMat)
+	if (GetNetMode() == NM_DedicatedServer) return;
+	const FLinearColor Hue = ProjectileColor * ProjectileColor;
+	if (CoreMaterial)
 	{
-		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		const FLinearColor Heart = ProjectileColor * 4.2f + FLinearColor(2.4f, 2.1f, 1.6f);
+		CoreMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), Heart);
 	}
-	if (BaseMat && MeshComp)
+	if (FinMaterial)
 	{
-		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
-		{
-			MID->SetVectorParameterValue(TEXT("Color"), ProjectileColor * 3.5f);
-			MID->SetVectorParameterValue(TEXT("BaseColor"), ProjectileColor);
-			MID->SetVectorParameterValue(TEXT("EmissiveColor"), ProjectileColor * 6.0f);
-			MeshComp->SetMaterial(0, MID);
-		}
+		FinMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), Hue * 2.8f);
 	}
+	if (HaloMaterial) HaloMaterial->SetVectorParameterValue(TEXT("ShieldColor"), Hue);
+	if (WakeMaterial) WakeMaterial->SetVectorParameterValue(TEXT("SlashColor"), Hue);
 	if (TrailVfxComp)
 	{
 		TrailVfxComp->SetVariableLinearColor(FName(TEXT("TrailColor")), ProjectileColor);
@@ -166,6 +220,11 @@ void ADuckProjectile::ConfigureProjectile(
 void ADuckProjectile::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	if (MeshComp && WakeMaterial)
+	{
+		MeshComp->AddLocalRotation(FRotator(0.f, 0.f, 430.f * DeltaTime));
+	}
 
 	if (HasAuthority() && HomingTurnRate > 0.f && MovementComp)
 	{
@@ -331,7 +390,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 			}
 		}
 
-		MulticastSpawnImpactVfx(ImpactLoc, ExplosionRadius);
+		MulticastSpawnImpactVfx(ImpactLoc, ExplosionRadius, true);
 	}
 	else if (HitActor)
 	{
@@ -339,11 +398,11 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		{
 			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult);
 		}
-		MulticastSpawnImpactVfx(ImpactLoc, 65.f);
+		MulticastSpawnImpactVfx(ImpactLoc, 65.f, false);
 	}
 	else
 	{
-		MulticastSpawnImpactVfx(ImpactLoc, 50.f);
+		MulticastSpawnImpactVfx(ImpactLoc, 50.f, false);
 	}
 
 	if (HitActor)
@@ -359,9 +418,14 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 	}
 }
 
-void ADuckProjectile::MulticastSpawnImpactVfx_Implementation(FVector ImpactLocation, float Radius)
+void ADuckProjectile::MulticastSpawnImpactVfx_Implementation(FVector ImpactLocation, float Radius, bool bBurst)
 {
-	if (ExplosionRadius > 10.f)
+	if (GetNetMode() == NM_DedicatedServer) return;
+	if (ADuckCharacterBase* Caster = Cast<ADuckCharacterBase>(GetOwner()))
+	{
+		Caster->PlaySpellImpact(ImpactLocation, bBurst);
+	}
+	if (bBurst)
 	{
 		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion"), ImpactLocation);
 		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLocation, ProjectileColor, 18.f, Radius, 0.32f, EDuckVfxShape::ShockwaveRing);

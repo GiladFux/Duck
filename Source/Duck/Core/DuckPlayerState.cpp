@@ -82,7 +82,9 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	AttributeSet->InitAttackSpeed(NewClass->BaseAttackSpeed);
 	AttributeSet->InitCritChance(NewClass->BaseCritChance);
 	AttributeSet->InitArmor(NewClass->BaseArmor);
-	AttributeSet->InitMoveSpeed(NewClass->BaseMoveSpeed);
+	// Class previews can change after possession. Notify the movement component
+	// of the new speed and let GAS preserve any active speed modifiers.
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), NewClass->BaseMoveSpeed);
 	AttributeSet->InitBonusJumps(NewClass->BaseBonusJumps);
 
 	// Equip the class weapon & a starter active item if the slot is empty

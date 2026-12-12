@@ -7,6 +7,10 @@
 #include "World/DuckLootPickup.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameMode.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -106,6 +110,30 @@ void ADuckWorldBuilder::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 void ADuckWorldBuilder::BeginPlay()
 {
 	Super::BeginPlay();
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		// Screen-space shafts streak across silhouettes as the camera moves. Let
+		// the sun scatter through the volumetric fog once, with a softer penumbra.
+		for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+		{
+			UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent());
+			if (!Sun || !Sun->IsUsedAsAtmosphereSunLight()) continue;
+			Sun->SetEnableLightShaftBloom(false);
+			Sun->SetEnableLightShaftOcclusion(false);
+			Sun->SetVolumetricScatteringIntensity(0.78f);
+			Sun->SetLightSourceAngle(1.15f);
+		}
+		for (TActorIterator<AExponentialHeightFog> It(GetWorld()); It; ++It)
+		{
+			if (UExponentialHeightFogComponent* Fog = It->GetComponent())
+			{
+				// Keep the combat space clear and separate the far ridges from the canopy.
+				Fog->SetFogDensity(0.0085f);
+				Fog->SetStartDistance(2000.f);
+				Fog->SetVolumetricFogScatteringDistribution(0.32f);
+			}
+		}
+	}
 	BuildWorldIfNeeded();
 
 	if (!HasAuthority() && StageLayoutSeed != 0)
@@ -177,12 +205,12 @@ float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float Fall
 
 FVector ADuckWorldBuilder::GetIslandEntryPoint(const FVector& Loc) const
 {
-	return IsNearBossArena(Loc) ? BossArenaCenter + FVector(-1150.f, 0.f, 40.f) : StageSpawnCenter;
+	return IsNearBossArena(Loc) ? BossArenaCenter + FVector(-1950.f, 0.f, -25.f) : StageSpawnCenter;
 }
 
 bool ADuckWorldBuilder::IsSafeStandingSpot(const FVector& FeetLoc) const
 {
-	constexpr float ArenaFloorRadius = 2050.f;
+	constexpr float ArenaFloorRadius = BossFloorRadius - 120.f;
 	if (FeetLoc.Z < MinLandZ || (IsNearBossArena(FeetLoc) && FVector::Dist2D(FeetLoc, BossArenaCenter) > ArenaFloorRadius))
 	{
 		return false;
@@ -442,15 +470,22 @@ void ADuckWorldBuilder::ConfigureBiomeISMs()
 	AssignMesh(GrassISM, TEXT("/Game/Duck/Meshes/SM_GrassClump.SM_GrassClump"), TEXT("/Engine/BasicShapes/Cone.Cone"));
 	AssignMesh(WildflowersISM, TEXT("/Game/Duck/Meshes/SM_WildflowerPatch.SM_WildflowerPatch"), TEXT("/Game/Duck/Meshes/SM_GrassClump.SM_GrassClump"));
 
+	// Distant canopy motion is sub-pixel and needlessly invalidates virtual shadow maps.
+	if (TreesISM) TreesISM->SetWorldPositionOffsetDisableDistance(13500);
+	if (GoldenTreesISM) GoldenTreesISM->SetWorldPositionOffsetDisableDistance(13500);
 	if (GrassISM)
 	{
 		GrassISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		GrassISM->SetCastShadow(false);
+		GrassISM->SetCullDistances(8000, 10500);
+		GrassISM->SetWorldPositionOffsetDisableDistance(6000);
 	}
 	if (WildflowersISM)
 	{
 		WildflowersISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		WildflowersISM->SetCastShadow(false);
+		WildflowersISM->SetCullDistances(11000, 14500);
+		WildflowersISM->SetWorldPositionOffsetDisableDistance(7500);
 	}
 
 	if (GreatTreeMesh && !GreatTreeMesh->GetStaticMesh())
@@ -475,6 +510,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	static constexpr const TCHAR* MeshRock           = TEXT("/Game/Duck/Meshes/SM_IslandRock.SM_IslandRock");
 	static constexpr const TCHAR* MeshPillar         = TEXT("/Game/Duck/Meshes/SM_RuinPillar.SM_RuinPillar");
 	static constexpr const TCHAR* MeshRuinsArch      = TEXT("/Game/Duck/Meshes/SM_EldenRuinsArch.SM_EldenRuinsArch");
+	static constexpr const TCHAR* MeshPier = TEXT("/Game/Duck/Meshes/SM_SanctumPier.SM_SanctumPier");
 	static constexpr const TCHAR* MeshBrazier        = TEXT("/Game/Duck/Meshes/SM_GraceBrazier.SM_GraceBrazier");
 
 #if WITH_EDITOR
@@ -484,6 +520,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	for (const TCHAR* Path : {
 		MeshStageTerrain,
 		MeshBossTerrain,
+		MeshPier,
 		MeshRock,
 		MeshPillar,
 		MeshRuinsArch,
@@ -581,7 +618,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	}
 
 	// =========================================================================
-	// 2. DEDICATED BOSS ARENA ISLAND (Sculpted Obsidian Sanctum at X = 42000)
+	// 2. DEDICATED BOSS ARENA ISLAND (Sunken Sanctum)
 	// =========================================================================
 	const float BossFloorTopZ = BossArenaCenter.Z - 140.f;
 	bool bHasBossTerrainMesh = false;
@@ -598,7 +635,9 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 			BossTerrainComp->RegisterComponent();
 			BossTerrainComp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 			BossTerrainComp->SetWorldLocationAndRotation(BossArenaCenter + FVector(0.f, 0.f, -140.f), FRotator::ZeroRotator);
-			BossTerrainComp->SetWorldScale3D(FVector::OneVector);
+			// The source mesh has a 22 m flat disc. Keep the rune grooves shallow.
+			const float FloorScale = BossFloorRadius / 2200.f;
+			BossTerrainComp->SetWorldScale3D(FVector(FloorScale, FloorScale, 1.f));
 			bHasBossTerrainMesh = true;
 		}
 	}
@@ -608,7 +647,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		AddGroundSurface(
 			TEXT("BossFloorMain"),
 			FVector(BossArenaCenter.X, BossArenaCenter.Y, BossFloorTopZ - 50.f),
-			FVector(56.f, 56.f, 1.f),
+			FVector(BossFloorRadius / 48.f, BossFloorRadius / 48.f, 1.f),
 			FRotator::ZeroRotator,
 			FLinearColor(0.11f, 0.09f, 0.19f, 1.f),
 			FLinearColor(0.21f, 0.14f, 0.35f, 1.f));
@@ -635,11 +674,12 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	const UStaticMesh* BossArchMesh = LoadObject<UStaticMesh>(nullptr, MeshRuinsArch);
 	const float BossArchYawOffset = (BossArchMesh && BossArchMesh->GetBoundingBox().GetSize().X > BossArchMesh->GetBoundingBox().GetSize().Y) ? 90.f : 0.f;
 
-	for (int32 i = 0; i < 16; ++i)
+	constexpr int32 RimCount = 32;
+	for (int32 i = 0; i < RimCount; ++i)
 	{
-		const float Angle = (2.f * PI / 16.f) * i;
+		const float Angle = (2.f * PI / RimCount) * i;
 		const float YawDeg = FMath::RadiansToDegrees(Angle) + 180.f;
-		const float R = 2160.f;
+		const float R = BossFloorRadius - 130.f;
 		const FVector2D RimXY(
 			BossArenaCenter.X + FMath::Cos(Angle) * R,
 			BossArenaCenter.Y + FMath::Sin(Angle) * R);
@@ -728,16 +768,62 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		}
 
 		// Invisible containment ring behind rim so players & boss stay inside Boss Arena
-		const float BlockerR = 2280.f;
+		const float BlockerR = BossFloorRadius + 60.f;
 		const FVector BlockerPos(
 			BossArenaCenter.X + FMath::Cos(Angle) * BlockerR,
 			BossArenaCenter.Y + FMath::Sin(Angle) * BlockerR,
-			BossFloorTopZ + 300.f);
+			BossFloorTopZ + 1000.f);
 		AddInvisibleBlocker(
 			*FString::Printf(TEXT("BossWallCollision_%d"), i),
 			BlockerPos,
-			FVector(1.2f, 9.6f, 6.2f),
+			FVector(1.2f, 2.f * BlockerR * FMath::Tan(PI / RimCount) / 100.f + 0.8f, 22.f),
 			FRotator(0.f, FMath::RadiansToDegrees(Angle), 0.f));
+	}
+
+	// Two broken cloisters flank the dueling circle. The east-west axis stays
+	// clear for the party entrance, boss, and exit. All cover blocks spell traces.
+	constexpr const TCHAR* Tower = TEXT("/Game/Duck/Meshes/SM_EldenWatchtower.SM_EldenWatchtower");
+	constexpr const TCHAR* Monument = TEXT("/Game/Duck/Meshes/SM_EldenMonument.SM_EldenMonument");
+	const FVector FloorCenter(BossArenaCenter.X, BossArenaCenter.Y, BossFloorTopZ);
+	int32 RuinIndex = 0;
+	auto Ruin = [&](const TCHAR* Mesh, FVector Offset, FVector Scale, float Yaw = 0.f)
+	{
+		AddStylizedProp(*FString::Printf(TEXT("Sanctum_%d"), RuinIndex++), FloorCenter + Offset, Scale,
+			FRotator(0.f, Yaw, 0.f), Mesh, MeshPillar, FLinearColor(.18f, .17f, .21f));
+	};
+	for (float Side : {-1.f, 1.f})
+	{
+		// Each 95 cm rise fits a normal jump. The gaps can be crossed at walking
+		// speed or skipped with a dash. Both ends step down into the ground lane.
+		for (int32 I = -5; I <= 5; ++I)
+		{
+			const float Height = 95.f * FMath::Min(6 - FMath::Abs(I), 4);
+			const float Y = Side * (3260.f + 100.f * FMath::Cos(I * 1.35f));
+			const float Width = I == 0 ? 1.85f : 1.05f;
+			Ruin(MeshPier, FVector(I * 530.f, Y, -10.f), FVector(1.f, Width, (Height + 10.f) / 101.f));
+		}
+		Ruin(MeshRuinsArch, FVector(0.f, Side * 4090.f, -6.f), FVector(1.15f), 90.f);
+		Ruin(Tower, FVector(Side * 1960.f, Side * 4310.f, -12.f), FVector(1.16f), Side * 36.f);
+		Ruin(Monument, FVector(-Side * 1930.f, Side * 4310.f, -7.f), FVector(1.24f), -Side * 58.f);
+		// Off-axis cover leaves clear approaches to the three pylons. The
+		// shorter corner stones give another way to avoid ground quakes.
+		for (float End : {-1.f, 1.f})
+		{
+			Ruin(MeshPillar, FVector(End * 1280.f, Side * 1680.f, -8.f),
+				FVector(1.9f, 1.9f, Side == End ? 1.84f : 1.13f), End * 17.f);
+			Ruin(MeshPier, FVector(End * 2110.f, Side * 2020.f, -7.f), FVector(.93f, .94f, 1.12f), Side * 24.f);
+			Ruin(MeshRuinsArch, FVector(End * 3420.f, Side * 1770.f, -12.f), FVector(.93f), -End * Side * 32.f);
+			Ruin(MeshBrazier, FVector(End * 2990.f, Side * 1320.f, -8.f), FVector(.82f));
+			Ruin(MeshRock, FVector(End * 4020.f, Side * 2710.f, -40.f), FVector(3.6f, 3.2f, 4.8f), End * 45.f);
+			Ruin(MeshRock, FVector(End * 4390.f, Side * 2450.f, -30.f), FVector(2.4f, 2.6f, 2.2f), Side * 64.f);
+		}
+		// Beyond the combat boundary, clustered basalt peaks break up the horizon.
+		for (int32 I = -3; I <= 3; ++I)
+		{
+			const float X = I * 720.f;
+			Ruin(MeshRock, FVector(X, Side * (6290.f - FMath::Abs(X) * .15f), -150.f),
+				FVector(4.1f, 4.9f, 8.f + 4.f * FMath::Sin(I * 1.6f + Side)), I * 47.f);
+		}
 	}
 
 	ConfigureBiomeISMs();
@@ -793,8 +879,8 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-		// Next Stage Portal inside Boss Arena (inactive until Prism Warden is defeated)
-		const FVector2D NextPortalXY(BossArenaCenter.X + 1450.f, BossArenaCenter.Y);
+		// Next Stage Portal inside Boss Arena (inactive until the current boss is defeated)
+		const FVector2D NextPortalXY(BossArenaCenter.X + 3600.f, BossArenaCenter.Y);
 		const float NextPortalZ = SampleGroundZ(NextPortalXY, BossFloorTopZ);
 		NextStagePortal = GetWorld()->SpawnActor<ADuckBossPortal>(
 			FVector(NextPortalXY.X, NextPortalXY.Y, NextPortalZ),
@@ -812,8 +898,8 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		{
 			const float Angle = (2.f * PI / 3.f) * i + PI / 6.f;
 			const FVector2D PylonXY(
-				BossArenaCenter.X + FMath::Cos(Angle) * 1250.f,
-				BossArenaCenter.Y + FMath::Sin(Angle) * 1250.f);
+				BossArenaCenter.X + FMath::Cos(Angle) * 2250.f,
+				BossArenaCenter.Y + FMath::Sin(Angle) * 2250.f);
 			const float PylonZ = SampleGroundZ(PylonXY, BossFloorTopZ);
 			if (ADuckBossPylon* Pylon = GetWorld()->SpawnActor<ADuckBossPylon>(FVector(PylonXY.X, PylonXY.Y, PylonZ), FRotator::ZeroRotator, Params))
 			{
@@ -1040,6 +1126,13 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		return true;
 	};
 
+	// The broad patch meshes need to follow the hillside at their roots. Keep a little
+	// upward bias so blades on steep slopes still grow towards the sky.
+	auto GroundCoverRotation = [](const FVector& Normal)
+	{
+		return FQuat::FindBetweenNormals(FVector::UpVector, (Normal + FVector::UpVector * 0.12).GetSafeNormal());
+	};
+
 	auto PlaceWildflowerCluster = [&](const FVector2D& CenterXY, int32 ClumpCount, float SpreadMin, float SpreadMax, float MinScale = 0.85f, float MaxScale = 1.45f)
 	{
 		if (!WildflowersISM) return;
@@ -1053,10 +1146,12 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			const float GZ = SampleGroundZWithNormal(FlowerXY, -500.f, Normal);
 			if (GZ < -175.f || Normal.Z < 0.74f) continue;
 			const float Sc = OutRng.FRandRange(MinScale, MaxScale);
-			WildflowersISM->AddInstance(FTransform(
-				FRotator(OutRng.FRandRange(-4.f, 4.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-4.f, 4.f)),
-				FVector(FlowerXY.X, FlowerXY.Y, GZ - 5.f),
-				FVector(Sc, Sc, Sc * OutRng.FRandRange(0.88f, 1.18f))), true);
+			FTransform Patch(
+				FRotator(OutRng.FRandRange(-1.f, 1.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-1.f, 1.f)),
+				FVector(FlowerXY.X, FlowerXY.Y, GZ - 7.f),
+				FVector(Sc, Sc, Sc * OutRng.FRandRange(0.60f, 0.92f)));
+			Patch.SetRotation(GroundCoverRotation(Normal) * Patch.GetRotation());
+			WildflowersISM->AddInstance(Patch, true);
 		}
 	};
 
@@ -1534,13 +1629,64 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 				if (Normal.Z < 0.72f) continue;
 
 				const float GrassScale = OutRng.FRandRange(0.90f, 1.65f);
-				GrassISM->AddInstance(FTransform(
-					FRotator(OutRng.FRandRange(-5.f, 5.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-5.f, 5.f)),
-					FVector(GrassXY.X, GrassXY.Y, GroundZ - 6.f),
-					FVector(GrassScale, GrassScale, GrassScale * OutRng.FRandRange(0.88f, 1.22f))), true);
+				FTransform Tuft(
+					FRotator(OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)),
+					FVector(GrassXY.X, GrassXY.Y, GroundZ - 5.f),
+					FVector(GrassScale, GrassScale, GrassScale * OutRng.FRandRange(0.62f, 0.95f)));
+				Tuft.SetRotation(GroundCoverRotation(Normal) * Tuft.GetRotation());
+				GrassISM->AddInstance(Tuft, true);
 				PlacedGrass++;
 			}
 		}
+	}
+
+	// This layer is purely visual. Keep the layout stream intact for the subsequent
+	// interactable placements, and upload the clumps together without a nav update.
+	if (GrassISM && GetNetMode() != NM_DedicatedServer)
+	{
+		FRandomStream Meadow(Seed ^ 0x4D454144);
+		TArray<FTransform> Understory;
+		Understory.Reserve(PlacedTrees.Num() * 9 + 1200);
+		auto ScatterTufts = [&](const FVector2D& Center, float Radius, int32 Count)
+		{
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const float Angle = Meadow.FRandRange(0.f, 2.f * PI);
+				const float R = Radius * FMath::Sqrt(Meadow.FRand());
+				const FVector2D XY = Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * R;
+				FVector Normal;
+				float GroundZ;
+				if (!IsValidScatterXY(XY, GroundZ, Normal, 550.f, 650.f) || Normal.Z < 0.80f) continue;
+
+				const float Width = Meadow.FRandRange(0.85f, 1.5f);
+				const float Height = Meadow.FRandRange(0.32f, 0.72f);
+				const FQuat Yaw(FVector::UpVector, Meadow.FRandRange(0.f, 2.f * PI));
+				Understory.Emplace(GroundCoverRotation(Normal) * Yaw, FVector(XY, GroundZ - 4.f), FVector(Width, Width, Height));
+			}
+		};
+
+		// Uneven pockets at the drip line leave the trunks visible.
+		for (const FVector& Tree : PlacedTrees)
+		{
+			const float Angle = Meadow.FRandRange(0.f, 2.f * PI);
+			const FVector2D Offset = FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * (260.f * Tree.Z);
+			ScatterTufts(FVector2D(Tree) + Offset, 155.f, Meadow.RandRange(6, 12));
+		}
+
+		// Trace the three routes with broken verges and keep the middle open.
+		for (const FVector2D& End : { OutSpawnXY, OutPortalXY, GreatTreeXY })
+		{
+			const FVector2D Direction = End.GetSafeNormal();
+			const FVector2D Side(-Direction.Y, Direction.X);
+			const float Length = End.Size();
+			for (float D = 480.f; D < Length - 480.f; D += Meadow.FRandRange(160.f, 360.f))
+			{
+				const float SideSign = Meadow.FRand() < 0.5f ? -1.f : 1.f;
+				const float Offset = Meadow.FRandRange(320.f, 560.f) * SideSign;
+				ScatterTufts(Direction * D + Side * Offset, 145.f, Meadow.RandRange(5, 9));
+			}
+		}
+		GrassISM->AddInstances(Understory, false, true, false);
 	}
 }
 

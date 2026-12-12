@@ -169,6 +169,11 @@ void ADuckCharacterBase::PlayHitFlash(FLinearColor FlashColor)
 
 void ADuckCharacterBase::PlayAttackPulse(FLinearColor PulseColor)
 {
+	PlayAttackPulseWithSound(PulseColor, TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing"), 0.72f, 0.10f);
+}
+
+void ADuckCharacterBase::PlayAttackPulseWithSound(FLinearColor PulseColor, const TCHAR* SoundPath, float Volume, float PitchJitter)
+{
 	AttackPulseTimer = 0.16f;
 	if (AccentMID)
 	{
@@ -177,8 +182,27 @@ void ADuckCharacterBase::PlayAttackPulse(FLinearColor PulseColor)
 	if (CombatJuice)
 	{
 		CombatJuice->TriggerSquashStretch(FVector(1.14f, 0.92f, 1.05f), 18.f);
-		CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing"), GetActorLocation(), 0.72f, 1.0f, 0.10f);
+		CombatJuice->PlayStylizedSfxByPath(SoundPath, GetActorLocation(), Volume, 1.f, PitchJitter);
 	}
+}
+
+void ADuckCharacterBase::PlaySpellImpact(const FVector& Location, bool bBurst)
+{
+	// A fan of bolts can land in the same frame. Keep one chime per caster.
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!CombatJuice || Now < NextSpellImpactSoundTime) return;
+
+	const APlayerController* Listener = GetWorld()->GetFirstPlayerController();
+	if (!Listener) return;
+	FVector Eye;
+	FRotator View;
+	Listener->GetPlayerViewPoint(Eye, View);
+	const float Gain = FMath::Clamp((3600.f - FVector::Distance(Eye, Location)) / 2700.f, 0.0, 1.0);
+	if (Gain <= 0.f) return;
+
+	NextSpellImpactSoundTime = Now + 0.095;
+	CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_RuneBreak.SFX_RuneBreak"), Location,
+		Gain * (bBurst ? 0.47f : 0.32f), bBurst ? 0.81f : 1.f, 0.055f);
 }
 
 void ADuckCharacterBase::RebuildCustomMeshMIDs()
@@ -405,6 +429,17 @@ void ADuckCharacterBase::PlayLocalAnimAction(EDuckAnimAction Action, float Durat
 	AnimDuration = FMath::Max(0.08f, Duration);
 	AnimAccentColor = AccentColor;
 	bTriggeredActionImpact = false;
+	if (Action == EDuckAnimAction::EnemyTelegraph && CombatJuice)
+	{
+		if (LocomotionGait == EDuckLocomotionGait::JackalBound)
+		{
+			CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast"), GetActorLocation(), .38f, .68f, .06f);
+		}
+		else if (LocomotionGait == EDuckLocomotionGait::MothFlutter)
+		{
+			CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"), GetActorLocation(), .42f, 1.25f, .04f);
+		}
+	}
 }
 
 void ADuckCharacterBase::MulticastPlayAnimAction_Implementation(EDuckAnimAction Action, float Duration, FLinearColor AccentColor)
@@ -790,7 +825,9 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			}
 
 			// Orbiting floating jade shields on AnimPartL1 / AnimPartR1
-			const float Orbit = GaitAnimTime * (bSurging ? 5.2f : 2.1f);
+			// Integrate the orbit so changing speed cannot pop the shields across the body.
+			WingBeatPhase += DeltaTime * (bSurging ? 5.2f : 2.1f);
+			const float Orbit = WingBeatPhase;
 			PartL1Loc.X += FMath::Cos(Orbit) * 14.f;
 			PartL1Loc.Z += FMath::Sin(Orbit * 1.3f) * 12.f;
 			PartL1Rot.Yaw += FMath::Sin(Orbit) * 14.f;
@@ -821,6 +858,56 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 
 			PartR1Rot.Roll += Flap * 34.f + 10.f * MoveW;
 			PartR1Rot.Pitch += FlapLag * 18.f;
+			break;
+		}
+		case EDuckLocomotionGait::MothFlutter:
+		{
+			// The short downstroke leads a delayed lift of the thorax. Fold
+			// the wings back as speed increases and open them to cast.
+			WingBeatPhase += DeltaTime * (bSurging ? 19.f : 10.4f + 3.1f * SmoothedMoveAlpha);
+			const float Beat = FMath::Sin(WingBeatPhase + .25f * FMath::Sin(WingBeatPhase));
+			const float Lag = FMath::Cos(WingBeatPhase);
+			const float Sweep = 11.f + 42.f * Beat;
+			const float Fold = 14.f * SmoothedMoveAlpha + 8.f * Lag;
+			RigLoc.Z += 32.f + 7.f * Breath + 4.f * Lag;
+			RigLoc.Y += 7.f * FMath::Sin(GaitAnimTime * 1.75f);
+			RigRot.Pitch += 4.f * Beat;
+			PartL1Rot += FRotator(11.f * Lag, -Fold, Sweep);
+			PartR1Rot += FRotator(11.f * Lag, Fold, -Sweep);
+			break;
+		}
+		case EDuckLocomotionGait::JackalBound:
+		{
+			// Drive gait by travel so slows and haste preserve paw cadence.
+			const float Move = SmoothedMoveAlpha;
+			if (!bFalling) WalkBobPhase += Speed2D * DeltaTime * (2.f * PI / 204.f);
+			const float Bounce = FMath::Sin(2.f * WalkBobPhase);
+			RigLoc.Z += (Bounce * 4.5f - 4.f) * Move + 1.3f * Breath * (1.f - Move);
+			RigRot.Pitch *= .35f;
+			RigRot.Pitch += 4.f * Move * FMath::Cos(WalkBobPhase);
+			RigRot.Roll *= .5f;
+			if (bFalling)
+			{
+				const float Rise = FMath::Clamp(static_cast<float>(Vel.Z) / 310.f, -1.f, 1.f);
+				RigRot.Pitch += Rise * 13.f;
+				PartL1Rot.Pitch += 38.f - 22.f * Rise;
+				PartR1Rot.Pitch += 31.f - 22.f * Rise;
+				PartL2Rot.Pitch -= 30.f + 18.f * Rise;
+				PartR2Rot.Pitch -= 35.f + 18.f * Rise;
+			}
+			else
+			{
+				// Opposite diagonal pairs. Lift the paw only on recovery.
+				auto StepPaw = [&](float Phase, FVector& Pos, FRotator& Rot)
+				{
+					Rot.Pitch += 37.f * Move * FMath::Sin(Phase);
+					Pos.Z += Move * (13.f * FMath::Max(0.f, FMath::Cos(Phase)) - 3.f * Bounce);
+				};
+				StepPaw(WalkBobPhase, PartL1Loc, PartL1Rot);
+				StepPaw(WalkBobPhase + PI, PartR1Loc, PartR1Rot);
+				StepPaw(WalkBobPhase + PI - .3f, PartL2Loc, PartL2Rot);
+				StepPaw(WalkBobPhase - .3f, PartR2Loc, PartR2Rot);
+			}
 			break;
 		}
 		}
@@ -1099,13 +1186,28 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		}
 		case EDuckAnimAction::EnemyTelegraph:
 		{
-			const float Charge = FMath::Sin(Alpha * PI);
-			const float Tremor = FMath::Sin(AnimElapsed * 48.f) * 3.5f * Charge;
+			const float Charge = FMath::SmoothStep(0.f, .6f, Alpha) * (1.f - FMath::SmoothStep(.78f, 1.f, Alpha));
+			const float Tremor = FMath::Sin(AnimElapsed * 38.f) * 1.5f * Charge;
 			RigLoc.Z -= 14.f * Charge;
 			RigRot.Pitch += 18.f * Charge;
 			RigRot.Roll += Tremor;
 
-			if (LocomotionGait == EDuckLocomotionGait::PredatorStalk)
+			if (LocomotionGait == EDuckLocomotionGait::JackalBound)
+			{
+				RigLoc.X -= 15.f * Charge;
+				RigRot.Pitch -= 24.f * Charge;
+				PartL1Rot.Pitch += 33.f * Charge;
+				PartR1Rot.Pitch += 33.f * Charge;
+				PartL2Rot.Pitch -= 32.f * Charge;
+				PartR2Rot.Pitch -= 32.f * Charge;
+			}
+			else if (LocomotionGait == EDuckLocomotionGait::MothFlutter)
+			{
+				RigLoc.Z += 48.f * Charge;
+				PartL1Rot.Roll = FMath::Lerp(PartL1Rot.Roll, 54., double(Charge));
+				PartR1Rot.Roll = FMath::Lerp(PartR1Rot.Roll, -54., double(Charge));
+			}
+			else if (LocomotionGait == EDuckLocomotionGait::PredatorStalk)
 			{
 				// Rift Stalker: flare scythe-claws wide open, then snap violently inward on strike!
 				if (Alpha < 0.65f)
@@ -1183,6 +1285,34 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			}
 			break;
 		}
+		case EDuckAnimAction::EnemyRecover:
+		{
+			const float Settle = 1.f - FMath::SmoothStep(0.f, 1.f, Alpha);
+			if (LocomotionGait == EDuckLocomotionGait::PredatorStalk)
+			{
+				RigLoc.X += 13.f * FMath::Sin(PI * Alpha);
+				PartL1Rot += FRotator(-52.f, 38.f, 16.f) * Settle;
+				PartR1Rot += FRotator(-52.f, -38.f, -16.f) * Settle;
+				PartL1Loc.X += 18.f * Settle;
+				PartR1Loc.X += 18.f * Settle;
+			}
+			else if (LocomotionGait == EDuckLocomotionGait::JackalBound)
+			{
+				const float Absorb = FMath::Sin(PI * FMath::Sqrt(Alpha));
+				RigLoc.Z -= 13.f * Absorb;
+				RigRot.Pitch -= 9.f * Absorb;
+				PartL1Rot.Pitch += 39.f * Absorb;
+				PartR1Rot.Pitch += 39.f * Absorb;
+			}
+			else
+			{
+				RigLoc.X -= 16.f * Settle;
+				RigRot.Pitch -= 12.f * Settle;
+				PartL1Rot.Yaw -= 24.f * Settle;
+				PartR1Rot.Yaw += 24.f * Settle;
+			}
+			break;
+		}
 		case EDuckAnimAction::HitStagger:
 		{
 			const float Flinch = FMath::Sin(Alpha * PI);
@@ -1216,6 +1346,79 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		}
 	}
 
+	// Selection choreography is local to the visual rig. Capsule movement,
+	// ability state and the replicated combat animation channel stay untouched.
+	const bool bShowcase = !ShowcaseClass.IsNone() && LocomotionGait == EDuckLocomotionGait::HeroBiped;
+	if (bShowcase)
+	{
+		const float T = ShowcaseProgress;
+		const float Turn = 1.f - FMath::SmoothStep(0.f, 0.74f, T);
+		const float Flourish = FMath::Sin(PI * T);
+		const float Settle = FMath::Sin(PI * FMath::SmoothStep(0.48f, 1.f, T));
+		float Spread = 0.f;
+		float Lift = 0.f;
+		RigRot.Roll = 0.f; // Ignore locomotion banking when the camera cuts.
+		if (ShowcaseClass == TEXT("Strider"))
+		{
+			// A running hop into a braced, two-wing salute.
+			const float Leap = FMath::Sin(PI * FMath::SmoothStep(0.f, 0.62f, T));
+			RigLoc += FVector(-50.f * Turn, 0.f, 17.f * Leap);
+			RigRot.Yaw += 64.f * Turn;
+			RigRot.Pitch -= 9.f * Leap;
+			PartL1Rot.Pitch += 30.f * Leap;
+			PartR1Rot.Pitch -= 32.f * Leap;
+			WepRot = FRotator(8.f + 26.f * Settle, 72.f - 34.f * Turn, 0.f);
+			Lift = 24.f * Settle;
+			Spread = 36.f * Leap;
+		}
+		else if (ShowcaseClass == TEXT("PyreSeer"))
+		{
+			// Rise slowly with tucked feet, unfurl the wings and lower the staff.
+			RigLoc.Z += 21.f * Flourish;
+			RigRot.Yaw -= 78.f * Turn;
+			PartL1Rot.Pitch -= 25.f * Flourish;
+			PartR1Rot.Pitch -= 25.f * Flourish;
+			WepRot = FRotator(45.f - 13.f * Flourish, 43.f + 78.f * Turn, 0.f);
+			Lift = 22.f * Flourish;
+			Spread = 62.f * Flourish;
+		}
+		else if (ShowcaseClass == TEXT("UmbraBlade"))
+		{
+			// A quick spinning draw, followed by a low counter-turn.
+			RigRot.Yaw += 330.f * Turn - 12.f * Settle;
+			RigRot.Pitch -= 8.f * Flourish;
+			RigLoc.Z += 10.f * Flourish;
+			WepRot = FRotator(38.f - 38.f * Flourish, 52.f + 20.f * Flourish, 0.f);
+			Spread = 30.f * Flourish;
+		}
+		else if (ShowcaseClass == TEXT("VerdantWarden"))
+		{
+			// Sweep the haft upright, plant its heel and bow.
+			const float Plant = FMath::SmoothStep(0.27f, 0.47f, T);
+			RigRot.Yaw += 40.f * Turn;
+			RigRot.Pitch -= 10.f * Settle;
+			Lift = 34.f * (1.f - Plant);
+			WepRot = FRotator(45.f + 15.f * Plant - 15.f * FMath::SmoothStep(0.68f, 1.f, T)
+				- 26.f * (1.f - Plant), 45.f - 30.f * Turn, 0.f);
+			Spread = 28.f * Settle;
+		}
+		else
+		{
+			// Aegis lands heavily and brings the blade to guard.
+			const float Land = FMath::SmoothStep(0.f, 0.36f, T);
+			RigLoc.Z += 24.f * (1.f - Land);
+			RigRot.Yaw -= 46.f * Turn;
+			RigRot.Pitch -= 11.f * FMath::Sin(PI * FMath::SmoothStep(0.22f, 0.64f, T));
+			WepRot = FRotator(47.f + 10.f * Settle - 25.f * Turn, 50.f + 44.f * Turn, -8.f);
+			Spread = 45.f * (1.f - Land) + 18.f * Settle;
+		}
+		PartL2Rot.Roll -= Spread;
+		// Track the bracer on the articulated wing throughout the entrance.
+		// Its third spine point is (-14, 21, -5) in the imported wing's local cm.
+		PartR2Rot = FRotator(0.f, -78.f, -4.f - Lift - 2.f * FMath::Sin(IdleBreathPhase));
+		WepLoc = PartR2Loc + PartR2Rot.RotateVector(FVector(-14.f, 21.f, -5.f));
+	}
+
 	if (StylizedRigRoot)
 	{
 		StylizedRigRoot->SetRelativeLocation(RigLoc);
@@ -1224,7 +1427,12 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 	if (WeaponPivot)
 	{
 		FQuat WepQuat = WepRot.Quaternion();
-		if (bHasWeaponMuzzle)
+		if (bShowcase)
+		{
+			// The display pose replaces each item's gameplay rest rotation.
+			WepQuat = WepQuat * WeaponBaseRestRot.Quaternion().Inverse();
+		}
+		else if (bHasWeaponMuzzle)
 		{
 			// Keep the barrel on the aim line (cancelling body lean/bob) except while a full-body action owns the pose
 			const bool bCanAim = (ActiveAnimAction == EDuckAnimAction::None || ActiveAnimAction == EDuckAnimAction::RangedShot);

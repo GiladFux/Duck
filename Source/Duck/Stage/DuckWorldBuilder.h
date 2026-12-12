@@ -103,6 +103,8 @@ public:
 	/** Ground lower than this is cliff or shoreline, not playable land */
 	static constexpr float MinLandZ = -200.f;
 
+	static constexpr float BossFloorRadius = 5700.f;
+
 	bool IsNearBossArena(const FVector& Loc) const { return Loc.X > BossArenaCenter.X * 0.5f; }
 
 	/** Where the party enters whichever island is nearest to Loc */

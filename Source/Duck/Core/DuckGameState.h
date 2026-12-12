@@ -18,14 +18,17 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	float RunElapsedSeconds = 0.f;
 
-	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	UPROPERTY(ReplicatedUsing=OnRep_StageLighting, BlueprintReadOnly, Category = "Stage")
 	int32 StageIndex = 1;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	float ThreatLevel = 1.0f;
 
-	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	UPROPERTY(ReplicatedUsing=OnRep_StageLighting, BlueprintReadOnly, Category = "Stage")
 	EDuckStagePhase StagePhase = EDuckStagePhase::MainMenu;
+
+	UFUNCTION()
+	void OnRep_StageLighting();
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	FString ActiveThemeName;

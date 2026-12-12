@@ -64,7 +64,9 @@ enum class EDuckEnemyBehavior : uint8
 	Weaver				UMETA(DisplayName = "Weaver (Support / Ground Eruption)"),
 	LanternWraith		UMETA(DisplayName = "Lantern Wraith (3-Bolt Spread + Misty Blink)"),
 	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Jade Earth-Slam + Ally Shield)"),
-	StormTengu			UMETA(DisplayName = "Storm Tengu (Flanking Predator + Lightning Dive)")
+	StormTengu			UMETA(DisplayName = "Storm Tengu (Flanking Predator + Lightning Dive)"),
+	EmberJackal			UMETA(DisplayName = "Ember Jackal (Leaping Pursuer)"),
+	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Crescent Bloom)")
 };
 
 UENUM(BlueprintType)

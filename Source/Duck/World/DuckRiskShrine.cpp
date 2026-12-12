@@ -106,12 +106,14 @@ void ADuckRiskShrine::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
 	if (!HasAuthority() || bActivated || !Interactor) return;
 
-	bActivated = true;
-	Interactor->MulticastSpawnVfx(GetActorLocation(), FLinearColor(1.f, 0.15f, 0.28f, 1.f), 30.f, 520.f, 0.6f, EDuckVfxShape::ShockwaveRing);
-
 	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{
 		SpawnedEnemies = GM->SpawnShrineAmbush(GetActorLocation());
+		bActivated = !SpawnedEnemies.IsEmpty();
+		if (bActivated)
+		{
+			Interactor->MulticastSpawnVfx(GetActorLocation(), FLinearColor(1.f, 0.15f, 0.28f, 1.f), 30.f, 520.f, 0.6f, EDuckVfxShape::ShockwaveRing);
+		}
 	}
 }
 

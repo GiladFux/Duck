@@ -14,6 +14,11 @@
 #include "UI/DuckHUD.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckInteractableInterface.h"
+#include "World/DuckLootChest.h"
+#include "World/DuckLootPickup.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -228,30 +233,76 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 	FRotator TargetCamRot = FRotator::ZeroRotator;
 	float TargetFov = 64.f;
 
-	if (ActiveMenuScreen == EDuckMenuScreen::CharacterSelect)
+	const bool bShowcase = ActiveMenuScreen == EDuckMenuScreen::CharacterSelect;
+	UCameraComponent* MenuLens = MenuCameraActor->GetCameraComponent();
+	const bool bLeavingShowcase = MenuLens && MenuLens->bOverrideAspectRatioAxisConstraint && !bShowcase;
+	if (MenuLens)
 	{
-		// Crisp 3/4 Hero Showcase Angle: Hero stands LEFT-of-center with gleaming 3D weapon, Golden Great-Tree & ruins behind them!
-		APawn* HeroPawn = GetPawn();
-		const FVector HeroLoc = HeroPawn ? HeroPawn->GetActorLocation() : SpawnLoc;
-		const FVector ToTree = (TreeLoc - HeroLoc).GetSafeNormal2D();
-		const FVector CamFwd = ToTree.IsNearlyZero() ? FVector::ForwardVector : ToTree;
-		const FVector CamRight = FVector::CrossProduct(FVector::UpVector, CamFwd).GetSafeNormal2D();
+		MenuLens->bOverrideAspectRatioAxisConstraint = bShowcase;
+		MenuLens->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
+		MenuLens->SetPostProcessBlendWeight(bShowcase ? 1.f : 0.f);
+	}
 
-		// Keep hero cleanly facing 3/4 toward the showcase camera (update ControlRotation too since hero uses bUseControllerRotationYaw)
-		if (HeroPawn)
+	if (bShowcase)
+	{
+		ADuckPlayerCharacter* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
+		const FVector HeroLoc = Hero ? Hero->GetActorLocation() : SpawnLoc;
+		const float Scale = Hero ? Hero->GetActorScale3D().Z : 1.f;
+		ShowcaseTime = FMath::Min(1.05f, ShowcaseTime + DeltaTime);
+		const float Progress = ShowcaseTime / 1.05f;
+		const float Ease = FMath::SmoothStep(0.f, 0.82f, Progress);
+
+		// A short arc and dolly settle on the champion. Compute the projection at
+		// the torso plane so neither viewport aspect nor class scale crops the feet.
+		int32 SizeX = 0, SizeY = 0;
+		GetViewportSize(SizeX, SizeY);
+		const float Aspect = SizeX > 0 && SizeY > 0 ? float(SizeX) / SizeY : 16.f / 9.f;
+		const float Height = FMath::Max(278.f, 415.f / Aspect) * Scale * (1.1f - 0.1f * Ease);
+		const float Width = Height * Aspect;
+		const float Distance = 510.f * Scale;
+		const double Yaw = SightDir.Rotation().Yaw;
+		TargetCamRot = FRotator(-11.f, Yaw + 6.f * (1.f - Ease), 0.f);
+		const FRotationMatrix Axes(TargetCamRot);
+		const FVector Torso = HeroLoc - FVector::UpVector * (20.f * Scale);
+		// Leave space on the left for the raised bracer and equipment.
+		TargetCamLoc = Torso - Axes.GetUnitAxis(EAxis::X) * Distance
+			+ Axes.GetUnitAxis(EAxis::Y) * (0.15f * Width)
+			- Axes.GetUnitAxis(EAxis::Z) * (0.09f * Height);
+		TargetFov = FMath::RadiansToDegrees(2.f * FMath::Atan(Width / (2.f * Distance)));
+		if (MenuLens)
 		{
-			const FRotator DesiredHeroRot(0.f, (-CamFwd).Rotation().Yaw + 22.f, 0.f);
-			const FRotator SmoothedRot = FMath::RInterpTo(HeroPawn->GetActorRotation(), DesiredHeroRot, DeltaTime, 8.f);
-			HeroPawn->SetActorRotation(SmoothedRot);
-			SetControlRotation(SmoothedRot);
+			FPostProcessSettings& Focus = MenuLens->PostProcessSettings;
+			Focus.bOverride_DepthOfFieldFocalDistance = true;
+			Focus.DepthOfFieldFocalDistance = Distance - 24.f * Scale;
+			Focus.bOverride_DepthOfFieldFstop = true;
+			Focus.DepthOfFieldFstop = 1.4f;
+			Focus.bOverride_DepthOfFieldSensorWidth = true;
+			Focus.DepthOfFieldSensorWidth = 58.f;
 		}
+		if (Hero)
+		{
+			// Keep both eyes visible with the equipped wing slightly forward.
+			const FRotator Facing(0.f, (TargetCamLoc - HeroLoc).Rotation().Yaw - 15.f, 0.f);
+			Hero->SetActorRotation(Facing);
+			SetControlRotation(Facing);
+			Hero->SetShowcasePose(ShowcaseClassId, Progress);
 
-		const float SubtleDrift = FMath::Sin(MenuCamElapsed * 0.45f) * 8.f;
-		TargetCamLoc = HeroLoc - CamFwd * 340.f + CamRight * SubtleDrift + FVector(0.f, 0.f, 44.f);
-		// Shift look target slightly right so Hero frames cleanly LEFT-of-center, leaving right 34% clear for Hero Dossier Panel!
-		const FVector LookTarget = HeroLoc + CamRight * 108.f + FVector(0.f, 0.f, 64.f);
-		TargetCamRot = (LookTarget - TargetCamLoc).Rotation();
-		TargetFov = 52.f;
+			// Soften backlighting in randomized spawn clearings. The light belongs
+			// to this local camera and is disabled as soon as selection ends.
+			if (!IsValid(ShowcaseFill))
+			{
+				ShowcaseFill = NewObject<UPointLightComponent>(MenuCameraActor);
+				ShowcaseFill->SetMobility(EComponentMobility::Movable);
+				ShowcaseFill->SetCastShadows(false);
+				ShowcaseFill->SetIntensityUnits(ELightUnits::Candelas);
+				ShowcaseFill->SetIntensity(10.f);
+				ShowcaseFill->SetAttenuationRadius(260.f);
+				ShowcaseFill->SetLightColor(FLinearColor(1.f, 0.88f, 0.74f));
+				ShowcaseFill->RegisterComponent();
+			}
+			ShowcaseFill->SetWorldLocation(HeroLoc - SightDir * 130.f - SightRight * 55.f + FVector::UpVector * 92.f);
+			ShowcaseFill->SetVisibility(true);
+		}
 	}
 	else
 	{
@@ -263,10 +314,30 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		// Shift focus slightly left so the sunlit Archway & Golden Great-Tree shine across center-right while left vignette holds title!
 		const FVector LookTarget = VistaFocus - SightRight * 180.f;
 		TargetCamRot = (LookTarget - TargetCamLoc).Rotation();
+		// Some seeds place the tree far off the arch axis. Keep the opening in frame
+		// rather than aiming the center of the vista into a stone pillar.
+		const double ArchYaw = (ArchLoc - TargetCamLoc).Rotation().Yaw;
+		const double YawOffset = FMath::FindDeltaAngleDegrees(ArchYaw, TargetCamRot.Yaw);
+		TargetCamRot.Yaw = ArchYaw + FMath::Clamp(YawOffset, -7.0, 5.0);
 		TargetFov = 64.f;
 	}
 
 	if (!bMenuCamInitialized)
+	{
+		// The menu shares the playable level. Suppress loot markers for this view only.
+		auto HideBeam = [this](UPrimitiveComponent* Beam)
+		{
+			if (Beam && !HiddenPrimitiveComponents.Contains(Beam))
+			{
+				HiddenPrimitiveComponents.Add(Beam);
+				MenuHiddenBeams.Add(Beam);
+			}
+		};
+		for (TActorIterator<ADuckLootChest> It(GetWorld()); It; ++It) HideBeam(It->RarityBeamMesh);
+		for (TActorIterator<ADuckLootPickup> It(GetWorld()); It; ++It) HideBeam(It->RarityBeamMesh);
+	}
+	// Cut straight to the portrait camera instead of sweeping through the pawn.
+	if (!bMenuCamInitialized || bShowcase || bLeavingShowcase)
 	{
 		bMenuCamInitialized = true;
 		MenuCameraActor->SetActorLocationAndRotation(TargetCamLoc, TargetCamRot);
@@ -372,8 +443,23 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 	}
 }
 
+void ADuckPlayerController::LeaveShowcase()
+{
+	if (ShowcaseFill) ShowcaseFill->SetVisibility(false);
+	if (ShowcaseHiddenFlowers.IsValid())
+	{
+		HiddenPrimitiveComponents.RemoveSwap(ShowcaseHiddenFlowers);
+		ShowcaseHiddenFlowers.Reset();
+	}
+	if (ADuckPlayerCharacter* Hero = Cast<ADuckPlayerCharacter>(GetPawn()))
+	{
+		Hero->SetShowcasePose(NAME_None, 0.f);
+	}
+}
+
 void ADuckPlayerController::OpenMainMenu()
 {
+	LeaveShowcase();
 	ActiveMenuScreen = EDuckMenuScreen::MainMenu;
 	OptionsReturnScreen = EDuckMenuScreen::MainMenu;
 	HoveredMainMenuIndex = 0;
@@ -388,6 +474,17 @@ void ADuckPlayerController::OpenMainMenu()
 void ADuckPlayerController::OpenCharacterSelect()
 {
 	ActiveMenuScreen = EDuckMenuScreen::CharacterSelect;
+	// Some seeds place tall blooms between the portrait lens and the champion.
+	// Only this local view hides them. The generated landscape is unchanged.
+	if (TActorIterator<ADuckWorldBuilder> Builder(GetWorld()); Builder)
+	{
+		UPrimitiveComponent* Flowers = Builder->WildflowersISM;
+		if (Flowers && !HiddenPrimitiveComponents.Contains(Flowers))
+		{
+			ShowcaseHiddenFlowers = Flowers;
+			HiddenPrimitiveComponents.Add(Flowers);
+		}
+	}
 	ApplyMenuInputMode(true);
 	EnsureMenuCamera();
 	if (MenuCameraActor)
@@ -406,6 +503,13 @@ void ADuckPlayerController::OpenOptionsFromMenu(EDuckMenuScreen ReturnTo)
 
 void ADuckPlayerController::CloseMenusToGameplay()
 {
+	LeaveShowcase();
+	for (const auto& Beam : MenuHiddenBeams)
+	{
+		HiddenPrimitiveComponents.RemoveSwap(Beam);
+	}
+	MenuHiddenBeams.Reset();
+	bMenuCamInitialized = false;
 	ActiveMenuScreen = EDuckMenuScreen::None;
 	ApplyMenuInputMode(false);
 
@@ -426,20 +530,10 @@ void ADuckPlayerController::PreviewMenuClass(int32 ClassIndex)
 
 	ServerSelectClassByIndex(SelectedMenuClassIndex);
 
-	// Immediate local visual flourish on the 3D showcase pawn
-	if (ADuckPlayerCharacter* Hero = Cast<ADuckPlayerCharacter>(GetPawn()))
-	{
-		FLinearColor Accent = FLinearColor(1.0f, 0.85f, 0.35f, 1.f);
-		if (Reg)
-		{
-			if (const UDuckCharacterClassData* Cls = Reg->GetClassByIndex(SelectedMenuClassIndex))
-			{
-				Accent = Cls->AccentColor;
-			}
-		}
-		Hero->PlayAttackPulse(Accent);
-		Hero->MulticastPlayAnimAction(EDuckAnimAction::ItemReceive, 0.42f, Accent);
-	}
+	const UDuckCharacterClassData* ClassData = Reg ? Reg->GetClassByIndex(SelectedMenuClassIndex) : nullptr;
+	ShowcaseClassId = ClassData ? ClassData->ClassId : NAME_None;
+	ShowcaseTime = 0.f;
+	UpdateMenuCamera(0.f);
 
 	if (USoundBase* ClickSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
 	{

@@ -23,30 +23,35 @@ void UDuckStageThemeComponent::SetActiveTheme(UDuckStageThemeData* NewTheme)
 {
 	ActiveTheme = NewTheme;
 	EventTimer = 0.0f;
-
-	if (ActiveTheme)
-	{
-		ApplyAtmosphereVisuals(ActiveTheme);
-	}
+	ApplyAtmosphereVisuals(GetWorld(), ActiveTheme);
 }
 
-void UDuckStageThemeComponent::ApplyAtmosphereVisuals(const UDuckStageThemeData* Theme)
+void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuckStageThemeData* Theme)
 {
-	if (!Theme || !GetWorld()) return;
+	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
 
-	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	// Returning to the live menu clears the previous stage's weather. In play,
+	// keep a cool haze behind the warm foreground, including during Meteor Storm.
+	const FLinearColor SunColor = Theme
+		? FMath::Lerp(FLinearColor(1.f, 0.87f, 0.73f), Theme->SunTintColor, 0.72f)
+		: FLinearColor(FColor(255, 220, 165));
+	const FLinearColor FogColor = Theme
+		? FMath::Lerp(FLinearColor(0.46f, 0.56f, 0.69f), Theme->FogTintColor, 0.42f)
+		: FLinearColor(0.48f, 0.43f, 0.34f);
+
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 	{
 		if (UDirectionalLightComponent* DLC = Cast<UDirectionalLightComponent>((*It)->GetLightComponent()))
 		{
-			DLC->SetLightColor(Theme->SunTintColor);
+			if (DLC->IsUsedAsAtmosphereSunLight()) DLC->SetLightColor(SunColor);
 		}
 	}
 
-	for (TActorIterator<AExponentialHeightFog> It(GetWorld()); It; ++It)
+	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
 	{
 		if (UExponentialHeightFogComponent* FogComp = (*It)->GetComponent())
 		{
-			FogComp->SetFogInscatteringColor(Theme->FogTintColor);
+			FogComp->SetFogInscatteringColor(FogColor);
 		}
 	}
 }

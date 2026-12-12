@@ -1,4 +1,6 @@
 #include "Boss/DuckBossPortal.h"
+#include "Boss/DuckBossCharacter.h"
+#include "Core/DuckGameState.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckGameMode.h"
 #include "Combat/DuckVfxBurst.h"
@@ -301,7 +303,9 @@ FText ADuckBossPortal::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 {
 	if (PortalMode == EDuckPortalMode::EnterBossArena)
 	{
-		return FText::FromString(TEXT("[E] Challenge Prism Warden"));
+		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+		return FText::FromString(FString::Printf(TEXT("[E] Challenge %s"),
+			*ADuckBossCharacter::GetStageBossTitle(GS ? GS->StageIndex : 1)));
 	}
 	return FText::FromString(TEXT("[E] Next Stage Rift"));
 }

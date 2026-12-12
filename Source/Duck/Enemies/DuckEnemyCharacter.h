@@ -20,6 +20,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
+	virtual void Landed(const FHitResult& Hit) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	virtual UDuckAbilitySystemComponent* GetDuckASC() const override { return AbilitySystemComponent; }
@@ -37,8 +38,12 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UNiagaraComponent> AmbientAuraComp;
 
-	UPROPERTY(ReplicatedUsing = OnRep_EnemyConfig, BlueprintReadOnly, Category = "Enemy")
+	// The registry creates fallback archetypes in each game instance. Only their IDs travel over the network.
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy")
 	TObjectPtr<UDuckEnemyData> EnemyData;
+
+	UPROPERTY(ReplicatedUsing = OnRep_EnemyConfig)
+	FName EnemyId;
 
 	UPROPERTY(ReplicatedUsing = OnRep_EnemyConfig, BlueprintReadOnly, Category = "Enemy")
 	EDuckEliteAffix EliteAffix = EDuckEliteAffix::None;
@@ -50,6 +55,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void PerformPrimaryEnemyAction(AActor* Target);
+
+	bool IsAttackCommitted() const;
 
 	/** Called by AI when a LanternWraith's target closes within 420 uu to execute a Misty Blink escape */
 	bool TryWraithMistyBlink(AActor* ThreatTarget);
@@ -78,6 +85,27 @@ protected:
 	bool bTenguDiving = false;
 	float TenguTelegraphTimer = 0.f;
 	FVector PendingDiveDir = FVector::ForwardVector;
+
+	TWeakObjectPtr<AActor> WindupTarget;
+	FVector StrikePoint = FVector::ZeroVector;
+	float WindupTime = 0.f;
+	float RecoveryTime = 0.f;
+	bool bPouncing = false;
+	void ReleaseAttack(AActor* Target, FVector AimPoint);
+	void CastMoonBloom(const FVector& Center);
+	void BeginPounce();
+
+	struct FLuminousSlot
+	{
+		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+		float Intensity;
+	};
+	TArray<FLuminousSlot> LuminousSlots;
+	float LightUpdateIn = 0.f;
+	float SpawnSettleTime = 0.f;
+	float CrownBaseZ = 255.f;
+	void UpdateOrnaments(float DeltaTime);
+	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const override;
 
 	virtual bool IsGaitSurging() const override { return bChargingNow || bSentinelSlamming || bTenguDiving || Super::IsGaitSurging(); }
 

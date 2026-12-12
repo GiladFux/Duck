@@ -1,4 +1,6 @@
 #include "Core/DuckGameState.h"
+#include "Core/DuckContentRegistry.h"
+#include "Stage/DuckStageThemeComponent.h"
 #include "Net/UnrealNetwork.h"
 
 ADuckGameState::ADuckGameState()
@@ -24,6 +26,16 @@ void ADuckGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckGameState, BannerTitle);
 	DOREPLIFETIME(ADuckGameState, BannerSubtitle);
 	DOREPLIFETIME(ADuckGameState, BannerExpireServerTime);
+}
+
+void ADuckGameState::OnRep_StageLighting()
+{
+	// GameMode runs the weather on the server. Clients use the same stage catalog
+	// for the local lighting, including when joining a run already in progress.
+	const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
+	const bool bInRun = StagePhase != EDuckStagePhase::MainMenu;
+	UDuckStageThemeComponent::ApplyAtmosphereVisuals(GetWorld(),
+		bInRun && Registry ? Registry->GetThemeForStage(StageIndex) : nullptr);
 }
 
 void ADuckGameState::SetStageBanner(const FString& Title, const FString& Subtitle, float Duration)

@@ -5,6 +5,8 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "EngineUtils.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 ADuckEnemyAIController::ADuckEnemyAIController()
 {
@@ -31,6 +33,57 @@ AActor* ADuckEnemyAIController::FindNearestLivingPlayer(const FVector& Origin) c
 	return Best;
 }
 
+FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVector& TargetLocation, FVector DesiredDirection)
+{
+	const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(GetPawn());
+	if (!Enemy) return DesiredDirection;
+
+	const FVector Origin = Enemy->GetActorLocation();
+	ProbeIn -= DeltaTime;
+	if (ProbeIn <= 0.f)
+	{
+		ProbeIn = FMath::FRandRange(.105f, .155f);
+		const UCapsuleComponent* Body = Enemy->GetCapsuleComponent();
+		const float Radius = Body->GetScaledCapsuleRadius() * .92f;
+		// Tall bosses also need clearance under lintels and above low parapets.
+		const FCollisionShape Clearance = Enemy->IsBoss()
+			? FCollisionShape::MakeCapsule(Radius, Body->GetScaledCapsuleHalfHeight() - 45.f)
+			: FCollisionShape::MakeSphere(Radius);
+		ProbeRoute(Origin, TargetLocation, DesiredDirection, Clearance);
+	}
+	if (!bHasClearSight) DesiredDirection = (TargetLocation - Origin).GetSafeNormal2D();
+	return AvoidanceYaw != 0.f ? DesiredDirection.RotateAngleAxis(AvoidanceYaw, FVector::UpVector) : DesiredDirection;
+}
+
+void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Target, const FVector& Direction, const FCollisionShape& Clearance)
+{
+	// Scenery is generated at run time. Keep probes at torso height to ignore gentle slopes.
+	const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
+	bHasClearSight = !GetWorld()->LineTraceTestByObjectType(Origin, Target, Scenery);
+	const FVector Approach = bHasClearSight ? Direction : (Target - Origin).GetSafeNormal2D();
+	auto Blocked = [&](float Yaw)
+	{
+		const FVector End = Origin + Approach.RotateAngleAxis(Yaw, FVector::UpVector) * 180.f;
+		return GetWorld()->SweepTestByObjectType(Origin, End, FQuat::Identity, Scenery, Clearance);
+	};
+	if (Approach.IsNearlyZero() || !Blocked(0.f))
+	{
+		AvoidanceYaw = 0.f;
+		return;
+	}
+	// Keep a consistent passing side while sliding around a large trunk or arch.
+	const float PreferredSide = AvoidanceYaw == 0.f ? StrafeDir : FMath::Sign(AvoidanceYaw);
+	for (float Offset : {52.f, -52.f, 93.f, -93.f, 130.f, -130.f})
+	{
+		if (!Blocked(PreferredSide * Offset))
+		{
+			AvoidanceYaw = PreferredSide * Offset;
+			return;
+		}
+	}
+	AvoidanceYaw = PreferredSide * 152.f;
+}
+
 void ADuckEnemyAIController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -45,6 +98,8 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	const UDuckEnemyData* Data = Enemy->EnemyData;
 	if (!Data) return;
+	AttackTimer += DeltaTime;
+	if (Enemy->IsAttackCommitted()) return;
 
 	AActor* Target = FindNearestLivingPlayer(Enemy->GetActorLocation());
 	if (!Target) return;
@@ -64,12 +119,20 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	// Direct responsive steering (works seamlessly even without a prebaked NavMesh!)
 	FVector DesiredMove = FVector::ZeroVector;
-	if (Data->BehaviorType == EDuckEnemyBehavior::LanternWraith)
+	if (Data->BehaviorType == EDuckEnemyBehavior::EmberJackal)
+	{
+		// Circle on the outside of the pack, then cut in when the pounce is ready.
+		const float Lateral = Dist > 1250.f ? .32f : .78f;
+		const float Advance = Dist > Data->AttackRange * .72f ? 1.f : -.42f;
+		DesiredMove = (Dir2D * Advance + FVector::CrossProduct(FVector::UpVector, Dir2D) * (StrafeDir * Lateral)).GetSafeNormal();
+	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::LanternWraith)
 	{
 		// Ashen Wraith: mid-range skirmisher that Misty-Blinks away if a player closes within 420 uu!
-		if (Dist < 420.f)
+		if (Dist < 420.f && Enemy->TryWraithMistyBlink(Target))
 		{
-			Enemy->TryWraithMistyBlink(Target);
+			ProbeIn = 0.f;
+			return;
 		}
 
 		const float IdealDist = Data->AttackRange * 0.70f;
@@ -103,7 +166,8 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 			DesiredMove = (Dir2D * 0.22f + FVector::CrossProduct(FVector::UpVector, Dir2D) * (0.98f * StrafeDir)).GetSafeNormal();
 		}
 	}
-	else if (Data->BehaviorType == EDuckEnemyBehavior::Spitter || Data->BehaviorType == EDuckEnemyBehavior::Weaver)
+	else if (Data->BehaviorType == EDuckEnemyBehavior::Spitter || Data->BehaviorType == EDuckEnemyBehavior::Weaver ||
+		Data->BehaviorType == EDuckEnemyBehavior::MoonMoth)
 	{
 		const float IdealDist = Data->AttackRange * 0.72f;
 		if (Dist > Data->AttackRange * 0.9f)
@@ -130,19 +194,24 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 		}
 	}
 
+	DesiredMove = GetSteeredDirection(DeltaTime, TargetLoc, DesiredMove);
+
+	if (bHasClearSight && AttackTimer >= Data->AttackCooldown && Dist <= Data->AttackRange &&
+		!Enemy->GetCharacterMovement()->IsFalling() &&
+		!GetWorld()->LineTraceTestByObjectType(MyLoc, TargetLoc, FCollisionObjectQueryParams(ECC_WorldStatic)))
+	{
+		AttackTimer = 0.f;
+		ProbeIn = 0.f;
+		Enemy->PerformPrimaryEnemyAction(Target);
+		return;
+	}
 	if (!DesiredMove.IsNearlyZero())
 	{
 		Enemy->AddMovementInput(DesiredMove, 1.0f);
 	}
 
 	// Face target when close
-	const FRotator LookRot = Dir2D.Rotation();
+	const FRotator LookRot = (bHasClearSight && Dist <= Data->AttackRange * 1.35f ? Dir2D : DesiredMove).Rotation();
 	Enemy->SetActorRotation(FMath::RInterpTo(Enemy->GetActorRotation(), FRotator(0.f, LookRot.Yaw, 0.f), DeltaTime, 8.f));
 
-	AttackTimer += DeltaTime;
-	if (AttackTimer >= Data->AttackCooldown && Dist <= Data->AttackRange)
-	{
-		AttackTimer = 0.f;
-		Enemy->PerformPrimaryEnemyAction(Target);
-	}
 }

@@ -1,0 +1,10 @@
+[mcp_servers.unreal-mcp]
+url = "http://127.0.0.1:8000/mcp"
+
+[mcp_servers.blender]
+command = "/home/gilad/.local/bin/blender-mcp"
+
+[mcp_servers.blender.env]
+BLENDER_HOST = "127.0.0.1"
+BLENDER_PORT = "9876"
+BLENDER_MCP_DISABLE_TELEMETRY = "1"

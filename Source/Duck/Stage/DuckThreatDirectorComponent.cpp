@@ -6,351 +6,394 @@
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
 #include "Combat/DuckVfxBurst.h"
+#include "Components/CapsuleComponent.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "EngineUtils.h"
+
+namespace DuckEncounters
+{
+	constexpr int32 ShrinePackSize = 4;
+	constexpr int32 MaxActiveEnemies = 28;
+	constexpr float EliteCostMultiplier = 2.1f;
+
+	enum class ERole { Vanguard, Flank, Support };
+
+	ERole GetRole(EDuckEnemyBehavior Behavior)
+	{
+		switch (Behavior)
+		{
+		case EDuckEnemyBehavior::Spitter:
+		case EDuckEnemyBehavior::Weaver:
+		case EDuckEnemyBehavior::LanternWraith:
+		case EDuckEnemyBehavior::MoonMoth:
+			return ERole::Support;
+		case EDuckEnemyBehavior::StormTengu:
+		case EDuckEnemyBehavior::EmberJackal:
+			return ERole::Flank;
+		default:
+			return ERole::Vanguard;
+		}
+	}
+
+	UDuckEnemyData* PickEnemy(const UDuckContentRegistry& Registry, float Threat, float Credits, ERole Role, FName LastId)
+	{
+		// Weighted reservoir sampling keeps the data asset weights meaningful within each role.
+		UDuckEnemyData* Pick = nullptr;
+		float TotalWeight = 0.f;
+		for (UDuckEnemyData* Data : Registry.GetAllEnemies())
+		{
+			if (!Data || Data->MinThreatLevel > Threat || Data->SpawnWeight <= 0.f ||
+				Data->DirectorCreditCost <= 0.f || Data->DirectorCreditCost > Credits) continue;
+
+			const float Weight = Data->SpawnWeight * (GetRole(Data->BehaviorType) == Role ? 5.f : 1.f)
+				* (LastId == Data->EnemyId ? 0.2f : 1.f);
+			TotalWeight += Weight;
+			if (!Pick || FMath::FRand() * TotalWeight < Weight) Pick = Data;
+		}
+		return Pick;
+	}
+
+	TArray<ADuckPlayerCharacter*> LivingParty(UWorld* World)
+	{
+		TArray<ADuckPlayerCharacter*> Party;
+		for (TActorIterator<ADuckPlayerCharacter> It(World); It; ++It)
+		{
+			if (!It->IsDead()) Party.Add(*It);
+		}
+		return Party;
+	}
+
+	bool IsInSight(const ADuckPlayerCharacter& Player, const FVector& Feet, float Height)
+	{
+		// A remote client's camera isn't rendered on the server. Reconstruct its shoulder
+		// view from control rotation, with a generous horizontal margin for turns and lag.
+		const FRotator View = Player.GetControlRotation();
+		const FVector Eye = Player.IsLocallyControlled() ? Player.FollowCamera->GetComponentLocation()
+			: Player.GetActorLocation() + View.RotateVector(Player.CameraBoom->SocketOffset
+				- FVector::ForwardVector * Player.CameraBoom->TargetArmLength);
+		const FVector Forward = FRotator(0.f, View.Yaw, 0.f).Vector();
+		if (FVector::DotProduct(Forward, (Feet - Eye).GetSafeNormal2D()) < 0.25f) return false;
+
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(DuckPatrolView), true);
+		for (const float Fraction : {1.f, 0.45f, 0.08f})
+		{
+			const FVector Point = Feet + FVector::UpVector * Height * Fraction;
+			if (!Player.GetWorld()->LineTraceTestByObjectType(Eye, Point, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool CanEnter(const ADuckWorldBuilder& Land, const TArray<ADuckPlayerCharacter*>& Party, FVector Candidate,
+		const UDuckEnemyData& Data, EDuckEliteAffix Affix, bool bShrine, FVector& OutLocation)
+	{
+		const float MinDistance = bShrine ? 520.f : FMath::Max(1850.f, Data.AttackRange + 550.f);
+		if (Candidate.Size2D() > Land.GetPlayableStageRadius()) return false;
+		for (const ADuckPlayerCharacter* Player : Party)
+		{
+			if (FVector::Dist2D(Candidate, Player->GetActorLocation()) < MinDistance) return false;
+		}
+
+		FVector Normal;
+		Candidate.Z = Land.SampleGroundZWithNormal(FVector2D(Candidate), -1000.f, Normal);
+		if (Candidate.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.78f) return false;
+
+		const float Scale = Data.Scale * (Affix == EDuckEliteAffix::None ? 1.f : 1.28f);
+		if (!bShrine)
+		{
+			for (const ADuckPlayerCharacter* Player : Party)
+			{
+				if (IsInSight(*Player, Candidate, 260.f * Scale)) return false;
+			}
+		}
+		if (!Land.IsClearOfFoliage(Candidate, 90.f * FMath::Max(Scale, 1.f))) return false;
+
+		// InitializeEnemy scales the capsule *after* SpawnActor. Reserve clearance for
+		// both sizes and lift the base just enough for the uphill side of the capsule.
+		const UCapsuleComponent* Capsule = GetDefault<ADuckEnemyCharacter>()->GetCapsuleComponent();
+		const float Radius = Capsule->GetUnscaledCapsuleRadius() * FMath::Max(Scale, 1.f);
+		const float HalfHeight = Capsule->GetUnscaledCapsuleHalfHeight() * FMath::Max(Scale, 1.f);
+		OutLocation = Candidate + FVector::UpVector * (HalfHeight + Radius * (1.f / Normal.Z - 1.f) + 5.f);
+		return !Land.GetWorld()->OverlapBlockingTestByChannel(OutLocation, FQuat::Identity, ECC_Pawn,
+			FCollisionShape::MakeCapsule(Radius, HalfHeight));
+	}
+
+	int32 CountEnemies(UWorld* World)
+	{
+		int32 Count = 0;
+		for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
+		{
+			if (!It->IsDead() && !It->IsBoss()) ++Count;
+		}
+		return Count;
+	}
+}
 
 UDuckThreatDirectorComponent::UDuckThreatDirectorComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
+void UDuckThreatDirectorComponent::SetDirectorPaused(bool bPaused)
+{
+	bIsPaused = bPaused;
+	if (bPaused) PackTarget.Reset();
+}
+
 void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
 {
 	ClearAllNonBossEnemies();
 	DirectorCredits = 28.f + StageIndex * 14.f;
-	SpawnWaveTimer = 2.5f;
-	// 14s Stage 1 grace so players can inspect [Tab]/[C] and claim the starter relic before waves begin
-	StageGraceTimer = (StageIndex == 1) ? 14.0f : 4.5f;
+	NextEntryTimer = 0.f;
+	// Give moving scouts time to spot a patrol approaching before the first weather event.
+	StageGraceTimer = StageIndex == 1 ? 7.f : 4.5f;
+	NextPlayerIndex = 0;
+	LastEnemyId = NAME_None;
 	bIsPaused = false;
-}
-
-int32 UDuckThreatDirectorComponent::CountActiveEnemies() const
-{
-	int32 Count = 0;
-	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		if (*It && !(*It)->IsDead() && !(*It)->IsBoss())
-		{
-			Count++;
-		}
-	}
-	return Count;
 }
 
 void UDuckThreatDirectorComponent::ClearAllNonBossEnemies()
 {
+	PackTarget.Reset();
+	RoamingEnemies.Reset();
+	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
 	TArray<ADuckEnemyCharacter*> ToDestroy;
 	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 	{
-		if (*It && !(*It)->IsBoss())
-		{
-			ToDestroy.Add(*It);
-		}
+		if (!It->IsBoss()) ToDestroy.Add(*It);
 	}
-	for (ADuckEnemyCharacter* E : ToDestroy)
-	{
-		E->Destroy();
-	}
+	for (ADuckEnemyCharacter* Enemy : ToDestroy) Enemy->Destroy();
 }
 
 void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-
 	if (!GetOwner() || !GetOwner()->HasAuthority() || bIsPaused) return;
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
 
-	ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
-	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring)
-	{
-		return;
-	}
-
-	// Stage-start spawn grace delay so enemies don't ambush on frame 1
 	if (StageGraceTimer > 0.f)
 	{
-		StageGraceTimer = FMath::Max(0.f, StageGraceTimer - DeltaTime);
+		StageGraceTimer -= DeltaTime;
 		return;
 	}
 
-	// Stage-1 Safe Spawn Grace: for the first 25s, delay spawning while all living players remain within 650 uu of StageSpawnCenter
-	if (GS->StageIndex == 1 && GS->RunElapsedSeconds < 25.0f)
-	{
-		FVector SpawnCenter = FVector(0.f, 0.f, 140.f);
-		for (TActorIterator<ADuckWorldBuilder> WBIt(GetWorld()); WBIt; ++WBIt)
-		{
-			if (*WBIt)
-			{
-				SpawnCenter = (*WBIt)->StageSpawnCenter;
-				break;
-			}
-		}
+	// Bank a few strong encounters when the party is idle, never an entire stage.
+	const float CreditsPerSecond = 4.5f + GS->ThreatLevel * 2.2f;
+	DirectorCredits = FMath::Min(DirectorCredits + CreditsPerSecond * DeltaTime, 140.f);
+	NextEntryTimer -= DeltaTime;
+	if (NextEntryTimer > 0.f) return;
+	NextEntryTimer = 0.75f; // Short retry for blocked ground or a party still in the sanctuary.
+	AdvanceEncounter(GS->ThreatLevel);
+}
 
-		bool bAnyPlayerLeftSpawn = false;
-		for (TActorIterator<ADuckPlayerCharacter> PlIt(GetWorld()); PlIt; ++PlIt)
+void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
+{
+	using namespace DuckEncounters;
+	const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
+	TActorIterator<ADuckWorldBuilder> Land(GetWorld());
+	if (!Registry || !Land) return;
+
+	const TArray<ADuckPlayerCharacter*> Party = LivingParty(GetWorld());
+	if (Party.IsEmpty()) return;
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	const bool bProtectStart = GS->StageIndex == 1 && GS->RunElapsedSeconds < 25.f;
+
+	// A distant patrol left behind by a sprinting party shouldn't fill the cap
+	// forever. Shrine guardians belong to the shrine and are never retired here.
+	RoamingEnemies.RemoveAllSwap([&Party](const TWeakObjectPtr<ADuckEnemyCharacter>& Weak)
+	{
+		ADuckEnemyCharacter* Enemy = Weak.Get();
+		if (!Enemy || Enemy->IsDead()) return true;
+		for (const ADuckPlayerCharacter* Player : Party)
 		{
-			if (*PlIt && !(*PlIt)->IsDead() && FVector::Dist2D((*PlIt)->GetActorLocation(), SpawnCenter) > 650.f)
-			{
-				bAnyPlayerLeftSpawn = true;
-				break;
-			}
+			if (FVector::Dist2D(Player->GetActorLocation(), Enemy->GetActorLocation()) < 9000.f ||
+				IsInSight(*Player, Enemy->GetActorLocation(), 180.f)) return false;
 		}
-		if (!bAnyPlayerLeftSpawn)
-		{
-			return;
-		}
+		Enemy->Destroy();
+		return true;
+	});
+
+	// Let pressure ebb naturally instead of instantly filling every vacancy.
+	const int32 Limit = FMath::Min(MaxActiveEnemies - ShrinePackSize,
+		6 + FMath::FloorToInt(ThreatLevel * 2.f) + (Party.Num() - 1) * 3);
+	const int32 Slots = Limit - CountEnemies(GetWorld());
+	if (Slots <= 0)
+	{
+		PackTarget.Reset();
+		NextEntryTimer = FMath::FRandRange(2.f, 4.f);
+		return;
 	}
 
-	const float Threat = GS->ThreatLevel;
-	const float CreditsPerSecond = 4.5f + Threat * 2.2f;
-	DirectorCredits = FMath::Min(DirectorCredits + CreditsPerSecond * DeltaTime, 280.f);
-
-	SpawnWaveTimer -= DeltaTime;
-	if (SpawnWaveTimer <= 0.f)
+	ADuckPlayerCharacter* Target = PackTarget.Get();
+	if (Target && (Target->IsDead() || FVector::Dist2D(PackOrigin, Target->GetActorLocation()) > 4700.f))
 	{
-		SpawnWaveTimer = FMath::Max(3.5f, 8.0f - Threat * 0.45f);
-		if (CountActiveEnemies() < MaxActiveEnemies)
+		// A retreating scout should be able to outrun their patrol.
+		PackTarget.Reset();
+		NextEntryTimer = 3.f;
+		return;
+	}
+	if (!Target)
+	{
+		// Rotate through scouts, skipping anyone already pinned by close attackers.
+		for (int32 Attempt = 0; Attempt < Party.Num(); ++Attempt)
 		{
-			SpendCreditsOnWave(Threat);
+			NextPlayerIndex %= Party.Num();
+			ADuckPlayerCharacter* Scout = Party[NextPlayerIndex++];
+			if (bProtectStart && FVector::Dist2D(Scout->GetActorLocation(), Land->StageSpawnCenter) < 650.f) continue;
+			int32 Nearby = 0;
+			for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+			{
+				if (!It->IsDead() && FVector::Dist2D(It->GetActorLocation(), Scout->GetActorLocation()) < 1800.f) ++Nearby;
+			}
+			if (Nearby >= FMath::Min(7, 3 + FMath::FloorToInt(ThreatLevel))) continue;
+			PackTarget = Scout;
+			break;
 		}
+		Target = PackTarget.Get();
+		if (!Target) return;
+		MembersSpawned = 0;
+		PackSize = FMath::Min(Slots, FMath::RandRange(2, ThreatLevel < 1.6f ? 3 : 5));
+	}
+
+	const ERole Role = MembersSpawned == 0 ? ERole::Vanguard :
+		(MembersSpawned % 2 == 1 ? ERole::Support : ERole::Flank);
+	UDuckEnemyData* Pick = PickEnemy(*Registry, ThreatLevel, DirectorCredits, Role, LastEnemyId);
+	if (!Pick)
+	{
+		PackTarget.Reset();
+		NextEntryTimer = 2.f;
+		return;
+	}
+
+	// Limit elite rolls to the patrol leader. Only debit a successful spawn.
+	EDuckEliteAffix Affix = EDuckEliteAffix::None;
+	if (MembersSpawned == 0 && DirectorCredits >= Pick->DirectorCreditCost * EliteCostMultiplier)
+	{
+		Affix = RollEliteAffix(ThreatLevel, false);
+	}
+
+	const FVector Focus = Target->GetActorLocation();
+	const FVector Travel = Target->GetVelocity().Size2D() > 120.f ? Target->GetVelocity() : Target->GetControlRotation().Vector();
+	const float Heading = Travel.Rotation().Yaw;
+	const float Side = FMath::RandBool() ? 1.f : -1.f;
+	const FVector Outward = (PackOrigin - Focus).GetSafeNormal2D();
+	const FVector Across(-Outward.Y, Outward.X, 0.f);
+	for (int32 Attempt = 0; Attempt < 20; ++Attempt)
+	{
+		FVector Candidate;
+		if (MembersSpawned == 0)
+		{
+			// Prefer ruins and ridgelines along the route. In an open field, enter
+			// from the sides instead of materializing in front of the party.
+			const float Arc = Attempt < 9 ? 58.f : (Attempt < 16 ? 120.f : 180.f);
+			const float Yaw = Heading + FMath::FRandRange(-Arc, Arc);
+			Candidate = Focus + FRotator(0.f, Yaw, 0.f).Vector() * FMath::FRandRange(2450.f, 3850.f);
+		}
+		else
+		{
+			const bool bSupport = GetRole(Pick->BehaviorType) == ERole::Support;
+			const float Depth = bSupport ? FMath::FRandRange(160.f, 510.f) : FMath::FRandRange(-240.f, 260.f);
+			const float Width = FMath::FRandRange(180.f, bSupport ? 420.f : 780.f);
+			Candidate = PackOrigin + Outward * Depth + Across * Width * (Attempt % 2 == 0 ? Side : -Side);
+		}
+
+		FVector Entry;
+		if (!CanEnter(**Land, Party, Candidate, *Pick, Affix, false, Entry)) continue;
+		ADuckEnemyCharacter* Enemy = SpawnSingleEnemy(Pick, Entry, Focus, ThreatLevel, Affix);
+		if (!Enemy) continue;
+		RoamingEnemies.Add(Enemy);
+		LastEnemyId = Pick->EnemyId;
+		DirectorCredits -= Pick->DirectorCreditCost * (Affix == EDuckEliteAffix::None ? 1.f : EliteCostMultiplier);
+		if (MembersSpawned == 0) PackOrigin = Entry;
+		++MembersSpawned;
+		if (MembersSpawned < PackSize && Slots > 1)
+		{
+			NextEntryTimer = FMath::FRandRange(0.42f, 1.05f);
+			return;
+		}
+		break;
+	}
+
+	// Turning to face an entrance can cut a patrol short. Never force a visible spawn.
+	PackTarget.Reset();
+	if (MembersSpawned > 0)
+	{
+		const float Pace = FMath::Clamp(1.12f - ThreatLevel * 0.095f - (Party.Num() - 1) * 0.06f, 0.55f, 1.f);
+		NextEntryTimer = FMath::FRandRange(5.f, 9.f) * Pace;
 	}
 }
 
 EDuckEliteAffix UDuckThreatDirectorComponent::RollEliteAffix(float ThreatLevel, bool bForceElite) const
 {
-	const float EliteChance = bForceElite ? 1.0f : FMath::Clamp((ThreatLevel - 1.35f) * 0.14f, 0.f, 0.48f);
-	if (FMath::FRand() > EliteChance)
+	const float EliteChance = FMath::Clamp((ThreatLevel - 1.35f) * 0.14f, 0.f, 0.48f);
+	if (!bForceElite && FMath::FRand() >= EliteChance) return EDuckEliteAffix::None;
+	switch (FMath::RandRange(0, 3))
 	{
-		return EDuckEliteAffix::None;
-	}
-
-	const int32 Roll = FMath::RandRange(0, 3);
-	switch (Roll)
-	{
-	case 0:  return EDuckEliteAffix::Blazing;
-	case 1:  return EDuckEliteAffix::Voltaic;
-	case 2:  return EDuckEliteAffix::Glacial;
+	case 0: return EDuckEliteAffix::Blazing;
+	case 1: return EDuckEliteAffix::Voltaic;
+	case 2: return EDuckEliteAffix::Glacial;
 	default: return EDuckEliteAffix::Vampiric;
 	}
 }
 
-void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
+TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnAmbushPack(
+	const FVector& AroundLocation, float ThreatLevel, bool bForceElites)
 {
-	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
-	if (!Reg) return;
-
-	TArray<ADuckPlayerCharacter*> LivingPlayers;
-	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
-	{
-		if (*It && !(*It)->IsDead()) LivingPlayers.Add(*It);
-	}
-	if (LivingPlayers.Num() == 0) return;
-
-	TArray<UDuckEnemyData*> Eligible;
-	for (UDuckEnemyData* Data : Reg->GetAllEnemies())
-	{
-		if (Data && ThreatLevel >= Data->MinThreatLevel)
-		{
-			Eligible.Add(Data);
-		}
-	}
-	if (Eligible.Num() == 0) return;
-
-	ADuckWorldBuilder* WorldBuilder = nullptr;
-	if (TActorIterator<ADuckWorldBuilder> WBIt(GetWorld()); WBIt)
-	{
-		WorldBuilder = *WBIt;
-	}
-	const float MaxStageSpawnRadius = WorldBuilder ? WorldBuilder->GetPlayableStageRadius() : 17200.f;
-
-	auto PickWeightedEnemy = [&]() -> UDuckEnemyData*
-	{
-		float TotalWeight = 0.f;
-		for (UDuckEnemyData* Data : Eligible)
-		{
-			TotalWeight += FMath::Max(0.05f, Data->SpawnWeight);
-		}
-		float Roll = FMath::FRandRange(0.f, TotalWeight);
-		for (UDuckEnemyData* Data : Eligible)
-		{
-			Roll -= FMath::Max(0.05f, Data->SpawnWeight);
-			if (Roll <= 0.f)
-			{
-				return Data;
-			}
-		}
-		return Eligible.Last();
-	};
-
-	ADuckPlayerCharacter* Anchor = LivingPlayers[FMath::RandRange(0, LivingPlayers.Num() - 1)];
-	int32 SpawnedThisWave = 0;
-
-	while (DirectorCredits >= 10.f && SpawnedThisWave < 5 && CountActiveEnemies() < MaxActiveEnemies)
-	{
-		UDuckEnemyData* Pick = PickWeightedEnemy();
-		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel, false);
-		const float Cost = Pick->DirectorCreditCost * (Affix != EDuckEliteAffix::None ? 2.1f : 1.0f);
-
-		if (DirectorCredits < Cost)
-		{
-			// Fallback to cheapest enemy
-			Pick = Eligible[0];
-			if (DirectorCredits < Pick->DirectorCreditCost) break;
-		}
-
-		constexpr float MinPlayerSpawnDist = 1100.f;
-		FVector SpawnLoc = FVector::ZeroVector;
-		bool bFoundValidLoc = false;
-
-		for (int32 Attempt = 0; Attempt < 24; ++Attempt)
-		{
-			const float Angle = FMath::FRandRange(0.f, 2.f * PI);
-			const float Dist = FMath::FRandRange(MinPlayerSpawnDist + 80.f, 2400.f);
-			FVector Candidate = Anchor->GetActorLocation() + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 120.f);
-
-			// Keep spawns inside playable stage radius
-			const float RadialDist = FVector2D(Candidate.X, Candidate.Y).Size();
-			if (RadialDist > MaxStageSpawnRadius)
-			{
-				const float ScaleBack = MaxStageSpawnRadius / RadialDist;
-				Candidate.X *= ScaleBack;
-				Candidate.Y *= ScaleBack;
-			}
-
-			bool bSafeFromAllPlayers = true;
-			for (const ADuckPlayerCharacter* Player : LivingPlayers)
-			{
-				if (Player && FVector::Dist2D(Candidate, Player->GetActorLocation()) < MinPlayerSpawnDist)
-				{
-					bSafeFromAllPlayers = false;
-					break;
-				}
-			}
-			if (!bSafeFromAllPlayers)
-			{
-				continue;
-			}
-
-			// Validate walkable terrain ignoring scattered trees/rocks/pillars so enemies never spawn in canopies!
-			float GroundZ = -1000.f;
-			FVector GroundNormal = FVector::UpVector;
-			if (WorldBuilder)
-			{
-				GroundZ = WorldBuilder->SampleGroundZWithNormal(FVector2D(Candidate.X, Candidate.Y), -1000.f, GroundNormal);
-				if (GroundZ < -180.f || GroundNormal.Z < 0.72f)
-				{
-					continue;
-				}
-				if (!WorldBuilder->IsClearOfFoliage(FVector(Candidate.X, Candidate.Y, GroundZ), 95.f))
-				{
-					continue;
-				}
-			}
-			else
-			{
-				FHitResult GroundHit;
-				FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckDirectorSpawnCheck), true);
-				const FVector TraceStart(Candidate.X, Candidate.Y, 4500.f);
-				const FVector TraceEnd(Candidate.X, Candidate.Y, -1500.f);
-				if (!GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
-				{
-					continue;
-				}
-				if (GroundHit.ImpactPoint.Z < -180.f || GroundHit.ImpactNormal.Z < 0.72f)
-				{
-					continue;
-				}
-				GroundZ = GroundHit.ImpactPoint.Z;
-			}
-
-			SpawnLoc = FVector(Candidate.X, Candidate.Y, GroundZ + 95.f);
-			bFoundValidLoc = true;
-			break;
-		}
-
-		if (!bFoundValidLoc)
-		{
-			break;
-		}
-
-		if (SpawnSingleEnemy(Pick, SpawnLoc, ThreatLevel, Affix))
-		{
-			DirectorCredits -= Cost;
-			SpawnedThisWave++;
-		}
-		else
-		{
-			break;
-		}
-	}
-}
-
-TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnAmbushPack(const FVector& AroundLocation, float ThreatLevel, bool bForceElites)
-{
+	using namespace DuckEncounters;
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> Result;
-	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
-	if (!Reg) return Result;
+	if (!GetOwner() || !GetOwner()->HasAuthority() || bIsPaused) return Result;
+	const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
+	TActorIterator<ADuckWorldBuilder> Land(GetWorld());
+	if (!Registry || !Land) return Result;
 
-	const TArray<UDuckEnemyData*>& All = Reg->GetAllEnemies();
-	if (All.Num() == 0) return Result;
-
-	const int32 PackSize = 4;
-	for (int32 i = 0; i < PackSize; ++i)
+	// Summoning is explicit at a blood shrine. Keep the entire challenge synchronous
+	// so the shrine can track every guardian and only reward a completed fight.
+	const TArray<ADuckPlayerCharacter*> Party = LivingParty(GetWorld());
+	if (Party.IsEmpty() || CountEnemies(GetWorld()) + ShrinePackSize > MaxActiveEnemies) return Result;
+	const float BaseYaw = FMath::FRandRange(0.f, 360.f);
+	FName Previous;
+	for (int32 i = 0; i < ShrinePackSize; ++i)
 	{
-		UDuckEnemyData* Pick = All[i % All.Num()];
-		const float Angle = (2.f * PI / PackSize) * i;
-		const FVector Loc = AroundLocation + FVector(FMath::Cos(Angle) * 460.f, FMath::Sin(Angle) * 460.f, 120.f);
-		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel + 1.5f, bForceElites && (i < 2));
-
-		if (ADuckEnemyCharacter* Enemy = SpawnSingleEnemy(Pick, Loc, ThreatLevel + 0.6f, Affix))
+		UDuckEnemyData* Pick = PickEnemy(*Registry, ThreatLevel + 0.6f, MAX_flt,
+			i % 2 == 0 ? ERole::Vanguard : ERole::Support, Previous);
+		if (!Pick) break;
+		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel + 1.5f, bForceElites && i < 2);
+		for (int32 Attempt = 0; Attempt < 14; ++Attempt)
 		{
-			Result.Add(Enemy);
+			const float Arc = Attempt < 6 ? 35.f : 180.f;
+			const float Yaw = BaseYaw + i * 90.f + FMath::FRandRange(-Arc, Arc);
+			const FVector Candidate = AroundLocation + FRotator(0.f, Yaw, 0.f).Vector() * FMath::FRandRange(750.f, 1250.f);
+			FVector Entry;
+			if (!CanEnter(**Land, Party, Candidate, *Pick, Affix, true, Entry)) continue;
+			if (ADuckEnemyCharacter* Enemy = SpawnSingleEnemy(Pick, Entry, AroundLocation, ThreatLevel + 0.6f, Affix))
+			{
+				const FLinearColor Color = Affix == EDuckEliteAffix::None ? Pick->AccentColor : DuckColors::GetEliteColor(Affix);
+				Enemy->MulticastSpawnVfx(Entry, Color, 20.f, 160.f, 0.4f, EDuckVfxShape::PillarBeam);
+				Result.Add(Enemy);
+				Previous = Pick->EnemyId;
+				break;
+			}
 		}
+	}
+	if (!Result.IsEmpty())
+	{
+		PackTarget.Reset();
+		NextEntryTimer = 8.f;
 	}
 	return Result;
 }
 
 ADuckEnemyCharacter* UDuckThreatDirectorComponent::SpawnSingleEnemy(
-	UDuckEnemyData* Data,
-	const FVector& SpawnLoc,
-	float ThreatLevel,
-	EDuckEliteAffix Affix)
+	UDuckEnemyData* Data, const FVector& Location, const FVector& FaceTowards, float ThreatLevel, EDuckEliteAffix Affix)
 {
-	if (!Data || !GetWorld()) return nullptr;
-
-	// Raycast onto undulating open-world terrain (ignoring trees/rocks/pillars!) so enemies spawn cleanly on hills/valleys
-	FVector GroundedSpawnLoc = SpawnLoc;
-	{
-		ADuckWorldBuilder* WorldBuilder = nullptr;
-		if (TActorIterator<ADuckWorldBuilder> WBIt(GetWorld()); WBIt)
-		{
-			WorldBuilder = *WBIt;
-		}
-		if (WorldBuilder)
-		{
-			FVector Normal = FVector::UpVector;
-			const float TerrainZ = WorldBuilder->SampleGroundZWithNormal(FVector2D(SpawnLoc.X, SpawnLoc.Y), SpawnLoc.Z - 95.f, Normal);
-			GroundedSpawnLoc.Z = TerrainZ + 95.f;
-		}
-		else
-		{
-			FHitResult GroundHit;
-			FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckEnemySpawnGround), true);
-			const FVector TraceStart(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z + 1200.f);
-			const FVector TraceEnd(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z - 800.f);
-			if (GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
-			{
-				GroundedSpawnLoc.Z = GroundHit.ImpactPoint.Z + 95.f;
-			}
-		}
-	}
-
 	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-
-	if (ADuckEnemyCharacter* Enemy = GetWorld()->SpawnActor<ADuckEnemyCharacter>(GroundedSpawnLoc, FRotator::ZeroRotator, Params))
-	{
-		Enemy->InitializeEnemy(Data, ThreatLevel, Affix);
-		Enemy->MulticastSpawnVfx(GroundedSpawnLoc, Affix != EDuckEliteAffix::None ? DuckColors::GetEliteColor(Affix) : Data->AccentColor, 20.f, 160.f, 0.4f, EDuckVfxShape::PillarBeam);
-		return Enemy;
-	}
-	return nullptr;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
+	const FRotator Facing = (FaceTowards - Location).GetSafeNormal2D().Rotation();
+	ADuckEnemyCharacter* Enemy = GetWorld()->SpawnActor<ADuckEnemyCharacter>(Location, Facing, Params);
+	if (Enemy) Enemy->InitializeEnemy(Data, ThreatLevel, Affix);
+	return Enemy;
 }

@@ -918,6 +918,48 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Enemies.Add(Tengu);
 	}
 
+	if (!HasEnemyId(TEXT("EmberJackal")))
+	{
+		UDuckEnemyData* Jackal = NewObject<UDuckEnemyData>(this, TEXT("Enemy_EmberJackal"));
+		Jackal->EnemyId = TEXT("EmberJackal");
+		Jackal->DisplayName = FText::FromString(TEXT("Ember Jackal"));
+		Jackal->BehaviorType = EDuckEnemyBehavior::EmberJackal;
+		Jackal->MinThreatLevel = 1.f;
+		Jackal->DirectorCreditCost = 13.f;
+		Jackal->SpawnWeight = 1.16f;
+		Jackal->BaseHealth = 82.f;
+		Jackal->BaseAttackPower = 14.f;
+		Jackal->MoveSpeed = 558.f;
+		Jackal->AttackRange = 640.f;
+		Jackal->AttackCooldown = 2.4f;
+		Jackal->GoldReward = 15;
+		Jackal->PrimaryColor = FLinearColor(.17f, .052f, .023f);
+		Jackal->AccentColor = FLinearColor(1.f, .28f, .042f);
+		Enemies.Add(Jackal);
+	}
+
+	if (!HasEnemyId(TEXT("MoonMoth")))
+	{
+		UDuckEnemyData* Moth = NewObject<UDuckEnemyData>(this, TEXT("Enemy_MoonMoth"));
+		Moth->EnemyId = TEXT("MoonMoth");
+		Moth->DisplayName = FText::FromString(TEXT("Moonsilk Moth"));
+		Moth->BehaviorType = EDuckEnemyBehavior::MoonMoth;
+		Moth->MinThreatLevel = 1.15f;
+		Moth->DirectorCreditCost = 19.f;
+		Moth->SpawnWeight = .97f;
+		Moth->BaseHealth = 96.f;
+		Moth->BaseAttackPower = 17.f;
+		Moth->MoveSpeed = 365.f;
+		Moth->AttackRange = 1420.f;
+		Moth->AttackCooldown = 3.85f;
+		Moth->GoldReward = 21;
+		Moth->RelicDropChance = .12f;
+		Moth->ShardDropChance = .22f;
+		Moth->PrimaryColor = FLinearColor(.085f, .072f, .24f);
+		Moth->AccentColor = FLinearColor(.45f, .81f, 1.f);
+		Enemies.Add(Moth);
+	}
+
 	// --- 5. STAGE THEMES ---
 	if (StageThemes.Num() == 0)
 	{

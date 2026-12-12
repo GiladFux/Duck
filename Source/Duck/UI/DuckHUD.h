@@ -28,7 +28,8 @@ enum class EDuckTextStyle : uint8
 	BodyReadable,  // 15pt Sans Regular, 1px outline
 	BadgeCompact,  // 13pt Sans Bold, 1px outline (hard minimum floor: 13pt)
 	DamageNormal,  // 22pt Sans Bold, 2px outline
-	DamageCrit     // 32pt Serif Bold, 3px outline
+	DamageCrit,    // 32pt Serif Bold, 3px outline
+	MenuSerif      // 18pt Serif Regular, 1px outline
 };
 
 enum class EDuckTextAlign : uint8
@@ -102,6 +103,7 @@ protected:
 	float HitmarkerTimer = 0.f;
 	bool bHitmarkerCrit = false;
 	float CachedUiScale = 1.0f;
+	FVector2D LastMainMenuMouse = FVector2D(-1.f, -1.f);
 	bool bFontsInitialized = false;
 
 	UPROPERTY()
@@ -151,7 +153,9 @@ protected:
 	UTexture2D* LoadCachedTexture(const FString& AssetPath);
 	UTexture2D* GetIconForRelic(const UDuckRelicData* Relic);
 	UTexture2D* GetIconForItem(const UDuckItemData* Item);
-	UTexture2D* GetIconForAbility(const UDuckGameplayAbility* AbilityCDO);
+	UPROPERTY()
+	TObjectPtr<UTexture2D> AbilityEmblems;
+	bool DrawAbilityEmblem(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor Tint = FLinearColor::White);
 	UTexture2D* GetPortraitForClass(const UDuckCharacterClassData* Cls);
 
 	// --- Stylized Dark-Mythic Drawing Primitives ---
@@ -165,8 +169,7 @@ protected:
 		float W,
 		float H,
 		FLinearColor TopCol,
-		FLinearColor BottomCol,
-		int32 Steps = 10);
+		FLinearColor BottomCol);
 
 	void DrawHorizontalFadeRect(
 		float X,
@@ -174,8 +177,7 @@ protected:
 		float W,
 		float H,
 		FLinearColor LeftCol,
-		FLinearColor RightCol,
-		int32 Steps = 14);
+		FLinearColor RightCol);
 
 	void DrawTaperedInkRibbon(
 		float X,
@@ -231,6 +233,12 @@ protected:
 
 	/** Left edge of the ability dock: its [Q] slot */
 	float GetAbilityDockLeftX() const;
+
+	/** Scale the combat HUD against both viewport axes, including narrow splits. */
+	float GetCombatHudScale() const;
+	float GetVitalsRightX() const;
+	void DrawCombatLabel(const FString& Text, FLinearColor Tint, float X, float CenterY, float MaxWidth, float PointSize,
+		EDuckTextAlign Align = EDuckTextAlign::Left, EDuckTextStyle Style = EDuckTextStyle::MenuSerif);
 
 	/** Stage, theme and threat card in the top-right corner */
 	FBox2D GetStageCardRect() const;

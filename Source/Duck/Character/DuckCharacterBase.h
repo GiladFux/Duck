@@ -24,7 +24,8 @@ enum class EDuckAnimAction : uint8
 	ItemReceive,
 	EnemyTelegraph,
 	HitStagger,
-	DeathFall
+	DeathFall,
+	EnemyRecover
 };
 
 UENUM(BlueprintType)
@@ -37,7 +38,9 @@ enum class EDuckLocomotionGait : uint8
 	OracleLevitate,   // Void Oracle: regal eerie levitation + dual tilted gyroscopic runic rings!
 	WraithFloat,      // Ashen Wraith: swaying levitation + pendulum swinging chain-lanterns!
 	SentinelMarch,    // Stone Sentinel: heavy rhythmic stone stomp + orbiting floating jade shields!
-	TenguSkim         // Storm Tengu: low banking predatory glide + fast rhythmic thunder-wing beats!
+	TenguSkim,        // Storm Tengu: low banking predatory glide + fast rhythmic thunder-wing beats!
+	JackalBound,
+	MothFlutter
 };
 
 UCLASS(Abstract)
@@ -65,6 +68,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
 	void PlayAttackPulse(FLinearColor PulseColor);
+
+	void PlayAttackPulseWithSound(FLinearColor PulseColor, const TCHAR* SoundPath, float Volume, float PitchJitter);
+	void PlaySpellImpact(const FVector& Location, bool bBurst);
 
 	/**
 	 * Swaps primitive placeholder meshes for an imported stylized Blender mesh.
@@ -101,6 +107,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Anim")
 	void TriggerLandingDip();
+
+	// Local menu pose only. A zero class ID releases the rig back to locomotion.
+	void SetShowcasePose(FName ClassId, float Progress)
+	{
+		ShowcaseClass = ClassId;
+		ShowcaseProgress = Progress;
+	}
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayAnimAction(EDuckAnimAction Action, float Duration, FLinearColor AccentColor = FLinearColor::White);
@@ -177,10 +190,14 @@ protected:
 	float HitFlashTimer = 0.f;
 	static constexpr float HitFlashDuration = 0.09f;
 	float AttackPulseTimer = 0.f;
+	UPROPERTY(Transient)
+	double NextSpellImpactSoundTime = 0.0;
 	float WalkBobPhase = 0.f;
 	float IdleBreathPhase = 0.f;
 	float GaitAnimTime = 0.f;
 	float WingBeatPhase = 0.f;
+	FName ShowcaseClass;
+	float ShowcaseProgress = 0.f;
 	float HaloSpinAngle = 0.f;
 	float OracleOuterYaw = 0.f;
 	float OracleOuterRoll = 0.f;

@@ -17,7 +17,10 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/OverlapResult.h"
 #include "Net/UnrealNetwork.h"
 
@@ -174,13 +177,41 @@ void ADuckPlayerCharacter::RefillDashCharges()
 	DashRechargeTimer = 0.f;
 }
 
-void ADuckPlayerCharacter::BeginDashPhysicsWindow(const FVector& InDashDir, float WindowDuration)
+static const FName PhaseDashSourceName(TEXT("Duck.PhaseDash"));
+
+void ADuckPlayerCharacter::BeginPhaseDash(const FVector& Direction, float Speed, float Duration)
 {
-	ActiveDashDir = InDashDir.GetSafeNormal2D();
-	DashPhysicsWindowTimer = FMath::Max(0.05f, WindowDuration);
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp) return;
+
+	// A launch above MaxWalkSpeed immediately brakes. Override horizontal movement
+	// for the burst so character movement still handles sweeps, slopes and prediction.
+	MoveComp->RemoveRootMotionSource(PhaseDashSourceName);
+	TSharedPtr<FRootMotionSource_ConstantForce> Dash = MakeShared<FRootMotionSource_ConstantForce>();
+	Dash->InstanceName = PhaseDashSourceName;
+	Dash->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Dash->Priority = 5;
+	Dash->Force = Direction * FMath::Max(Speed, MoveComp->MaxWalkSpeed * 2.5f);
+	Dash->Duration = Duration;
+	Dash->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
+	Dash->Settings.UnSetFlag(ERootMotionSourceSettingsFlags::DisablePartialEndTick);
+	Dash->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
+	Dash->FinishVelocityParams.ClampVelocity = MoveComp->MaxWalkSpeed;
+	if (MoveComp->IsFalling())
 	{
-		MoveComp->GravityScale = 0.15f;
+		// Catch a fall once, but keep an upward jump and allow jumps during the dash.
+		MoveComp->Velocity.Z = FMath::Max(MoveComp->Velocity.Z, 0.0);
+	}
+	MoveComp->ApplyRootMotionSource(Dash);
+
+	if (IsLocallyControlled())
+	{
+		PunchCamera(-Direction, 6.f, 0.09f);
+		if (CombatJuice)
+		{
+			CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"),
+				GetActorLocation(), 0.80f, 1.08f, 0.04f);
+		}
 	}
 }
 
@@ -245,6 +276,28 @@ void ADuckPlayerCharacter::RefreshVisualsFromClass()
 		if (const UDuckCharacterClassData* ClassData = PS->GetSelectedClass())
 		{
 			SetStylizedColors(ClassData->PrimaryColor, ClassData->AccentColor);
+			// The articulated hero has its own material slots. Tint only the enamel
+			// and headband so the portrait palette carries through to the playable rig.
+			// Aegis keeps the original navy enamel and cyan band.
+			const FLinearColor Dye = ClassData->PrimaryColor * ClassData->PrimaryColor;
+			auto TintSlot = [](UStaticMeshComponent* Part, FName Slot, const FLinearColor& Color)
+			{
+				const int32 Index = Part ? Part->GetMaterialIndex(Slot) : INDEX_NONE;
+				if (Index == INDEX_NONE) return;
+				if (auto* MID = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Index)))
+				{
+					MID->SetVectorParameterValue(TEXT("BaseColor"), Color);
+					MID->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 0.12f);
+				}
+			};
+			if (ClassData->ClassId != TEXT("Aegis"))
+			{
+				for (UStaticMeshComponent* Part : {CustomStylizedMesh.Get(), AnimPartL1.Get(), AnimPartR1.Get(), AnimPartL2.Get(), AnimPartR2.Get()})
+				{
+					TintSlot(Part, TEXT("M_HeroArmor"), Dye * 0.32f);
+				}
+				TintSlot(CustomStylizedMesh, TEXT("M_HeroBand"), Dye);
+			}
 			SetActorScale3D(FVector(ClassData->CharacterScale));
 			RefreshEquippedWeaponVisual();
 			return;
@@ -380,7 +433,7 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	// Movement feel: Coyote time, jump buffer, dynamic descent gravity, dash window glide-out, sprint auto-cancel & dash recharge
+	// Movement feel: Coyote time, jump buffer, dynamic descent gravity, sprint auto-cancel & dash recharge
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
 		const bool bFalling = MoveComp->IsFalling();
@@ -399,29 +452,8 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			JumpBufferRemaining = FMath::Max(0.f, JumpBufferRemaining - DeltaTime);
 		}
 
-		// Dash low-gravity window + controlled 1.18x MaxWalkSpeed glide-out at window end
-		if (DashPhysicsWindowTimer > 0.f)
-		{
-			DashPhysicsWindowTimer = FMath::Max(0.f, DashPhysicsWindowTimer - DeltaTime);
-			MoveComp->GravityScale = 0.15f;
-			if (DashPhysicsWindowTimer <= 0.f)
-			{
-				const float GlideSpeed = MoveComp->MaxWalkSpeed * 1.18f;
-				const FVector Vel2D(MoveComp->Velocity.X, MoveComp->Velocity.Y, 0.f);
-				if (Vel2D.Size() > GlideSpeed)
-				{
-					const FVector ClampedDir = Vel2D.IsNearlyZero() ? ActiveDashDir : Vel2D.GetSafeNormal();
-					MoveComp->Velocity.X = ClampedDir.X * GlideSpeed;
-					MoveComp->Velocity.Y = ClampedDir.Y * GlideSpeed;
-				}
-				MoveComp->GravityScale = (MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
-			}
-		}
-		else
-		{
-			// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending
-			MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
-		}
+		// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending
+		MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
 
 		// Auto-cancel sprint when stopping or no longer moving forward/diagonally
 		if (bIsSprinting && IsLocallyControlled())
@@ -463,7 +495,7 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 	// Smooth camera punch spring, trauma micro-shake, FOV punch, and downed framing pull-back
 	if (FollowCamera && CameraBoom && IsLocallyControlled())
 	{
-		const bool bDashing = GetDuckASC() && GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Dashing);
+		const bool bDashing = GetCharacterMovement()->GetRootMotionSource(PhaseDashSourceName).IsValid();
 		const bool bDowned = IsDead();
 
 		// Pull downed camera slightly back and higher so downed hero/totem never clips the bottom edge
@@ -502,12 +534,12 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			FollowCamera->SetRelativeRotation(FMath::RInterpTo(FollowCamera->GetRelativeRotation(), FRotator::ZeroRotator, DeltaTime, 18.f));
 		}
 
-		// Single clean FOV response: OptionFieldOfView + 8 deg during Dash + 5 deg during Sprint
+		// Match the speed kick to predicted movement, independent of the longer invulnerability effect.
 		const ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(GetController());
 		const float BaseFov = DuckPC ? FMath::Clamp(DuckPC->OptionFieldOfView, 75.f, 110.f) : 90.f;
 		CamFovPunch = FMath::FInterpTo(CamFovPunch, 0.f, DeltaTime, 10.f);
 		const float TargetFOV = BaseFov + (bDashing ? 8.f : 0.f) + (bIsSprinting ? 5.f : 0.f) + CamFovPunch;
-		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaTime, 14.f));
+		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaTime, bDashing ? 24.f : 14.f));
 
 		// When a wall pushes the camera into the duck, hide it from its own player only (never while in menus!).
 		// OwnerNoSee is separate from the visibility flags used by death, revive and the mesh swaps.
@@ -596,8 +628,10 @@ void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
 	{
 		CombatJuice->TriggerSquashStretch(FVector(1.22f, 1.22f, 0.78f), 16.f);
 	}
-	// Ground dust burst on landing
-	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst"), Hit.ImpactPoint + FVector(0.f, 0.f, 8.f), FRotator::ZeroRotator, FVector(0.55f));
+	// A harder landing spreads the dust farther along the ground. Keep dash embers out of ordinary jumps.
+	const float Spread = FMath::GetMappedRangeValueClamped(FVector2D(180.f, 920.f), FVector2D(0.72f, 1.7f), -GetVelocity().Z);
+	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust"),
+		Hit.ImpactPoint + Hit.ImpactNormal * 10.f, FRotator::ZeroRotator, FVector(Spread, Spread, 0.85f));
 	PunchCamera(FVector::DownVector, 7.f, 0.10f, 0.f);
 
 	OnPlayerLanded.Broadcast(Hit);
@@ -627,6 +661,8 @@ void ADuckPlayerCharacter::DoDuckJump()
 		if (bGrounded)
 		{
 			Jump();
+			ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust"),
+				MoveComp->GetActorFeetLocation() + FVector::UpVector * 14.f, GetActorRotation(), FVector(1.1f, 1.1f, 1.45f));
 		}
 		else
 		{

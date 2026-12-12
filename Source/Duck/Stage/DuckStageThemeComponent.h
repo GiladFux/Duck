@@ -20,7 +20,7 @@ public:
 	void SetActiveTheme(UDuckStageThemeData* NewTheme);
 	UDuckStageThemeData* GetActiveTheme() const { return ActiveTheme; }
 
-	void ApplyAtmosphereVisuals(const UDuckStageThemeData* Theme);
+	static void ApplyAtmosphereVisuals(UWorld* World, const UDuckStageThemeData* Theme);
 
 protected:
 	UPROPERTY()

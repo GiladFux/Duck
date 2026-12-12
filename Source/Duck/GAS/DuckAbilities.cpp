@@ -142,7 +142,21 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 
 	if (ADuckCharacterBase* Char = GetDuckCharacter())
 	{
-		Char->PlayAttackPulse(AbilityAccentColor);
+		// Play once per cast, even when the spell creates several bolts.
+		const TCHAR* CastSound = TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast");
+		if (IsA<UGA_DuckFirebolt>())
+		{
+			CastSound = TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast");
+		}
+		else if (IsA<UGA_DuckThornLance>())
+		{
+			CastSound = TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast");
+		}
+		else if (IsA<UGA_DuckShadowFan>())
+		{
+			CastSound = TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast");
+		}
+		Char->PlayAttackPulseWithSound(AbilityAccentColor, CastSound, 0.56f, 0.035f);
 	}
 
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
@@ -317,7 +331,7 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 }
 
 // ============================================================
-// UGA_DuckDash (2 Charges, Low-Gravity Dash Window, Smooth Glide-Out)
+// UGA_DuckDash (2 charges, predicted directional burst)
 // ============================================================
 UGA_DuckDash::UGA_DuckDash()
 {
@@ -356,51 +370,37 @@ void UGA_DuckDash::ActivateAbility(
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	if (!Char || !Char->GetCharacterMovement() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 
-	ADuckCharacterBase* Char = GetDuckCharacter();
-	UDuckAbilitySystemComponent* ASC = GetDuckASC();
-	if (Char)
+	// At input time a new direction may be pending. The server instead receives
+	// movement acceleration for remote players, not their local input vector.
+	FVector DashDir = Char->GetPendingMovementInputVector().GetSafeNormal2D();
+	if (DashDir.IsNearlyZero())
 	{
-		ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char);
-		if (PlayerChar)
-		{
-			PlayerChar->ConsumeDashCharge();
-		}
+		DashDir = Char->GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+	}
+	if (DashDir.IsNearlyZero())
+	{
+		DashDir = Char->GetActorForwardVector().GetSafeNormal2D();
+	}
+	Char->BeginPhaseDash(DashDir, DashSpeed, DashDuration);
 
-		FVector DashDir = Char->GetLastMovementInputVector();
-		if (DashDir.IsNearlyZero())
-		{
-			DashDir = Char->GetActorForwardVector();
-		}
-		DashDir = FVector(DashDir.X, DashDir.Y, 0.f).GetSafeNormal();
+	if (Char->HasAuthority())
+	{
+		Char->ConsumeDashCharge();
+		Char->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, DashDuration + 0.05f, AbilityAccentColor);
+		const FVector Kickoff = Char->GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 24.f - DashDir * 12.f;
+		Char->MulticastSpawnNiagara(Kickoff, DashDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.0f);
 
-		const bool bWasFalling = Char->GetCharacterMovement() && Char->GetCharacterMovement()->IsFalling();
-		Char->LaunchCharacter(DashDir * DashImpulse + FVector(0.f, 0.f, bWasFalling ? 90.f : 40.f), true, true);
-		if (PlayerChar)
-		{
-			PlayerChar->BeginDashPhysicsWindow(DashDir, 0.20f);
-		}
-
-		if (Char->HasAuthority())
-		{
-			Char->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, 0.32f, AbilityAccentColor);
-			Char->MulticastSpawnNiagara(Char->GetActorLocation(), DashDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.0f);
-			if (PlayerChar)
-			{
-				// Zero FovDelta here so FOV never double-stacks with the +8 deg State_Dashing FOV widen
-				PlayerChar->ClientPunchCamera(-DashDir, 9.f, 0.13f, 0.f);
-			}
-		}
-
-		if (Char->HasAuthority() && ASC)
+		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
 		{
 			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
-			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, InvulnDuration, 1.0f);
+			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, DashDuration, 1.0f);
 
 			FGameplayEventData DodgePayload;
 			DodgePayload.EventTag = DuckTags::Event_Combat_OnDodge;

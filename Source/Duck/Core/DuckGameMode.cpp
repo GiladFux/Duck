@@ -19,6 +19,7 @@
 #include "UI/DuckHUD.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 ADuckGameMode::ADuckGameMode()
 {
@@ -336,7 +337,8 @@ void ADuckGameMode::ActivateBossPortal()
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
 
 	GS->StagePhase = EDuckStagePhase::PortalCountdown;
-	GS->SetStageBanner(TEXT("ENTERING BOSS ARENA"), TEXT("Brace for combat"), 2.2f);
+	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex),
+		ADuckBossCharacter::GetStageBossHint(GS->StageIndex), 2.5f);
 
 	if (WorldBuilder && WorldBuilder->StageBossPortal)
 	{
@@ -369,20 +371,28 @@ void ADuckGameMode::TeleportPartyToBossArena()
 		ADuckPlayerCharacter* Player = *It;
 		if (!Player) continue;
 
-		const float OffsetY = (PlayerIdx - 0.5f) * 180.f;
-		const FVector Dest = ArenaCenter + FVector(-1150.f, OffsetY, 40.f);
+		const float OffsetY = (PlayerIdx % 2 ? 1.f : -1.f) * ((PlayerIdx + 1) / 2) * 180.f;
+		const FVector Dest = WorldBuilder->GetIslandEntryPoint(ArenaCenter) + FVector(0.f, OffsetY, 0.f);
+		Player->GetCharacterMovement()->StopMovementImmediately();
 		if (Player->IsDead())
 		{
-			Player->ReviveAtLocation(Dest);
+			Player->ReviveAtLocation(Dest - FVector::UpVector * 100.f);
 		}
 		else
 		{
 			Player->SetActorLocation(Dest, false, nullptr, ETeleportType::TeleportPhysics);
 		}
+		FRotator Facing = (ArenaCenter - Dest).Rotation();
+		Facing.Pitch = -6.f;
+		if (AController* Controller = Player->GetController())
+		{
+			Controller->SetControlRotation(Facing);
+			Controller->ClientSetRotation(Facing, true);
+		}
 		PlayerIdx++;
 	}
 
-	// Spawn Stage Boss: THE PRISM WARDEN
+	// The current stage selects the boss and its moveset.
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	if (ADuckBossCharacter* Boss = GetWorld()->SpawnActor<ADuckBossCharacter>(ArenaCenter + FVector(300.f, 0.f, 120.f), FRotator(0.f, 180.f, 0.f), Params))
@@ -396,7 +406,6 @@ void ADuckGameMode::TeleportPartyToBossArena()
 		ActiveBoss = Boss;
 	}
 
-	GS->SetStageBanner(TEXT("THE PRISM WARDEN"), TEXT("Shatter the Resonance Pylons"), 5.0f);
 }
 
 void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
@@ -406,7 +415,8 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	if (!GS || !Reg) return;
 
 	GS->StagePhase = EDuckStagePhase::StageCleared;
-	GS->SetStageBanner(TEXT("WARDEN VANQUISHED"), FString::Printf(TEXT("Claim loot · Enter Rift to Stage %d"), GS->StageIndex + 1), 6.0f);
+	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex) + TEXT(" VANQUISHED"),
+		FString::Printf(TEXT("Claim loot · Enter Rift to Stage %d"), GS->StageIndex + 1), 6.0f);
 
 	// Spawn Boss Loot Fountain (2 Rare/Epic Relics + 3 Rift Shards + Gold)
 	FActorSpawnParameters Params;

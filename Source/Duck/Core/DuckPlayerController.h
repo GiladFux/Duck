@@ -8,6 +8,7 @@
 #include "DuckPlayerController.generated.h"
 
 class ACameraActor;
+class UPointLightComponent;
 class UInputMappingContext;
 class UInputAction;
 class UDuckRelicData;
@@ -128,8 +129,14 @@ public:
 
 protected:
 	UPROPERTY() TObjectPtr<ACameraActor> MenuCameraActor;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> ShowcaseFill;
+	TWeakObjectPtr<UPrimitiveComponent> ShowcaseHiddenFlowers;
+	void LeaveShowcase();
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> MenuHiddenBeams;
 	bool bMenuCamInitialized = false;
 	float MenuCamElapsed = 0.f;
+	FName ShowcaseClassId;
+	float ShowcaseTime = 0.f;
 
 	UPROPERTY() TObjectPtr<UInputMappingContext> DefaultIMC;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Move;
