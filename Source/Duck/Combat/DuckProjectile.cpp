@@ -14,6 +14,7 @@
 #include "NiagaraSystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/OverlapResult.h"
+#include "EngineUtils.h"
 
 ADuckProjectile::ADuckProjectile()
 {
@@ -166,14 +167,68 @@ void ADuckProjectile::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (HasAuthority() && HomingTarget.IsValid() && HomingTurnRate > 0.f && MovementComp)
+	if (HasAuthority() && HomingTurnRate > 0.f && MovementComp)
 	{
-		const FVector TargetLoc = HomingTarget->GetActorLocation() + FVector(0.f, 0.f, 50.f);
-		const FVector DesiredDir = (TargetLoc - GetActorLocation()).GetSafeNormal();
-		const FVector CurrentDir = MovementComp->Velocity.GetSafeNormal();
-		const FVector NewDir = FMath::VInterpTo(CurrentDir, DesiredDir, DeltaTime, HomingTurnRate).GetSafeNormal();
-		const float Speed = MovementComp->Velocity.Size();
-		MovementComp->Velocity = NewDir * Speed;
+		// Validate existing homing target (skip dead enemies or shattered pylons)
+		if (HomingTarget.IsValid())
+		{
+			if (const ADuckEnemyCharacter* E = Cast<ADuckEnemyCharacter>(HomingTarget.Get()))
+			{
+				if (E->IsDead()) HomingTarget.Reset();
+			}
+			else if (const ADuckBossPylon* P = Cast<ADuckBossPylon>(HomingTarget.Get()))
+			{
+				if (!P->IsPylonActive()) HomingTarget.Reset();
+			}
+		}
+
+		// Auto-acquire nearest valid target in a forward cone if bFriendlyToPlayers & target is missing
+		if (!HomingTarget.IsValid() && bFriendlyToPlayers && GetWorld())
+		{
+			const FVector Loc = GetActorLocation();
+			const FVector Fwd = MovementComp->Velocity.GetSafeNormal();
+			AActor* Best = nullptr;
+			float BestScore = 1600.f;
+
+			for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+			{
+				ADuckBossPylon* Pylon = *It;
+				if (!Pylon || !Pylon->IsPylonActive() || AlreadyHitActors.Contains(Pylon)) continue;
+				const FVector Delta = Pylon->GetActorLocation() - Loc;
+				const float Dist = Delta.Size();
+				if (Dist < BestScore && FVector::DotProduct(Delta / FMath::Max(1.f, Dist), Fwd) > 0.35f)
+				{
+					BestScore = Dist;
+					Best = Pylon;
+				}
+			}
+			if (!Best)
+			{
+				for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+				{
+					ADuckEnemyCharacter* Enemy = *It;
+					if (!Enemy || Enemy->IsDead() || AlreadyHitActors.Contains(Enemy)) continue;
+					const FVector Delta = Enemy->GetActorLocation() - Loc;
+					const float Dist = Delta.Size();
+					if (Dist < BestScore && FVector::DotProduct(Delta / FMath::Max(1.f, Dist), Fwd) > 0.35f)
+					{
+						BestScore = Dist;
+						Best = Enemy;
+					}
+				}
+			}
+			HomingTarget = Best;
+		}
+
+		if (HomingTarget.IsValid())
+		{
+			const FVector TargetLoc = HomingTarget->GetActorLocation() + FVector(0.f, 0.f, 50.f);
+			const FVector DesiredDir = (TargetLoc - GetActorLocation()).GetSafeNormal();
+			const FVector CurrentDir = MovementComp->Velocity.GetSafeNormal();
+			const FVector NewDir = FMath::VInterpTo(CurrentDir, DesiredDir, DeltaTime, HomingTurnRate).GetSafeNormal();
+			const float Speed = MovementComp->Velocity.Size();
+			MovementComp->Velocity = NewDir * Speed;
+		}
 	}
 }
 
@@ -195,9 +250,10 @@ void ADuckProjectile::OnSphereOverlap(
 		return;
 	}
 
-	// Team filtering
+	// Team filtering (ignore inactive/shattered pylons so they never absorb or falsely spark projectiles)
 	const bool bTargetIsPlayer = OtherActor->IsA<ADuckPlayerCharacter>();
-	const bool bTargetIsEnemyOrPylon = OtherActor->IsA<ADuckEnemyCharacter>() || OtherActor->IsA<ADuckBossPylon>();
+	const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(OtherActor);
+	const bool bTargetIsEnemyOrPylon = OtherActor->IsA<ADuckEnemyCharacter>() || (Pylon && Pylon->IsPylonActive());
 
 	if (bFriendlyToPlayers && !bTargetIsEnemyOrPylon)
 	{
@@ -262,7 +318,8 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				if (!Candidate || DamagedSet.Contains(Candidate)) continue;
 
 				const bool bIsPlayer = Candidate->IsA<ADuckPlayerCharacter>();
-				const bool bIsEnemy = Candidate->IsA<ADuckEnemyCharacter>() || Candidate->IsA<ADuckBossPylon>();
+				const ADuckBossPylon* CandPylon = Cast<ADuckBossPylon>(Candidate);
+				const bool bIsEnemy = Candidate->IsA<ADuckEnemyCharacter>() || (CandPylon && CandPylon->IsPylonActive());
 				if ((bFriendlyToPlayers && bIsEnemy) || (!bFriendlyToPlayers && bIsPlayer))
 				{
 					DamagedSet.Add(Candidate);

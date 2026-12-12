@@ -2,6 +2,8 @@
 #include "Combat/DuckVfxBurst.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
+#include "Boss/DuckBossPylon.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "AbilitySystemGlobals.h"
@@ -9,6 +11,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/OverlapResult.h"
+#include "EngineUtils.h"
 
 ADuckHazardZone::ADuckHazardZone()
 {
@@ -75,20 +78,34 @@ void ADuckHazardZone::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Snap telegraph plane cleanly onto undulating terrain (Z + 6cm to prevent Z-fighting)
+	// Snap telegraph plane cleanly onto undulating terrain (ignoring trees/rocks/pillars via WorldBuilder!)
 	if (GetWorld())
 	{
-		FHitResult GroundHit;
-		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckHazardGround), true);
-		TraceParams.AddIgnoredActor(this);
 		const FVector CurLoc = GetActorLocation();
-		if (GetWorld()->LineTraceSingleByChannel(GroundHit, CurLoc + FVector(0.f, 0.f, 600.f), CurLoc - FVector(0.f, 0.f, 600.f), ECC_WorldStatic, TraceParams))
+		ADuckWorldBuilder* WB = nullptr;
+		if (TActorIterator<ADuckWorldBuilder> It(GetWorld()); It)
 		{
-			SetActorLocation(FVector(CurLoc.X, CurLoc.Y, GroundHit.ImpactPoint.Z + 6.f));
+			WB = *It;
+		}
+
+		if (WB)
+		{
+			const float TerrainZ = WB->SampleGroundZ(FVector2D(CurLoc.X, CurLoc.Y), CurLoc.Z);
+			SetActorLocation(FVector(CurLoc.X, CurLoc.Y, TerrainZ + 6.f));
 		}
 		else
 		{
-			SetActorLocation(CurLoc + FVector(0.f, 0.f, 6.f));
+			FHitResult GroundHit;
+			FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckHazardGround), true);
+			TraceParams.AddIgnoredActor(this);
+			if (GetWorld()->LineTraceSingleByChannel(GroundHit, CurLoc + FVector(0.f, 0.f, 600.f), CurLoc - FVector(0.f, 0.f, 600.f), ECC_WorldStatic, TraceParams))
+			{
+				SetActorLocation(FVector(CurLoc.X, CurLoc.Y, GroundHit.ImpactPoint.Z + 6.f));
+			}
+			else
+			{
+				SetActorLocation(CurLoc + FVector(0.f, 0.f, 6.f));
+			}
 		}
 	}
 
@@ -197,7 +214,8 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount)
 		if (!Actor || HitSet.Contains(Actor)) continue;
 
 		const bool bIsPlayer = Actor->IsA<ADuckPlayerCharacter>();
-		const bool bIsEnemy = Actor->IsA<ADuckEnemyCharacter>();
+		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Actor);
+		const bool bIsEnemy = Actor->IsA<ADuckEnemyCharacter>() || (Pylon && Pylon->IsPylonActive());
 		if ((bIsPlayer && !bDamagesPlayers) || (bIsEnemy && !bDamagesEnemies) || (!bIsPlayer && !bIsEnemy))
 		{
 			continue;

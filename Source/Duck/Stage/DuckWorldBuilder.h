@@ -7,6 +7,9 @@
 class ADuckBossPortal;
 class ADuckBossPylon;
 class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
+class UPointLightComponent;
+class UNiagaraComponent;
 
 /**
  * Generates or locates the Stage Island + Dedicated Boss Arena layout.
@@ -28,8 +31,17 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	FVector StageSpawnCenter = FVector(0.f, 0.f, 140.f);
 
+	UPROPERTY(BlueprintReadOnly, Category = "Stage")
+	FVector GreatTreeLocation = FVector(1440.f, 15400.f, 0.f);
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stage")
+	FVector SpawnArchLocation = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stage")
+	FRotator SpawnFacingRotation = FRotator::ZeroRotator;
+
 	UPROPERTY(BlueprintReadOnly, Category = "BossArena")
-	FVector BossArenaCenter = FVector(42000.f, 0.f, 140.f);
+	FVector BossArenaCenter = FVector(78000.f, 0.f, 140.f);
 
 	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed, BlueprintReadOnly, Category = "Stage")
 	int32 StageLayoutSeed = 0;
@@ -47,16 +59,43 @@ public:
 	TObjectPtr<UInstancedStaticMeshComponent> TreesISM;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
+	TObjectPtr<UInstancedStaticMeshComponent> GoldenTreesISM;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
 	TObjectPtr<UInstancedStaticMeshComponent> RocksISM;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
 	TObjectPtr<UInstancedStaticMeshComponent> PillarsISM;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
+	TObjectPtr<UInstancedStaticMeshComponent> RuinsArchISM;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
+	TObjectPtr<UInstancedStaticMeshComponent> WatchtowersISM;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
+	TObjectPtr<UInstancedStaticMeshComponent> BraziersISM;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
+	TObjectPtr<UInstancedStaticMeshComponent> MonumentsISM;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
 	TObjectPtr<UInstancedStaticMeshComponent> GrassISM;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
+	TObjectPtr<UInstancedStaticMeshComponent> WildflowersISM;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landmark")
+	TObjectPtr<UStaticMeshComponent> GreatTreeMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landmark")
+	TObjectPtr<UPointLightComponent> GreatTreeLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Landmark")
+	TObjectPtr<UNiagaraComponent> GreatTreeMotes;
+
 	UFUNCTION(BlueprintCallable, Category = "Stage")
-	float GetPlayableStageRadius() const { return 9600.f; }
+	float GetPlayableStageRadius() const { return 17500.f; }
 
 	/** Anything below this has fallen off an island. Well under the ocean surface (Z -520). */
 	static constexpr float FallRescueZ = -800.f;
@@ -78,6 +117,9 @@ public:
 
 	/** Traces vertically downward against WorldStatic terrain to snap props, interactables, and spawns onto rolling hills */
 	float SampleGroundZ(const FVector2D& XY, float FallbackZ = 0.f) const;
+
+	/** Same as SampleGroundZ, also returning the terrain surface normal (ignoring all scattered foliage ISMs) */
+	float SampleGroundZWithNormal(const FVector2D& XY, float FallbackZ, FVector& OutNormal) const;
 
 	/** True if no scattered tree, rock, or pillar is within Radius of a spot on the ground */
 	bool IsClearOfFoliage(const FVector& GroundLoc, float Radius) const;

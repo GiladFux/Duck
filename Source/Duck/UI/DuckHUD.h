@@ -16,6 +16,7 @@ class UDuckAttributeSet;
 class UDuckInventoryComponent;
 class UDuckRelicComponent;
 class ADuckPlayerState;
+class ADuckPlayerController;
 
 UENUM()
 enum class EDuckTextStyle : uint8
@@ -241,17 +242,24 @@ protected:
 	void DrawBottomCenterAbilities();
 	void DrawBottomRightRelics();
 	void DrawBossBarAndBanner();
+	void DrawPylonWaypoints();
 	void DrawPortalCompassIndicator();
 	void DrawInteractPrompt();
 	void DrawLootRevealBanner(float DeltaTime);
 	void DrawWorldSpaceHealthBars();
 	void DrawFloatingDamageNumbers(float DeltaTime);
 
-	// --- Full-Screen Overlays ---
+	// --- Full-Screen Overlays & Menus ---
+	void DrawMainMenu(ADuckPlayerController* PC);
+	void DrawCharacterSelectScreen(ADuckPlayerController* PC);
+	void DrawOptionsMenu(ADuckPlayerController* PC);
 	void DrawOverlays();
 	void DrawInventoryDashboard(ADuckPlayerState* PS);
 	/** The returned reference is only valid until the next call */
 	FDuckHudHoverTarget& AddHoverTarget(float X, float Y, float Size, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
 	void DrawHoverTooltip();
 	void DrawClassSelectionModal(ADuckPlayerState* PS);
+
+	/** Helper for word-wrapping body copy inside menu panels */
+	TArray<FString> WrapStyledText(const FString& Text, float MaxWidth, EDuckTextStyle Style, float PointSize);
 };

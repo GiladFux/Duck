@@ -1,10 +1,10 @@
 # Duck — Complete Project State, Technical Architecture & Next-Iteration Handoff
 
-> **Last Updated**: 2026-12-12 (Post–**Iteration 3A.5: Gun Muzzle, Compact Tab Panel, One Active Item, Co-op & Boss Fixes** — see section 4)  
+> **Last Updated**: 2026-12-12 (Post–**Iteration 4: Elden Ring "Gilded Highlands" World Overhaul, 3 New Playable Champions (5 Total) & Single-Player Main Menu + Character Select** — see section 4)  
 > **Engine**: Unreal Engine `5.9.0` (Linux Fedora 45) — `/home/gilad/UnrealEngine/5.9.0`  
 > **Project**: `/home/gilad/Projects/Duck/Duck.uproject`  
-> **Current Build**: `libUnrealEditor-Duck-0013.so` (**0 errors, 0 warnings**, live hot-reloaded in Unreal Editor)  
-> **Latest Status**: **Compiled Cleanly & All 17 New Articulated Creature/Hero Meshes + 15 Creature Shaders + 5 Supernatural Niagara VFX Imported & Wired** (PIE visual showcase of the 4 new monsters & articulated walking animations is queued first thing next session due to daily quota reaching <5% at wrap-up).  
+> **Current Build**: `libUnrealEditor-Duck-0018.so` (**0 errors, 0 warnings**, live hot-reloaded in Unreal Editor)  
+> **Latest Status**: **Compiled Cleanly, All 9 Elden Ring World/Weapon Meshes + 14 MIs + `NS_WorldGoldenMotes` + 3 Portraits + 6 Skill Icons Imported, Bound & Saved (`L_DuckArena` Golden-Hour Lighting/Fog Applied, 0 Asset Errors)**. PIE visual showcase & QA critique of the new Elden Ring world, Main Menu, Character Select, and 3 new champions is queued first thing next session (stopped cleanly at ~4% daily usage).  
 > **Active Multi-Iteration Goal**: *Black Myth: Wukong*–inspired dark-mythic action-roguelike with crisp vector typography, bigger randomized world & teleporter, zero Forge Anvils, articulated walking/creature animations, and unforgettable supernatural fantasy monsters. **Iterations 1, 2, and 3A are complete**; **Iteration 3B (PIE Monster Showcase + Audio + Weather Sync) through Iteration 5** are queued below.
 
 ---
@@ -186,7 +186,39 @@ Run with the Manager + Workers flow: QA capture runner, 3 read-only critics (UI 
 
 **Windows notes**: engine at `C:\Users\alons\Epic Games\UE_5.9`; build with `Engine\Build\BatchFiles\Build.bat DuckEditor Win64 Development -Project=<path>\Duck.uproject -WaitMutex` with the editor closed. Only one editor can own MCP port 8000: an open Project Browser blocks it.
 
-### Concrete Polish Items Queued for Iteration 3B (Next Session Priority #1!)
+### Completed in Iteration 3B (Boss Crystals, 1.8× Map, Tree-on-Tree Fix, 3 New Enemies, 10 New Items/Relics, Movement Feel — Manager+Workers + Full PIE QA PASS + Visual Critic Polish!)
+1. **Boss Crystals (`ADuckBossPylon`, `ADuckBossCharacter`, `DuckTurretActor`, `DuckRelicComponent`, `DuckHUD`)**:
+   - Dynamic per-slot MID state clarity: **Active** (saturated cyan `EmissiveIntensity=2.2`, spinning floating crystal + cyan tether beam to Boss), **Inactive** (dim dark slate, crystal hidden & `NoCollision`), **Shattered** (dark burnt obsidian, lowered pedestal scale). Rim crystals re-tinted warm volcanic amber-ember.
+   - `NetMulticast` damage numbers (`HitLoc`), hit-flash, squash shake, `NS_HitImpact`, `NS_CritExplosion`, `SFX_PylonShatter`, `SFX_BossTelegraph`; ignores `ECC_Camera`; active pylons prioritized by Strider Turrets, ChainLightning, HomingMissiles, ExplosiveNova, and HazardZones.
+   - Boss HP clamps cleanly at 65% & 30% on phase transitions so neither crystal phase is skipped; `[F6]` RestartRun deactivates pylons & resets `[Q]` cooldown; HUD displays dark-backed `RESONANCE PYLON` world bars & off-screen directional waypoints.
+2. **1.8× Larger Map & Zero Trees-on-Trees (`build_wukong_world_assets.py`, `DuckWorldBuilder.*`, `DuckThreatDirectorComponent.cpp`)**:
+   - Rebuilt `SM_StageTerrain` (`R_playable=188m`, `R_coast=220m`, 32.4k tris, all 8 clearings verified `0.00°` flat) & `SM_DistantIslands` (`R=394..478m`, `354.6m` clearance from relocated `BossArenaCenter=(78000, 0, 140)`), tuned `Duck_AtmosphereFog`.
+   - Fixed tree stacking completely via `SampleGroundZWithNormal` (ignoring foliage ISMs), clearing/slope exclusions (`Normal.Z >= 0.80`), tree-to-tree `(ScaleA+ScaleB)*320 uu` spacing, and cross-prop spacing. Verified in PIE: **207 trees, min pairwise distance `705.22 uu`, 0 pairs `< 500 uu`, 0 elevated trees**.
+3. **Movement Feel Overhaul (`DuckPlayerCharacter.*`, `DuckCharacterBase.*`, `DuckAbilities.*`, `DuckPlayerController.*`)**:
+   - Snappy accel/braking (`4400`/`4000`), high air control (`0.82`), coyote time (`0.13s`), jump input buffer (`0.14s`), variable jump height (`0.56x` release cut + `2.10` falling gravity), directional air-jump steering, RoR2-style Sprint Toggle (`LeftCtrl`, `+30%` speed), **2-charge momentum Dash** (`LeftShift`, `2.0s` recharge, `0.20s` low-gravity glide, HUD charge badge), landing-triggered `UGA_DuckLeapSlam`, and directional strafe foot-stride animation.
+4. **3 New Articulated Dark-Mythic Enemies (`Tools/blender/build_new_enemies.py`, `DuckEnemyCharacter.*`, `/Game/Duck/Data/Enemies/`)**:
+   - **Ashen Lantern Wraith** (`SM_EnemyWraith` + `SM_Wraith_LanternL/R`, 3-bolt spread fan + Misty Blink), **Jade Terracotta Sentinel** (`SM_EnemySentinel` + `SM_Sentinel_ShieldL/R`, Jade Earth-Slam + ally shield bolster), **Stormclaw Tengu** (`SM_EnemyTengu` + `SM_Tengu_WingL/R` + `NS_EnemyAura_Voltaic`, high-speed flank + Lightning Dive-Slash). 9 PBR MIs created/bound; Threat Director upgraded to `SpawnWeight` weighted selection (now **7 enemies total**).
+5. **4 New Active Items `[Q]` + 6 New Passive Relics (`DuckInventoryComponent.*`, `DuckRelicComponent.*`, `DuckContentRegistry.cpp`, `/Game/Duck/Textures/Icons/`)**:
+   - **Active Items (6 total)**: added **Stormcaller Bell**, **Jade Aegis Mirror**, **Galewing Talisman**, **Cinder Censer** via `EDuckActiveItemEffect`.
+   - **Relics (14 total)**: added **Windrunner Bell**, **Executioner's Seal** (execute bonus `<35% HP`), **Sunfire Lantern**, **Lotus Ward**, **Tempest Quiver**, **Soul Harvest Chalice** (co-op teammate heal).
+   - Generated & imported 10 painted `512×512` icons (`T_Icon_*`), created all 13 DataAssets under `/Game/Duck/Data/`, silenced `SM_VfxSlashArc` Nanite warning, and applied Multi-Critic HUD contrast/formatting polish (`28.4k` damage formatting, Top-Right spacing, dark waypoint pills, `BOSS RIFT` safe margins).
+
+### Completed in Iteration 4 (Elden Ring World Overhaul, 3 New Champions & Single-Player Main Menu + Character Selection — Compiled & All Assets Saved!)
+1. **Elden Ring "The Gilded Highlands" World Overhaul (`Tools/blender/build_elden_world_assets.py`, `DuckWorldBuilder.*`, `/Game/Duck/Meshes/`, `/Game/Duck/Maps/L_DuckArena`)**:
+   - Built & imported 7 architectural/biome landmarks (`SM_EldenGreatTree` 42m golden world-tree, `SM_GoldenTree` with trunk-only capsule, `SM_EldenRuinsArch`, `SM_EldenWatchtower`, `SM_GraceBrazier`, `SM_EldenMonument` all with `CTF_USE_COMPLEX_AS_SIMPLE`, and `SM_WildflowerPatch` walkable foliage) + 11 PBR MIs + `NS_WorldGoldenMotes`.
+   - Replaced uniform random scatter with composed architecture: 42m Great-Tree northern focal landmark, welcoming Spawn Sanctuary archway + Grace braziers, alternating Ruined Sanctums & Highland Watchtowers across all 8 clearings, roadside Guidance-of-Grace waystones & spanning road archways, clustered rock outcrops, mixed golden/pine groves (preserving unified zero-stack spacing), ~1,200+ clustered wildflowers, and sculpted Boss Arena ruins.
+   - Upgraded `MI_Terrain*` to sunlit Limgrave/Altus golden-emerald tones and tuned `L_DuckArena` (`Duck_SunLight` low `-19°` amber light shafts, `Duck_SkyLight` `1.65` cool slate fill, `Duck_AtmosphereFog` golden-slate aerial haze).
+2. **3 New Playable Champions (5 Total) + 9 New GAS Abilities (`DuckAbilities.*`, `DuckContentRegistry.cpp`, `DuckTurretActor.*`, `DuckPlayerCharacter.cpp`)**:
+   - **Pyre Seer** (`SM_Weapon_SolarStaff`, `T_UI_Portrait_PyreSeer`): `UGA_DuckFirebolt`, `UGA_DuckSolarEruption`, `UGA_DuckDash`, `UGA_DuckSupernovaRing`.
+   - **Umbra Blade** (`SM_Weapon_VoidfangEdge`, `T_UI_Portrait_UmbraBlade`, `+1 BaseBonusJumps`): `UGA_DuckShadowFlurry`, `UGA_DuckShadowFan`, `UGA_DuckDash`, `UGA_DuckEclipseBlink`.
+   - **Verdant Warden** (`SM_Weapon_GroveHalberd`, `T_UI_Portrait_VerdantWarden`): `UGA_DuckThornLance`, `UGA_DuckGaleCyclone`, `UGA_DuckDash`, `UGA_DuckSanctuaryTotem` (healing + zapping emerald spire).
+   - Rendered & imported all 3 Cycles studio hero portraits + 6 bespoke `512×512` skill icons (`T_Icon_Skill_*`).
+3. **Elden Ring Main Menu + Single-Player Character Selection (`DuckGameMode.*`, `DuckPlayerController.*`, `DuckHUD.*`)**:
+   - Boots directly into live sunlit `EDuckStagePhase::MainMenu` with paused enemies/weather and live cinematic camera framing the Sanctuary Archway & Golden Great-Tree.
+   - **Main Menu**: Embossed **`DUCK — SHATTERED REALMS`** title + clickable/keyboard `PLAY`, `OPTIONS`, `QUIT`.
+   - **Character Selection**: Smooth 3/4 Hero Showcase camera, bottom bar of 5 gilded portrait cards live-previewing the 3D hero & weapon, right-side Obsidian Hero Dossier (lore, stats, all 4 abilities with icons), **`EMBARK`** & **`BACK`**. Pause/Options menu also includes **`MAIN MENU`**.
+
+### Concrete Polish Items Queued for Next Session (Priority #1: PIE Showcase & Visual Critic Pass of Iteration 4)
 1. **Live PIE Visual Verification & Tuning of the 4 New Monsters + Articulated Walking**:
    - Spawn all 4 dark-mythic monsters (`Rift Stalker`, `Jade Seraph`, `Obsidian Behemoth`, `Void Oracle`) plus an Elite variant in PIE alongside the running Hero Duck; capture close-up showcase screenshots, verify limb/wing/halo/ring pivot alignment and walking footstep cadence visually, and run a 3-Critic review!
 2. **Downed Camera Clipping & UI Micro-Polish (`DuckHUD.cpp`)**:

@@ -480,8 +480,8 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		// Forward sprint lean & strafe/turn banking roll
 		const float MaxLeanDeg = (LocomotionGait == EDuckLocomotionGait::HeroBiped) ? 11.f
 			: ((LocomotionGait == EDuckLocomotionGait::OracleLevitate) ? 12.f : 10.f);
-		const float TargetForwardLean = -FMath::Clamp(ForwardSpeed / 640.f, -0.45f, 1.0f) * MaxLeanDeg;
-		const float TargetBankRoll = FMath::Clamp((RightSpeed / 640.f) * 10.f + (YawRate / 220.f) * 8.f, -14.f, 14.f);
+		const float TargetForwardLean = -FMath::Clamp(ForwardSpeed / 640.f, -0.45f, 1.0f) * MaxLeanDeg + GetExtraForwardLeanDegrees();
+		const float TargetBankRoll = FMath::Clamp((RightSpeed / 640.f) * 12.f + (YawRate / 220.f) * 8.f, -15.f, 15.f);
 		SmoothedForwardLean = FMath::FInterpTo(SmoothedForwardLean, TargetForwardLean, DeltaTime, 12.f);
 		SmoothedBankRoll = FMath::FInterpTo(SmoothedBankRoll, TargetBankRoll, DeltaTime, 12.f);
 
@@ -542,30 +542,43 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				WepLoc.Z += (FMath::Sin(WalkBobPhase * 2.f) * 3.2f) * MoveW + (Breath * 1.8f) * IdleW;
 				WepRot.Pitch += (SinL * 4.f) * MoveW + (Breath * 1.5f) * IdleW;
 
+				// Align foot-stride swing vector with local movement direction so strafing & backpedaling step naturally!
+				FVector2D LocalMoveDir(1.f, 0.f);
+				if (Speed2D > 25.f)
+				{
+					LocalMoveDir = FVector2D(ForwardSpeed, RightSpeed).GetSafeNormal();
+				}
+
 				// Articulated Left Foot (Swing vs Stance Phase)
+				const float LeftStride = (SinL > 0.f ? 22.f : 18.f) * SinL * MoveW;
+				PartL1Loc.X += LocalMoveDir.X * LeftStride;
+				PartL1Loc.Y += LocalMoveDir.Y * LeftStride * 0.80f;
 				if (SinL > 0.f)
 				{
-					PartL1Loc.X += SinL * 22.f * MoveW;
 					PartL1Loc.Z += FMath::Max(0.f, CosL) * 16.f * MoveW;
-					PartL1Rot.Pitch += SinL * 38.f * MoveW;
+					PartL1Rot.Pitch += LocalMoveDir.X * SinL * 38.f * MoveW;
+					PartL1Rot.Roll -= LocalMoveDir.Y * SinL * 22.f * MoveW;
 				}
 				else
 				{
-					PartL1Loc.X += SinL * 18.f * MoveW;
-					PartL1Rot.Pitch += SinL * 26.f * MoveW;
+					PartL1Rot.Pitch += LocalMoveDir.X * SinL * 26.f * MoveW;
+					PartL1Rot.Roll -= LocalMoveDir.Y * SinL * 14.f * MoveW;
 				}
 
 				// Articulated Right Foot (mirrored WalkBobPhase + PI)
+				const float RightStride = (SinR > 0.f ? 22.f : 18.f) * SinR * MoveW;
+				PartR1Loc.X += LocalMoveDir.X * RightStride;
+				PartR1Loc.Y += LocalMoveDir.Y * RightStride * 0.80f;
 				if (SinR > 0.f)
 				{
-					PartR1Loc.X += SinR * 22.f * MoveW;
 					PartR1Loc.Z += FMath::Max(0.f, CosR) * 16.f * MoveW;
-					PartR1Rot.Pitch += SinR * 38.f * MoveW;
+					PartR1Rot.Pitch += LocalMoveDir.X * SinR * 38.f * MoveW;
+					PartR1Rot.Roll -= LocalMoveDir.Y * SinR * 22.f * MoveW;
 				}
 				else
 				{
-					PartR1Loc.X += SinR * 18.f * MoveW;
-					PartR1Rot.Pitch += SinR * 26.f * MoveW;
+					PartR1Rot.Pitch += LocalMoveDir.X * SinR * 26.f * MoveW;
+					PartR1Rot.Roll -= LocalMoveDir.Y * SinR * 14.f * MoveW;
 				}
 
 				// Counter-phase wing pump while running + gentle breathing wing sway at idle
@@ -721,6 +734,93 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			PartR1Rot.Pitch -= 26.f;
 			PartR1Rot.Yaw -= OracleInnerYaw;
 			PartR1Rot.Roll += OracleInnerRoll;
+			break;
+		}
+
+		case EDuckLocomotionGait::WraithFloat:
+		{
+			// Ashen Wraith: eerie swaying levitation + pendulum swinging chain-lanterns
+			const float Sway = FMath::Sin(GaitAnimTime * 2.1f);
+			const float SwayCos = FMath::Cos(GaitAnimTime * 1.7f);
+			RigLoc.Z += 28.f + FMath::Sin(GaitAnimTime * 2.5f) * 12.f;
+			RigRot.Roll += SwayCos * 7.5f;
+			RigRot.Yaw += Sway * 6.5f;
+			RigRot.Pitch -= 8.f * SmoothedMoveAlpha;
+
+			// Pendulum lantern swing on AnimPartL1 / AnimPartR1
+			const float LanternSwing = FMath::Sin(GaitAnimTime * 3.2f) * (12.f + 10.f * SmoothedMoveAlpha);
+			const float LanternBob = FMath::Cos(GaitAnimTime * 3.2f) * 6.f;
+			PartL1Loc.Z += LanternBob;
+			PartL1Rot.Pitch += LanternSwing - 14.f * SmoothedMoveAlpha;
+			PartL1Rot.Roll += Sway * 10.f;
+
+			PartR1Loc.Z -= LanternBob;
+			PartR1Rot.Pitch += -LanternSwing - 14.f * SmoothedMoveAlpha;
+			PartR1Rot.Roll -= Sway * 10.f;
+			break;
+		}
+
+		case EDuckLocomotionGait::SentinelMarch:
+		{
+			// Stone Sentinel: heavy rhythmic stone stomp + orbiting floating jade shields
+			const float MoveW = SmoothedMoveAlpha;
+			const float IdleW = 1.f - MoveW;
+			if (!bFalling && Speed2D > 25.f)
+			{
+				WalkBobPhase += DeltaTime * FMath::Clamp(Speed2D / 64.f, 3.0f, 9.5f);
+			}
+
+			const float SinS = FMath::Sin(WalkBobPhase);
+			const float StompWave = 0.5f - 0.5f * FMath::Cos(WalkBobPhase * 2.f);
+			RigLoc.Z += FMath::Lerp(-8.f, 4.f, StompWave) * MoveW + Breath * 1.8f * IdleW;
+			RigRot.Roll += SinS * 9.5f * MoveW;
+			RigRot.Yaw += SinS * 5.f * MoveW;
+
+			// Heavy stone footstep dust on half-cycles
+			const int32 CurrentHalfCycle = FMath::FloorToInt(WalkBobPhase / PI);
+			if (CurrentHalfCycle != LastFootstepHalfCycle)
+			{
+				LastFootstepHalfCycle = CurrentHalfCycle;
+				if (!bFalling && Speed2D > 75.f)
+				{
+					const float SideSign = (CurrentHalfCycle % 2 == 0) ? -1.f : 1.f;
+					const FVector StompLoc = GetActorLocation() + GetActorRightVector() * (SideSign * 34.f) - FVector(0.f, 0.f, 88.f);
+					ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust"), StompLoc, FRotator::ZeroRotator, FVector(1.2f));
+				}
+			}
+
+			// Orbiting floating jade shields on AnimPartL1 / AnimPartR1
+			const float Orbit = GaitAnimTime * (bSurging ? 5.2f : 2.1f);
+			PartL1Loc.X += FMath::Cos(Orbit) * 14.f;
+			PartL1Loc.Z += FMath::Sin(Orbit * 1.3f) * 12.f;
+			PartL1Rot.Yaw += FMath::Sin(Orbit) * 14.f;
+			PartL1Rot.Roll -= 8.f + FMath::Cos(Orbit) * 6.f;
+
+			PartR1Loc.X -= FMath::Cos(Orbit) * 14.f;
+			PartR1Loc.Z += FMath::Sin(Orbit * 1.3f + PI) * 12.f;
+			PartR1Rot.Yaw -= FMath::Sin(Orbit) * 14.f;
+			PartR1Rot.Roll += 8.f + FMath::Cos(Orbit) * 6.f;
+			break;
+		}
+
+		case EDuckLocomotionGait::TenguSkim:
+		{
+			// Storm Tengu: low banking predatory glide + fast rhythmic thunder-wing beats
+			const float MoveW = SmoothedMoveAlpha;
+			RigLoc.Z += 20.f + FMath::Sin(GaitAnimTime * 3.6f) * 8.f;
+			RigRot.Pitch -= 16.f * (0.4f + 0.6f * MoveW);
+			RigRot.Roll += FMath::Sin(GaitAnimTime * 2.8f) * 8.f;
+
+			const float BeatRate = bSurging ? 14.5f : (6.8f + 3.2f * MoveW);
+			WingBeatPhase += DeltaTime * BeatRate;
+			const float Flap = FMath::Sin(WingBeatPhase);
+			const float FlapLag = FMath::Cos(WingBeatPhase);
+
+			PartL1Rot.Roll += -Flap * 34.f - 10.f * MoveW;
+			PartL1Rot.Pitch += FlapLag * 18.f;
+
+			PartR1Rot.Roll += Flap * 34.f + 10.f * MoveW;
+			PartR1Rot.Pitch += FlapLag * 18.f;
 			break;
 		}
 		}
@@ -1039,6 +1139,48 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				PartL1Rot.Yaw -= 18.f * Charge;
 				PartR1Rot.Yaw += 18.f * Charge;
 			}
+			else if (LocomotionGait == EDuckLocomotionGait::WraithFloat)
+			{
+				// Chain-lanterns flare outward and upward as molten bolts gather
+				PartL1Loc.Y -= 26.f * Charge;
+				PartL1Loc.Z += 22.f * Charge;
+				PartL1Rot.Roll -= 28.f * Charge;
+
+				PartR1Loc.Y += 26.f * Charge;
+				PartR1Loc.Z += 22.f * Charge;
+				PartR1Rot.Roll += 28.f * Charge;
+			}
+			else if (LocomotionGait == EDuckLocomotionGait::SentinelMarch)
+			{
+				// Jade shields pull back on wind-up, then slam violently forward on shockwave!
+				if (Alpha < 0.70f)
+				{
+					const float PullT = FMath::SmoothStep(0.f, 1.f, Alpha / 0.70f);
+					PartL1Loc.X -= 22.f * PullT;
+					PartL1Loc.Y -= 18.f * PullT;
+					PartL1Loc.Z += 24.f * PullT;
+					PartR1Loc.X -= 22.f * PullT;
+					PartR1Loc.Y += 18.f * PullT;
+					PartR1Loc.Z += 24.f * PullT;
+				}
+				else
+				{
+					const float SlamT = FMath::InterpEaseIn(0.f, 1.f, (Alpha - 0.70f) / 0.30f, 2.2f);
+					PartL1Loc.X += FMath::Lerp(-22.f, 52.f, SlamT);
+					PartL1Loc.Z += FMath::Lerp(24.f, -28.f, SlamT);
+					PartR1Loc.X += FMath::Lerp(-22.f, 52.f, SlamT);
+					PartR1Loc.Z += FMath::Lerp(24.f, -28.f, SlamT);
+				}
+			}
+			else if (LocomotionGait == EDuckLocomotionGait::TenguSkim)
+			{
+				// Thunder-wings fold tightly backward into a razor lightning dive!
+				PartL1Rot.Yaw -= 46.f * Charge;
+				PartL1Rot.Roll -= 32.f * Charge;
+				PartR1Rot.Yaw += 46.f * Charge;
+				PartR1Rot.Roll += 32.f * Charge;
+				RigRot.Pitch -= 22.f * Charge;
+			}
 			break;
 		}
 		case EDuckAnimAction::HitStagger:
@@ -1155,21 +1297,29 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 	}
 }
 
+void ADuckCharacterBase::ApplyEffectiveMoveSpeed(float BaseMoveSpeed)
+{
+	if (GetCharacterMovement())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = BaseMoveSpeed;
+	}
+}
+
 void ADuckCharacterBase::BindMoveSpeedAttribute(UDuckAbilitySystemComponent* ASC)
 {
 	if (!ASC) return;
 
 	if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
 	{
-		GetCharacterMovement()->MaxWalkSpeed = AS->GetMoveSpeed();
+		ApplyEffectiveMoveSpeed(AS->GetMoveSpeed());
 	}
 
 	ASC->GetGameplayAttributeValueChangeDelegate(UDuckAttributeSet::GetMoveSpeedAttribute()).AddLambda(
 		[WeakThis = TWeakObjectPtr<ADuckCharacterBase>(this)](const FOnAttributeChangeData& Data)
 		{
-			if (WeakThis.IsValid() && WeakThis->GetCharacterMovement())
+			if (WeakThis.IsValid())
 			{
-				WeakThis->GetCharacterMovement()->MaxWalkSpeed = Data.NewValue;
+				WeakThis->ApplyEffectiveMoveSpeed(Data.NewValue);
 			}
 		});
 }

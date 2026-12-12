@@ -2,6 +2,7 @@
 #include "Character/DuckCharacterClassData.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckPlayerController.h"
 #include "Core/DuckGameMode.h"
 #include "Boss/DuckBossPylon.h"
 #include "Enemies/DuckEnemyCharacter.h"
@@ -18,6 +19,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
+#include "Net/UnrealNetwork.h"
 
 namespace DuckHeroPartMounts
 {
@@ -33,12 +35,22 @@ ADuckPlayerCharacter::ADuckPlayerCharacter()
 	bUseControllerRotationYaw = true;
 	bUseControllerRotationRoll = false;
 
-	GetCharacterMovement()->bOrientRotationToMovement = false;
-	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
-	GetCharacterMovement()->JumpZVelocity = 620.f;
-	GetCharacterMovement()->AirControl = 0.65f;
-	GetCharacterMovement()->GravityScale = 1.45f;
-	GetCharacterMovement()->MaxWalkSpeed = 640.f;
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	MoveComp->bOrientRotationToMovement = false;
+	MoveComp->RotationRate = FRotator(0.f, 720.f, 0.f);
+	MoveComp->MaxWalkSpeed = 640.f;
+	MoveComp->MaxAcceleration = 4400.f;
+	MoveComp->BrakingDecelerationWalking = 4000.f;
+	MoveComp->GroundFriction = 10.5f;
+	MoveComp->bUseSeparateBrakingFriction = true;
+	MoveComp->BrakingFriction = 8.5f;
+	MoveComp->AirControl = 0.82f;
+	MoveComp->AirControlBoostMultiplier = 2.4f;
+	MoveComp->BrakingDecelerationFalling = 320.f;
+	MoveComp->JumpZVelocity = 680.f;
+	MoveComp->GravityScale = 1.45f;
+	MoveComp->MaxStepHeight = 58.f;
+	MoveComp->SetWalkableFloorAngle(52.f);
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
@@ -47,6 +59,7 @@ ADuckPlayerCharacter::ADuckPlayerCharacter()
 	CameraBoom->bUsePawnControlRotation = true;
 	CameraBoom->bEnableCameraLag = true;
 	CameraBoom->CameraLagSpeed = 14.f;
+	CameraBoom->CameraLagMaxDistance = 85.f;
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
@@ -63,6 +76,112 @@ void ADuckPlayerCharacter::OnRep_PlayerState()
 {
 	Super::OnRep_PlayerState();
 	InitAbilityActorInfoFromPlayerState();
+}
+
+void ADuckPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ADuckPlayerCharacter, bIsSprinting);
+	DOREPLIFETIME(ADuckPlayerCharacter, DashCharges);
+	DOREPLIFETIME(ADuckPlayerCharacter, DashRechargeTimer);
+}
+
+void ADuckPlayerCharacter::ApplyEffectiveMoveSpeed(float BaseMoveSpeed)
+{
+	CachedBaseMoveSpeed = FMath::Max(180.f, BaseMoveSpeed);
+	if (GetCharacterMovement())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = CachedBaseMoveSpeed * (bIsSprinting ? 1.30f : 1.0f);
+	}
+}
+
+void ADuckPlayerCharacter::OnRep_IsSprinting()
+{
+	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
+}
+
+void ADuckPlayerCharacter::ToggleSprint()
+{
+	if (IsDead()) return;
+	const bool bNewSprint = !bIsSprinting;
+	bIsSprinting = bNewSprint;
+	SprintGraceTimer = bNewSprint ? 0.22f : 0.f;
+	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
+	if (!HasAuthority())
+	{
+		ServerSetSprinting(bNewSprint);
+	}
+}
+
+void ADuckPlayerCharacter::CancelSprint()
+{
+	if (!bIsSprinting) return;
+	bIsSprinting = false;
+	SprintGraceTimer = 0.f;
+	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
+	if (!HasAuthority())
+	{
+		ServerSetSprinting(false);
+	}
+}
+
+void ADuckPlayerCharacter::ServerSetSprinting_Implementation(bool bNewSprinting)
+{
+	bIsSprinting = bNewSprinting && !IsDead();
+	SprintGraceTimer = bIsSprinting ? 0.22f : 0.f;
+	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
+}
+
+void ADuckPlayerCharacter::ServerCutJumpVelocity_Implementation()
+{
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		if (MoveComp->IsFalling() && MoveComp->Velocity.Z > 180.f)
+		{
+			MoveComp->Velocity.Z *= 0.56f;
+		}
+	}
+}
+
+float ADuckPlayerCharacter::GetDashRechargeDuration() const
+{
+	float CDR = 0.f;
+	if (const UDuckAttributeSet* AS = GetDuckAttributeSet())
+	{
+		CDR = FMath::Clamp(AS->GetCooldownReduction(), 0.f, 0.75f);
+	}
+	return FMath::Max(0.45f, BaseDashRechargeSeconds * (1.0f - CDR));
+}
+
+bool ADuckPlayerCharacter::ConsumeDashCharge()
+{
+	if (DashCharges <= 0)
+	{
+		return false;
+	}
+	const bool bWasFull = (DashCharges >= MaxDashCharges);
+	DashCharges = FMath::Max(0, DashCharges - 1);
+	if (bWasFull || DashRechargeTimer <= 0.f)
+	{
+		DashRechargeTimer = GetDashRechargeDuration();
+	}
+	return true;
+}
+
+void ADuckPlayerCharacter::RefillDashCharges()
+{
+	DashCharges = MaxDashCharges;
+	DashRechargeTimer = 0.f;
+}
+
+void ADuckPlayerCharacter::BeginDashPhysicsWindow(const FVector& InDashDir, float WindowDuration)
+{
+	ActiveDashDir = InDashDir.GetSafeNormal2D();
+	DashPhysicsWindowTimer = FMath::Max(0.05f, WindowDuration);
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->GravityScale = 0.15f;
+	}
 }
 
 UDuckAbilitySystemComponent* ADuckPlayerCharacter::GetDuckASC() const
@@ -141,8 +260,15 @@ void ADuckPlayerCharacter::RefreshEquippedWeaponVisual()
 	const UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
 	const UDuckItemData* Weapon = Inv ? Inv->EquippedWeapon.Get() : nullptr;
 
+	const UDuckCharacterClassData* ClassData = PS ? PS->GetSelectedClass() : nullptr;
+
 	if (!Weapon)
 	{
+		if (ClassData && !ClassData->WeaponMeshPath.IsEmpty())
+		{
+			SetCustomWeaponMesh(ClassData->WeaponMeshPath, FVector(18.f, 44.f, 56.f), FRotator(28.f, -16.f, -12.f), 0.88f);
+			return;
+		}
 		SetCustomWeaponMesh(TEXT(""), FVector(18.f, 44.f, 56.f), FRotator::ZeroRotator, 1.0f);
 		return;
 	}
@@ -168,13 +294,41 @@ void ADuckPlayerCharacter::RefreshEquippedWeaponVisual()
 			FRotator(38.f, -22.f, -18.f),
 			0.88f);
 	}
-	else if (WeaponId == FName(TEXT("VoidfangEdge")))
+	else if (WeaponId == FName(TEXT("VoidfangEdge")) || WeaponId == FName(TEXT("Weapon_VoidfangEdge")))
 	{
 		SetCustomWeaponMesh(
 			TEXT("/Game/Duck/Meshes/SM_Weapon_VoidfangEdge.SM_Weapon_VoidfangEdge"),
 			FVector(18.f, 44.f, 56.f),
 			FRotator(32.f, -18.f, -14.f),
 			0.86f);
+	}
+	else if (WeaponId == FName(TEXT("Weapon_SolarStaff")) || WeaponId == FName(TEXT("SolarStaff")))
+	{
+		if (SetCustomWeaponMesh(
+			TEXT("/Game/Duck/Meshes/SM_Weapon_SolarStaff.SM_Weapon_SolarStaff"),
+			FVector(18.f, 44.f, 54.f),
+			FRotator(24.f, -12.f, -10.f),
+			0.92f))
+		{
+			// Glowing solar orb tip on the staff
+			SetWeaponMuzzle(FVector(12.f, 0.f, 118.f));
+		}
+	}
+	else if (WeaponId == FName(TEXT("Weapon_GroveHalberd")) || WeaponId == FName(TEXT("GroveHalberd")))
+	{
+		if (SetCustomWeaponMesh(
+			TEXT("/Game/Duck/Meshes/SM_Weapon_GroveHalberd.SM_Weapon_GroveHalberd"),
+			FVector(18.f, 44.f, 54.f),
+			FRotator(30.f, -16.f, -14.f),
+			0.92f))
+		{
+			// Emerald grove blade tip
+			SetWeaponMuzzle(FVector(16.f, 0.f, 112.f));
+		}
+	}
+	else if (ClassData && !ClassData->WeaponMeshPath.IsEmpty())
+	{
+		SetCustomWeaponMesh(ClassData->WeaponMeshPath, FVector(18.f, 44.f, 56.f), FRotator(28.f, -16.f, -12.f), 0.88f);
 	}
 	else
 	{
@@ -185,6 +339,10 @@ void ADuckPlayerCharacter::RefreshEquippedWeaponVisual()
 void ADuckPlayerCharacter::PunchCamera(FVector ImpulseDir, float Strength, float ShakeDuration, float FovDelta)
 {
 	if (!IsLocallyControlled()) return;
+	if (const ADuckPlayerController* PC = Cast<ADuckPlayerController>(GetController()))
+	{
+		if (!PC->OptionCameraShake) return;
+	}
 
 	const FVector LocalImpulse = GetActorRotation().UnrotateVector(ImpulseDir.GetSafeNormal());
 	CamPunchVelocity += LocalImpulse * (Strength * 16.f);
@@ -221,6 +379,86 @@ void ADuckPlayerCharacter::MulticastPlayItemUsed_Implementation(FLinearColor Col
 void ADuckPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	// Movement feel: Coyote time, jump buffer, dynamic descent gravity, dash window glide-out, sprint auto-cancel & dash recharge
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		const bool bFalling = MoveComp->IsFalling();
+		if (!bFalling)
+		{
+			TimeSinceGrounded = 0.f;
+			bCanCoyoteJump = true;
+		}
+		else
+		{
+			TimeSinceGrounded += DeltaTime;
+		}
+
+		if (JumpBufferRemaining > 0.f)
+		{
+			JumpBufferRemaining = FMath::Max(0.f, JumpBufferRemaining - DeltaTime);
+		}
+
+		// Dash low-gravity window + controlled 1.18x MaxWalkSpeed glide-out at window end
+		if (DashPhysicsWindowTimer > 0.f)
+		{
+			DashPhysicsWindowTimer = FMath::Max(0.f, DashPhysicsWindowTimer - DeltaTime);
+			MoveComp->GravityScale = 0.15f;
+			if (DashPhysicsWindowTimer <= 0.f)
+			{
+				const float GlideSpeed = MoveComp->MaxWalkSpeed * 1.18f;
+				const FVector Vel2D(MoveComp->Velocity.X, MoveComp->Velocity.Y, 0.f);
+				if (Vel2D.Size() > GlideSpeed)
+				{
+					const FVector ClampedDir = Vel2D.IsNearlyZero() ? ActiveDashDir : Vel2D.GetSafeNormal();
+					MoveComp->Velocity.X = ClampedDir.X * GlideSpeed;
+					MoveComp->Velocity.Y = ClampedDir.Y * GlideSpeed;
+				}
+				MoveComp->GravityScale = (MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
+			}
+		}
+		else
+		{
+			// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending
+			MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
+		}
+
+		// Auto-cancel sprint when stopping or no longer moving forward/diagonally
+		if (bIsSprinting && IsLocallyControlled())
+		{
+			if (SprintGraceTimer > 0.f)
+			{
+				SprintGraceTimer = FMath::Max(0.f, SprintGraceTimer - DeltaTime);
+			}
+			else
+			{
+				const FVector InputVec = GetLastMovementInputVector();
+				const float FwdDot = FVector::DotProduct(InputVec, GetActorForwardVector());
+				if (FwdDot < 0.20f)
+				{
+					CancelSprint();
+				}
+			}
+		}
+	}
+
+	// 2-charge Dash recharge (server-authoritative, predicted smoothly on local client)
+	if ((HasAuthority() || IsLocallyControlled()) && DashCharges < MaxDashCharges)
+	{
+		if (DashRechargeTimer <= 0.f)
+		{
+			DashRechargeTimer = GetDashRechargeDuration();
+		}
+		DashRechargeTimer = FMath::Max(0.f, DashRechargeTimer - DeltaTime);
+		if (DashRechargeTimer <= 0.f)
+		{
+			if (HasAuthority())
+			{
+				DashCharges = FMath::Min(MaxDashCharges, DashCharges + 1);
+				DashRechargeTimer = (DashCharges < MaxDashCharges) ? GetDashRechargeDuration() : 0.f;
+			}
+		}
+	}
 
 	// Smooth camera punch spring, trauma micro-shake, FOV punch, and downed framing pull-back
 	if (FollowCamera && CameraBoom && IsLocallyControlled())
@@ -264,15 +502,18 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			FollowCamera->SetRelativeRotation(FMath::RInterpTo(FollowCamera->GetRelativeRotation(), FRotator::ZeroRotator, DeltaTime, 18.f));
 		}
 
-		// Crisp FOV punch + dash widen (+10 deg)
+		// Single clean FOV response: OptionFieldOfView + 8 deg during Dash + 5 deg during Sprint
+		const ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(GetController());
+		const float BaseFov = DuckPC ? FMath::Clamp(DuckPC->OptionFieldOfView, 75.f, 110.f) : 90.f;
 		CamFovPunch = FMath::FInterpTo(CamFovPunch, 0.f, DeltaTime, 10.f);
-		const float TargetFOV = 90.f + (bDashing ? 10.f : 0.f) + CamFovPunch;
+		const float TargetFOV = BaseFov + (bDashing ? 8.f : 0.f) + (bIsSprinting ? 5.f : 0.f) + CamFovPunch;
 		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaTime, 14.f));
 
-		// When a wall pushes the camera into the duck, hide it from its own player only.
+		// When a wall pushes the camera into the duck, hide it from its own player only (never while in menus!).
 		// OwnerNoSee is separate from the visibility flags used by death, revive and the mesh swaps.
+		const bool bInMenu = (DuckPC && DuckPC->ActiveMenuScreen != EDuckMenuScreen::None);
 		const float CameraDist = FVector::Dist(FollowCamera->GetComponentLocation(), GetActorLocation());
-		const bool bTooClose = CameraDist < (bHiddenFromOwnCamera ? 160.f : 130.f);
+		const bool bTooClose = !bInMenu && (CameraDist < (bHiddenFromOwnCamera ? 160.f : 130.f));
 		if (bTooClose != bHiddenFromOwnCamera)
 		{
 			bHiddenFromOwnCamera = bTooClose;
@@ -348,6 +589,8 @@ void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
 	AirJumpsUsed = 0;
+	TimeSinceGrounded = 0.f;
+	bCanCoyoteJump = true;
 	TriggerLandingDip();
 	if (CombatJuice)
 	{
@@ -356,15 +599,40 @@ void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
 	// Ground dust burst on landing
 	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst"), Hit.ImpactPoint + FVector(0.f, 0.f, 8.f), FRotator::ZeroRotator, FVector(0.55f));
 	PunchCamera(FVector::DownVector, 7.f, 0.10f, 0.f);
+
+	OnPlayerLanded.Broadcast(Hit);
+
+	// Execute buffered jump immediately upon touching down
+	if (JumpBufferRemaining > 0.f && !IsDead())
+	{
+		JumpBufferRemaining = 0.f;
+		DoDuckJump();
+	}
 }
 
 void ADuckPlayerCharacter::DoDuckJump()
 {
 	if (IsDead()) return;
 
-	if (!GetCharacterMovement()->IsFalling())
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp) return;
+
+	const bool bGrounded = !MoveComp->IsFalling();
+	const bool bCoyoteValid = (bCanCoyoteJump && TimeSinceGrounded <= 0.13f);
+
+	if (bGrounded || bCoyoteValid)
 	{
-		Jump();
+		bCanCoyoteJump = false;
+		JumpBufferRemaining = 0.f;
+		if (bGrounded)
+		{
+			Jump();
+		}
+		else
+		{
+			// Coyote jump after just stepping off a ledge
+			LaunchCharacter(FVector(0.f, 0.f, MoveComp->JumpZVelocity), false, true);
+		}
 		if (CombatJuice)
 		{
 			CombatJuice->TriggerSquashStretch(FVector(0.84f, 0.84f, 1.24f), 15.f);
@@ -382,13 +650,50 @@ void ADuckPlayerCharacter::DoDuckJump()
 	if (AirJumpsUsed < BonusJumps)
 	{
 		AirJumpsUsed++;
-		LaunchCharacter(FVector(0.f, 0.f, 640.f), false, true);
+		bCanCoyoteJump = false;
+		JumpBufferRemaining = 0.f;
+
+		// Preserve speed while steering XY smoothly toward current movement input
+		FVector InputDir = GetLastMovementInputVector();
+		InputDir.Z = 0.f;
+		FVector LaunchVel(0.f, 0.f, 660.f);
+		bool bOverrideXY = false;
+		if (!InputDir.IsNearlyZero())
+		{
+			InputDir.Normalize();
+			const float DesiredSpeed = FMath::Max(GetVelocity().Size2D(), MoveComp->MaxWalkSpeed * 0.88f);
+			LaunchVel.X = InputDir.X * DesiredSpeed;
+			LaunchVel.Y = InputDir.Y * DesiredSpeed;
+			bOverrideXY = true;
+		}
+		LaunchCharacter(LaunchVel, bOverrideXY, true);
 		if (CombatJuice)
 		{
 			CombatJuice->TriggerSquashStretch(FVector(0.82f, 0.82f, 1.28f), 15.f);
 			CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_JumpPop.SFX_JumpPop"), GetActorLocation(), 0.85f, 1.18f, 0.06f);
 		}
 		MulticastSpawnVfx(GetActorLocation() - FVector(0.f, 0.f, 70.f), FLinearColor(0.5f, 1.f, 0.9f, 1.f), 15.f, 120.f, 0.25f, EDuckVfxShape::ShockwaveRing);
+	}
+	else
+	{
+		// Buffer the jump input so pressing Space slightly before touchdown jumps cleanly on arrival
+		JumpBufferRemaining = 0.14f;
+	}
+}
+
+void ADuckPlayerCharacter::DoDuckJumpReleased()
+{
+	StopJumping();
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		if (MoveComp->IsFalling() && MoveComp->Velocity.Z > 180.f)
+		{
+			MoveComp->Velocity.Z *= 0.56f;
+			if (!HasAuthority())
+			{
+				ServerCutJumpVelocity();
+			}
+		}
 	}
 }
 
@@ -419,7 +724,8 @@ FVector ADuckPlayerCharacter::GetAimDirectionFromPoint(const FVector& StartPoint
 	for (const FHitResult& PawnHit : PawnHits)
 	{
 		const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(PawnHit.GetActor());
-		if ((Enemy && !Enemy->IsDead()) || Cast<ADuckBossPylon>(PawnHit.GetActor()))
+		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(PawnHit.GetActor());
+		if ((Enemy && !Enemy->IsDead()) || (Pylon && Pylon->IsPylonActive()))
 		{
 			Hit = PawnHit;
 			bHit = true;

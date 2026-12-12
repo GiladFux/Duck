@@ -3,6 +3,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
+#include "Items/DuckRelicComponent.h"
 #include "AbilitySystemComponent.h"
 
 struct FDuckDamageStatics
@@ -96,14 +97,43 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 
 	// Critical hit roll — restricted to Player-owned sources so enemy/meteor hits cannot randomly crit-delete players
 	bool bSourceIsPlayer = false;
+	const ADuckPlayerState* SourcePS = nullptr;
 	if (SourceASC)
 	{
 		AActor* OwnerActor = SourceASC->GetOwnerActor();
 		AActor* AvatarActor = SourceASC->GetAvatarActor();
+		SourcePS = Cast<ADuckPlayerState>(OwnerActor);
+		if (!SourcePS)
+		{
+			if (const ADuckPlayerCharacter* PlayerAvatar = Cast<ADuckPlayerCharacter>(AvatarActor))
+			{
+				SourcePS = PlayerAvatar->GetPlayerState<ADuckPlayerState>();
+			}
+		}
 		bSourceIsPlayer =
-			(Cast<ADuckPlayerState>(OwnerActor) != nullptr) ||
+			(SourcePS != nullptr) ||
 			(Cast<ADuckPlayerCharacter>(OwnerActor) != nullptr) ||
 			(Cast<ADuckPlayerCharacter>(AvatarActor) != nullptr);
+	}
+
+	// Executioner's Seal Relic: bonus execute damage vs targets below 35% HP (enemies & active boss pylons!)
+	if (SourcePS)
+	{
+		if (const UDuckRelicComponent* RelicComp = SourcePS->GetRelicComponent())
+		{
+			const int32 ExecStacks = RelicComp->GetRelicStacksById(FName(TEXT("ExecutionerSeal")));
+			if (ExecStacks > 0)
+			{
+				if (const UDuckAttributeSet* TargetAS = TargetASC->GetSet<UDuckAttributeSet>())
+				{
+					const float TargetMaxHP = TargetAS->GetMaxHealth();
+					if (TargetMaxHP > 0.f && (TargetAS->GetHealth() / TargetMaxHP) < 0.35f)
+					{
+						RawDamage *= (1.0f + 0.40f + 0.20f * static_cast<float>(ExecStacks - 1));
+					}
+				}
+			}
+		}
 	}
 
 	FGameplayEffectSpec* MutableSpec = ExecutionParams.GetOwningSpecForPreExecuteMod();

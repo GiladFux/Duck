@@ -51,6 +51,15 @@ public:
 	TSubclassOf<UDuckGameplayAbility> OverridePrimaryAbility;
 
 	// --- Active Item Effects ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	EDuckActiveItemEffect ActiveEffect = EDuckActiveItemEffect::StandardBuff;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	float ActiveEffectRadius = 900.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	float ActiveEffectMagnitude = 120.f;
+
 	/** Seconds before the active item can be used again */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
 	float ActiveCooldown = 45.f;

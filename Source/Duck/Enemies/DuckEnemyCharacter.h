@@ -51,6 +51,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void PerformPrimaryEnemyAction(AActor* Target);
 
+	/** Called by AI when a LanternWraith's target closes within 420 uu to execute a Misty Blink escape */
+	bool TryWraithMistyBlink(AActor* ThreatTarget);
+
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	bool IsBoss() const { return bIsBoss; }
 
@@ -67,7 +70,16 @@ protected:
 	float ChargeWakeTimer = 0.f;
 	float ChargeWakeTickAccum = 0.f;
 
-	virtual bool IsGaitSurging() const override { return bChargingNow || Super::IsGaitSurging(); }
+	// New dark-mythic enemy ability state
+	float WraithBlinkCooldown = 0.f;
+	bool bSentinelSlamming = false;
+	float SentinelSlamTimer = 0.f;
+	int32 SentinelAttackCounter = 0;
+	bool bTenguDiving = false;
+	float TenguTelegraphTimer = 0.f;
+	FVector PendingDiveDir = FVector::ForwardVector;
+
+	virtual bool IsGaitSurging() const override { return bChargingNow || bSentinelSlamming || bTenguDiving || Super::IsGaitSurging(); }
 
 	UFUNCTION()
 	void OnRep_EnemyConfig();

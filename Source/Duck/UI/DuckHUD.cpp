@@ -203,13 +203,33 @@ namespace DuckHudHelpers
 	static FString GetConciseConsumableLabel(const UDuckItemData* Item)
 	{
 		if (!Item) return TEXT("");
+		const FString IdLower = Item->ItemId.ToString().ToLower();
 		const FString Name = Item->DisplayName.ToString();
+		if (IdLower.Contains(TEXT("stormcaller")) || Name.Contains(TEXT("Bell"))) return TEXT("Bell");
+		if (IdLower.Contains(TEXT("jademirror")) || Name.Contains(TEXT("Mirror"))) return TEXT("Mirror");
+		if (IdLower.Contains(TEXT("galewing")) || Name.Contains(TEXT("Galewing"))) return TEXT("Gale");
+		if (IdLower.Contains(TEXT("cindercenser")) || Name.Contains(TEXT("Censer"))) return TEXT("Censer");
 		if (Name.Contains(TEXT("Elixir"))) return TEXT("Elixir");
 		if (Name.Contains(TEXT("Tonic")))  return TEXT("Tonic");
 		if (Name.Contains(TEXT("Potion"))) return TEXT("Potion");
 		TArray<FString> Words;
 		Name.ParseIntoArrayWS(Words);
 		return Words.Num() > 0 ? Words[0] : Name;
+	}
+
+	static FString FormatCombatNumber(float Amount)
+	{
+		const float AbsAmt = FMath::Max(0.f, Amount);
+		if (AbsAmt >= 10000.f)
+		{
+			return FString::Printf(TEXT("%.1fk"), AbsAmt / 1000.f);
+		}
+		const int32 Rounded = FMath::RoundToInt(AbsAmt);
+		if (Rounded >= 1000)
+		{
+			return FString::Printf(TEXT("%d,%03d"), Rounded / 1000, Rounded % 1000);
+		}
+		return FString::Printf(TEXT("%d"), Rounded);
 	}
 
 	static FString GetClassArchetypeOneLiner(const UDuckCharacterClassData* C)
@@ -225,6 +245,18 @@ namespace DuckHudHelpers
 		{
 			return TEXT("Heavy melee vanguard · Sweeping cleave, shockwave & leap slam");
 		}
+		if (IdLower.Contains(TEXT("pyre")) || NameLower.Contains(TEXT("pyre")))
+		{
+			return TEXT("Ember spellblade · Explosive firebolts, solar pillar & supernova");
+		}
+		if (IdLower.Contains(TEXT("umbra")) || NameLower.Contains(TEXT("umbra")))
+		{
+			return TEXT("Shadow assassin · +1 Air Jump, rapid flurry, daggers & eclipse blink");
+		}
+		if (IdLower.Contains(TEXT("verdant")) || NameLower.Contains(TEXT("verdant")))
+		{
+			return TEXT("Grove mystic · Homing thorns, healing cyclone & sanctuary spire");
+		}
 		return C->RoleTitle.ToString();
 	}
 
@@ -232,12 +264,30 @@ namespace DuckHudHelpers
 	{
 		if (!CDO) return TEXT("Active Skill");
 		const FString Name = CDO->AbilityDisplayName.ToString();
+		if (Name.Contains(TEXT("Firebolt")) || Name.Contains(TEXT("Ember")))
+			return TEXT("Explosive ember splash bolt");
+		if (Name.Contains(TEXT("Solar")) || Name.Contains(TEXT("Eruption")))
+			return TEXT("Aimed volcanic blast pillar");
+		if (Name.Contains(TEXT("Supernova")) || Name.Contains(TEXT("Nova")))
+			return TEXT("Firestorm + shield & frenzy");
+		if (Name.Contains(TEXT("Flurry")))
+			return TEXT("Fast 3-hit high-crit combo");
+		if (Name.Contains(TEXT("Shadow Fan")) || Name.Contains(TEXT("Dagger")))
+			return TEXT("5-dagger piercing spread");
+		if (Name.Contains(TEXT("Eclipse")) || Name.Contains(TEXT("Blink")))
+			return TEXT("Shadow blink + crit slash-nova");
+		if (Name.Contains(TEXT("Thorn")) || Name.Contains(TEXT("Lance")))
+			return TEXT("Homing emerald spirit bolts");
+		if (Name.Contains(TEXT("Cyclone")) || Name.Contains(TEXT("Gale")))
+			return TEXT("Knockback gale + heal & haste");
+		if (Name.Contains(TEXT("Sanctuary")) || Name.Contains(TEXT("Spire")))
+			return TEXT("Attacking + healing spire");
 		if (Name.Contains(TEXT("Bolt")) || Name.Contains(TEXT("Arcane")))
 			return TEXT("Rapid bolts · High crit");
 		if (Name.Contains(TEXT("Rail")) || Name.Contains(TEXT("Chrono")))
 			return TEXT("Piercing 3-bolt volley");
 		if (Name.Contains(TEXT("Dash")) || Name.Contains(TEXT("Phase")))
-			return TEXT("Invulnerable blink dodge");
+			return TEXT("2-charge invulnerable dodge");
 		if (Name.Contains(TEXT("Sentinel")) || Name.Contains(TEXT("Turret")))
 			return TEXT("Autonomous sentry turret");
 		if (Name.Contains(TEXT("Cleave")) || Name.Contains(TEXT("Storm")))
@@ -596,6 +646,21 @@ UTexture2D* ADuckHUD::GetPortraitForClass(const UDuckCharacterClassData* Cls)
 	{
 		const FString IdLower = Cls->ClassId.ToString().ToLower();
 		const FString NameLower = Cls->DisplayName.ToString().ToLower();
+		if (IdLower.Contains(TEXT("pyre")) || NameLower.Contains(TEXT("pyre")))
+		{
+			if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_PyreSeer.T_UI_Portrait_PyreSeer"))) return Tex;
+			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Aegis.T_UI_Portrait_Aegis"));
+		}
+		if (IdLower.Contains(TEXT("umbra")) || NameLower.Contains(TEXT("umbra")))
+		{
+			if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_UmbraBlade.T_UI_Portrait_UmbraBlade"))) return Tex;
+			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Strider.T_UI_Portrait_Strider"));
+		}
+		if (IdLower.Contains(TEXT("verdant")) || NameLower.Contains(TEXT("verdant")))
+		{
+			if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_VerdantWarden.T_UI_Portrait_VerdantWarden"))) return Tex;
+			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Strider.T_UI_Portrait_Strider"));
+		}
 		if (IdLower.Contains(TEXT("strider")) || NameLower.Contains(TEXT("strider")) || NameLower.Contains(TEXT("ranger")))
 		{
 			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Strider.T_UI_Portrait_Strider"));
@@ -615,6 +680,22 @@ UTexture2D* ADuckHUD::GetIconForItem(const UDuckItemData* Item)
 	const FString IdLower = Item->ItemId.ToString().ToLower();
 	const FString NameLower = Item->DisplayName.ToString().ToLower();
 
+	if (IdLower.Contains(TEXT("stormcaller")) || NameLower.Contains(TEXT("stormcaller")) || NameLower.Contains(TEXT("bell")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_StormcallerBell.T_Icon_StormcallerBell"));
+	}
+	if (IdLower.Contains(TEXT("jademirror")) || IdLower.Contains(TEXT("mirror")) || NameLower.Contains(TEXT("mirror")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_JadeMirror.T_Icon_JadeMirror"));
+	}
+	if (IdLower.Contains(TEXT("galewing")) || IdLower.Contains(TEXT("talisman")) || NameLower.Contains(TEXT("galewing")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_GalewingTalisman.T_Icon_GalewingTalisman"));
+	}
+	if (IdLower.Contains(TEXT("cindercenser")) || IdLower.Contains(TEXT("censer")) || NameLower.Contains(TEXT("censer")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_CinderCenser.T_Icon_CinderCenser"));
+	}
 	if (IdLower.Contains(TEXT("starforged")) || IdLower.Contains(TEXT("carbine")) || NameLower.Contains(TEXT("carbine")))
 	{
 		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_StarforgedCarbine.T_Icon_StarforgedCarbine"));
@@ -626,6 +707,16 @@ UTexture2D* ADuckHUD::GetIconForItem(const UDuckItemData* Item)
 	if (IdLower.Contains(TEXT("voidfang")) || NameLower.Contains(TEXT("voidfang")))
 	{
 		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_VoidfangEdge.T_Icon_VoidfangEdge"));
+	}
+	if (IdLower.Contains(TEXT("solarstaff")) || NameLower.Contains(TEXT("solaris")) || NameLower.Contains(TEXT("emberstaff")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SolarStaff.T_Icon_SolarStaff"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SunfireLantern.T_Icon_SunfireLantern"));
+	}
+	if (IdLower.Contains(TEXT("grovehalberd")) || NameLower.Contains(TEXT("grove")) || NameLower.Contains(TEXT("halberd")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_GroveHalberd.T_Icon_GroveHalberd"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ThundercladBlade.T_Icon_ThundercladBlade"));
 	}
 	if (IdLower.Contains(TEXT("aegis")) || IdLower.Contains(TEXT("plate")) || NameLower.Contains(TEXT("aegis")) || NameLower.Contains(TEXT("riftplate")))
 	{
@@ -658,6 +749,30 @@ UTexture2D* ADuckHUD::GetIconForRelic(const UDuckRelicData* Relic)
 	const FString IdLower = Relic->RelicId.ToString().ToLower();
 	const FString NameLower = Relic->DisplayName.ToString().ToLower();
 
+	if (IdLower.Contains(TEXT("windrunner")) || NameLower.Contains(TEXT("windrunner")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_WindrunnerBell.T_Icon_WindrunnerBell"));
+	}
+	if (IdLower.Contains(TEXT("executioner")) || NameLower.Contains(TEXT("executioner")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ExecutionerSeal.T_Icon_ExecutionerSeal"));
+	}
+	if (IdLower.Contains(TEXT("sunfire")) || IdLower.Contains(TEXT("lantern")) || NameLower.Contains(TEXT("sunfire")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SunfireLantern.T_Icon_SunfireLantern"));
+	}
+	if (IdLower.Contains(TEXT("lotus")) || NameLower.Contains(TEXT("lotus")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_LotusWard.T_Icon_LotusWard"));
+	}
+	if (IdLower.Contains(TEXT("tempest")) || IdLower.Contains(TEXT("quiver")) || NameLower.Contains(TEXT("tempest")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_TempestQuiver.T_Icon_TempestQuiver"));
+	}
+	if (IdLower.Contains(TEXT("chalice")) || IdLower.Contains(TEXT("soulchalice")) || NameLower.Contains(TEXT("chalice")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SoulChalice.T_Icon_SoulChalice"));
+	}
 	if (IdLower.Contains(TEXT("chainfeather")) || IdLower.Contains(TEXT("volt")) || NameLower.Contains(TEXT("volt")) || NameLower.Contains(TEXT("chain")))
 	{
 		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ChainFeather.T_Icon_ChainFeather"));
@@ -714,6 +829,52 @@ UTexture2D* ADuckHUD::GetIconForAbility(const UDuckGameplayAbility* AbilityCDO)
 	if (!AbilityCDO) return nullptr;
 
 	const FString NameLower = AbilityCDO->AbilityDisplayName.ToString().ToLower();
+
+	// New Champion Skills (exact interface contract paths with clean fallbacks)
+	if (NameLower.Contains(TEXT("firebolt")) || NameLower.Contains(TEXT("ember")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_Firebolt.T_Icon_Skill_Firebolt"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_ArcaneBolt.T_Icon_Skill_ArcaneBolt"));
+	}
+	if (NameLower.Contains(TEXT("solar")) || NameLower.Contains(TEXT("eruption")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_SolarEruption.T_Icon_Skill_SolarEruption"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_Skybreaker.T_Icon_Skill_Skybreaker"));
+	}
+	if (NameLower.Contains(TEXT("supernova")) || NameLower.Contains(TEXT("nova")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_Supernova.T_Icon_Skill_Supernova"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_Shockwave.T_Icon_Skill_Shockwave"));
+	}
+	if (NameLower.Contains(TEXT("flurry")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_Cleave.T_Icon_Skill_Cleave"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_StormCleave.T_Icon_Skill_StormCleave"));
+	}
+	if (NameLower.Contains(TEXT("shadow fan")) || NameLower.Contains(TEXT("dagger")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_ShadowFan.T_Icon_Skill_ShadowFan"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_ChronoRail.T_Icon_Skill_ChronoRail"));
+	}
+	if (NameLower.Contains(TEXT("eclipse")) || NameLower.Contains(TEXT("blink")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_EclipseBlink.T_Icon_Skill_EclipseBlink"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_PhaseDash.T_Icon_Skill_PhaseDash"));
+	}
+	if (NameLower.Contains(TEXT("thorn")) || NameLower.Contains(TEXT("lance")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_ArcaneBolt.T_Icon_Skill_ArcaneBolt"));
+	}
+	if (NameLower.Contains(TEXT("cyclone")) || NameLower.Contains(TEXT("gale")))
+	{
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_Shockwave.T_Icon_Skill_Shockwave"));
+	}
+	if (NameLower.Contains(TEXT("sanctuary")) || NameLower.Contains(TEXT("spire")))
+	{
+		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_SanctuaryTotem.T_Icon_Skill_SanctuaryTotem"))) return Tex;
+		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_RiftSentinel.T_Icon_Skill_RiftSentinel"));
+	}
+
 	if (NameLower.Contains(TEXT("chrono")) || NameLower.Contains(TEXT("rail")))
 	{
 		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_ChronoRail.T_Icon_Skill_ChronoRail"));
@@ -1154,7 +1315,7 @@ float ADuckHUD::GetAbilityDockLeftX() const
 FBox2D ADuckHUD::GetStageCardRect() const
 {
 	const FVector2D Min(Canvas->ClipX - 300.f, 18.f);
-	return FBox2D(Min, Min + FVector2D(278.f, 92.f));
+	return FBox2D(Min, Min + FVector2D(278.f, 100.f));
 }
 
 // ============================================================================
@@ -1175,6 +1336,26 @@ void ADuckHUD::DrawHUD()
 	// Sanitize class-select state before checking modal cleanliness
 	ADuckPlayerController* PC = Cast<ADuckPlayerController>(GetOwningPlayerController());
 	ADuckPlayerState* PS = PC ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
+
+	// Full-Screen Elden Ring Menus suppress ALL gameplay HUD cleanly!
+	if (PC && PC->ActiveMenuScreen != EDuckMenuScreen::None)
+	{
+		HoverTargets.Reset();
+		if (PC->ActiveMenuScreen == EDuckMenuScreen::MainMenu)
+		{
+			DrawMainMenu(PC);
+		}
+		else if (PC->ActiveMenuScreen == EDuckMenuScreen::CharacterSelect)
+		{
+			DrawCharacterSelectScreen(PC);
+		}
+		else if (PC->ActiveMenuScreen == EDuckMenuScreen::Options)
+		{
+			DrawOptionsMenu(PC);
+		}
+		return;
+	}
+
 	if (PC && PC->bShowClassSelectOverlay)
 	{
 		const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
@@ -1216,6 +1397,7 @@ void ADuckHUD::DrawHUD()
 	DrawBottomCenterAbilities();
 	DrawBottomRightRelics();
 	DrawBossBarAndBanner();
+	DrawPylonWaypoints();
 	DrawPortalCompassIndicator();
 	DrawInteractPrompt();
 	DrawLootRevealBanner(DeltaTime);
@@ -1312,10 +1494,10 @@ void ADuckHUD::DrawTopRightStageInfo()
 		EDuckTextAlign::Left,
 		13.f);
 
-	// Row 3: Threat label & multiplier + recessed amber->crimson bar
+	// Row 3: Threat label & multiplier + recessed amber->crimson bar (+6px vertical separation from theme row)
 	const float ThreatFrac = FMath::Clamp((GS->ThreatLevel - 1.0f) / 6.0f, 0.08f, 1.f);
 	const FLinearColor ThreatCol = FMath::Lerp(SRGB(226, 152, 48, 1.f), ImperialCrimson(1.f), ThreatFrac);
-	const float ThreatTextY = Y + 53.f;
+	const float ThreatTextY = Y + 59.f;
 
 	DrawStyledText(
 		GS->GetThreatTierLabel().ToUpper(),
@@ -1334,7 +1516,7 @@ void ADuckHUD::DrawTopRightStageInfo()
 		13.f);
 
 	DrawProgressBar(
-		X + 20.f, Y + 76.f, W - 34.f, 8.f,
+		X + 20.f, Y + 83.f, W - 34.f, 8.f,
 		ThreatFrac,
 		ThreatCol,
 		InkRecessed(0.96f),
@@ -1558,18 +1740,80 @@ void ADuckHUD::DrawBottomCenterAbilities()
 	DrawGradientRect(SepX, TileY + 6.f, 1.5f, TileSize - 10.f, AgedGold(0.18f), AgedGold(0.72f), 4);
 
 	// --- Core 4 Ability Tiles ---
+	const ADuckPlayerCharacter* PlayerChar = PC ? Cast<ADuckPlayerCharacter>(PC->GetPawn()) : nullptr;
+
+	// Subtle SPRINT indicator pill above the dock when sprinting
+	if (PlayerChar && PlayerChar->IsSprinting() && !PlayerChar->IsDead())
+	{
+		const float SprintW = 78.f;
+		const float SprintH = 20.f;
+		DrawPillBadge(
+			Canvas->ClipX * 0.5f - SprintW * 0.5f,
+			TileY - SprintH - 14.f,
+			SprintW,
+			SprintH,
+			TEXT("SPRINT"),
+			InkDeep(0.90f),
+			CelestialAzure(0.88f),
+			CelestialAzure(1.f),
+			13.f);
+	}
+
 	for (int32 i = 0; i < Slots.Num(); ++i)
 	{
 		const float X = StartX + i * (TileSize + Gap);
 		const UDuckGameplayAbility* CDO = Slots[i].Cls ? Slots[i].Cls->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
 		const FLinearColor Accent = CDO ? CDO->AbilityAccentColor : AgedGold(1.f);
 
+		const bool bIsDashSlot = (Slots[i].CdTag == DuckTags::Cooldown_Utility && PlayerChar != nullptr);
+		const int32 DashCharges = bIsDashSlot ? PlayerChar->GetDashCharges() : 0;
+		const int32 MaxDashCharges = bIsDashSlot ? PlayerChar->GetMaxDashCharges() : 0;
+		const float DashRechRem = bIsDashSlot ? PlayerChar->GetDashRechargeRemaining() : 0.f;
+		const float DashRechDur = bIsDashSlot ? PlayerChar->GetDashRechargeDuration() : 2.0f;
+
 		float Rem = 0.f, Total = 0.f;
-		// Sub-second cooldowns (primary fire) would only flicker
-		const bool bOnCD = ASC->GetCooldownRemainingForTag(Slots[i].CdTag, Rem, Total) && Total >= 1.f;
-		const float CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
+		// Sub-second cooldowns (primary fire) would only flicker; Dash slot uses its 2-charge pool
+		bool bOnCD = false;
+		float CdFrac = 0.f;
+		if (bIsDashSlot)
+		{
+			bOnCD = (DashCharges <= 0 && DashRechRem > 0.01f);
+			Rem = DashRechRem;
+			Total = DashRechDur;
+			CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
+		}
+		else
+		{
+			bOnCD = ASC->GetCooldownRemainingForTag(Slots[i].CdTag, Rem, Total) && Total >= 1.f;
+			CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
+		}
 
 		DrawAbilityIconTile(CDO, X, TileY, TileSize, Accent, CdFrac);
+
+		// Subtle recharge progress bar along bottom edge when partially recharging (e.g. 1/2 Dash charges)
+		if (bIsDashSlot && DashCharges > 0 && DashCharges < MaxDashCharges && DashRechDur > 0.f)
+		{
+			const float FillFrac = FMath::Clamp(1.f - (DashRechRem / DashRechDur), 0.f, 1.f);
+			DrawRect(InkRecessed(0.92f), X + 3.f, TileY + TileSize - 6.f, TileSize - 6.f, 3.f);
+			DrawRect(Accent, X + 3.f, TileY + TileSize - 6.f, (TileSize - 6.f) * FillFrac, 3.f);
+		}
+
+		// Dash charge count badge in bottom-right corner of the [SHIFT] tile
+		if (bIsDashSlot)
+		{
+			const float BadgeSz = 22.f;
+			const FString ChargeStr = FString::Printf(TEXT("%d"), DashCharges);
+			DrawPillBadge(
+				X + TileSize - BadgeSz - 2.f,
+				TileY + TileSize - BadgeSz - 2.f,
+				BadgeSz,
+				BadgeSz,
+				ChargeStr,
+				InkDeep(0.95f),
+				DashCharges > 0 ? Accent : WeatheredSlate(0.75f),
+				DashCharges > 0 ? ParchmentIvory(1.f) : MutedStone(0.85f),
+				13.f);
+		}
 
 		// Keybind pill centered straddling the TOP border outside the icon art
 		const FVector2D KeyM = MeasureStyledText(Slots[i].Key, EDuckTextStyle::BadgeCompact, 13.f);
@@ -1702,8 +1946,9 @@ void ADuckHUD::DrawBossBarAndBanner()
 		const float Y = 16.f;
 		const FLinearColor BarCol = GS->bBossBarrierActive ? CelestialAzure(1.f) : ImperialCrimson(1.f);
 
-		// Subtle ink wash behind floating boss title (NO bulky box!)
-		DrawTaperedInkRibbon(X - 48.f, Y, W + 96.f, 74.f, InkDeep(0.55f), 16);
+		// Extended dark ink wash covering boss title, health bar, AND subtitle row (BARRIER ACTIVE / PHASE X)
+		const float BackdropH = GS->BossGimmickPrompt.IsEmpty() ? 72.f : 86.f;
+		DrawTaperedInkRibbon(X - 54.f, Y - 2.f, W + 108.f, BackdropH, InkDeep(0.74f), 16);
 
 		// Floating 26pt Serif Bold boss name
 		DrawFittedText(
@@ -1784,6 +2029,120 @@ void ADuckHUD::DrawBossBarAndBanner()
 				EDuckTextAlign::Center,
 				15.f);
 		}
+	}
+}
+
+// ============================================================================
+// ACTIVE RESONANCE PYLON ON-SCREEN & OFF-SCREEN WAYPOINT MARKERS
+// ============================================================================
+
+void ADuckHUD::DrawPylonWaypoints()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
+	if (!PC || !PlayerPawn || !GetWorld()) return;
+
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS || !GS->bBossActive || !GS->bBossBarrierActive) return;
+
+	FVector CamLoc;
+	FRotator CamRot;
+	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const FVector CamFwd = CamRot.Vector();
+	const FVector CamRight = FRotationMatrix(CamRot).GetScaledAxis(EAxis::Y);
+	const FVector CamUp = FRotationMatrix(CamRot).GetScaledAxis(EAxis::Z);
+	const FVector PlayerLoc = PlayerPawn->GetActorLocation();
+
+	const float MarginX = 96.f;
+	const float MarginTop = 98.f;
+	const float MarginBot = 160.f;
+	const FLinearColor CyanAccent = CelestialAzure(1.f);
+	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 6.5f);
+
+	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+	{
+		ADuckBossPylon* Pylon = *It;
+		if (!Pylon || !Pylon->IsPylonActive()) continue;
+
+		const FVector PylonPos = Pylon->GetActorLocation() + FVector(0.f, 0.f, 340.f);
+		const int32 DistMeters = FMath::Max(1, FMath::RoundToInt(FVector::Dist(PlayerLoc, Pylon->GetActorLocation()) / 100.f));
+		const FVector ToPylon = (PylonPos - CamLoc).GetSafeNormal();
+		const float ForwardDot = FVector::DotProduct(ToPylon, CamFwd);
+		const FVector Proj = Project(PylonPos);
+
+		const bool bOnScreen = (ForwardDot > 0.05f && Proj.Z > 0.f &&
+			Proj.X >= MarginX && Proj.X <= (Canvas->ClipX - MarginX) &&
+			Proj.Y >= MarginTop && Proj.Y <= (Canvas->ClipY - MarginBot));
+
+		if (bOnScreen)
+		{
+			// Crisp pulsing cyan diamond reticle above the active crystal
+			const float PX = Proj.X;
+			const float PY = Proj.Y - 40.f;
+			const float R = 7.f + Pulse * 2.5f;
+			DrawLine(PX, PY - R, PX + R, PY, CyanAccent, 2.0f);
+			DrawLine(PX + R, PY, PX, PY + R, CyanAccent, 2.0f);
+			DrawLine(PX, PY + R, PX - R, PY, CyanAccent, 2.0f);
+			DrawLine(PX - R, PY, PX, PY - R, CyanAccent, 2.0f);
+			DrawRect(ParchmentIvory(0.95f), PX - 2.f, PY - 2.f, 4.f, 4.f);
+			continue;
+		}
+
+		// Off-screen or behind camera: clamp directional cyan diamond waypoint to screen edge!
+		FVector2D Dir2D(FVector::DotProduct(ToPylon, CamRight), -FVector::DotProduct(ToPylon, CamUp));
+		if (ForwardDot <= 0.05f)
+		{
+			if (FMath::Abs(Dir2D.X) < 0.15f)
+			{
+				Dir2D.X = (Dir2D.X >= 0.f) ? 0.5f : -0.5f;
+			}
+			Dir2D.Y = FMath::Min(Dir2D.Y, 0.35f);
+		}
+		if (Dir2D.IsNearlyZero())
+		{
+			Dir2D = FVector2D(0.f, -1.f);
+		}
+		Dir2D.Normalize();
+
+		const float CenterX = Canvas->ClipX * 0.5f;
+		const float CenterY = Canvas->ClipY * 0.48f;
+		const float HalfW = (Canvas->ClipX * 0.5f) - MarginX;
+		const float HalfTopH = CenterY - MarginTop;
+		const float HalfBotH = (Canvas->ClipY - MarginBot) - CenterY;
+
+		float ScaleT = 1e6f;
+		if (FMath::Abs(Dir2D.X) > KINDA_SMALL_NUMBER) ScaleT = FMath::Min(ScaleT, HalfW / FMath::Abs(Dir2D.X));
+		if (Dir2D.Y < -KINDA_SMALL_NUMBER) ScaleT = FMath::Min(ScaleT, HalfTopH / (-Dir2D.Y));
+		else if (Dir2D.Y > KINDA_SMALL_NUMBER) ScaleT = FMath::Min(ScaleT, HalfBotH / Dir2D.Y);
+
+		const float AX = FMath::Clamp(CenterX + Dir2D.X * ScaleT, MarginX, Canvas->ClipX - MarginX);
+		const float AY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
+
+		const FString Label = FString::Printf(TEXT("PYLON · %dm"), DistMeters);
+		const FVector2D LabelM = MeasureStyledText(Label, EDuckTextStyle::BadgeCompact, 13.f);
+		const float PillW = LabelM.X + 30.f;
+		const float PillH = 24.f;
+		const float SafeEdgeX = FMath::Max(MarginX, PillW * 0.5f + 24.f);
+		const float ClampedAX = FMath::Clamp(AX, SafeEdgeX, Canvas->ClipX - SafeEdgeX);
+
+		const FLinearColor PillBg(0.05f, 0.07f, 0.11f, 0.78f);
+		const float PillLeft = ClampedAX - PillW * 0.5f;
+		const float PillTop = AY - PillH * 0.5f;
+		DrawRect(PillBg, PillLeft, PillTop, PillW, PillH);
+		DrawRect(WithAlpha(CyanAccent, 0.85f), PillLeft, PillTop, PillW, 1.5f);
+		DrawRect(WithAlpha(CyanAccent, 0.45f), PillLeft, PillTop + PillH - 1.2f, PillW, 1.2f);
+		DrawRect(WithAlpha(CyanAccent, 0.55f), PillLeft, PillTop, 1.2f, PillH);
+		DrawRect(WithAlpha(CyanAccent, 0.55f), PillLeft + PillW - 1.2f, PillTop, 1.2f, PillH);
+
+		// Directional chevron arrow pointing toward the off-screen crystal
+		const FVector2D Tip(ClampedAX + Dir2D.X * (PillW * 0.5f + 10.f), AY + Dir2D.Y * (PillH * 0.5f + 10.f));
+		const FVector2D Perp(-Dir2D.Y, Dir2D.X);
+		const FVector2D WingA = Tip - Dir2D * 8.f + Perp * 5.f;
+		const FVector2D WingB = Tip - Dir2D * 8.f - Perp * 5.f;
+		DrawLine(WingA.X, WingA.Y, Tip.X, Tip.Y, CyanAccent, 2.2f);
+		DrawLine(WingB.X, WingB.Y, Tip.X, Tip.Y, CyanAccent, 2.2f);
+
+		DrawStyledText(Label, CyanAccent, ClampedAX, AY - LabelM.Y * 0.5f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
 	}
 }
 
@@ -1905,7 +2264,9 @@ void ADuckHUD::DrawPortalCompassIndicator()
 		ScaleT = FMath::Min(ScaleT, HalfBotH / Dir2D.Y);
 	}
 
-	const float AnchorX = FMath::Clamp(CenterX + Dir2D.X * ScaleT, MarginX, Canvas->ClipX - MarginX);
+	// Keep edge-clamped pill + arrow chevron at least 14px clear of left/right viewport borders
+	const float SafeClampX = FMath::Max(MarginX, PillW * 0.5f + 22.f);
+	const float AnchorX = FMath::Clamp(CenterX + Dir2D.X * ScaleT, SafeClampX, Canvas->ClipX - SafeClampX);
 	const float AnchorY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
 
 	// Tapered dark-ink compass pill + directional arrow chevron
@@ -2205,8 +2566,20 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 		const FVector Proj = Project(Pylon->GetActorLocation() + FVector(0.f, 0.f, 380.f));
 		if (Proj.Z <= 0.f) continue;
 
+		// Dark semi-transparent backing pill behind RESONANCE PYLON label + framed HP bar
+		const float PillW = 156.f;
+		const float PillH = 42.f;
+		const float PillX = Proj.X - PillW * 0.5f;
+		const float PillY = Proj.Y - 26.f;
+		const FLinearColor PillBg(0.05f, 0.07f, 0.11f, 0.78f);
+		DrawRect(PillBg, PillX, PillY, PillW, PillH);
+		DrawRect(CelestialAzure(0.85f), PillX, PillY, PillW, 1.5f);
+		DrawRect(CelestialAzure(0.45f), PillX, PillY + PillH - 1.2f, PillW, 1.2f);
+		DrawRect(CelestialAzure(0.55f), PillX, PillY, 1.2f, PillH);
+		DrawRect(CelestialAzure(0.55f), PillX + PillW - 1.2f, PillY, 1.2f, PillH);
+
 		DrawStyledText(TEXT("RESONANCE PYLON"), CelestialAzure(1.f), Proj.X, Proj.Y - 22.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
-		DrawProgressBar(Proj.X - 58.f, Proj.Y, 116.f, 10.f, Pylon->GetHealthPercent(), CelestialAzure(1.f), InkRecessed(0.94f), TEXT(""), 0);
+		DrawProgressBar(Proj.X - 62.f, Proj.Y - 1.f, 124.f, 11.f, Pylon->GetHealthPercent(), CelestialAzure(1.f), InkRecessed(0.96f), TEXT(""), 0);
 	}
 
 	// Only draw subtle 3D portal tag when close (<= 1400uu); distant guidance is handled by DrawPortalCompassIndicator
@@ -2235,6 +2608,15 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 
 void ADuckHUD::DrawFloatingDamageNumbers(float DeltaTime)
 {
+	if (const ADuckPlayerController* PC = Cast<ADuckPlayerController>(GetOwningPlayerController()))
+	{
+		if (!PC->OptionShowDamageNumbers)
+		{
+			ActiveDamageNumbers.Reset();
+			return;
+		}
+	}
+
 	for (int32 i = ActiveDamageNumbers.Num() - 1; i >= 0; --i)
 	{
 		FDuckActiveDamageNumber& Num = ActiveDamageNumbers[i];
@@ -2254,9 +2636,10 @@ void ADuckHUD::DrawFloatingDamageNumbers(float DeltaTime)
 		const float Elapsed = FMath::Max(0.f, Num.TotalLifetime - Num.RemainingTime);
 		const float FadeAlpha = FMath::Clamp(Num.RemainingTime / 0.24f, 0.f, 1.f);
 
+		const FString NumStr = FormatCombatNumber(Num.Data.Amount);
 		const FString Txt = Num.Data.bIsHeal
-			? FString::Printf(TEXT("+%.0f"), Num.Data.Amount)
-			: (Num.Data.bIsCritical ? FString::Printf(TEXT("%.0f!"), Num.Data.Amount) : FString::Printf(TEXT("%.0f"), Num.Data.Amount));
+			? (TEXT("+") + NumStr)
+			: (Num.Data.bIsCritical ? (NumStr + TEXT("!")) : NumStr);
 
 		if (Num.Data.bIsCritical)
 		{
@@ -2551,14 +2934,14 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 	if (!Reg) return;
 
 	const auto& AllClasses = Reg->GetAllClasses();
-	const int32 NumCards = FMath::Min(AllClasses.Num(), 2);
+	const int32 NumCards = FMath::Min(AllClasses.Num(), 5);
 	if (NumCards <= 0) return;
 
-	const float Pad = 18.f;
-	const float CardGap = 18.f;
+	const float Pad = 14.f;
+	const float CardGap = 12.f;
 	const float CardW = (ModalW - Pad * 2.f - CardGap * (NumCards - 1)) / static_cast<float>(NumCards);
-	const float CardY = Y + HeaderH + 18.f;
-	const float CardH = (Y + ModalH - 18.f) - CardY;
+	const float CardY = Y + HeaderH + 16.f;
+	const float CardH = (Y + ModalH - 16.f) - CardY;
 
 	const UDuckCharacterClassData* CurrentCls = PS->GetSelectedClass();
 
@@ -2575,22 +2958,12 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 		DrawOrnatePanel(CX, CardY, CardW, CardH, FrameAccent, true, bIsSelected, bIsSelected ? 1.0f : 0.45f);
 
 		// Smooth horizontal alpha-fade class tint behind portrait header
-		DrawHorizontalFadeRect(CX + 4.f, CardY + 4.f, CardW - 8.f, 88.f, WithAlpha(C->PrimaryColor, bIsSelected ? 0.16f : 0.08f), WithAlpha(C->PrimaryColor, 0.f), 14);
+		DrawHorizontalFadeRect(CX + 4.f, CardY + 4.f, CardW - 8.f, 76.f, WithAlpha(C->PrimaryColor, bIsSelected ? 0.18f : 0.08f), WithAlpha(C->PrimaryColor, 0.f), 12);
 
-		// 68x68 Portrait with class radial glow
-		const float PortSz = 68.f;
-		const float PortX = CX + 16.f;
-		const float PortY = CardY + 14.f;
-		const float PortCX = PortX + PortSz * 0.5f;
-		const float PortCY = PortY + PortSz * 0.5f;
-
-		// Layered class radial glow
-		for (int32 g = 3; g >= 1; --g)
-		{
-			const float Expand = static_cast<float>(g) * 4.5f;
-			const float GlowA = (bIsSelected ? 0.14f : 0.07f) / static_cast<float>(g);
-			DrawRect(WithAlpha(C->AccentColor, GlowA), PortCX - PortSz * 0.5f - Expand, PortCY - PortSz * 0.5f - Expand, PortSz + Expand * 2.f, PortSz + Expand * 2.f);
-		}
+		// Compact portrait centered near top of card (fits 5 columns cleanly!)
+		const float PortSz = FMath::Clamp(CardW * 0.34f, 48.f, 64.f);
+		const float PortX = CX + 12.f;
+		const float PortY = CardY + 12.f;
 
 		DrawRect(InkRecessed(0.98f), PortX, PortY, PortSz, PortSz);
 		if (UTexture2D* PortTex = GetPortraitForClass(C))
@@ -2604,59 +2977,22 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 		DrawRect(PortRim, PortX + PortSz - 2.f, PortY, 2.f, PortSz);
 
 		// Class Name + Role Title
-		const float InfoX = PortX + PortSz + 14.f;
-		const float InfoMaxW = (CX + CardW - 16.f) - InfoX;
-		DrawFittedText(C->DisplayName.ToString().ToUpper(), ParchmentIvory(1.f), InfoX, CardY + 16.f, InfoMaxW, EDuckTextStyle::HeroTitle, EDuckTextAlign::Left, 24.f);
-		DrawFittedText(C->RoleTitle.ToString().ToUpper(), bIsSelected ? BurnishedGold(1.f) : AgedGold(0.86f), InfoX, CardY + 52.f, InfoMaxW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+		const float InfoX = PortX + PortSz + 10.f;
+		const float InfoMaxW = FMath::Max(40.f, (CX + CardW - 10.f) - InfoX);
+		DrawFittedText(C->DisplayName.ToString().ToUpper(), ParchmentIvory(1.f), InfoX, CardY + 14.f, InfoMaxW, EDuckTextStyle::SectionHeader, EDuckTextAlign::Left, 18.f);
+		DrawFittedText(C->RoleTitle.ToString().ToUpper(), bIsSelected ? BurnishedGold(1.f) : AgedGold(0.86f), InfoX, CardY + 42.f, InfoMaxW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 
-		// Archetype 1-liner
-		DrawFittedText(GetClassArchetypeOneLiner(C), MutedStone(1.f), CX + 16.f, CardY + 94.f, CardW - 32.f, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 14.f);
+		// Compact Stat Readout (2 lines)
+		const float StatY = CardY + PortSz + 22.f;
+		const FString StatLine1 = FString::Printf(TEXT("HP %.0f · SHD %.0f · ARM %.0f"), C->BaseMaxHealth, C->BaseMaxShield, C->BaseArmor);
+		const FString StatLine2 = FString::Printf(TEXT("ATK %.0f · CRT %.0f%% · SPD %.0f"), C->BaseAttackPower, C->BaseCritChance * 100.f, C->BaseMoveSpeed);
+		DrawFittedText(StatLine1, JadeVital(0.96f), CX + 12.f, StatY, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+		DrawFittedText(StatLine2, BurnishedGold(0.94f), CX + 12.f, StatY + 20.f, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 
-		// ==================== STRICT 3-COLUMN NON-OVERLAPPING STAT ROWS ====================
-		// [84px Label] | [Flex 10px Bar Track, ZERO inner text] | [138px Right-Aligned Value]
-		const float StatStartY = CardY + 124.f;
-		const float RowX = CX + 16.f;
-		const float RowTotalW = CardW - 32.f;
-		const float LabelColW = 84.f;
-		const float ValueColW = 138.f;
-		const float ColPad = 10.f;
-		const float TrackX = RowX + LabelColW + ColPad;
-		const float TrackW = FMath::Max(40.f, RowTotalW - LabelColW - ValueColW - ColPad * 2.f);
-		const float ValueRightX = RowX + RowTotalW;
-
-		const float VitalityPct = FMath::Clamp((C->BaseMaxHealth + C->BaseMaxShield + C->BaseArmor * 2.f) / 360.f, 0.15f, 1.f);
-		const float DamagePct   = FMath::Clamp((C->BaseAttackPower * C->BaseAttackSpeed * (1.f + C->BaseCritChance)) / 42.f, 0.15f, 1.f);
-		const float MobilityPct = FMath::Clamp((C->BaseMoveSpeed - 420.f) / 320.f, 0.20f, 1.f);
-
-		struct FPickerStatRow
-		{
-			const TCHAR* Label;
-			float Pct;
-			FLinearColor BarCol;
-			FString ValueStr;
-		};
-		const TArray<FPickerStatRow> StatRows = {
-			{ TEXT("VITALITY"), VitalityPct, JadeVital(1.f),         FString::Printf(TEXT("%.0f HP · %.0f SHD"), C->BaseMaxHealth, C->BaseMaxShield) },
-			{ TEXT("DAMAGE"),   DamagePct,   SRGB(232, 134, 52, 1.f), FString::Printf(TEXT("%.0f ATK · %.0f%%"), C->BaseAttackPower, C->BaseCritChance * 100.f) },
-			{ TEXT("MOBILITY"), MobilityPct, CelestialAzure(1.f),    FString::Printf(TEXT("%.0f SPD"), C->BaseMoveSpeed) }
-		};
-
-		for (int32 s = 0; s < StatRows.Num(); ++s)
-		{
-			const float RY = StatStartY + s * 25.f;
-			// Col 1: 84px Label
-			DrawStyledText(StatRows[s].Label, MutedStone(1.f), RowX, RY, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-			// Col 2: Flex 10px Bar Track, ZERO inner text
-			DrawProgressBar(TrackX, RY + 4.f, TrackW, 10.f, StatRows[s].Pct, StatRows[s].BarCol, InkRecessed(0.96f), TEXT(""), 0);
-			// Col 3: 138px Right-Aligned Value
-			DrawFittedText(StatRows[s].ValueStr, ParchmentIvory(1.f), ValueRightX, RY, ValueColW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
-		}
-
-		// ==================== CLEAN 40x40 ABILITY KIT ROWS ====================
-		float AbY = StatStartY + 84.f;
-		DrawStyledText(TEXT("ABILITY KIT"), AgedGold(0.96f), CX + 16.f, AbY, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-		DrawInkRule(CX + 16.f, AbY + 20.f, CardW - 32.f, AgedGold(0.45f), false);
-		AbY += 28.f;
+		// Ability Kit (4 compact rows)
+		float AbY = StatY + 48.f;
+		DrawInkRule(CX + 12.f, AbY, CardW - 24.f, AgedGold(0.45f), false);
+		AbY += 10.f;
 
 		struct FClassAbSlot
 		{
@@ -2671,58 +3007,720 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 		};
 
 		const float BtnH = 34.f;
-		const float BtnY = CardY + CardH - BtnH - 14.f;
-		const float KitAvailH = FMath::Max(184.f, (BtnY - 12.f) - AbY);
-		const float KitRowH = FMath::Clamp(KitAvailH / 4.f, 46.f, 58.f);
+		const float BtnY = CardY + CardH - BtnH - 12.f;
+		const float KitAvailH = FMath::Max(160.f, (BtnY - 10.f) - AbY);
+		const float KitRowH = FMath::Clamp(KitAvailH / 4.f, 40.f, 58.f);
 
 		for (int32 k = 0; k < Kit.Num(); ++k)
 		{
 			const float KY = AbY + k * KitRowH;
-			const float RowBoxH = KitRowH - 6.f;
+			const float RowBoxH = KitRowH - 5.f;
 			const UDuckGameplayAbility* CDO = Kit[k].Cls ? Kit[k].Cls->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
 			const FLinearColor AbCol = CDO ? CDO->AbilityAccentColor : C->AccentColor;
 
-			DrawGradientRect(CX + 16.f, KY, CardW - 32.f, RowBoxH, InkPanel(0.92f), InkDeep(0.96f), 4);
-			DrawRect(AbCol, CX + 16.f, KY, 2.5f, RowBoxH);
-			DrawRect(IronRim(0.65f), CX + 16.f, KY + RowBoxH - 1.f, CardW - 32.f, 1.f);
+			DrawGradientRect(CX + 10.f, KY, CardW - 20.f, RowBoxH, InkPanel(0.92f), InkDeep(0.96f), 4);
+			DrawRect(AbCol, CX + 10.f, KY, 2.5f, RowBoxH);
 
-			// Clean 40x40 ability icon tile
-			const float IconSz = FMath::Min(40.f, RowBoxH - 4.f);
+			const float IconSz = FMath::Min(34.f, RowBoxH - 4.f);
 			const float IconY = KY + (RowBoxH - IconSz) * 0.5f;
-			DrawAbilityIconTile(CDO, CX + 24.f, IconY, IconSz, AbCol, 0.f);
+			DrawAbilityIconTile(CDO, CX + 16.f, IconY, IconSz, AbCol, 0.f);
 
-			const float TextX = CX + 24.f + IconSz + 12.f;
-			const float TextRightX = CX + CardW - 24.f;
-
+			const float TextX = CX + 16.f + IconSz + 8.f;
+			const float TextW = FMath::Max(32.f, (CX + CardW - 14.f) - TextX);
 			if (CDO)
 			{
-				const FString KeyAndName = FString::Printf(TEXT("[%s]  %s"), Kit[k].Key, *CDO->AbilityDisplayName.ToString());
-				DrawFittedText(KeyAndName, ParchmentIvory(1.f), TextX, KY + 4.f, (TextRightX - TextX) - 52.f, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 14.f);
-				DrawStyledText(FString::Printf(TEXT("%.1fs"), CDO->BaseCooldown), WeatheredSlate(1.f), TextRightX, KY + 5.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
-				DrawFittedText(GetAbilityShortTag(CDO), MutedStone(1.f), TextX, KY + 24.f, TextRightX - TextX, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+				DrawFittedText(FString::Printf(TEXT("[%s] %s"), Kit[k].Key, *CDO->AbilityDisplayName.ToString()), ParchmentIvory(1.f), TextX, KY + 3.f, TextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+				DrawFittedText(GetAbilityShortTag(CDO), MutedStone(0.95f), TextX, KY + 20.f, TextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 			}
 		}
 
-		// Bottom Action Button: Solid ACTIVE button on selected vs subtle prompt on unselected
+		// Bottom Action Button
 		if (bIsSelected)
 		{
 			DrawPillBadge(
-				CX + 16.f, BtnY, CardW - 32.f, BtnH,
+				CX + 12.f, BtnY, CardW - 24.f, BtnH,
 				TEXT("ACTIVE"),
 				JadeVital(0.96f),
 				BurnishedGold(0.98f),
 				InkDeep(1.f),
-				15.f);
+				14.f);
 		}
 		else
 		{
 			DrawPillBadge(
-				CX + 16.f, BtnY, CardW - 32.f, BtnH,
-				FString::Printf(TEXT("PRESS [%d] TO SELECT"), i + 1),
+				CX + 12.f, BtnY, CardW - 24.f, BtnH,
+				FString::Printf(TEXT("[%d] SELECT"), i + 1),
 				InkPanel(0.92f),
 				AgedGold(0.55f),
 				ParchmentIvory(0.92f),
-				14.f);
+				13.f);
+		}
+	}
+}
+
+// ============================================================================
+// WORD WRAP HELPER FOR MENU PANELS
+// ============================================================================
+
+TArray<FString> ADuckHUD::WrapStyledText(const FString& Text, float MaxWidth, EDuckTextStyle Style, float PointSize)
+{
+	TArray<FString> Words, Lines;
+	Text.ParseIntoArrayWS(Words);
+	for (const FString& Word : Words)
+	{
+		const FString Candidate = (Lines.Num() > 0) ? (Lines.Last() + TEXT(" ") + Word) : Word;
+		if (Lines.Num() > 0 && MeasureStyledText(Candidate, Style, PointSize).X <= MaxWidth)
+		{
+			Lines.Last() = Candidate;
+		}
+		else
+		{
+			Lines.Add(Word);
+		}
+	}
+	return Lines;
+}
+
+// ============================================================================
+// ELDEN RING MAIN MENU (LIVE SUNLIT WORLD + LEFT OBSIDIAN VIGNETTE)
+// ============================================================================
+
+void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
+{
+	if (!PC || !Canvas) return;
+
+	const float ClipX = Canvas->ClipX;
+	const float ClipY = Canvas->ClipY;
+	const float TimeSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+
+	// Left-side translucent obsidian gradient vignette — keeps live sunlit Great-Tree & Ruins vivid across center/right!
+	DrawHorizontalFadeRect(0.f, 0.f, ClipX * 0.48f, ClipY, SRGB(6, 7, 11, 0.88f), SRGB(6, 7, 11, 0.0f), 24);
+	// Subtle top & bottom cinematic letterbox feather
+	DrawGradientRect(0.f, 0.f, ClipX, ClipY * 0.14f, SRGB(4, 5, 8, 0.42f), SRGB(4, 5, 8, 0.0f), 8);
+	DrawGradientRect(0.f, ClipY * 0.84f, ClipX, ClipY * 0.16f, SRGB(4, 5, 8, 0.0f), SRGB(4, 5, 8, 0.52f), 8);
+
+	const float LeftMargin = FMath::Clamp(ClipX * 0.065f, 56.f, 118.f);
+	const float TitleBlockY = FMath::Clamp(ClipY * 0.19f, 110.f, 220.f);
+	const float RuleW = FMath::Clamp(ClipX * 0.27f, 300.f, 410.f);
+
+	// Soft warm golden glow behind the embossed title
+	const float TitlePulse = 0.5f + 0.5f * FMath::Sin(TimeSec * 1.4f);
+	DrawTaperedInkRibbon(LeftMargin - 24.f, TitleBlockY + 10.f, RuleW + 48.f, 74.f, WithAlpha(AgedGold(1.f), 0.06f + 0.03f * TitlePulse), 16);
+
+	// Dramatic embossed serif title: DUCK
+	DrawStyledText(
+		TEXT("D U C K"),
+		BurnishedGold(1.f),
+		LeftMargin,
+		TitleBlockY,
+		EDuckTextStyle::BannerDisplay,
+		EDuckTextAlign::Left,
+		56.f);
+
+	// Gilded calligraphic horizontal ink-rule with central diamond
+	const float RuleY = TitleBlockY + 86.f;
+	DrawInkRule(LeftMargin, RuleY, RuleW, AgedGold(0.95f), true, 1.0f);
+
+	// Subtitle: SHATTERED REALMS
+	DrawStyledText(
+		TEXT("S H A T T E R E D   R E A L M S"),
+		ParchmentIvory(0.92f),
+		LeftMargin + 4.f,
+		RuleY + 18.f,
+		EDuckTextStyle::SectionHeader,
+		EDuckTextAlign::Left,
+		17.f);
+
+	// Mouse hit-testing
+	float MX = -1.f, MY = -1.f;
+	const bool bHasMouse = PC->GetMousePosition(MX, MY);
+	const FVector2D Mouse(MX, MY);
+	const bool bLeftClick = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+
+	// 3 Refined Elden Ring Menu Buttons: PLAY / OPTIONS / QUIT
+	struct FMainMenuBtn
+	{
+		const TCHAR* Label;
+		const TCHAR* SubHint;
+	};
+	static const FMainMenuBtn Buttons[3] = {
+		{ TEXT("PLAY"),    TEXT("Embark on a Single-Player Run") },
+		{ TEXT("OPTIONS"), TEXT("Controls, Camera & Audio") },
+		{ TEXT("QUIT"),    TEXT("Leave the Gilded Highlands") }
+	};
+
+	const float BtnStartY = RuleY + 96.f;
+	const float BtnW = FMath::Clamp(RuleW, 290.f, 380.f);
+	const float BtnH = 54.f;
+	const float BtnGap = 14.f;
+
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const float BY = BtnStartY + i * (BtnH + BtnGap);
+		const FBox2D Rect(FVector2D(LeftMargin - 6.f, BY), FVector2D(LeftMargin + BtnW, BY + BtnH));
+		const bool bMouseHover = bHasMouse && Rect.IsInside(Mouse);
+		if (bMouseHover)
+		{
+			PC->HoveredMainMenuIndex = i;
+		}
+		const bool bActive = (PC->HoveredMainMenuIndex == i);
+
+		if (bActive)
+		{
+			// Golden hover wash + top/bottom fine ink rules + glowing left diamond pip
+			DrawHorizontalFadeRect(LeftMargin - 6.f, BY, BtnW + 24.f, BtnH, WithAlpha(AgedGold(1.f), 0.22f), WithAlpha(AgedGold(1.f), 0.0f), 16);
+			DrawHorizontalFadeRect(LeftMargin - 6.f, BY, BtnW + 10.f, 1.5f, BurnishedGold(0.92f), BurnishedGold(0.0f), 12);
+			DrawHorizontalFadeRect(LeftMargin - 6.f, BY + BtnH - 1.5f, BtnW + 10.f, 1.5f, AgedGold(0.62f), AgedGold(0.0f), 12);
+
+			// Glowing left diamond pip
+			const float PipX = LeftMargin + 10.f;
+			const float PipY = BY + BtnH * 0.5f;
+			const float PipR = 5.5f;
+			DrawLine(PipX, PipY - PipR, PipX + PipR, PipY, BurnishedGold(1.f), 1.8f);
+			DrawLine(PipX + PipR, PipY, PipX, PipY + PipR, BurnishedGold(1.f), 1.8f);
+			DrawLine(PipX, PipY + PipR, PipX - PipR, PipY, BurnishedGold(1.f), 1.8f);
+			DrawLine(PipX - PipR, PipY, PipX, PipY - PipR, BurnishedGold(1.f), 1.8f);
+			DrawRect(ParchmentIvory(1.f), PipX - 1.5f, PipY - 1.5f, 3.f, 3.f);
+		}
+		else
+		{
+			DrawHorizontalFadeRect(LeftMargin - 6.f, BY, BtnW, BtnH, InkDeep(0.32f), InkDeep(0.0f), 10);
+			DrawRect(AgedGold(0.35f), LeftMargin + 8.f, BY + BtnH * 0.5f - 2.f, 4.f, 4.f);
+		}
+
+		const float LabelX = LeftMargin + (bActive ? 30.f : 24.f);
+		DrawStyledText(
+			Buttons[i].Label,
+			bActive ? BurnishedGold(1.f) : ParchmentIvory(0.84f),
+			LabelX,
+			BY + 8.f,
+			EDuckTextStyle::HeroTitle,
+			EDuckTextAlign::Left,
+			24.f);
+
+		if (bActive)
+		{
+			DrawStyledText(
+				Buttons[i].SubHint,
+				MutedStone(0.92f),
+				LabelX,
+				BY + 36.f,
+				EDuckTextStyle::BadgeCompact,
+				EDuckTextAlign::Left,
+				13.f);
+		}
+
+		if (bMouseHover && bLeftClick)
+		{
+			if (i == 0)
+			{
+				PC->OpenCharacterSelect();
+				return;
+			}
+			else if (i == 1)
+			{
+				PC->OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
+				return;
+			}
+			else
+			{
+				PC->QuitToDesktop();
+				return;
+			}
+		}
+	}
+
+	// Clean bottom-left subtle version/control hint
+	DrawStyledText(
+		TEXT("Single Player  ·  Click or Enter to Select"),
+		MutedStone(0.82f),
+		LeftMargin,
+		ClipY - 40.f,
+		EDuckTextStyle::BadgeCompact,
+		EDuckTextAlign::Left,
+		13.f);
+}
+
+// ============================================================================
+// SINGLE-PLAYER CHARACTER SELECTION (LIVE 3D HERO SHOWCASE + 5 PORTRAIT CARDS + DOSSIER)
+// ============================================================================
+
+void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
+{
+	if (!PC || !Canvas) return;
+
+	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+	if (!Reg) return;
+
+	const auto& AllClasses = Reg->GetAllClasses();
+	const int32 NumClasses = FMath::Min(AllClasses.Num(), 5);
+	if (NumClasses <= 0) return;
+
+	const int32 SelectedIdx = FMath::Clamp(PC->SelectedMenuClassIndex, 0, NumClasses - 1);
+	const UDuckCharacterClassData* SelectedCls = AllClasses[SelectedIdx];
+	if (!SelectedCls) return;
+
+	const float ClipX = Canvas->ClipX;
+	const float ClipY = Canvas->ClipY;
+
+	// Subtle top & bottom framing gradients (keep center-left 3D Hero Duck & Golden Great-Tree 100% open & unobstructed!)
+	DrawGradientRect(0.f, 0.f, ClipX, ClipY * 0.14f, SRGB(5, 6, 10, 0.62f), SRGB(5, 6, 10, 0.0f), 8);
+	DrawGradientRect(0.f, ClipY * 0.72f, ClipX, ClipY * 0.28f, SRGB(5, 6, 10, 0.0f), SRGB(5, 6, 10, 0.78f), 10);
+
+	// Mouse hit-testing
+	float MX = -1.f, MY = -1.f;
+	const bool bHasMouse = PC->GetMousePosition(MX, MY);
+	const FVector2D Mouse(MX, MY);
+	const bool bLeftClick = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+
+	// --- TOP-LEFT HEADER: CHOOSE YOUR CHAMPION ---
+	const float HeaderX = 32.f;
+	const float HeaderY = 24.f;
+	DrawStyledText(
+		TEXT("CHOOSE YOUR CHAMPION"),
+		BurnishedGold(1.f),
+		HeaderX,
+		HeaderY,
+		EDuckTextStyle::HeroTitle,
+		EDuckTextAlign::Left,
+		28.f);
+	DrawInkRule(HeaderX, HeaderY + 42.f, 340.f, AgedGold(0.90f), true, 1.0f);
+	DrawStyledText(
+		FString::Printf(TEXT("CHAMPION %d OF %d  ·  [←/→] OR [1-5] TO PREVIEW"), SelectedIdx + 1, NumClasses),
+		MutedStone(0.92f),
+		HeaderX,
+		HeaderY + 50.f,
+		EDuckTextStyle::BadgeCompact,
+		EDuckTextAlign::Left,
+		13.f);
+
+	// --- RIGHT-SIDE DARK-OBSIDIAN HERO DOSSIER PANEL (~34% of viewport, zero overlap!) ---
+	const float DossierW = FMath::Clamp(ClipX * 0.34f, 380.f, 476.f);
+	const float DossierH = ClipY - 48.f;
+	const float DossierX = ClipX - DossierW - 24.f;
+	const float DossierY = 24.f;
+
+	DrawOrnatePanel(DossierX, DossierY, DossierW, DossierH, SelectedCls->AccentColor, true, true, 1.0f);
+	DrawHorizontalFadeRect(DossierX + 4.f, DossierY + 4.f, DossierW - 8.f, 104.f, WithAlpha(SelectedCls->PrimaryColor, 0.22f), WithAlpha(SelectedCls->PrimaryColor, 0.0f), 14);
+
+	const float InX = DossierX + 20.f;
+	const float InW = DossierW - 40.f;
+	float CurY = DossierY + 18.f;
+
+	// Hero Name + Role Badge
+	DrawFittedText(
+		SelectedCls->DisplayName.ToString().ToUpper(),
+		ParchmentIvory(1.f),
+		InX, CurY,
+		InW,
+		EDuckTextStyle::HeroTitle,
+		EDuckTextAlign::Left,
+		28.f);
+	CurY += 38.f;
+
+	const FString RoleStr = SelectedCls->RoleTitle.ToString().ToUpper();
+	const float RoleBadgeW = FMath::Clamp(MeasureStyledText(RoleStr, EDuckTextStyle::BadgeCompact, 13.f).X + 22.f, 110.f, InW * 0.62f);
+	DrawPillBadge(
+		InX, CurY, RoleBadgeW, 24.f,
+		RoleStr,
+		InkPanel(0.94f),
+		SelectedCls->AccentColor,
+		BurnishedGold(1.f),
+		13.f);
+
+	if (SelectedCls->BaseBonusJumps >= 1.f)
+	{
+		const FString PassiveStr = FString::Printf(TEXT("+%.0f AIR JUMP"), SelectedCls->BaseBonusJumps);
+		const float PassW = FMath::Max(104.f, MeasureStyledText(PassiveStr, EDuckTextStyle::BadgeCompact, 13.f).X + 18.f);
+		DrawPillBadge(
+			InX + RoleBadgeW + 8.f, CurY, PassW, 24.f,
+			PassiveStr,
+			SRGB(34, 20, 56, 0.94f),
+			AmethystAccent(0.95f),
+			ParchmentIvory(1.f),
+			13.f);
+	}
+	CurY += 34.f;
+
+	// Atmospheric Lore Description (wrapped cleanly up to 3 lines)
+	const TArray<FString> DescLines = WrapStyledText(SelectedCls->Description.ToString(), InW, EDuckTextStyle::BodyReadable, 14.f);
+	const int32 MaxDescLines = FMath::Min(DescLines.Num(), 3);
+	for (int32 l = 0; l < MaxDescLines; ++l)
+	{
+		DrawStyledText(DescLines[l], MutedStone(0.98f), InX, CurY + l * 19.f, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 14.f);
+	}
+	CurY += FMath::Max(1, MaxDescLines) * 19.f + 12.f;
+
+	DrawInkRule(InX, CurY, InW, AgedGold(0.75f), true, 1.0f);
+	CurY += 14.f;
+
+	// Clean 2-Column Stat Readout (HP, SHD, ATK, SPD, CRIT, ARM)
+	const float ColGap = 18.f;
+	const float HalfW = (InW - ColGap) * 0.5f;
+	const float Col2X = InX + HalfW + ColGap;
+
+	struct FDossierStat { const TCHAR* Key; FString Val; FLinearColor Col; };
+	const TArray<FDossierStat> LeftStats = {
+		{ TEXT("HEALTH"), FString::Printf(TEXT("%.0f"), SelectedCls->BaseMaxHealth), JadeVital(1.f) },
+		{ TEXT("ATTACK"), FString::Printf(TEXT("%.0f"), SelectedCls->BaseAttackPower), SRGB(240, 152, 68, 1.f) },
+		{ TEXT("CRIT"),   FString::Printf(TEXT("%.0f%%"), SelectedCls->BaseCritChance * 100.f), BurnishedGold(1.f) }
+	};
+	const TArray<FDossierStat> RightStats = {
+		{ TEXT("SHIELD"), FString::Printf(TEXT("%.0f"), SelectedCls->BaseMaxShield), CelestialAzure(1.f) },
+		{ TEXT("SPEED"),  FString::Printf(TEXT("%.0f"), SelectedCls->BaseMoveSpeed), ParchmentIvory(1.f) },
+		{ TEXT("ARMOR"),  FString::Printf(TEXT("%.0f"), SelectedCls->BaseArmor), MutedStone(1.f) }
+	};
+
+	const float StatRowH = 24.f;
+	for (int32 s = 0; s < 3; ++s)
+	{
+		const float RY = CurY + s * StatRowH;
+		DrawRect(InkRecessed(0.70f), InX, RY, HalfW, StatRowH - 3.f);
+		DrawStyledText(LeftStats[s].Key, MutedStone(0.92f), InX + 8.f, RY + 2.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+		DrawStyledText(LeftStats[s].Val, LeftStats[s].Col, InX + HalfW - 8.f, RY + 2.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
+
+		DrawRect(InkRecessed(0.70f), Col2X, RY, HalfW, StatRowH - 3.f);
+		DrawStyledText(RightStats[s].Key, MutedStone(0.92f), Col2X + 8.f, RY + 2.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+		DrawStyledText(RightStats[s].Val, RightStats[s].Col, Col2X + HalfW - 8.f, RY + 2.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
+	}
+	CurY += 3 * StatRowH + 12.f;
+
+	// --- ALL 4 ABILITIES (LMB, RMB, SHIFT, R) ---
+	DrawStyledText(TEXT("ABILITY KIT"), AgedGold(0.98f), InX, CurY, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+	DrawInkRule(InX, CurY + 20.f, InW, AgedGold(0.50f), false, 1.0f);
+	CurY += 28.f;
+
+	const float FooterH = 52.f;
+	const float FooterY = DossierY + DossierH - FooterH - 16.f;
+	const float KitAvailH = FMath::Max(180.f, (FooterY - 14.f) - CurY);
+	const float AbRowH = FMath::Clamp(KitAvailH / 4.f, 48.f, 76.f);
+
+	struct FDossierAbSlot { TSubclassOf<UDuckGameplayAbility> Cls; const TCHAR* Key; };
+	const TArray<FDossierAbSlot> Kit = {
+		{ SelectedCls->PrimaryAbility,   TEXT("LMB") },
+		{ SelectedCls->SecondaryAbility, TEXT("RMB") },
+		{ SelectedCls->UtilityAbility,   TEXT("SHIFT") },
+		{ SelectedCls->SpecialAbility,   TEXT("R") }
+	};
+
+	for (int32 k = 0; k < Kit.Num(); ++k)
+	{
+		const float KY = CurY + k * AbRowH;
+		const float BoxH = AbRowH - 6.f;
+		const UDuckGameplayAbility* CDO = Kit[k].Cls ? Kit[k].Cls->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
+		const FLinearColor AbCol = CDO ? CDO->AbilityAccentColor : SelectedCls->AccentColor;
+
+		DrawGradientRect(InX, KY, InW, BoxH, InkPanel(0.92f), InkDeep(0.96f), 4);
+		DrawRect(AbCol, InX, KY, 2.5f, BoxH);
+		DrawRect(IronRim(0.65f), InX, KY + BoxH - 1.f, InW, 1.f);
+
+		const float IconSz = FMath::Clamp(BoxH - 10.f, 36.f, 48.f);
+		const float IconY = KY + (BoxH - IconSz) * 0.5f;
+		DrawAbilityIconTile(CDO, InX + 10.f, IconY, IconSz, AbCol, 0.f);
+
+		const float TX = InX + 10.f + IconSz + 12.f;
+		const float TRight = InX + InW - 10.f;
+		if (CDO)
+		{
+			const FString TitleStr = FString::Printf(TEXT("[%s]  %s"), Kit[k].Key, *CDO->AbilityDisplayName.ToString());
+			DrawFittedText(TitleStr, ParchmentIvory(1.f), TX, KY + 5.f, (TRight - TX) - 48.f, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 15.f);
+			if (CDO->BaseCooldown >= 1.0f)
+			{
+				DrawStyledText(FString::Printf(TEXT("%.1fs"), CDO->BaseCooldown), AgedGold(0.90f), TRight, KY + 6.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
+			}
+			const FString AbDesc = CDO->GetFormattedDescription().ToString();
+			DrawFittedText(AbDesc.IsEmpty() ? GetAbilityShortTag(CDO) : AbDesc, MutedStone(0.96f), TX, KY + 27.f, TRight - TX, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+		}
+	}
+
+	// --- FOOTER BUTTONS: BACK + BRUSHED-GOLD EMBARK ---
+	const float BackW = 112.f;
+	const float EmbarkW = InW - BackW - 12.f;
+	const FBox2D BackRect(FVector2D(InX, FooterY), FVector2D(InX + BackW, FooterY + FooterH));
+	const FBox2D EmbarkRect(FVector2D(InX + BackW + 12.f, FooterY), FVector2D(InX + InW, FooterY + FooterH));
+
+	const bool bHoverBack = bHasMouse && BackRect.IsInside(Mouse);
+	const bool bHoverEmbark = bHasMouse && EmbarkRect.IsInside(Mouse);
+
+	DrawPillBadge(
+		static_cast<float>(BackRect.Min.X), static_cast<float>(BackRect.Min.Y), BackW, FooterH,
+		TEXT("BACK"),
+		bHoverBack ? SRGB(44, 48, 62, 0.96f) : InkPanel(0.94f),
+		bHoverBack ? ParchmentIvory(0.95f) : IronRim(0.95f),
+		ParchmentIvory(1.f),
+		15.f);
+
+	// Brushed-gold EMBARK button
+	const float EmbX = static_cast<float>(EmbarkRect.Min.X);
+	const float EmbY = static_cast<float>(EmbarkRect.Min.Y);
+	const FLinearColor EmbTop = bHoverEmbark ? SRGB(255, 224, 140, 1.f) : SRGB(236, 198, 114, 1.f);
+	const FLinearColor EmbBot = bHoverEmbark ? SRGB(205, 158, 66, 1.f) : SRGB(172, 128, 48, 1.f);
+	DrawRect(SRGB(0, 0, 0, 0.55f), EmbX + 2.f, EmbY + 3.f, EmbarkW, FooterH);
+	DrawGradientRect(EmbX, EmbY, EmbarkW, FooterH, EmbTop, EmbBot, 8);
+	DrawRect(BurnishedGold(1.f), EmbX, EmbY, EmbarkW, 2.f);
+	DrawRect(SRGB(92, 62, 18, 1.f), EmbX, EmbY + FooterH - 2.f, EmbarkW, 2.f);
+	DrawRect(BurnishedGold(0.9f), EmbX, EmbY, 2.f, FooterH);
+	DrawRect(BurnishedGold(0.9f), EmbX + EmbarkW - 2.f, EmbY, 2.f, FooterH);
+	const FVector2D EmbM = MeasureStyledText(TEXT("EMBARK"), EDuckTextStyle::SectionHeader, 20.f);
+	DrawStyledText(TEXT("EMBARK"), InkDeep(1.f), EmbX + EmbarkW * 0.5f, EmbY + (FooterH - EmbM.Y) * 0.5f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Center, 20.f);
+
+	if (bLeftClick)
+	{
+		if (bHoverBack)
+		{
+			PC->OpenMainMenu();
+			return;
+		}
+		if (bHoverEmbark)
+		{
+			PC->EmbarkSelectedClass();
+			return;
+		}
+	}
+
+	// --- BOTTOM ROW OF 5 GILDED PORTRAIT CARDS (strictly left of Right-Side Dossier Panel!) ---
+	const float RowLeftX = 28.f;
+	const float RowMaxRightX = DossierX - 24.f;
+	const float RowAvailW = FMath::Max(320.f, RowMaxRightX - RowLeftX);
+	const float CardGap = 12.f;
+	const float CardW = FMath::Clamp((RowAvailW - CardGap * (NumClasses - 1)) / static_cast<float>(NumClasses), 96.f, 148.f);
+	const float TotalRowW = CardW * NumClasses + CardGap * (NumClasses - 1);
+	const float StartRowX = RowLeftX + (RowAvailW - TotalRowW) * 0.5f;
+	const float CardH = FMath::Clamp(CardW * 1.12f, 118.f, 152.f);
+	const float CardY = ClipY - CardH - 24.f;
+
+	for (int32 i = 0; i < NumClasses; ++i)
+	{
+		const UDuckCharacterClassData* C = AllClasses[i];
+		if (!C) continue;
+
+		const float CX = StartRowX + i * (CardW + CardGap);
+		const bool bSelected = (i == SelectedIdx);
+		const FBox2D CardRect(FVector2D(CX, CardY), FVector2D(CX + CardW, CardY + CardH));
+		const bool bHovered = bHasMouse && CardRect.IsInside(Mouse);
+
+		const float LiftY = bSelected ? -8.f : (bHovered ? -4.f : 0.f);
+		const float DrawY = CardY + LiftY;
+
+		// Soft golden glow beneath selected card
+		if (bSelected)
+		{
+			DrawRect(WithAlpha(BurnishedGold(1.f), 0.16f), CX - 4.f, DrawY - 4.f, CardW + 8.f, CardH + 8.f);
+		}
+
+		// Obsidian card frame
+		DrawGradientRect(CX, DrawY, CardW, CardH, InkPanel(0.96f), InkDeep(0.98f), 6);
+
+		// Portrait image
+		const float Pad = 6.f;
+		const float PortH = CardH - 36.f;
+		const float PortW = CardW - Pad * 2.f;
+		DrawRect(InkRecessed(0.98f), CX + Pad, DrawY + Pad, PortW, PortH);
+		if (UTexture2D* PortTex = GetPortraitForClass(C))
+		{
+			const FLinearColor Tint = (bSelected || bHovered) ? FLinearColor::White : SRGB(192, 196, 208, 0.92f);
+			DrawTexture(PortTex, CX + Pad + 1.f, DrawY + Pad + 1.f, PortW - 2.f, PortH - 2.f, 0.f, 0.f, 1.f, 1.f, Tint, BLEND_Translucent);
+		}
+
+		// Key index badge [1..5] top-left corner
+		DrawPillBadge(
+			CX + 4.f, DrawY + 4.f, 24.f, 20.f,
+			FString::Printf(TEXT("%d"), i + 1),
+			InkDeep(0.92f),
+			bSelected ? BurnishedGold(1.f) : AgedGold(0.55f),
+			bSelected ? BurnishedGold(1.f) : MutedStone(1.f),
+			13.f);
+
+		// Hero Name footer
+		DrawFittedText(
+			C->DisplayName.ToString(),
+			bSelected ? BurnishedGold(1.f) : ParchmentIvory(0.90f),
+			CX + CardW * 0.5f,
+			DrawY + CardH - 25.f,
+			CardW - 10.f,
+			EDuckTextStyle::BadgeCompact,
+			EDuckTextAlign::Center,
+			13.f);
+
+		// Class color bottom strip
+		DrawRect(C->AccentColor, CX + 2.f, DrawY + CardH - 3.f, CardW - 4.f, 3.f);
+
+		// Border frame
+		const FLinearColor BorderCol = bSelected ? BurnishedGold(1.f) : (bHovered ? AgedGold(0.88f) : IronRim(0.85f));
+		const float BT = bSelected ? 2.5f : 1.5f;
+		DrawRect(BorderCol, CX, DrawY, CardW, BT);
+		DrawRect(BorderCol, CX, DrawY + CardH - BT, CardW, BT);
+		DrawRect(BorderCol, CX, DrawY, BT, CardH);
+		DrawRect(BorderCol, CX + CardW - BT, DrawY, BT, CardH);
+
+		if (bHovered && bLeftClick)
+		{
+			PC->PreviewMenuClass(i);
+		}
+	}
+}
+
+// ============================================================================
+// OPTIONS MENU (ACCESSIBLE FROM MAIN MENU AND GAMEPLAY)
+// ============================================================================
+
+void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
+{
+	if (!PC || !Canvas) return;
+
+	const float ClipX = Canvas->ClipX;
+	const float ClipY = Canvas->ClipY;
+
+	// Dark atmospheric scrim
+	DrawRect(SRGB(5, 6, 10, 0.78f), 0.f, 0.f, ClipX, ClipY);
+
+	const float ModalW = FMath::Clamp(ClipX * 0.44f, 480.f, 600.f);
+	const float ModalH = 492.f;
+	const float X = (ClipX - ModalW) * 0.5f;
+	const float Y = (ClipY - ModalH) * 0.5f;
+
+	DrawOrnatePanel(X, Y, ModalW, ModalH, AgedGold(0.95f), true, true, 1.0f);
+
+	// Title
+	DrawStyledText(TEXT("OPTIONS"), BurnishedGold(1.f), X + ModalW * 0.5f, Y + 18.f, EDuckTextStyle::HeroTitle, EDuckTextAlign::Center, 28.f);
+	DrawInkRule(X + 24.f, Y + 60.f, ModalW - 48.f, AgedGold(0.88f), true, 1.0f);
+
+	float MX = -1.f, MY = -1.f;
+	const bool bHasMouse = PC->GetMousePosition(MX, MY);
+	const FVector2D Mouse(MX, MY);
+	const bool bLeftClick = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+
+	const float InX = X + 28.f;
+	const float InW = ModalW - 56.f;
+	float RowY = Y + 84.f;
+	const float RowH = 54.f;
+
+	auto DrawSliderRow = [&](const TCHAR* Label, const FString& ValueStr, float Frac, float& InOutVal, float Step, float MinVal, float MaxVal) -> bool
+	{
+		bool bChanged = false;
+		DrawRect(InkRecessed(0.75f), InX, RowY, InW, RowH - 8.f);
+		DrawStyledText(Label, ParchmentIvory(0.96f), InX + 12.f, RowY + 12.f, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 15.f);
+
+		const float CtrlRightX = InX + InW - 10.f;
+		const float BtnSz = 28.f;
+		const float PlusX = CtrlRightX - BtnSz;
+		const float BarW = 136.f;
+		const float BarX = PlusX - 10.f - BarW;
+		const float MinusX = BarX - 10.f - BtnSz;
+		const float BtnY = RowY + (RowH - 8.f - BtnSz) * 0.5f;
+
+		DrawStyledText(ValueStr, BurnishedGold(1.f), MinusX - 12.f, RowY + 13.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 14.f);
+
+		const FBox2D MinusRect(FVector2D(MinusX, BtnY), FVector2D(MinusX + BtnSz, BtnY + BtnSz));
+		const FBox2D PlusRect(FVector2D(PlusX, BtnY), FVector2D(PlusX + BtnSz, BtnY + BtnSz));
+		const bool bHMinus = bHasMouse && MinusRect.IsInside(Mouse);
+		const bool bHPlus = bHasMouse && PlusRect.IsInside(Mouse);
+
+		DrawPillBadge(MinusX, BtnY, BtnSz, BtnSz, TEXT("-"), bHMinus ? SRGB(52, 56, 70, 0.98f) : InkPanel(0.96f), bHMinus ? BurnishedGold(1.f) : AgedGold(0.65f), ParchmentIvory(1.f), 14.f);
+		DrawProgressBar(BarX, BtnY + 7.f, BarW, 14.f, Frac, AgedGold(0.95f), InkDeep(0.98f), TEXT(""), 0);
+		DrawPillBadge(PlusX, BtnY, BtnSz, BtnSz, TEXT("+"), bHPlus ? SRGB(52, 56, 70, 0.98f) : InkPanel(0.96f), bHPlus ? BurnishedGold(1.f) : AgedGold(0.65f), ParchmentIvory(1.f), 14.f);
+
+		if (bLeftClick)
+		{
+			if (bHMinus) { InOutVal = FMath::Clamp(InOutVal - Step, MinVal, MaxVal); bChanged = true; }
+			else if (bHPlus) { InOutVal = FMath::Clamp(InOutVal + Step, MinVal, MaxVal); bChanged = true; }
+		}
+		RowY += RowH;
+		return bChanged;
+	};
+
+	auto DrawToggleRow = [&](const TCHAR* Label, bool& InOutFlag)
+	{
+		DrawRect(InkRecessed(0.75f), InX, RowY, InW, RowH - 8.f);
+		DrawStyledText(Label, ParchmentIvory(0.96f), InX + 12.f, RowY + 12.f, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 15.f);
+
+		const float ToggleW = 92.f;
+		const float ToggleH = 28.f;
+		const float ToggleX = InX + InW - ToggleW - 10.f;
+		const float ToggleY = RowY + (RowH - 8.f - ToggleH) * 0.5f;
+		const FBox2D Rect(FVector2D(ToggleX, ToggleY), FVector2D(ToggleX + ToggleW, ToggleY + ToggleH));
+		const bool bHover = bHasMouse && Rect.IsInside(Mouse);
+
+		DrawPillBadge(
+			ToggleX, ToggleY, ToggleW, ToggleH,
+			InOutFlag ? TEXT("ON") : TEXT("OFF"),
+			InOutFlag ? JadeVital(0.90f) : InkPanel(0.96f),
+			bHover ? BurnishedGold(1.f) : (InOutFlag ? BurnishedGold(0.85f) : IronRim(0.95f)),
+			InOutFlag ? InkDeep(1.f) : MutedStone(1.f),
+			13.f);
+
+		if (bLeftClick && bHover)
+		{
+			InOutFlag = !InOutFlag;
+		}
+		RowY += RowH;
+	};
+
+	DrawSliderRow(
+		TEXT("Mouse Sensitivity"),
+		FString::Printf(TEXT("%.2f"), PC->OptionMouseSensitivity),
+		(PC->OptionMouseSensitivity - 0.20f) / 1.40f,
+		PC->OptionMouseSensitivity, 0.05f, 0.20f, 1.60f);
+
+	DrawSliderRow(
+		TEXT("Field of View"),
+		FString::Printf(TEXT("%.0f°"), PC->OptionFieldOfView),
+		(PC->OptionFieldOfView - 75.f) / 35.f,
+		PC->OptionFieldOfView, 5.f, 75.f, 110.f);
+
+	if (DrawSliderRow(
+		TEXT("Master Volume"),
+		FString::Printf(TEXT("%.0f%%"), PC->OptionMasterVolume * 100.f),
+		PC->OptionMasterVolume,
+		PC->OptionMasterVolume, 0.10f, 0.f, 1.f))
+	{
+		PC->ApplyMasterVolumeOption();
+	}
+
+	DrawToggleRow(TEXT("Damage Numbers"), PC->OptionShowDamageNumbers);
+	DrawToggleRow(TEXT("Camera Shake"), PC->OptionCameraShake);
+
+	// Footer Action Buttons
+	const float BtnY = Y + ModalH - 64.f;
+	const float BtnH = 42.f;
+	const bool bFromGameplay = (PC->OptionsReturnScreen == EDuckMenuScreen::None);
+
+	if (bFromGameplay)
+	{
+		const float Gap = 14.f;
+		const float HalfW = (InW - Gap) * 0.5f;
+		const FBox2D BackRect(FVector2D(InX, BtnY), FVector2D(InX + HalfW, BtnY + BtnH));
+		const FBox2D MenuRect(FVector2D(InX + HalfW + Gap, BtnY), FVector2D(InX + InW, BtnY + BtnH));
+		const bool bHBack = bHasMouse && BackRect.IsInside(Mouse);
+		const bool bHMenu = bHasMouse && MenuRect.IsInside(Mouse);
+
+		DrawPillBadge(InX, BtnY, HalfW, BtnH, TEXT("RESUME"), bHBack ? JadeVital(0.95f) : InkPanel(0.96f), bHBack ? BurnishedGold(1.f) : AgedGold(0.85f), bHBack ? InkDeep(1.f) : ParchmentIvory(1.f), 15.f);
+		DrawPillBadge(InX + HalfW + Gap, BtnY, HalfW, BtnH, TEXT("MAIN MENU"), bHMenu ? SRGB(72, 24, 28, 0.98f) : SRGB(42, 16, 20, 0.95f), bHMenu ? BurnishedGold(1.f) : CinnabarRed(0.85f), ParchmentIvory(1.f), 15.f);
+
+		if (bLeftClick)
+		{
+			if (bHBack)
+			{
+				PC->CloseMenusToGameplay();
+			}
+			else if (bHMenu)
+			{
+				PC->ServerReturnToMainMenu();
+			}
+		}
+	}
+	else
+	{
+		const float BackW = 190.f;
+		const float BackX = X + (ModalW - BackW) * 0.5f;
+		const FBox2D BackRect(FVector2D(BackX, BtnY), FVector2D(BackX + BackW, BtnY + BtnH));
+		const bool bHBack = bHasMouse && BackRect.IsInside(Mouse);
+
+		DrawPillBadge(BackX, BtnY, BackW, BtnH, TEXT("BACK"), bHBack ? SRGB(56, 48, 32, 0.98f) : InkPanel(0.96f), bHBack ? BurnishedGold(1.f) : AgedGold(0.85f), BurnishedGold(1.f), 15.f);
+
+		if (bLeftClick && bHBack)
+		{
+			PC->OpenMainMenu();
 		}
 	}
 }

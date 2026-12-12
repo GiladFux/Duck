@@ -83,6 +83,7 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	AttributeSet->InitCritChance(NewClass->BaseCritChance);
 	AttributeSet->InitArmor(NewClass->BaseArmor);
 	AttributeSet->InitMoveSpeed(NewClass->BaseMoveSpeed);
+	AttributeSet->InitBonusJumps(NewClass->BaseBonusJumps);
 
 	// Equip the class weapon & a starter active item if the slot is empty
 	if (InventoryComponent)
@@ -126,5 +127,14 @@ void ADuckPlayerState::AddKill()
 	if (HasAuthority())
 	{
 		Kills++;
+	}
+}
+
+void ADuckPlayerState::ResetRunStats()
+{
+	if (HasAuthority())
+	{
+		Kills = 0;
+		bIsDowned = false;
 	}
 }

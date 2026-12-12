@@ -64,6 +64,9 @@ protected:
 	UFUNCTION()
 	void OnRep_GimmickState();
 
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayBossSfx(FName SfxAssetPath, float Volume = 1.0f, float Pitch = 1.0f);
+
 	void StartPylonBarrierPhase(int32 NumPylonsToActivate);
 	void HandlePylonShattered(ADuckBossPylon* Pylon);
 	void EnterShatteredWindow();
@@ -71,5 +74,6 @@ protected:
 	void SummonBossGroundSlams(int32 SlamCount);
 	void SyncBossStateToGameState();
 
+	virtual void HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation) override;
 	virtual void HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage) override;
 };

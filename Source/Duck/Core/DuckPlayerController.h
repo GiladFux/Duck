@@ -4,8 +4,10 @@
 #include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
 #include "GameplayTagContainer.h"
+#include "DuckTypes.h"
 #include "DuckPlayerController.generated.h"
 
+class ACameraActor;
 class UInputMappingContext;
 class UInputAction;
 class UDuckRelicData;
@@ -20,6 +22,7 @@ public:
 	ADuckPlayerController();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual void SetupInputComponent() override;
 
 	/** True while Tab is held */
@@ -29,11 +32,77 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "UI")
 	bool bShowClassSelectOverlay = false;
 
+	/** Active full-screen menu state (MainMenu, CharacterSelect, Options, or None during gameplay) */
+	UPROPERTY(BlueprintReadOnly, Category = "UI|Menu")
+	EDuckMenuScreen ActiveMenuScreen = EDuckMenuScreen::MainMenu;
+
+	/** Screen to return to when closing Options (MainMenu or None for gameplay) */
+	UPROPERTY(BlueprintReadOnly, Category = "UI|Menu")
+	EDuckMenuScreen OptionsReturnScreen = EDuckMenuScreen::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "UI|Menu")
+	int32 SelectedMenuClassIndex = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "UI|Menu")
+	int32 HoveredMainMenuIndex = 0;
+
+	// --- Live Player Options ---
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	float OptionMouseSensitivity = 0.65f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	float OptionFieldOfView = 90.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	float OptionMasterVolume = 1.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	bool OptionShowDamageNumbers = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	bool OptionCameraShake = true;
+
+	// --- Menu Navigation API ---
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void OpenMainMenu();
+
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void OpenCharacterSelect();
+
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void OpenOptionsFromMenu(EDuckMenuScreen ReturnTo);
+
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void CloseMenusToGameplay();
+
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void PreviewMenuClass(int32 ClassIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void EmbarkSelectedClass();
+
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void QuitToDesktop();
+
+	void ApplyMasterVolumeOption();
+
 	UFUNCTION(Server, Reliable)
 	void ServerInteract();
 
 	UFUNCTION(Server, Reliable)
 	void ServerSelectClassByIndex(int32 ClassIndex);
+
+	UFUNCTION(Server, Reliable)
+	void ServerStartSinglePlayerRun(int32 ClassIndex);
+
+	UFUNCTION(Server, Reliable)
+	void ServerReturnToMainMenu();
+
+	UFUNCTION(Client, Reliable)
+	void ClientCloseMenusToGameplay();
+
+	UFUNCTION(Client, Reliable)
+	void ClientOpenMainMenu();
 
 	UFUNCTION(Server, Reliable)
 	void ServerUseActiveItem();
@@ -58,10 +127,15 @@ public:
 	void ClientNotifyItemRefused();
 
 protected:
+	UPROPERTY() TObjectPtr<ACameraActor> MenuCameraActor;
+	bool bMenuCamInitialized = false;
+	float MenuCamElapsed = 0.f;
+
 	UPROPERTY() TObjectPtr<UInputMappingContext> DefaultIMC;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Move;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Look;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Jump;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Sprint;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Primary;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Secondary;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Utility;
@@ -72,15 +146,24 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_ToggleClassMenu;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Slot1;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Slot2;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Slot3;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Slot4;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Slot5;
 	UPROPERTY() TObjectPtr<UInputAction> IA_DebugBoss;
 	UPROPERTY() TObjectPtr<UInputAction> IA_DebugRestart;
 	UPROPERTY() TObjectPtr<UInputAction> IA_DebugLoot;
 
 	void BuildDefaultEnhancedInput();
+	void ApplyMenuInputMode(bool bMenuActive);
+	void EnsureMenuCamera();
+	void UpdateMenuCamera(float DeltaTime);
+	void HandleMenuKeyboardNavigation();
 
 	void HandleMove(const FInputActionValue& Value);
 	void HandleLook(const FInputActionValue& Value);
 	void HandleJump();
+	void HandleJumpReleased();
+	void HandleSprintToggle();
 	void HandleAbilityPressed(FGameplayTag InputTag);
 	void HandleAbilityReleased(FGameplayTag InputTag);
 	void HandleInteract();
@@ -89,8 +172,7 @@ protected:
 	void HandleInventoryReleased();
 	void SetInventoryOverlay(bool bShow);
 	void HandleToggleClassMenu();
-	void HandleSlot1();
-	void HandleSlot2();
+	void HandleSlotSelect(int32 SlotIndex);
 	void HandleDebugBoss();
 	void HandleDebugRestart();
 	void HandleDebugLoot();

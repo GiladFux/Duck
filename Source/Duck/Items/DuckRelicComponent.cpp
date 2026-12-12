@@ -8,6 +8,7 @@
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Character/DuckCharacterBase.h"
+#include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Boss/DuckBossPylon.h"
 #include "Net/UnrealNetwork.h"
@@ -113,6 +114,19 @@ int32 UDuckRelicComponent::GetRelicStacks(const UDuckRelicData* Relic) const
 	return 0;
 }
 
+int32 UDuckRelicComponent::GetRelicStacksById(FName RelicId) const
+{
+	if (RelicId.IsNone()) return 0;
+	for (const FDuckRelicEntry& Entry : Relics.Entries)
+	{
+		if (Entry.Relic && Entry.Relic->RelicId == RelicId)
+		{
+			return Entry.StackCount;
+		}
+	}
+	return 0;
+}
+
 int32 UDuckRelicComponent::GetTotalRelicCount() const
 {
 	int32 Total = 0;
@@ -151,6 +165,30 @@ void UDuckRelicComponent::ReapplyAllPassiveEffects()
 			ActivePassiveHandles.Add(Entry.Relic, Handle);
 		}
 	}
+}
+
+void UDuckRelicComponent::ClearRelics()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	if (BoundASC.IsValid())
+	{
+		UDuckAbilitySystemComponent* ASC = BoundASC.Get();
+		for (auto& Pair : ActivePassiveHandles)
+		{
+			if (Pair.Value.IsValid())
+			{
+				ASC->RemoveActiveGameplayEffect(Pair.Value);
+			}
+		}
+	}
+	ActivePassiveHandles.Empty();
+	ProcCooldownMap.Empty();
+	Relics.Entries.Empty();
+	Relics.MarkArrayDirty();
+	OnRelicsChanged.Broadcast();
 }
 
 void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGameplayEventData* Payload)
@@ -232,6 +270,17 @@ void UDuckRelicComponent::ExecuteProc(
 					BestNext = Enemy;
 				}
 			}
+			for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+			{
+				ADuckBossPylon* Pylon = *It;
+				if (!Pylon || !Pylon->IsPylonActive() || Visited.Contains(Pylon)) continue;
+				const float DistSq = FVector::DistSquared(PrevPos, Pylon->GetActorLocation());
+				if (DistSq < BestDistSq)
+				{
+					BestDistSq = DistSq;
+					BestNext = Pylon;
+				}
+			}
 
 			if (!BestNext) break;
 			Visited.Add(BestNext);
@@ -262,7 +311,8 @@ void UDuckRelicComponent::ExecuteProc(
 			{
 				AActor* Candidate = Res.GetActor();
 				if (!Candidate || HitSet.Contains(Candidate)) continue;
-				if (!Candidate->IsA<ADuckEnemyCharacter>() && !Candidate->IsA<ADuckBossPylon>()) continue;
+				const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Candidate);
+				if (!Candidate->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
 				HitSet.Add(Candidate);
 				ASC->ApplyDamageToTarget(Candidate, 0.f, Power, DuckTags::Damage_Fire, 0.0f, Avatar, nullptr);
 			}
@@ -272,10 +322,32 @@ void UDuckRelicComponent::ExecuteProc(
 
 	case EDuckRelicProcType::VampiricHeal:
 	{
-		ASC->ApplyHealToSelf(Power * 12.f);
+		const float HealAmt = Power * 12.f;
+		ASC->ApplyHealToSelf(HealAmt);
 		if (OwnerChar)
 		{
 			OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 15.f, 95.f, 0.28f, EDuckVfxShape::SphereBurst);
+		}
+
+		// Soul Chalice co-op synergy: also heal nearby living teammates!
+		if (Relic && Relic->RelicId == FName(TEXT("SoulChalice")) && OwnerChar && GetWorld())
+		{
+			const float AllyHeal = HealAmt * 0.75f;
+			const FVector MyLoc = OwnerChar->GetActorLocation();
+			for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+			{
+				ADuckPlayerCharacter* Ally = *It;
+				if (!Ally || Ally == OwnerChar || Ally->IsDead()) continue;
+				if (FVector::Dist(MyLoc, Ally->GetActorLocation()) <= 1600.f)
+				{
+					if (UDuckAbilitySystemComponent* AllyASC = Ally->GetDuckASC())
+					{
+						AllyASC->ApplyHealToSelf(AllyHeal);
+						Ally->MulticastDamageNumber(Ally->GetActorLocation() + FVector(0.f, 0.f, 80.f), AllyHeal, false, true);
+						OwnerChar->MulticastSpawnBeam(MyLoc + FVector(0.f, 0.f, 70.f), Ally->GetActorLocation() + FVector(0.f, 0.f, 70.f), FLinearColor(0.24f, 1.0f, 0.52f, 1.f), 10.f, 0.30f);
+					}
+				}
+			}
 		}
 		break;
 	}
@@ -294,17 +366,48 @@ void UDuckRelicComponent::ExecuteProc(
 	{
 		if (!Avatar) break;
 		const int32 Count = FMath::Clamp(1 + Stacks, 1, 5);
+		const FVector MyLoc = Avatar->GetActorLocation();
 		for (int32 i = 0; i < Count; ++i)
 		{
 			AActor* HomingTarget = TargetActor;
-			if (!HomingTarget || HomingTarget == Avatar)
+			const ADuckEnemyCharacter* TargetEnemy = Cast<ADuckEnemyCharacter>(HomingTarget);
+			const ADuckBossPylon* TargetPylon = Cast<ADuckBossPylon>(HomingTarget);
+			const bool bTargetInvalid = !HomingTarget || HomingTarget == Avatar
+				|| (TargetEnemy && (TargetEnemy->IsDead() || (TargetEnemy->GetDuckASC() && TargetEnemy->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable))))
+				|| (TargetPylon && !TargetPylon->IsPylonActive());
+
+			if (bTargetInvalid)
 			{
-				for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+				HomingTarget = nullptr;
+				float BestDistSq = 2800.f * 2800.f;
+
+				// Prefer active boss pylons so homing missiles help shatter barriers!
+				for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 				{
-					if (*It && !(*It)->IsDead())
+					ADuckBossPylon* Pylon = *It;
+					if (!Pylon || !Pylon->IsPylonActive()) continue;
+					const float DistSq = FVector::DistSquared(MyLoc, Pylon->GetActorLocation());
+					if (DistSq < BestDistSq)
 					{
-						HomingTarget = *It;
-						break;
+						BestDistSq = DistSq;
+						HomingTarget = Pylon;
+					}
+				}
+
+				if (!HomingTarget)
+				{
+					BestDistSq = 2800.f * 2800.f;
+					for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+					{
+						ADuckEnemyCharacter* Enemy = *It;
+						if (!Enemy || Enemy->IsDead()) continue;
+						if (Enemy->GetDuckASC() && Enemy->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable)) continue;
+						const float DistSq = FVector::DistSquared(MyLoc, Enemy->GetActorLocation());
+						if (DistSq < BestDistSq)
+						{
+							BestDistSq = DistSq;
+							HomingTarget = Enemy;
+						}
 					}
 				}
 			}

@@ -37,6 +37,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Visuals")
 	float CharacterScale = 1.0f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Visuals")
+	FString WeaponMeshPath;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
 	float BaseMaxHealth = 150.f;
 
@@ -57,6 +60,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
 	float BaseMoveSpeed = 640.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
+	float BaseBonusJumps = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Abilities")
 	TSubclassOf<UDuckGameplayAbility> PrimaryAbility;

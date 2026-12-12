@@ -9,6 +9,8 @@ class UCameraComponent;
 class ADuckPlayerState;
 class ADuckReviveTotem;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FDuckOnPlayerLanded, const FHitResult&);
+
 UCLASS()
 class DUCK_API ADuckPlayerCharacter : public ADuckCharacterBase
 {
@@ -19,6 +21,7 @@ public:
 
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void Landed(const FHitResult& Hit) override;
 
@@ -31,11 +34,50 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FollowCamera;
 
+	FDuckOnPlayerLanded OnPlayerLanded;
+
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	FVector GetAimDirectionFromPoint(const FVector& StartPoint, float TraceDist = 8000.f) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Movement")
 	void DoDuckJump();
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	void DoDuckJumpReleased();
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	void ToggleSprint();
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	void CancelSprint();
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	bool IsSprinting() const { return bIsSprinting; }
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetSprinting(bool bNewSprinting);
+
+	UFUNCTION(Server, Unreliable)
+	void ServerCutJumpVelocity();
+
+	static constexpr int32 MaxDashCharges = 2;
+	static constexpr float BaseDashRechargeSeconds = 2.0f;
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	int32 GetDashCharges() const { return DashCharges; }
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	int32 GetMaxDashCharges() const { return MaxDashCharges; }
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	float GetDashRechargeRemaining() const { return DashRechargeTimer; }
+
+	UFUNCTION(BlueprintCallable, Category = "Movement")
+	float GetDashRechargeDuration() const;
+
+	bool ConsumeDashCharge();
+	void RefillDashCharges();
+	void BeginDashPhysicsWindow(const FVector& InDashDir, float WindowDuration = 0.20f);
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	AActor* FindFocusedInteractable(FText& OutPrompt, int32& OutCost) const;
@@ -64,7 +106,25 @@ public:
 	void MulticastPlayItemUsed(FLinearColor Color, bool bHealing);
 
 protected:
+	UPROPERTY(ReplicatedUsing = OnRep_IsSprinting, BlueprintReadOnly, Category = "Movement")
+	bool bIsSprinting = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Movement")
+	int32 DashCharges = MaxDashCharges;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Movement")
+	float DashRechargeTimer = 0.f;
+
 	int32 AirJumpsUsed = 0;
+	float TimeSinceGrounded = 0.f;
+	float JumpBufferRemaining = 0.f;
+	bool bCanCoyoteJump = true;
+	float CachedBaseMoveSpeed = 640.f;
+	float SprintGraceTimer = 0.f;
+
+	float DashPhysicsWindowTimer = 0.f;
+	FVector ActiveDashDir = FVector::ForwardVector;
+
 	float StaminaRegenTimer = 0.f;
 	bool bASCInitialized = false;
 
@@ -84,6 +144,12 @@ protected:
 	/** Server: last place on firm ground away from any edge, where a fall off the island ends */
 	TOptional<FVector> LastSafeLocation;
 	float SafeGroundTimer = 0.f;
+
+	UFUNCTION()
+	void OnRep_IsSprinting();
+
+	virtual float GetExtraForwardLeanDegrees() const override { return bIsSprinting ? -6.f : 0.f; }
+	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;
 
 	void UpdateFallRescue(float DeltaTime);
 	FVector GetFallRescueLocation() const;

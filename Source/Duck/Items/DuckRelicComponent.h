@@ -76,10 +76,16 @@ public:
 	int32 GetRelicStacks(const UDuckRelicData* Relic) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Relics")
+	int32 GetRelicStacksById(FName RelicId) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Relics")
 	int32 GetTotalRelicCount() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Relics")
 	void ReapplyAllPassiveEffects();
+
+	UFUNCTION(BlueprintCallable, Category = "Relics")
+	void ClearRelics();
 
 protected:
 	TWeakObjectPtr<UDuckAbilitySystemComponent> BoundASC;

@@ -13,6 +13,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
 
@@ -114,6 +116,49 @@ void ADuckBossCharacter::OnRep_GimmickState()
 	}
 }
 
+void ADuckBossCharacter::MulticastPlayBossSfx_Implementation(FName SfxAssetPath, float Volume, float Pitch)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || SfxAssetPath.IsNone())
+	{
+		return;
+	}
+	if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, *SfxAssetPath.ToString()))
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, Sound, GetActorLocation(), Volume, Pitch);
+	}
+}
+
+void ADuckBossCharacter::HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation)
+{
+	Super::HandleDamageTaken(InstigatorActor, Damage, bWasCrit, HitLocation);
+
+	if (!HasAuthority() || !AttributeSet || !AbilitySystemComponent) return;
+
+	// Clamp boss HP cleanly at 65% / 30% on phase transition hits so massive burst never skips Phase 2 or Phase 3 crystals
+	if (GimmickState == EDuckBossGimmickState::ActiveCombat)
+	{
+		const float MaxHP = AttributeSet->GetMaxHealth();
+		const float HPFrac = GetHealthPercent();
+		if (!bTriggeredPhase2 && HPFrac <= 0.65f)
+		{
+			const float ClampedHP = FMath::Max(1.f, MaxHP * 0.65f);
+			AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), ClampedHP);
+			bTriggeredPhase2 = true;
+			BossPhase = 2;
+			StartPylonBarrierPhase(2);
+		}
+		else if (!bTriggeredPhase3 && HPFrac <= 0.30f)
+		{
+			const float ClampedHP = FMath::Max(1.f, MaxHP * 0.30f);
+			AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), ClampedHP);
+			bTriggeredPhase3 = true;
+			BossPhase = 3;
+			StartPylonBarrierPhase(3);
+		}
+	}
+}
+
 void ADuckBossCharacter::StartPylonBarrierPhase(int32 NumPylonsToActivate)
 {
 	if (!HasAuthority()) return;
@@ -124,6 +169,7 @@ void ADuckBossCharacter::StartPylonBarrierPhase(int32 NumPylonsToActivate)
 	// Warp Boss to center of Boss Arena
 	SetActorLocation(ArenaCenter + FVector(0.f, 0.f, 140.f), false, nullptr, ETeleportType::TeleportPhysics);
 	MulticastSpawnVfx(GetActorLocation(), FLinearColor(0.25f, 0.95f, 1.0f, 1.f), 60.f, 700.f, 0.6f, EDuckVfxShape::ShockwaveRing);
+	MulticastPlayBossSfx(FName(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph")), 1.0f, 0.96f);
 
 	if (AbilitySystemComponent)
 	{
@@ -245,6 +291,14 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 			{
 				AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_BossShattered, 0);
 			}
+			// If boss was chunked below 30% during the Shattered window, immediately trigger Phase 3 crystals!
+			if (!bTriggeredPhase3 && GetHealthPercent() <= 0.30f)
+			{
+				bTriggeredPhase3 = true;
+				BossPhase = 3;
+				StartPylonBarrierPhase(3);
+				return;
+			}
 			SyncBossStateToGameState();
 		}
 		else
@@ -352,6 +406,7 @@ void ADuckBossCharacter::SummonBossGroundSlams(int32 SlamCount)
 	if (LivingPlayers.Num() == 0) return;
 
 	MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.50f, FLinearColor(1.0f, 0.25f, 0.55f, 1.f));
+	MulticastPlayBossSfx(FName(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph")), 0.85f, FMath::FRandRange(1.02f, 1.12f));
 
 	for (int32 i = 0; i < SlamCount; ++i)
 	{
@@ -386,7 +441,7 @@ void ADuckBossCharacter::SyncBossStateToGameState()
 		FString GimmickHint;
 		if (GimmickState == EDuckBossGimmickState::PylonBarrierPhase)
 		{
-			GimmickHint = FString::Printf(TEXT("BARRIER ACTIVE — SHATTER %d RESONANCE PYLON(S)!"), RemainingActivePylons);
+			GimmickHint = FString::Printf(TEXT("BARRIER ACTIVE · SHATTER RESONANCE PYLONS (%d LEFT)"), RemainingActivePylons);
 		}
 		else if (GimmickState == EDuckBossGimmickState::ShatteredVulnerable)
 		{

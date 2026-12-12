@@ -20,6 +20,7 @@ public:
 	UDuckInventoryComponent();
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FDuckOnInventoryChanged OnInventoryChanged;
@@ -72,6 +73,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	float GetActiveItemCooldownRemaining() const;
 
+	/** Resets the [Q] active item cooldown immediately (used on run restart) */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ResetActiveItemCooldown();
+
+	/** Resets gold, shards, weapon upgrade level, and active item for a fresh run */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ResetForNewRun();
+
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void EquipWeaponDirect(UDuckItemData* Weapon, int32 InUpgradeLevel = 0);
 
@@ -89,6 +98,11 @@ public:
 
 protected:
 	FActiveGameplayEffectHandle WeaponEffectHandle;
+	FTimerHandle FirestormTimerHandle;
+	int32 FirestormRemainingTicks = 0;
+	float FirestormRadius = 480.f;
+
+	void TriggerFirestormPulse();
 
 	UDuckAbilitySystemComponent* GetOwnerASC() const;
 	double GetServerTime() const;

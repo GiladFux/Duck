@@ -40,6 +40,9 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_PylonState, BlueprintReadOnly, Category = "Pylon")
 	bool bIsPylonActive = false;
 
+	UPROPERTY(ReplicatedUsing = OnRep_PylonState, BlueprintReadOnly, Category = "Pylon")
+	bool bWasShattered = false;
+
 	FDuckOnPylonDestroyed OnPylonDestroyed;
 
 	void ActivatePylon(ADuckBossCharacter* InBoss, float MaxHP);
@@ -51,17 +54,37 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Pylon")
 	float GetHealthPercent() const;
 
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPylonDamaged(float Damage, bool bIsCrit, FVector HitLoc);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPylonShattered(FVector ShatterLoc);
+
 protected:
 	UPROPERTY(Replicated)
 	TWeakObjectPtr<ADuckBossCharacter> LinkedBoss;
 
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> PedestalMIDs;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> CrystalMID;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> FloatingCrystalMID;
+
 	bool bUsingCustomMesh = false;
 	float BeamTimer = 0.f;
 	float SpinTime = 0.f;
+	float HitFlashTimer = 0.f;
+	static constexpr float HitFlashDuration = 0.12f;
+	FVector BasePedestalScale = FVector(1.05f);
+	FVector CurrentPunchScale = FVector::OneVector;
 
 	UFUNCTION()
 	void OnRep_PylonState();
 
+	void BuildPylonMIDs();
 	void RefreshVisuals();
 	void HandlePylonOutOfHealth(AActor* Killer, AActor* Causer, float KillingDamage);
 	void HandlePylonDamaged(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLoc);

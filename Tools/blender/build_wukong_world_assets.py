@@ -3,11 +3,11 @@ Black Myth: Wukong-Inspired Stylized Open-World Asset Generator for Duck (UE 5.9
 
 Generates 9 grounded, mythic dark-fantasy .glb assets (meters -> Unreal cm, +X forward, Z-up,
 smart UV projected, applied transforms) into AssetsStaging/Meshes/:
-  1. SM_StageTerrain.glb       — 2.25x bigger island (R_coast=122m, R_playable=104m, cliffs to -16m),
-                                 8 flat-topped clearings (R=12.5m, slope < 4 deg), winding dirt paths,
+  1. SM_StageTerrain.glb       — 1.8x expanded island (R_coast=220m, R_playable=188m, cliffs to -20m),
+                                 8 flat-topped clearings (R=14.0m, slope < 2.8 deg), winding dirt paths,
                                  smooth meadows + crisp sharp-edged basalt cliffs, 5 exact material slots.
-  2. SM_DistantIslands.glb     — 18 sculpted Zhangjiajie karst pillars & misty ridges (R=235..350m,
-                                 H=55..110m, base Z=-22m, strict clearance >= 70m from Boss Arena (420,0)).
+  2. SM_DistantIslands.glb     — 20 sculpted Zhangjiajie karst pillars & misty ridges (R=390..490m,
+                                 H=85..155m, base Z=-26m, strict clearance >= 200m from Boss Arena (780,0)).
   3. SM_BossTerrain.glb        — Sunken obsidian temple arena (flat R<=22m at Z=0, engraved rune rings
                                  at R=12..14m & 19..20.5m, stepped walls & rim pillars R=22.5..32m, cliffs to -16m).
   4. SM_BossPortalArch.glb     — Monumental dark-basalt & gilded-bronze mythic temple gateway (~6.4m W x 7.6m H,
@@ -58,7 +58,18 @@ CHEST_LID_MOUNT_OFFSET_M = (-0.37, 0.0, 0.56)
 # ============================================================================
 
 def clear_scene():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    if bpy.context.active_object and bpy.context.active_object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for mesh in list(bpy.data.meshes):
+        bpy.data.meshes.remove(mesh, do_unlink=True)
+    for mat in list(bpy.data.materials):
+        bpy.data.materials.remove(mat, do_unlink=True)
+    for cam in list(bpy.data.cameras):
+        bpy.data.cameras.remove(cam, do_unlink=True)
+    for light in list(bpy.data.lights):
+        bpy.data.lights.remove(light, do_unlink=True)
 
 
 def smoothstep(edge0, edge1, x):
@@ -554,18 +565,18 @@ def build_polar_island_bmesh(
 
 
 # ============================================================================
-# 1. SM_StageTerrain.glb — 2.25x Bigger Mythic Highland Island (R_coast = 122m)
+# 1. SM_StageTerrain.glb — 1.8x Expanded Mythic Highland Island (R_coast = 220m)
 # ============================================================================
 
 STAGE_CLEARINGS = [
-    (-58.0, -48.0, 1.8, "Bamboo Hollow"),
-    (-16.0,  10.0, 0.0, "Sunken Temple Courtyard"),
-    (  8.0,  74.0, 5.2, "Mist-Crag Overlook"),
-    ( 64.0,  50.0, 4.2, "Broken Pagoda Terrace"),
-    ( 78.0, -16.0, 3.6, "Obsidian Ridge"),
-    (-14.0, -76.0, 2.8, "Weeping Cliff Shrine"),
-    (-68.0,  46.0, 4.6, "Highland Sanctuary"),
-    ( 50.0, -66.0, 1.6, "Basalt Cove Flats"),
+    (-104.4,  -86.4, 2.2, "Bamboo Hollow"),
+    ( -28.8,   18.0, 0.0, "Sunken Temple Courtyard"),
+    (  14.4,  133.2, 6.4, "Mist-Crag Overlook"),
+    ( 115.2,   90.0, 5.2, "Broken Pagoda Terrace"),
+    ( 140.4,  -28.8, 4.4, "Obsidian Ridge"),
+    ( -25.2, -136.8, 3.4, "Weeping Cliff Shrine"),
+    (-122.4,   82.8, 5.6, "Highland Sanctuary"),
+    (  90.0, -118.8, 2.0, "Basalt Cove Flats"),
 ]
 
 
@@ -573,18 +584,18 @@ def _build_stage_path_polylines():
     """Precompute organic curved mountain paths connecting all 8 clearings + center."""
     edges = [
         # Central spokes from Sunken Temple Courtyard (1)
-        (1, 0,  4.8, 0.3),
-        (1, 2, -5.2, 0.7),
-        (1, 4,  3.6, 0.0),   # Passes close to origin (0, 0)
-        (1, 5, -4.4, 0.4),
+        (1, 0,  8.6, 0.3),
+        (1, 2, -9.2, 0.7),
+        (1, 4,  6.4, 0.0),   # Passes close to origin (0, 0)
+        (1, 5, -7.8, 0.4),
         # Outer scenic highland loop connecting all 7 perimeter landmarks
-        (0, 6,  5.5, 0.2),
-        (6, 2,  4.6, 0.6),
-        (2, 3, -5.0, 0.1),
-        (3, 4,  4.8, 0.8),
-        (4, 7, -4.5, 0.3),
-        (7, 5,  5.2, 0.5),
-        (5, 0, -4.2, 0.9),
+        (0, 6,  9.8, 0.2),
+        (6, 2,  8.4, 0.6),
+        (2, 3, -9.0, 0.1),
+        (3, 4,  8.6, 0.8),
+        (4, 7, -8.2, 0.3),
+        (7, 5,  9.4, 0.5),
+        (5, 0, -7.6, 0.9),
     ]
     polylines = []
     for i_a, i_b, curve_amp, phase in edges:
@@ -594,7 +605,7 @@ def _build_stage_path_polylines():
         seg_len = math.hypot(dx, dy)
         nx, ny = -dy / seg_len, dx / seg_len
         pts = []
-        steps = 16
+        steps = 24
         for s in range(steps + 1):
             t = s / steps
             # Organic S-curve that smoothly vanishes at clearing centers
@@ -645,7 +656,7 @@ def build_stage_terrain():
 
     polylines = _build_stage_path_polylines()
 
-    # Organic volcanic coastline variation (±4.2% around R=122m)
+    # Organic volcanic coastline variation (±4.2% around R=220m)
     def coast_fn(ang):
         return (
             1.0
@@ -667,94 +678,102 @@ def build_stage_terrain():
 
     def height_fn(x, y, r, ang):
         c_scale = coast_fn(ang)
-        r_playable = 104.0 * c_scale
-        r_coast = 122.0 * c_scale
+        r_playable = 188.0 * c_scale
+        r_coast = 220.0 * c_scale
 
         # 1. Macro highland elevation smoothly interpolated from clearings + origin (0,0,0)
         w_sum = 0.0
         z_macro = 0.0
         anchors = list(STAGE_CLEARINGS) + [(0.0, 0.0, 0.0, "Origin")]
         for ax, ay, az, _ in anchors:
-            d2 = (x - ax) ** 2 + (y - ay) ** 2 + 260.0
+            d2 = (x - ax) ** 2 + (y - ay) ** 2 + 420.0
             w = 1.0 / (d2 * d2)
             w_sum += w
             z_macro += w * az
         z_macro /= w_sum
 
-        # 2. Organic rolling highland hills & subtle rocky ridges between clearings
+        # 2. Organic rolling highland hills, secondary ridges & subtle terraced steps (natural wavelengths)
         p_dist, p_z = _query_path_network(x, y, polylines)
-        hill_raw = (
-            1.35 * math.sin(x * 0.036 + 0.5) * math.cos(y * 0.034 - 0.4)
-            + 0.95 * math.sin((x * 0.028 - y * 0.032) + 1.2)
-            + 0.55 * math.cos((x * 0.052 + y * 0.048) - 0.6)
-            + 0.42 * noise.noise(Vector((x * 0.022 + 3.1, y * 0.022 - 1.7, 0.5)))
+        hill_macro = (
+            1.65 * math.sin(x * 0.032 + 0.5) * math.cos(y * 0.030 - 0.4)
+            + 1.15 * math.sin((x * 0.024 - y * 0.028) + 1.2)
         )
+        # Secondary rolling ridges & undulating highland knolls
+        ridge_secondary = (
+            0.72 * math.cos((x * 0.048 + y * 0.044) - 0.6)
+            + 0.46 * math.sin((x * 0.062 - y * 0.056) + 2.1)
+            + 0.58 * noise.noise(Vector((x * 0.020 + 3.1, y * 0.020 - 1.7, 0.5)))
+        )
+        # Subtle highland terrace shelf modulation in mid-highland elevations
+        terrace_wave = 0.34 * math.sin((z_macro + hill_macro) * 1.15)
+        hill_raw = hill_macro + ridge_secondary + terrace_wave
 
-        # Gentle scenic highland bluffs near outer rim (r ~ 86..103m) away from clearings/paths
-        bluff_w = smoothstep(78.0, 97.0, r) * (1.0 - smoothstep(101.0, 105.0, r))
+        # Scenic highland bluffs near outer rim (r ~ 140..190m) away from clearings/paths
+        bluff_w = smoothstep(140.0, 174.0, r) * (1.0 - smoothstep(182.0, 190.0, r))
         bluff_h = bluff_w * (
-            1.55
-            + 0.95 * math.sin(4.0 * ang - 0.6)
-            + 0.65 * math.cos(7.0 * ang + 0.9)
+            2.15
+            + 1.25 * math.sin(4.0 * ang - 0.6)
+            + 0.85 * math.cos(7.0 * ang + 0.9)
+            + 0.45 * math.sin(11.0 * ang + 0.4)
         )
 
         z = z_macro + hill_raw + bluff_h
 
         # 3. Grade winding mountain dirt paths gently so traversal is smooth and walkable
-        path_w = 1.0 - smoothstep(2.4, 7.8, p_dist)
+        path_w = 1.0 - smoothstep(3.4, 10.5, p_dist)
         if path_w > 0.0:
-            z = z * (1.0 - 0.72 * path_w) + (p_z + 0.05) * (0.72 * path_w)
+            z = z * (1.0 - 0.76 * path_w) + (p_z + 0.06) * (0.76 * path_w)
 
-        # 4. Keep center origin (0, 0) cleanly at Z ≈ 0.0m (gentle apron R <= 5.5m)
+        # 4. Keep center origin (0, 0) cleanly at Z ≈ 0.0m (gentle apron R <= 8.5m)
         d_orig = math.hypot(x, y)
-        w_orig = 1.0 - smoothstep(5.5, 13.5, d_orig)
+        w_orig = 1.0 - smoothstep(8.5, 19.5, d_orig)
         if w_orig > 0.0:
             z = z * (1.0 - w_orig) + 0.0 * w_orig
 
-        # 5. Enforce 8 MANDATORY flat-topped landmark clearings (R_clear=12.5m, strictly flat < 1 deg!)
+        # 5. Enforce 8 MANDATORY flat-topped landmark clearings (R_clear=14.0m, strictly flat < 2.8 deg!)
         d_clr, clr = nearest_clearing(x, y)
-        # Flat plateau extends to 13.4m so every triangle overlapping R <= 12.5m is dead flat
-        w_clr = 1.0 - smoothstep(13.4, 22.8, d_clr)
+        # Flat plateau extends to 16.5m so every triangle overlapping R <= 14.0m is dead flat
+        w_clr = 1.0 - smoothstep(16.5, 29.0, d_clr)
         if w_clr > 0.0:
             z = z * (1.0 - w_clr) + clr[2] * w_clr
 
-        # 6. Steep striated basalt coastal cliffs plunging to Z = -16.0m beyond R_playable
+        # 6. Steep striated basalt coastal cliffs plunging to Z = -20.0m beyond R_playable
         if r > r_playable:
             t_cliff = smoothstep(r_playable, r_coast, r)
             # Stratified volcanic basalt shelves + angular rock ribs
-            strata = 0.65 * math.sin(t_cliff * math.pi * 3.0) * math.sin(math.pi * t_cliff)
+            strata = 0.85 * math.sin(t_cliff * math.pi * 3.5) * math.sin(math.pi * t_cliff)
             crag = (
-                0.78 * math.sin(13.0 * ang + r * 0.22)
-                + 0.45 * math.cos(21.0 * ang - r * 0.35)
+                0.95 * math.sin(15.0 * ang + r * 0.16)
+                + 0.55 * math.cos(25.0 * ang - r * 0.26)
             ) * math.sin(math.pi * t_cliff)
-            z = z * (1.0 - t_cliff) + (-16.0) * t_cliff + strata + crag
+            z = z * (1.0 - t_cliff) + (-20.0) * t_cliff + strata + crag
 
         return z
 
     def jitter_fn(r_nom, ang, rng):
         # Keep cliff strata crisp & subtle natural triangulation organic jitter on hills
-        if r_nom >= 103.0:
-            return rng.uniform(-0.35, 0.35), rng.uniform(-0.004, 0.004)
-        return rng.uniform(-0.22, 0.22), rng.uniform(-0.005, 0.005)
+        if r_nom >= 186.0:
+            return rng.uniform(-0.45, 0.45), rng.uniform(-0.003, 0.003)
+        return rng.uniform(-0.28, 0.28), rng.uniform(-0.0035, 0.0035)
 
-    # 50 concentric rings from center to R_coast = 122m (denser on coastal basalt cliffs)
+    # 72 concentric rings from center to R_coast = 220m (60 inner + 12 coastal basalt cliff rings)
     ring_radii = []
-    # Inner & plateau rings: 0 -> 104m (40 rings, ~2.6m spacing)
-    for i in range(1, 41):
-        ring_radii.append(104.0 * i / 40.0)
-    # Steep basalt cliff rings: 104 -> 122m (10 rings, ~1.8m spacing for crisp stratified cliffs)
-    for i in range(1, 11):
-        ring_radii.append(104.0 + 18.0 * i / 10.0)
+    # Inner & plateau rings: 0 -> 188m (60 rings, ~3.13m spacing)
+    for i in range(1, 61):
+        ring_radii.append(188.0 * i / 60.0)
+    # Steep basalt cliff rings: 188 -> 220m (12 rings, ~2.67m spacing for crisp stratified cliffs)
+    for i in range(1, 13):
+        ring_radii.append(188.0 + 32.0 * i / 12.0)
 
     bm = build_polar_island_bmesh(
         ring_radii=ring_radii,
-        target_seg_len=2.65,
+        target_seg_len=3.25,
         coast_fn=coast_fn,
         height_fn=height_fn,
-        coast_blend_r0=22.0,
-        coast_blend_r1=100.0,
+        coast_blend_r0=40.0,
+        coast_blend_r1=180.0,
         jitter_fn=jitter_fn,
-        bottom_z=-16.5,
+        bottom_z=-21.0,
         rng_seed=2026,
     )
 
@@ -780,29 +799,29 @@ def build_stage_terrain():
         nz = max(-1.0, min(1.0, n.z))
         slope_deg = math.degrees(math.acos(max(0.0, nz)))
 
-        # Track max slope inside each clearing R <= 12.5m
+        # Track max slope inside each clearing R <= 14.0m
         d_clr = 1e9
         for ci, (cx, cy, cz, _) in enumerate(STAGE_CLEARINGS):
             dc = math.hypot(c.x - cx, c.y - cy)
             if dc < d_clr:
                 d_clr = dc
-            if dc <= 12.5 and n.z > 0.0:
+            if dc <= 14.0 and n.z > 0.0:
                 if slope_deg > clearing_max_slopes[ci]:
                     clearing_max_slopes[ci] = slope_deg
 
         p_dist, _ = _query_path_network(c.x, c.y, polylines)
-        is_cliff_geo = (n.z <= 0.18) or (c.z < -0.95) or (r > 103.0) or (slope_deg > 32.0)
+        is_cliff_geo = (n.z <= 0.18) or (c.z < -0.95) or (r > 186.0) or (slope_deg > 32.0)
 
         if is_cliff_geo:
             idx = 3  # M_TerrainCliffRock
-        elif d_clr <= 12.2 or math.hypot(c.x, c.y) <= 5.2:
+        elif d_clr <= 14.0 or math.hypot(c.x, c.y) <= 8.0:
             idx = 0  # M_TerrainPlazaStone
-        elif p_dist <= 2.65:
+        elif p_dist <= 3.5:
             idx = 1  # M_TerrainDirtPath
         elif (
             slope_deg >= 18.5
-            or r > 97.5
-            or (12.2 < d_clr <= 14.4)
+            or r > 176.0
+            or (14.0 < d_clr <= 17.2)
         ):
             idx = 4  # M_TerrainMossStone
         else:
@@ -812,7 +831,7 @@ def build_stage_terrain():
         mat_counts[idx] += 1
 
         # Smooth shading on meadows/dirt/plaza; sharp faceted normals on steep basalt cliffs (>34 deg)
-        is_sharp_cliff = (slope_deg > 34.0) or (r > 103.5) or (n.z <= 0.18)
+        is_sharp_cliff = (slope_deg > 34.0) or (r > 186.5) or (n.z <= 0.18)
         poly.use_smooth = not is_sharp_cliff
         cliff_face_flags.append(is_sharp_cliff)
 
@@ -844,11 +863,11 @@ def build_stage_terrain():
         actual_z = height_fn(cx, cy, math.hypot(cx, cy), math.atan2(cy, cx))
         print(
             f"  Clearing {ci} ({label}): pos=({cx:.1f},{cy:.1f}) targetZ={cz:.2f}m actualZ={actual_z:.2f}m "
-            f"maxSlope(R<=12.5m)={clearing_max_slopes[ci]:.2f} deg"
+            f"maxSlope(R<=14.0m)={clearing_max_slopes[ci]:.2f} deg"
         )
-        assert clearing_max_slopes[ci] < 4.0, f"Clearing {ci} slope too steep: {clearing_max_slopes[ci]}"
+        assert clearing_max_slopes[ci] < 2.8, f"Clearing {ci} slope too steep: {clearing_max_slopes[ci]}"
 
-    # CRITICAL: Do NOT shift_min_z! Playable center stays at Z = 0.0m so cliffs sink to Z = -16m.
+    # CRITICAL: Do NOT shift_min_z! Playable center stays at Z = 0.0m so cliffs sink to Z = -20m.
     export_obj(obj, "SM_StageTerrain", shift_min_z=False, smart_uv=True, preserve_shading=True)
 
 
@@ -958,13 +977,13 @@ def _build_karst_monolith(
     for m in (m_cliff, m_foliage, m_snow):
         obj.data.materials.append(m)
 
-    # Assign material slots per face: sheer faces -> Cliff, gentle mid ledges -> Foliage, high crowns (>86m) -> SnowCap
+    # Assign material slots per face: sheer faces -> Cliff, gentle mid ledges -> Foliage, high crowns (>120m) -> misty slate haze
     for poly in obj.data.polygons:
         c = poly.center
         nz = poly.normal.z
-        if top_z >= 84.0 and c.z > top_z - 14.0 and nz > 0.25:
-            poly.material_index = 2  # M_DistantSnowCap (high misty frost / pale summit limestone)
-        elif c.z > 8.0 and nz > 0.34:
+        if top_z >= 118.0 and c.z > top_z - 20.0 and nz > 0.25:
+            poly.material_index = 2  # M_DistantSnowCap (soft misty slate-granite summit haze)
+        elif c.z > 12.0 and nz > 0.34:
             poly.material_index = 1  # M_DistantFoliage (clinging highland moss & pine canopy shelves)
         else:
             poly.material_index = 0  # M_DistantCliff
@@ -973,10 +992,10 @@ def _build_karst_monolith(
     parts.append(obj)
 
     # Sculpted organic mossy canopy crown/terrace shelf on karst pillar summit (rounded organic pillow, ZERO cones!)
-    if kind in ("karst_pillar", "terraced_spire") and top_z < 92.0:
+    if kind in ("karst_pillar", "terraced_spire") and top_z < 130.0:
         cap_rx = rx * (0.58 if kind == "karst_pillar" else 0.34)
         cap_ry = ry * (0.54 if kind == "karst_pillar" else 0.32)
-        cap_h = rng.uniform(4.5, 8.5)
+        cap_h = rng.uniform(5.8, 10.5)
 
         def foliage_disp(co, normal):
             n = noise.fractal(co * 0.14 + seed_off, 0.9, 2.0, 2)
@@ -1006,34 +1025,37 @@ def build_distant_islands():
 
     m_cliff = make_mat("M_DistantCliff", (0.16, 0.19, 0.23, 1.0), roughness=0.90)
     m_foliage = make_mat("M_DistantFoliage", (0.12, 0.25, 0.16, 1.0), roughness=0.84)
-    m_snow = make_mat("M_DistantSnowCap", (0.68, 0.73, 0.78, 1.0), roughness=0.68)
+    # Softened misty slate-granite summit haze (avoids stark snow contrast)
+    m_snow = make_mat("M_DistantSnowCap", (0.46, 0.51, 0.57, 1.0), roughness=0.78)
 
     rng = random.Random(777)
     parts = []
-    base_z = -22.0
+    base_z = -26.0
 
-    # 18 majestic Zhangjiajie karst pillars, terraced spires & misty ridges in R = 235..308m
-    # (flared bases stay strictly < 350m from origin, and dist to Boss Arena (420, 0) >= 160m!)
+    # 20 majestic Zhangjiajie karst pillars, terraced spires & misty ridges in R = 390..480m
+    # (flared bases stay strictly < 545m from origin, and dist to Boss Arena (780, 0) >= 200m!)
     peak_specs = [
-        # (ang_deg, dist_m, height_m, rx, ry, kind)
-        ( 24, 252.0,  76.0, 15.0, 12.0, "karst_pillar"),
-        ( 42, 286.0,  96.0, 24.0, 17.0, "mist_ridge"),
-        ( 60, 246.0,  64.0, 13.0, 11.0, "karst_pillar"),
-        ( 78, 302.0, 108.0, 22.0, 18.0, "terraced_spire"),
-        ( 98, 262.0,  72.0, 15.0, 13.0, "karst_pillar"),
-        (118, 294.0,  98.0, 25.0, 17.0, "mist_ridge"),
-        (138, 250.0,  68.0, 14.0, 12.0, "karst_pillar"),
-        (156, 304.0, 106.0, 22.0, 19.0, "terraced_spire"),
-        (174, 268.0,  82.0, 17.0, 14.0, "karst_pillar"),
-        (194, 298.0, 102.0, 25.0, 18.0, "mist_ridge"),
-        (214, 252.0,  62.0, 14.0, 11.0, "karst_pillar"),
-        (232, 302.0, 109.0, 22.0, 18.0, "terraced_spire"),
-        (252, 260.0,  74.0, 15.0, 13.0, "karst_pillar"),
-        (272, 294.0,  94.0, 24.0, 17.0, "mist_ridge"),
-        (292, 244.0,  58.0, 13.0, 11.0, "karst_pillar"),
-        (312, 292.0,  92.0, 21.0, 17.0, "terraced_spire"),
-        (328, 258.0,  70.0, 15.0, 12.0, "karst_pillar"),
-        (340, 242.0,  60.0, 13.0, 11.0, "karst_pillar"),
+        # (ang_deg, dist_m, height_m, rx, ry, kind)  -- wider bases (rx/ry * 1.35) & H = 85..155m
+        ( 20, 410.0, 108.0, 20.5, 16.5, "karst_pillar"),
+        ( 36, 462.0, 138.0, 32.0, 23.0, "mist_ridge"),
+        ( 54, 398.0,  94.0, 18.0, 15.0, "karst_pillar"),
+        ( 72, 476.0, 152.0, 29.5, 24.0, "terraced_spire"),
+        ( 90, 418.0, 106.0, 20.5, 17.5, "karst_pillar"),
+        (108, 468.0, 142.0, 33.0, 23.0, "mist_ridge"),
+        (126, 404.0,  98.0, 19.0, 16.0, "karst_pillar"),
+        (144, 478.0, 154.0, 30.0, 25.0, "terraced_spire"),
+        (162, 424.0, 118.0, 23.0, 19.0, "karst_pillar"),
+        (180, 472.0, 146.0, 33.5, 24.0, "mist_ridge"),
+        (198, 408.0,  92.0, 19.0, 15.0, "karst_pillar"),
+        (216, 475.0, 155.0, 29.5, 24.0, "terraced_spire"),
+        (234, 416.0, 108.0, 20.5, 17.5, "karst_pillar"),
+        (252, 464.0, 136.0, 32.0, 23.0, "mist_ridge"),
+        (270, 396.0,  88.0, 18.0, 15.0, "karst_pillar"),
+        (288, 466.0, 134.0, 28.5, 23.0, "terraced_spire"),
+        (306, 412.0, 102.0, 20.5, 16.5, "karst_pillar"),
+        (322, 452.0, 126.0, 27.0, 21.0, "mist_ridge"),
+        (334, 394.0,  86.0, 18.0, 15.0, "karst_pillar"),
+        (344, 428.0, 114.0, 21.5, 17.0, "terraced_spire"),
     ]
 
     for idx, (ang_deg, dist, h, rx, ry, kind) in enumerate(peak_specs):
@@ -1051,8 +1073,8 @@ def build_distant_islands():
         )
         # Companion flanking karst needle/shoulder (keeps Zhangjiajie cluster silhouette!)
         if idx % 2 == 0:
-            s_ang = ang + rng.choice((-1.0, 1.0)) * 0.055
-            s_dist = dist - rng.uniform(10.0, 18.0)
+            s_ang = ang + rng.choice((-1.0, 1.0)) * 0.048
+            s_dist = dist - rng.uniform(14.0, 26.0)
             sx = s_dist * math.cos(s_ang)
             sy = s_dist * math.sin(s_ang)
             parts.extend(
@@ -1067,12 +1089,12 @@ def build_distant_islands():
 
     final_obj = join_parts(parts, "SM_DistantIslands")
 
-    # Enforce strict Boss Arena clearance check!
+    # Enforce strict Boss Arena clearance check against BossArenaCenter = (780.0, 0.0)!
     max_r = max(math.hypot(v.co.x, v.co.y) for v in final_obj.data.vertices)
-    min_boss_dist = min(math.hypot(v.co.x - 420.0, v.co.y - 0.0) for v in final_obj.data.vertices)
-    print(f"[DistantIslands] max_R={max_r:.1f}m (limit <355m) | min_dist_to_BossArena(420,0)={min_boss_dist:.1f}m (limit >=65m)")
-    assert max_r < 355.0, f"DistantIslands exceeded 355m radius: {max_r:.1f}m"
-    assert min_boss_dist >= 65.0, f"DistantIslands clipped Boss Arena clearance: {min_boss_dist:.1f}m"
+    min_boss_dist = min(math.hypot(v.co.x - 780.0, v.co.y - 0.0) for v in final_obj.data.vertices)
+    print(f"[DistantIslands] max_R={max_r:.1f}m (limit <545m) | min_dist_to_BossArena(780,0)={min_boss_dist:.1f}m (limit >=200m)")
+    assert max_r < 545.0, f"DistantIslands exceeded 545m radius: {max_r:.1f}m"
+    assert min_boss_dist >= 200.0, f"DistantIslands clipped Boss Arena clearance: {min_boss_dist:.1f}m"
 
     export_obj(final_obj, "SM_DistantIslands", shift_min_z=False, smart_uv=True, preserve_shading=True)
 
@@ -2402,7 +2424,7 @@ def render_wukong_preview():
 
     import_glb("SM_StageTerrain.glb", loc=(0.0, 0.0, 0.0))
     import_glb("SM_DistantIslands.glb", loc=(0.0, 0.0, 0.0))
-    import_glb("SM_BossTerrain.glb", loc=(420.0, 0.0, 0.0))
+    import_glb("SM_BossTerrain.glb", loc=(780.0, 0.0, 0.0))
 
     cam_data2 = bpy.data.cameras.new("WorldCam")
     cam_data2.lens = 28.0
@@ -2457,5 +2479,5 @@ def build_all(render_previews=True):
         render_wukong_preview()
 
 
-if __name__ == "__main__" or "bpy" in globals():
+if __name__ == "__main__":
     build_all(render_previews=False)

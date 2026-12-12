@@ -154,12 +154,38 @@ void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
 	}
 	if (Eligible.Num() == 0) return;
 
+	ADuckWorldBuilder* WorldBuilder = nullptr;
+	if (TActorIterator<ADuckWorldBuilder> WBIt(GetWorld()); WBIt)
+	{
+		WorldBuilder = *WBIt;
+	}
+	const float MaxStageSpawnRadius = WorldBuilder ? WorldBuilder->GetPlayableStageRadius() : 17200.f;
+
+	auto PickWeightedEnemy = [&]() -> UDuckEnemyData*
+	{
+		float TotalWeight = 0.f;
+		for (UDuckEnemyData* Data : Eligible)
+		{
+			TotalWeight += FMath::Max(0.05f, Data->SpawnWeight);
+		}
+		float Roll = FMath::FRandRange(0.f, TotalWeight);
+		for (UDuckEnemyData* Data : Eligible)
+		{
+			Roll -= FMath::Max(0.05f, Data->SpawnWeight);
+			if (Roll <= 0.f)
+			{
+				return Data;
+			}
+		}
+		return Eligible.Last();
+	};
+
 	ADuckPlayerCharacter* Anchor = LivingPlayers[FMath::RandRange(0, LivingPlayers.Num() - 1)];
 	int32 SpawnedThisWave = 0;
 
 	while (DirectorCredits >= 10.f && SpawnedThisWave < 5 && CountActiveEnemies() < MaxActiveEnemies)
 	{
-		UDuckEnemyData* Pick = Eligible[FMath::RandRange(0, Eligible.Num() - 1)];
+		UDuckEnemyData* Pick = PickWeightedEnemy();
 		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel, false);
 		const float Cost = Pick->DirectorCreditCost * (Affix != EDuckEliteAffix::None ? 2.1f : 1.0f);
 
@@ -171,17 +197,16 @@ void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
 		}
 
 		constexpr float MinPlayerSpawnDist = 1100.f;
-		constexpr float MaxStageSpawnRadius = 9400.f;
 		FVector SpawnLoc = FVector::ZeroVector;
 		bool bFoundValidLoc = false;
 
-		for (int32 Attempt = 0; Attempt < 18; ++Attempt)
+		for (int32 Attempt = 0; Attempt < 24; ++Attempt)
 		{
 			const float Angle = FMath::FRandRange(0.f, 2.f * PI);
-			const float Dist = FMath::FRandRange(MinPlayerSpawnDist + 80.f, 2200.f);
+			const float Dist = FMath::FRandRange(MinPlayerSpawnDist + 80.f, 2400.f);
 			FVector Candidate = Anchor->GetActorLocation() + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 120.f);
 
-			// Keep spawns inside circular 2.25x stage bounds
+			// Keep spawns inside playable stage radius
 			const float RadialDist = FVector2D(Candidate.X, Candidate.Y).Size();
 			if (RadialDist > MaxStageSpawnRadius)
 			{
@@ -204,21 +229,39 @@ void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
 				continue;
 			}
 
-			// Validate walkable ground: reject ocean skirts (GroundZ < -200) and steep karst cliffs
-			FHitResult GroundHit;
-			FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckDirectorSpawnCheck), true);
-			const FVector TraceStart(Candidate.X, Candidate.Y, 3500.f);
-			const FVector TraceEnd(Candidate.X, Candidate.Y, -1500.f);
-			if (!GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
+			// Validate walkable terrain ignoring scattered trees/rocks/pillars so enemies never spawn in canopies!
+			float GroundZ = -1000.f;
+			FVector GroundNormal = FVector::UpVector;
+			if (WorldBuilder)
 			{
-				continue;
+				GroundZ = WorldBuilder->SampleGroundZWithNormal(FVector2D(Candidate.X, Candidate.Y), -1000.f, GroundNormal);
+				if (GroundZ < -180.f || GroundNormal.Z < 0.72f)
+				{
+					continue;
+				}
+				if (!WorldBuilder->IsClearOfFoliage(FVector(Candidate.X, Candidate.Y, GroundZ), 95.f))
+				{
+					continue;
+				}
 			}
-			if (GroundHit.ImpactPoint.Z < -200.f || GroundHit.ImpactNormal.Z < 0.72f)
+			else
 			{
-				continue;
+				FHitResult GroundHit;
+				FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckDirectorSpawnCheck), true);
+				const FVector TraceStart(Candidate.X, Candidate.Y, 4500.f);
+				const FVector TraceEnd(Candidate.X, Candidate.Y, -1500.f);
+				if (!GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
+				{
+					continue;
+				}
+				if (GroundHit.ImpactPoint.Z < -180.f || GroundHit.ImpactNormal.Z < 0.72f)
+				{
+					continue;
+				}
+				GroundZ = GroundHit.ImpactPoint.Z;
 			}
 
-			SpawnLoc = FVector(Candidate.X, Candidate.Y, GroundHit.ImpactPoint.Z + 95.f);
+			SpawnLoc = FVector(Candidate.X, Candidate.Y, GroundZ + 95.f);
 			bFoundValidLoc = true;
 			break;
 		}
@@ -273,16 +316,30 @@ ADuckEnemyCharacter* UDuckThreatDirectorComponent::SpawnSingleEnemy(
 {
 	if (!Data || !GetWorld()) return nullptr;
 
-	// Raycast onto undulating open-world terrain so enemies spawn cleanly on hills/valleys without floating or sinking
+	// Raycast onto undulating open-world terrain (ignoring trees/rocks/pillars!) so enemies spawn cleanly on hills/valleys
 	FVector GroundedSpawnLoc = SpawnLoc;
 	{
-		FHitResult GroundHit;
-		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckEnemySpawnGround), true);
-		const FVector TraceStart(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z + 1200.f);
-		const FVector TraceEnd(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z - 800.f);
-		if (GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
+		ADuckWorldBuilder* WorldBuilder = nullptr;
+		if (TActorIterator<ADuckWorldBuilder> WBIt(GetWorld()); WBIt)
 		{
-			GroundedSpawnLoc.Z = GroundHit.ImpactPoint.Z + 95.f;
+			WorldBuilder = *WBIt;
+		}
+		if (WorldBuilder)
+		{
+			FVector Normal = FVector::UpVector;
+			const float TerrainZ = WorldBuilder->SampleGroundZWithNormal(FVector2D(SpawnLoc.X, SpawnLoc.Y), SpawnLoc.Z - 95.f, Normal);
+			GroundedSpawnLoc.Z = TerrainZ + 95.f;
+		}
+		else
+		{
+			FHitResult GroundHit;
+			FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckEnemySpawnGround), true);
+			const FVector TraceStart(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z + 1200.f);
+			const FVector TraceEnd(SpawnLoc.X, SpawnLoc.Y, SpawnLoc.Z - 800.f);
+			if (GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
+			{
+				GroundedSpawnLoc.Z = GroundHit.ImpactPoint.Z + 95.f;
+			}
 		}
 	}
 

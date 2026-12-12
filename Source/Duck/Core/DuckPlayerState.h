@@ -45,6 +45,9 @@ public:
 	void AddKill();
 
 	UFUNCTION(BlueprintCallable, Category = "Stats")
+	void ResetRunStats();
+
+	UFUNCTION(BlueprintCallable, Category = "Stats")
 	int32 GetKills() const { return Kills; }
 
 	UFUNCTION(BlueprintCallable, Category = "Stats")

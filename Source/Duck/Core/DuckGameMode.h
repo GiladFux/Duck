@@ -31,6 +31,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void StartStage(int32 NewStageIndex);
 
+	UFUNCTION(BlueprintCallable, Category = "Stage")
+	void StartSinglePlayerRun(int32 ClassIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "Stage")
+	void ReturnToMainMenu();
+
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	void ActivateBossPortal();
 
@@ -55,7 +61,10 @@ protected:
 	TWeakObjectPtr<ADuckBossCharacter> ActiveBoss;
 
 	FTimerHandle PortalCountdownHandle;
+	bool bHasFreshMenuWorld = false;
 
+	void EnterMainMenuWorld(bool bGenerateFreshWorld);
+	void PositionPlayersForMenuShowcase();
 	void TeleportPartyToBossArena();
 	void TeleportPartyToStageStart();
 };

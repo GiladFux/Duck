@@ -58,11 +58,42 @@ void UDuckContentRegistry::ScanAssetDirectory()
 
 void UDuckContentRegistry::PopulateBuiltInFallbacks()
 {
-	// --- 1. NORMAL ITEMS ---
-	UDuckItemData* StarCarbine = nullptr;
-	UDuckItemData* ThunderSword = nullptr;
+	auto HasClassId = [&](FName Id) -> bool
+	{
+		for (const UDuckCharacterClassData* Existing : Classes)
+		{
+			if (Existing && Existing->ClassId == Id) return true;
+		}
+		return false;
+	};
+	auto FindItemById = [&](FName Id) -> UDuckItemData*
+	{
+		for (UDuckItemData* Existing : Items)
+		{
+			if (Existing && Existing->ItemId == Id) return Existing;
+		}
+		return nullptr;
+	};
+	auto HasRelicId = [&](FName Id) -> bool
+	{
+		for (const UDuckRelicData* Existing : Relics)
+		{
+			if (Existing && Existing->RelicId == Id) return true;
+		}
+		return false;
+	};
+	auto HasEnemyId = [&](FName Id) -> bool
+	{
+		for (const UDuckEnemyData* Existing : Enemies)
+		{
+			if (Existing && Existing->EnemyId == Id) return true;
+		}
+		return false;
+	};
 
-	if (Items.Num() == 0)
+	// --- 1. NORMAL ITEMS & ACTIVE ITEMS (merge missing by ItemId so DataAssets keep precedence!) ---
+	UDuckItemData* StarCarbine = FindItemById(TEXT("StarforgedCarbine"));
+	if (!StarCarbine)
 	{
 		StarCarbine = NewObject<UDuckItemData>(this, TEXT("Item_StarforgedCarbine"));
 		StarCarbine->ItemId = TEXT("StarforgedCarbine");
@@ -75,7 +106,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		StarCarbine->PerUpgradeLevelBonus.AttackPower = 7.f;
 		StarCarbine->PerUpgradeLevelBonus.CritChance = 0.03f;
 		Items.Add(StarCarbine);
+	}
 
+	UDuckItemData* ThunderSword = FindItemById(TEXT("ThundercladBlade"));
+	if (!ThunderSword)
+	{
 		ThunderSword = NewObject<UDuckItemData>(this, TEXT("Item_ThundercladBlade"));
 		ThunderSword->ItemId = TEXT("ThundercladBlade");
 		ThunderSword->DisplayName = FText::FromString(TEXT("Thunderclad Greatsword"));
@@ -87,20 +122,59 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		ThunderSword->PerUpgradeLevelBonus.AttackPower = 9.f;
 		ThunderSword->PerUpgradeLevelBonus.ArmorPenetration = 4.f;
 		Items.Add(ThunderSword);
+	}
 
-		UDuckItemData* Voidfang = NewObject<UDuckItemData>(this, TEXT("Item_VoidfangEdge"));
+	UDuckItemData* Voidfang = FindItemById(TEXT("VoidfangEdge"));
+	if (!Voidfang)
+	{
+		Voidfang = NewObject<UDuckItemData>(this, TEXT("Item_VoidfangEdge"));
 		Voidfang->ItemId = TEXT("VoidfangEdge");
-		Voidfang->DisplayName = FText::FromString(TEXT("Voidfang Catalyst"));
-		Voidfang->Description = FText::FromString(TEXT("High-crit weapon infused with void lifesteal."));
+		Voidfang->DisplayName = FText::FromString(TEXT("Voidfang Edge"));
+		Voidfang->Description = FText::FromString(TEXT("High-crit shadow blade infused with void lifesteal."));
 		Voidfang->Category = EDuckItemCategory::Weapon;
 		Voidfang->Rarity = EDuckRarity::Rare;
-		Voidfang->EquipStatBonus.AttackPower = 16.f;
-		Voidfang->EquipStatBonus.CritChance = 0.14f;
-		Voidfang->EquipStatBonus.LifeSteal = 0.06f;
+		Voidfang->EquipStatBonus.AttackPower = 12.f;
+		Voidfang->EquipStatBonus.CritChance = 0.08f;
+		Voidfang->EquipStatBonus.LifeSteal = 0.04f;
 		Voidfang->PerUpgradeLevelBonus.AttackPower = 8.f;
 		Voidfang->PerUpgradeLevelBonus.CritMultiplier = 0.15f;
 		Items.Add(Voidfang);
+	}
 
+	UDuckItemData* SolarStaff = FindItemById(TEXT("Weapon_SolarStaff"));
+	if (!SolarStaff)
+	{
+		SolarStaff = NewObject<UDuckItemData>(this, TEXT("Item_SolarStaff"));
+		SolarStaff->ItemId = TEXT("Weapon_SolarStaff");
+		SolarStaff->DisplayName = FText::FromString(TEXT("Solaris Emberstaff"));
+		SolarStaff->Description = FText::FromString(TEXT("Gilded sun-forged staff channeling molten starlight."));
+		SolarStaff->Category = EDuckItemCategory::Weapon;
+		SolarStaff->Rarity = EDuckRarity::Uncommon;
+		SolarStaff->EquipStatBonus.AttackPower = 11.f;
+		SolarStaff->EquipStatBonus.CritChance = 0.05f;
+		SolarStaff->PerUpgradeLevelBonus.AttackPower = 8.f;
+		SolarStaff->PerUpgradeLevelBonus.CritChance = 0.03f;
+		Items.Add(SolarStaff);
+	}
+
+	UDuckItemData* GroveHalberd = FindItemById(TEXT("Weapon_GroveHalberd"));
+	if (!GroveHalberd)
+	{
+		GroveHalberd = NewObject<UDuckItemData>(this, TEXT("Item_GroveHalberd"));
+		GroveHalberd->ItemId = TEXT("Weapon_GroveHalberd");
+		GroveHalberd->DisplayName = FText::FromString(TEXT("Grovekeeper Halberd"));
+		GroveHalberd->Description = FText::FromString(TEXT("Emerald-inlaid sacred polearm of the ancient sanctuaries."));
+		GroveHalberd->Category = EDuckItemCategory::Weapon;
+		GroveHalberd->Rarity = EDuckRarity::Uncommon;
+		GroveHalberd->EquipStatBonus.AttackPower = 10.f;
+		GroveHalberd->EquipStatBonus.MaxShield = 15.f;
+		GroveHalberd->PerUpgradeLevelBonus.AttackPower = 7.f;
+		GroveHalberd->PerUpgradeLevelBonus.MaxHealth = 15.f;
+		Items.Add(GroveHalberd);
+	}
+
+	if (!FindItemById(TEXT("AegisPlate")))
+	{
 		UDuckItemData* AegisPlate = NewObject<UDuckItemData>(this, TEXT("Item_AegisPlate"));
 		AegisPlate->ItemId = TEXT("AegisPlate");
 		AegisPlate->DisplayName = FText::FromString(TEXT("Aegis Riftplate"));
@@ -111,23 +185,31 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		AegisPlate->EquipStatBonus.Armor = 22.f;
 		AegisPlate->EquipStatBonus.MaxShield = 30.f;
 		Items.Add(AegisPlate);
+	}
 
+	if (!FindItemById(TEXT("ElixirMending")))
+	{
 		UDuckItemData* Elixir = NewObject<UDuckItemData>(this, TEXT("Item_ElixirMending"));
 		Elixir->ItemId = TEXT("ElixirMending");
 		Elixir->DisplayName = FText::FromString(TEXT("Elixir of Mending"));
 		Elixir->Description = FText::FromString(TEXT("Restores 85 Health and grants 35 Shield."));
 		Elixir->Category = EDuckItemCategory::Consumable;
 		Elixir->Rarity = EDuckRarity::Common;
+		Elixir->ActiveCooldown = 45.f;
 		Elixir->ConsumableHealAmount = 85.f;
 		Elixir->ConsumableShieldAmount = 35.f;
 		Items.Add(Elixir);
+	}
 
+	if (!FindItemById(TEXT("BerserkTonic")))
+	{
 		UDuckItemData* Tonic = NewObject<UDuckItemData>(this, TEXT("Item_BerserkTonic"));
 		Tonic->ItemId = TEXT("BerserkTonic");
 		Tonic->DisplayName = FText::FromString(TEXT("Berserk Tonic"));
 		Tonic->Description = FText::FromString(TEXT("+45% Attack Speed, +20% Crit, +140 Move Speed for 12s."));
 		Tonic->Category = EDuckItemCategory::Consumable;
 		Tonic->Rarity = EDuckRarity::Uncommon;
+		Tonic->ActiveCooldown = 45.f;
 		Tonic->ConsumableTempBuff.AttackSpeed = 0.45f;
 		Tonic->ConsumableTempBuff.CritChance = 0.20f;
 		Tonic->ConsumableTempBuff.MoveSpeed = 140.f;
@@ -135,8 +217,73 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Items.Add(Tonic);
 	}
 
-	// --- 2. STACKABLE ROGUELIKE RELICS ---
-	if (Relics.Num() == 0)
+	// --- 4 NEW ACTIVE ITEMS ([Q]) ---
+	if (!FindItemById(TEXT("StormcallerBell")))
+	{
+		UDuckItemData* Bell = NewObject<UDuckItemData>(this, TEXT("Item_StormcallerBell"));
+		Bell->ItemId = TEXT("StormcallerBell");
+		Bell->DisplayName = FText::FromString(TEXT("Stormcaller Bell"));
+		Bell->Description = FText::FromString(TEXT("Strikes up to 5 nearby enemies and active boss pylons with sky lightning for 260% Attack Power and brief stagger."));
+		Bell->Category = EDuckItemCategory::Consumable;
+		Bell->Rarity = EDuckRarity::Rare;
+		Bell->AccentColor = FLinearColor(0.28f, 0.90f, 1.0f, 1.f);
+		Bell->ActiveEffect = EDuckActiveItemEffect::StormcallerBolts;
+		Bell->ActiveEffectRadius = 1200.f;
+		Bell->ActiveEffectMagnitude = 2.6f;
+		Bell->ActiveCooldown = 38.f;
+		Items.Add(Bell);
+	}
+
+	if (!FindItemById(TEXT("JadeMirror")))
+	{
+		UDuckItemData* Mirror = NewObject<UDuckItemData>(this, TEXT("Item_JadeMirror"));
+		Mirror->ItemId = TEXT("JadeMirror");
+		Mirror->DisplayName = FText::FromString(TEXT("Jade Aegis Mirror"));
+		Mirror->Description = FText::FromString(TEXT("Grants 3.0s invulnerability, +90 Shield, and unleashes an emerald knockback shockwave for 120% Attack Power."));
+		Mirror->Category = EDuckItemCategory::Consumable;
+		Mirror->Rarity = EDuckRarity::Epic;
+		Mirror->AccentColor = FLinearColor(0.18f, 0.96f, 0.62f, 1.f);
+		Mirror->ActiveEffect = EDuckActiveItemEffect::JadeAegisMirror;
+		Mirror->ActiveEffectRadius = 520.f;
+		Mirror->ActiveEffectMagnitude = 90.f;
+		Mirror->ActiveCooldown = 42.f;
+		Items.Add(Mirror);
+	}
+
+	if (!FindItemById(TEXT("GalewingTalisman")))
+	{
+		UDuckItemData* Gale = NewObject<UDuckItemData>(this, TEXT("Item_GalewingTalisman"));
+		Gale->ItemId = TEXT("GalewingTalisman");
+		Gale->DisplayName = FText::FromString(TEXT("Galewing Talisman"));
+		Gale->Description = FText::FromString(TEXT("Refills Dash charges, vaults you forward on a gust of wind, and grants +35% Move Speed & +2 Bonus Jumps for 8s."));
+		Gale->Category = EDuckItemCategory::Consumable;
+		Gale->Rarity = EDuckRarity::Uncommon;
+		Gale->AccentColor = FLinearColor(0.40f, 1.0f, 0.85f, 1.f);
+		Gale->ActiveEffect = EDuckActiveItemEffect::GalewingSurge;
+		Gale->ActiveEffectRadius = 300.f;
+		Gale->ActiveEffectMagnitude = 0.35f;
+		Gale->ActiveCooldown = 28.f;
+		Items.Add(Gale);
+	}
+
+	if (!FindItemById(TEXT("CinderCenser")))
+	{
+		UDuckItemData* Censer = NewObject<UDuckItemData>(this, TEXT("Item_CinderCenser"));
+		Censer->ItemId = TEXT("CinderCenser");
+		Censer->DisplayName = FText::FromString(TEXT("Cinder Censer"));
+		Censer->Description = FText::FromString(TEXT("Surrounds you in a pulsing 6s solar firestorm that sears enemies and boss pylons every 0.5s for 65% Attack Power."));
+		Censer->Category = EDuckItemCategory::Consumable;
+		Censer->Rarity = EDuckRarity::Epic;
+		Censer->AccentColor = FLinearColor(1.0f, 0.42f, 0.08f, 1.f);
+		Censer->ActiveEffect = EDuckActiveItemEffect::CinderFirestorm;
+		Censer->ActiveEffectRadius = 480.f;
+		Censer->ActiveEffectMagnitude = 0.65f;
+		Censer->ActiveCooldown = 45.f;
+		Items.Add(Censer);
+	}
+
+	// --- 2. STACKABLE ROGUELIKE RELICS (merge missing by RelicId) ---
+	if (!HasRelicId(TEXT("VoltCoil")) && !HasRelicId(TEXT("ChainFeather")))
 	{
 		// 1. Volt Coil (Chain Lightning on Hit)
 		UDuckRelicData* VoltCoil = NewObject<UDuckRelicData>(this, TEXT("Relic_VoltCoil"));
@@ -159,7 +306,10 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		VoltProc.VfxColor = FLinearColor(0.25f, 0.92f, 1.0f, 1.f);
 		VoltCoil->Procs.Add(VoltProc);
 		Relics.Add(VoltCoil);
+	}
 
+	if (!HasRelicId(TEXT("EmberCore")) && !HasRelicId(TEXT("NovaEgg")))
+	{
 		// 2. Ember Core (Explosive Nova on Kill)
 		UDuckRelicData* EmberCore = NewObject<UDuckRelicData>(this, TEXT("Relic_EmberCore"));
 		EmberCore->RelicId = TEXT("EmberCore");
@@ -180,7 +330,10 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		EmberProc.VfxColor = FLinearColor(1.0f, 0.40f, 0.10f, 1.f);
 		EmberCore->Procs.Add(EmberProc);
 		Relics.Add(EmberCore);
+	}
 
+	if (!HasRelicId(TEXT("CrimsonFang")) && !HasRelicId(TEXT("VampiricFang")))
+	{
 		// 3. Crimson Fang (Crit + Vampiric Heal)
 		UDuckRelicData* CrimsonFang = NewObject<UDuckRelicData>(this, TEXT("Relic_CrimsonFang"));
 		CrimsonFang->RelicId = TEXT("CrimsonFang");
@@ -201,7 +354,10 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		FangProc.VfxColor = FLinearColor(1.0f, 0.20f, 0.35f, 1.f);
 		CrimsonFang->Procs.Add(FangProc);
 		Relics.Add(CrimsonFang);
+	}
 
+	if (!HasRelicId(TEXT("PhantomFeather")))
+	{
 		// 4. Phantom Feather (Extra Air Jump + Dodge Frenzy)
 		UDuckRelicData* Feather = NewObject<UDuckRelicData>(this, TEXT("Relic_PhantomFeather"));
 		Feather->RelicId = TEXT("PhantomFeather");
@@ -223,7 +379,10 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		FeatherProc.VfxColor = FLinearColor(0.35f, 1.0f, 0.72f, 1.f);
 		Feather->Procs.Add(FeatherProc);
 		Relics.Add(Feather);
+	}
 
+	if (!HasRelicId(TEXT("AetherPrism")))
+	{
 		// 5. Aether Prism (Homing Arcane Shards on Ability Use)
 		UDuckRelicData* AetherPrism = NewObject<UDuckRelicData>(this, TEXT("Relic_AetherPrism"));
 		AetherPrism->RelicId = TEXT("AetherPrism");
@@ -245,7 +404,10 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		PrismProc.VfxColor = FLinearColor(0.82f, 0.35f, 1.0f, 1.f);
 		AetherPrism->Procs.Add(PrismProc);
 		Relics.Add(AetherPrism);
+	}
 
+	if (!HasRelicId(TEXT("GlacialHeart")) && !HasRelicId(TEXT("FrostQuill")))
+	{
 		// 6. Glacial Heart (Frost Zone on Hit)
 		UDuckRelicData* GlacialHeart = NewObject<UDuckRelicData>(this, TEXT("Relic_GlacialHeart"));
 		GlacialHeart->RelicId = TEXT("GlacialHeart");
@@ -268,8 +430,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		FrostProc.VfxColor = FLinearColor(0.45f, 0.92f, 1.0f, 1.f);
 		GlacialHeart->Procs.Add(FrostProc);
 		Relics.Add(GlacialHeart);
+	}
 
-		// 7. Bastion Sigil (Barrier on Kill/Dodge)
+	if (!HasRelicId(TEXT("BastionSigil")))
+	{
+		// 7. Bastion Sigil (Barrier on Kill)
 		UDuckRelicData* Bastion = NewObject<UDuckRelicData>(this, TEXT("Relic_BastionSigil"));
 		Bastion->RelicId = TEXT("BastionSigil");
 		Bastion->DisplayName = FText::FromString(TEXT("Bastion Sigil"));
@@ -288,7 +453,10 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		BarrierProc.VfxColor = FLinearColor(0.30f, 0.72f, 1.0f, 1.f);
 		Bastion->Procs.Add(BarrierProc);
 		Relics.Add(Bastion);
+	}
 
+	if (!HasRelicId(TEXT("GoldenIdol")))
+	{
 		// 8. Golden Idol (Gold & Crit Multiplier)
 		UDuckRelicData* Idol = NewObject<UDuckRelicData>(this, TEXT("Relic_GoldenIdol"));
 		Idol->RelicId = TEXT("GoldenIdol");
@@ -302,16 +470,178 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relics.Add(Idol);
 	}
 
-	// --- 3. PICKABLE CLASSES ---
-	if (Classes.Num() == 0)
+	// --- 6 NEW DARK-MYTHIC RELICS ---
+	if (!HasRelicId(TEXT("WindrunnerBell")))
+	{
+		UDuckRelicData* WindBell = NewObject<UDuckRelicData>(this, TEXT("Relic_WindrunnerBell"));
+		WindBell->RelicId = TEXT("WindrunnerBell");
+		WindBell->DisplayName = FText::FromString(TEXT("Windrunner Bell"));
+		WindBell->Description = FText::FromString(TEXT("+65 Move Speed, +8% Attack Speed. Using any ability chimes a burst of wind haste."));
+		WindBell->ShortGlyph = TEXT("WB");
+		WindBell->Rarity = EDuckRarity::Common;
+		WindBell->AccentColor = FLinearColor(0.42f, 0.96f, 0.84f, 1.f);
+		WindBell->PassiveStatBonus.MoveSpeed = 65.f;
+		WindBell->PassiveStatBonus.AttackSpeed = 0.08f;
+		FDuckRelicProcDefinition WindProc;
+		WindProc.TriggerEventTag = DuckTags::Event_Combat_OnAbilityUsed;
+		WindProc.ProcType = EDuckRelicProcType::TempFrenzyBuff;
+		WindProc.BaseProcChance = 1.0f;
+		WindProc.Duration = 4.0f;
+		WindProc.InternalCooldown = 1.2f;
+		WindProc.TempBuffStats.MoveSpeed = 110.f;
+		WindProc.TempBuffStats.AttackSpeed = 0.20f;
+		WindProc.VfxColor = FLinearColor(0.42f, 0.96f, 0.84f, 1.f);
+		WindBell->Procs.Add(WindProc);
+		Relics.Add(WindBell);
+	}
+
+	if (!HasRelicId(TEXT("ExecutionerSeal")))
+	{
+		UDuckRelicData* ExecSeal = NewObject<UDuckRelicData>(this, TEXT("Relic_ExecutionerSeal"));
+		ExecSeal->RelicId = TEXT("ExecutionerSeal");
+		ExecSeal->DisplayName = FText::FromString(TEXT("Executioner's Seal"));
+		ExecSeal->Description = FText::FromString(TEXT("+10 Attack Power, +10% Crit Chance. Deals +40% bonus execute damage (+20% per stack) to enemies and pylons below 35% HP."));
+		ExecSeal->ShortGlyph = TEXT("ES");
+		ExecSeal->Rarity = EDuckRarity::Rare;
+		ExecSeal->AccentColor = FLinearColor(0.95f, 0.22f, 0.20f, 1.f);
+		ExecSeal->PassiveStatBonus.AttackPower = 10.f;
+		ExecSeal->PassiveStatBonus.CritChance = 0.10f;
+		Relics.Add(ExecSeal);
+	}
+
+	if (!HasRelicId(TEXT("SunfireLantern")))
+	{
+		UDuckRelicData* Lantern = NewObject<UDuckRelicData>(this, TEXT("Relic_SunfireLantern"));
+		Lantern->RelicId = TEXT("SunfireLantern");
+		Lantern->DisplayName = FText::FromString(TEXT("Sunfire Lantern"));
+		Lantern->Description = FText::FromString(TEXT("+12 Attack Power. Hits have a 28% chance to erupt in a blazing solar burst."));
+		Lantern->ShortGlyph = TEXT("SL");
+		Lantern->Rarity = EDuckRarity::Rare;
+		Lantern->AccentColor = FLinearColor(1.0f, 0.56f, 0.14f, 1.f);
+		Lantern->PassiveStatBonus.AttackPower = 12.f;
+		FDuckRelicProcDefinition SunProc;
+		SunProc.TriggerEventTag = DuckTags::Event_Combat_OnHit;
+		SunProc.ProcType = EDuckRelicProcType::ExplosiveNova;
+		SunProc.BaseProcChance = 0.28f;
+		SunProc.ChancePerExtraStack = 0.10f;
+		SunProc.BaseMagnitude = 0.85f;
+		SunProc.MagnitudePerExtraStack = 0.35f;
+		SunProc.Radius = 340.f;
+		SunProc.InternalCooldown = 0.70f;
+		SunProc.VfxColor = FLinearColor(1.0f, 0.56f, 0.14f, 1.f);
+		Lantern->Procs.Add(SunProc);
+		Relics.Add(Lantern);
+	}
+
+	if (!HasRelicId(TEXT("LotusWard")))
+	{
+		UDuckRelicData* Lotus = NewObject<UDuckRelicData>(this, TEXT("Relic_LotusWard"));
+		Lotus->RelicId = TEXT("LotusWard");
+		Lotus->DisplayName = FText::FromString(TEXT("Lotus Ward"));
+		Lotus->Description = FText::FromString(TEXT("+35 Max Health, +12 Armor, +25 Max Shield. Taking damage blooms a protective jade barrier."));
+		Lotus->ShortGlyph = TEXT("LW");
+		Lotus->Rarity = EDuckRarity::Uncommon;
+		Lotus->AccentColor = FLinearColor(0.22f, 0.92f, 0.62f, 1.f);
+		Lotus->PassiveStatBonus.MaxHealth = 35.f;
+		Lotus->PassiveStatBonus.Armor = 12.f;
+		Lotus->PassiveStatBonus.MaxShield = 25.f;
+		FDuckRelicProcDefinition WardProc;
+		WardProc.TriggerEventTag = DuckTags::Event_Combat_OnDamaged;
+		WardProc.ProcType = EDuckRelicProcType::GrantBarrier;
+		WardProc.BaseProcChance = 1.0f;
+		WardProc.BaseMagnitude = 2.0f;
+		WardProc.MagnitudePerExtraStack = 1.1f;
+		WardProc.InternalCooldown = 5.0f;
+		WardProc.VfxColor = FLinearColor(0.22f, 0.92f, 0.62f, 1.f);
+		Lotus->Procs.Add(WardProc);
+		Relics.Add(Lotus);
+	}
+
+	if (!HasRelicId(TEXT("TempestQuiver")))
+	{
+		UDuckRelicData* Quiver = NewObject<UDuckRelicData>(this, TEXT("Relic_TempestQuiver"));
+		Quiver->RelicId = TEXT("TempestQuiver");
+		Quiver->DisplayName = FText::FromString(TEXT("Tempest Quiver"));
+		Quiver->Description = FText::FromString(TEXT("+16% Attack Speed, +10% Crit Chance. Critical strikes loose homing storm bolts."));
+		Quiver->ShortGlyph = TEXT("TQ");
+		Quiver->Rarity = EDuckRarity::Epic;
+		Quiver->AccentColor = FLinearColor(0.32f, 0.86f, 1.0f, 1.f);
+		Quiver->PassiveStatBonus.AttackSpeed = 0.16f;
+		Quiver->PassiveStatBonus.CritChance = 0.10f;
+		FDuckRelicProcDefinition QuiverProc;
+		QuiverProc.TriggerEventTag = DuckTags::Event_Combat_OnCrit;
+		QuiverProc.ProcType = EDuckRelicProcType::HomingMissiles;
+		QuiverProc.BaseProcChance = 0.55f;
+		QuiverProc.ChancePerExtraStack = 0.15f;
+		QuiverProc.BaseMagnitude = 0.95f;
+		QuiverProc.MagnitudePerExtraStack = 0.40f;
+		QuiverProc.InternalCooldown = 0.65f;
+		QuiverProc.VfxColor = FLinearColor(0.32f, 0.86f, 1.0f, 1.f);
+		Quiver->Procs.Add(QuiverProc);
+		Relics.Add(Quiver);
+	}
+
+	if (!HasRelicId(TEXT("SoulChalice")))
+	{
+		UDuckRelicData* Chalice = NewObject<UDuckRelicData>(this, TEXT("Relic_SoulChalice"));
+		Chalice->RelicId = TEXT("SoulChalice");
+		Chalice->DisplayName = FText::FromString(TEXT("Soul Chalice"));
+		Chalice->Description = FText::FromString(TEXT("+40 Max Health, +5% Lifesteal. Kills siphon vitality to heal you and nearby co-op allies."));
+		Chalice->ShortGlyph = TEXT("SC");
+		Chalice->Rarity = EDuckRarity::Legendary;
+		Chalice->AccentColor = FLinearColor(0.28f, 1.0f, 0.54f, 1.f);
+		Chalice->PassiveStatBonus.MaxHealth = 40.f;
+		Chalice->PassiveStatBonus.LifeSteal = 0.05f;
+		FDuckRelicProcDefinition ChaliceProc;
+		ChaliceProc.TriggerEventTag = DuckTags::Event_Combat_OnKill;
+		ChaliceProc.ProcType = EDuckRelicProcType::VampiricHeal;
+		ChaliceProc.BaseProcChance = 1.0f;
+		ChaliceProc.BaseMagnitude = 1.5f;
+		ChaliceProc.MagnitudePerExtraStack = 0.7f;
+		ChaliceProc.InternalCooldown = 0.6f;
+		ChaliceProc.VfxColor = FLinearColor(0.28f, 1.0f, 0.54f, 1.f);
+		Chalice->Procs.Add(ChaliceProc);
+		Relics.Add(Chalice);
+	}
+
+	// --- 3. PICKABLE CLASSES (All 5 Champions merged by ClassId, deterministically sorted 0..4!) ---
+	if (!HasClassId(TEXT("Aegis")))
+	{
+		UDuckCharacterClassData* Aegis = NewObject<UDuckCharacterClassData>(this, TEXT("Class_Aegis"));
+		Aegis->ClassId = TEXT("Aegis");
+		Aegis->DisplayName = FText::FromString(TEXT("Aegis Vanguard"));
+		Aegis->RoleTitle = FText::FromString(TEXT("Storm Vanguard"));
+		Aegis->Description = FText::FromString(TEXT("Heavy melee juggernaut with a 3-hit Storm Cleave combo, stunning Aegis Shockwave, Phase Dash, and Skybreaker Leap Slam."));
+		Aegis->PrimaryColor = FLinearColor(0.92f, 0.45f, 0.14f, 1.f);
+		Aegis->AccentColor = FLinearColor(1.0f, 0.86f, 0.22f, 1.f);
+		Aegis->CharacterScale = 1.12f;
+		Aegis->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_ThundercladBlade.SM_Weapon_ThundercladBlade");
+		Aegis->BaseMaxHealth = 220.f;
+		Aegis->BaseMaxShield = 65.f;
+		Aegis->BaseAttackPower = 28.f;
+		Aegis->BaseAttackSpeed = 1.0f;
+		Aegis->BaseCritChance = 0.10f;
+		Aegis->BaseArmor = 24.f;
+		Aegis->BaseMoveSpeed = 620.f;
+		Aegis->PrimaryAbility = UGA_DuckMeleeCombo::StaticClass();
+		Aegis->SecondaryAbility = UGA_DuckAoEBlast::StaticClass();
+		Aegis->UtilityAbility = UGA_DuckDash::StaticClass();
+		Aegis->SpecialAbility = UGA_DuckLeapSlam::StaticClass();
+		Aegis->StartingWeapon = ThunderSword ? ThunderSword : (Items.Num() > 1 ? Items[1].Get() : nullptr);
+		Classes.Add(Aegis);
+	}
+
+	if (!HasClassId(TEXT("Strider")))
 	{
 		UDuckCharacterClassData* Strider = NewObject<UDuckCharacterClassData>(this, TEXT("Class_Strider"));
 		Strider->ClassId = TEXT("Strider");
-		Strider->DisplayName = FText::FromString(TEXT("STRIDER"));
+		Strider->DisplayName = FText::FromString(TEXT("Strider Ranger"));
 		Strider->RoleTitle = FText::FromString(TEXT("Arcane Ranger"));
 		Strider->Description = FText::FromString(TEXT("Agile ranged skirmisher with rapid Arcane Bolts, piercing Chrono-Rail, Phase Dash, and an autonomous Rift Sentinel Turret."));
 		Strider->PrimaryColor = FLinearColor(0.14f, 0.72f, 0.96f, 1.f);
 		Strider->AccentColor = FLinearColor(0.35f, 1.0f, 0.92f, 1.f);
+		Strider->CharacterScale = 1.0f;
+		Strider->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_StarforgedCarbine.SM_Weapon_StarforgedCarbine");
 		Strider->BaseMaxHealth = 145.f;
 		Strider->BaseMaxShield = 45.f;
 		Strider->BaseAttackPower = 24.f;
@@ -325,32 +655,108 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Strider->SpecialAbility = UGA_DuckDeployTurret::StaticClass();
 		Strider->StartingWeapon = StarCarbine ? StarCarbine : (Items.Num() > 0 ? Items[0].Get() : nullptr);
 		Classes.Add(Strider);
-
-		UDuckCharacterClassData* Aegis = NewObject<UDuckCharacterClassData>(this, TEXT("Class_Aegis"));
-		Aegis->ClassId = TEXT("Aegis");
-		Aegis->DisplayName = FText::FromString(TEXT("AEGIS"));
-		Aegis->RoleTitle = FText::FromString(TEXT("Storm Vanguard"));
-		Aegis->Description = FText::FromString(TEXT("Heavy melee juggernaut with a 3-hit Storm Cleave combo, stunning Aegis Shockwave, Phase Dash, and Skybreaker Leap Slam."));
-		Aegis->PrimaryColor = FLinearColor(0.92f, 0.45f, 0.14f, 1.f);
-		Aegis->AccentColor = FLinearColor(1.0f, 0.86f, 0.22f, 1.f);
-		Aegis->CharacterScale = 1.12f;
-		Aegis->BaseMaxHealth = 220.f;
-		Aegis->BaseMaxShield = 65.f;
-		Aegis->BaseAttackPower = 28.f;
-		Aegis->BaseAttackSpeed = 1.0f;
-		Aegis->BaseCritChance = 0.10f;
-		Aegis->BaseArmor = 24.f;
-		Aegis->BaseMoveSpeed = 620.f;
-		Aegis->PrimaryAbility = UGA_DuckMeleeCombo::StaticClass();
-		Aegis->SecondaryAbility = UGA_DuckAoEBlast::StaticClass();
-		Aegis->UtilityAbility = UGA_DuckDash::StaticClass();
-		Aegis->SpecialAbility = UGA_DuckLeapSlam::StaticClass();
-		Aegis->StartingWeapon = ThunderSword ? ThunderSword : (Items.Num() > 1 ? Items[1].Get() : nullptr);
-		Classes.Insert(Aegis, 0); // Same order as the data assets
 	}
 
-	// --- 4. ENEMY ARCHETYPES ---
-	if (Enemies.Num() == 0)
+	if (!HasClassId(TEXT("PyreSeer")))
+	{
+		UDuckCharacterClassData* PyreSeer = NewObject<UDuckCharacterClassData>(this, TEXT("Class_PyreSeer"));
+		PyreSeer->ClassId = TEXT("PyreSeer");
+		PyreSeer->DisplayName = FText::FromString(TEXT("Pyre Seer"));
+		PyreSeer->RoleTitle = FText::FromString(TEXT("Ember Spellblade"));
+		PyreSeer->Description = FText::FromString(TEXT("Sun-sworn pyromancer commanding explosive Ember Firebolts, volcanic Solar Eruptions, and a scorching Supernova Ring."));
+		PyreSeer->PrimaryColor = FLinearColor(1.0f, 0.42f, 0.12f, 1.f);
+		PyreSeer->AccentColor = FLinearColor(1.0f, 0.85f, 0.28f, 1.f);
+		PyreSeer->CharacterScale = 1.02f;
+		PyreSeer->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_SolarStaff.SM_Weapon_SolarStaff");
+		PyreSeer->BaseMaxHealth = 150.f;
+		PyreSeer->BaseMaxShield = 55.f;
+		PyreSeer->BaseAttackPower = 30.f;
+		PyreSeer->BaseAttackSpeed = 1.05f;
+		PyreSeer->BaseCritChance = 0.15f;
+		PyreSeer->BaseArmor = 10.f;
+		PyreSeer->BaseMoveSpeed = 640.f;
+		PyreSeer->PrimaryAbility = UGA_DuckFirebolt::StaticClass();
+		PyreSeer->SecondaryAbility = UGA_DuckSolarEruption::StaticClass();
+		PyreSeer->UtilityAbility = UGA_DuckDash::StaticClass();
+		PyreSeer->SpecialAbility = UGA_DuckSupernovaRing::StaticClass();
+		PyreSeer->StartingWeapon = SolarStaff;
+		Classes.Add(PyreSeer);
+	}
+
+	if (!HasClassId(TEXT("UmbraBlade")))
+	{
+		UDuckCharacterClassData* UmbraBlade = NewObject<UDuckCharacterClassData>(this, TEXT("Class_UmbraBlade"));
+		UmbraBlade->ClassId = TEXT("UmbraBlade");
+		UmbraBlade->DisplayName = FText::FromString(TEXT("Umbra Blade"));
+		UmbraBlade->RoleTitle = FText::FromString(TEXT("Shadow Assassin"));
+		UmbraBlade->Description = FText::FromString(TEXT("Lethal dusk-walker gifted with an innate double-jump, rapid Shadow Flurry combos, piercing Shadow Fans, and Eclipse Blink."));
+		UmbraBlade->PrimaryColor = FLinearColor(0.58f, 0.24f, 0.96f, 1.f);
+		UmbraBlade->AccentColor = FLinearColor(0.86f, 0.90f, 1.0f, 1.f);
+		UmbraBlade->CharacterScale = 0.96f;
+		UmbraBlade->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_VoidfangEdge.SM_Weapon_VoidfangEdge");
+		UmbraBlade->BaseMaxHealth = 130.f;
+		UmbraBlade->BaseMaxShield = 35.f;
+		UmbraBlade->BaseAttackPower = 27.f;
+		UmbraBlade->BaseAttackSpeed = 1.25f;
+		UmbraBlade->BaseCritChance = 0.24f;
+		UmbraBlade->BaseArmor = 6.f;
+		UmbraBlade->BaseMoveSpeed = 700.f;
+		UmbraBlade->BaseBonusJumps = 1.f;
+		UmbraBlade->PrimaryAbility = UGA_DuckShadowFlurry::StaticClass();
+		UmbraBlade->SecondaryAbility = UGA_DuckShadowFan::StaticClass();
+		UmbraBlade->UtilityAbility = UGA_DuckDash::StaticClass();
+		UmbraBlade->SpecialAbility = UGA_DuckEclipseBlink::StaticClass();
+		UmbraBlade->StartingWeapon = Voidfang;
+		Classes.Add(UmbraBlade);
+	}
+
+	if (!HasClassId(TEXT("VerdantWarden")))
+	{
+		UDuckCharacterClassData* Verdant = NewObject<UDuckCharacterClassData>(this, TEXT("Class_VerdantWarden"));
+		Verdant->ClassId = TEXT("VerdantWarden");
+		Verdant->DisplayName = FText::FromString(TEXT("Verdant Warden"));
+		Verdant->RoleTitle = FText::FromString(TEXT("Grove Mystic"));
+		Verdant->Description = FText::FromString(TEXT("Ancient sanctuary keeper wielding homing Thorn Lances, restorative Gale Cyclones, and a healing Sanctuary Spire."));
+		Verdant->PrimaryColor = FLinearColor(0.16f, 0.84f, 0.50f, 1.f);
+		Verdant->AccentColor = FLinearColor(0.96f, 0.80f, 0.30f, 1.f);
+		Verdant->CharacterScale = 1.06f;
+		Verdant->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_GroveHalberd.SM_Weapon_GroveHalberd");
+		Verdant->BaseMaxHealth = 195.f;
+		Verdant->BaseMaxShield = 75.f;
+		Verdant->BaseAttackPower = 23.f;
+		Verdant->BaseAttackSpeed = 1.05f;
+		Verdant->BaseCritChance = 0.12f;
+		Verdant->BaseArmor = 15.f;
+		Verdant->BaseMoveSpeed = 635.f;
+		Verdant->PrimaryAbility = UGA_DuckThornLance::StaticClass();
+		Verdant->SecondaryAbility = UGA_DuckGaleCyclone::StaticClass();
+		Verdant->UtilityAbility = UGA_DuckDash::StaticClass();
+		Verdant->SpecialAbility = UGA_DuckSanctuaryTotem::StaticClass();
+		Verdant->StartingWeapon = GroveHalberd;
+		Classes.Add(Verdant);
+	}
+
+	// Deterministic contract sort order: 0=Aegis, 1=Strider, 2=PyreSeer, 3=UmbraBlade, 4=VerdantWarden
+	auto GetClassSortRank = [](const UDuckCharacterClassData& C) -> int32
+	{
+		const FName Id = C.ClassId;
+		if (Id == FName(TEXT("Aegis")))         return 0;
+		if (Id == FName(TEXT("Strider")))       return 1;
+		if (Id == FName(TEXT("PyreSeer")))      return 2;
+		if (Id == FName(TEXT("UmbraBlade")))    return 3;
+		if (Id == FName(TEXT("VerdantWarden"))) return 4;
+		return 100;
+	};
+	Classes.Sort([&](const UDuckCharacterClassData& A, const UDuckCharacterClassData& B)
+	{
+		const int32 RankA = GetClassSortRank(A);
+		const int32 RankB = GetClassSortRank(B);
+		if (RankA != RankB) return RankA < RankB;
+		return A.GetFName().LexicalLess(B.GetFName());
+	});
+
+	// --- 4. ENEMY ARCHETYPES (merge missing by EnemyId so DataAssets take precedence!) ---
+	if (!HasEnemyId(TEXT("RiftSwarmer")))
 	{
 		UDuckEnemyData* Swarmer = NewObject<UDuckEnemyData>(this, TEXT("Enemy_RiftSwarmer"));
 		Swarmer->EnemyId = TEXT("RiftSwarmer");
@@ -358,6 +764,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Swarmer->BehaviorType = EDuckEnemyBehavior::Swarmer;
 		Swarmer->MinThreatLevel = 1.0f;
 		Swarmer->DirectorCreditCost = 10.f;
+		Swarmer->SpawnWeight = 1.20f;
 		Swarmer->BaseHealth = 70.f;
 		Swarmer->BaseAttackPower = 12.f;
 		Swarmer->MoveSpeed = 520.f;
@@ -368,13 +775,17 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Swarmer->AccentColor = FLinearColor(1.0f, 0.52f, 0.12f, 1.f);
 		Swarmer->Scale = 0.95f;
 		Enemies.Add(Swarmer);
+	}
 
+	if (!HasEnemyId(TEXT("PrismSpitter")))
+	{
 		UDuckEnemyData* Spitter = NewObject<UDuckEnemyData>(this, TEXT("Enemy_PrismSpitter"));
 		Spitter->EnemyId = TEXT("PrismSpitter");
 		Spitter->DisplayName = FText::FromString(TEXT("Jade Seraph"));
 		Spitter->BehaviorType = EDuckEnemyBehavior::Spitter;
 		Spitter->MinThreatLevel = 1.0f;
 		Spitter->DirectorCreditCost = 14.f;
+		Spitter->SpawnWeight = 1.05f;
 		Spitter->BaseHealth = 85.f;
 		Spitter->BaseAttackPower = 15.f;
 		Spitter->MoveSpeed = 420.f;
@@ -385,13 +796,17 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Spitter->AccentColor = FLinearColor(0.55f, 1.0f, 0.25f, 1.f);
 		Spitter->Scale = 1.02f;
 		Enemies.Add(Spitter);
+	}
 
+	if (!HasEnemyId(TEXT("ObsidianCharger")))
+	{
 		UDuckEnemyData* Charger = NewObject<UDuckEnemyData>(this, TEXT("Enemy_ObsidianCharger"));
 		Charger->EnemyId = TEXT("ObsidianCharger");
 		Charger->DisplayName = FText::FromString(TEXT("Obsidian Behemoth"));
 		Charger->BehaviorType = EDuckEnemyBehavior::Charger;
 		Charger->MinThreatLevel = 1.45f;
 		Charger->DirectorCreditCost = 24.f;
+		Charger->SpawnWeight = 0.80f;
 		Charger->BaseHealth = 210.f;
 		Charger->BaseAttackPower = 24.f;
 		Charger->BaseArmor = 18.f;
@@ -405,13 +820,17 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Charger->AccentColor = FLinearColor(1.0f, 0.22f, 0.12f, 1.f);
 		Charger->Scale = 1.18f;
 		Enemies.Add(Charger);
+	}
 
+	if (!HasEnemyId(TEXT("HexWeaver")))
+	{
 		UDuckEnemyData* Weaver = NewObject<UDuckEnemyData>(this, TEXT("Enemy_HexWeaver"));
 		Weaver->EnemyId = TEXT("HexWeaver");
 		Weaver->DisplayName = FText::FromString(TEXT("Void Oracle"));
 		Weaver->BehaviorType = EDuckEnemyBehavior::Weaver;
 		Weaver->MinThreatLevel = 1.85f;
 		Weaver->DirectorCreditCost = 28.f;
+		Weaver->SpawnWeight = 0.72f;
 		Weaver->BaseHealth = 155.f;
 		Weaver->BaseAttackPower = 22.f;
 		Weaver->MoveSpeed = 400.f;
@@ -424,6 +843,79 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Weaver->AccentColor = FLinearColor(0.92f, 0.35f, 1.0f, 1.f);
 		Weaver->Scale = 1.05f;
 		Enemies.Add(Weaver);
+	}
+
+	// --- 3 NEW DARK-MYTHIC ENEMIES ---
+	if (!HasEnemyId(TEXT("AshenWraith")))
+	{
+		UDuckEnemyData* Wraith = NewObject<UDuckEnemyData>(this, TEXT("Enemy_AshenWraith"));
+		Wraith->EnemyId = TEXT("AshenWraith");
+		Wraith->DisplayName = FText::FromString(TEXT("Ashen Wraith"));
+		Wraith->BehaviorType = EDuckEnemyBehavior::LanternWraith;
+		Wraith->MinThreatLevel = 1.10f;
+		Wraith->DirectorCreditCost = 18.f;
+		Wraith->SpawnWeight = 0.95f;
+		Wraith->BaseHealth = 105.f;
+		Wraith->BaseAttackPower = 16.f;
+		Wraith->BaseArmor = 6.f;
+		Wraith->MoveSpeed = 460.f;
+		Wraith->AttackRange = 1250.f;
+		Wraith->AttackCooldown = 2.15f;
+		Wraith->GoldReward = 20;
+		Wraith->ShardDropChance = 0.20f;
+		Wraith->RelicDropChance = 0.11f;
+		Wraith->PrimaryColor = FLinearColor(0.24f, 0.18f, 0.16f, 1.f);
+		Wraith->AccentColor = FLinearColor(1.0f, 0.72f, 0.18f, 1.f);
+		Wraith->Scale = 1.04f;
+		Enemies.Add(Wraith);
+	}
+
+	if (!HasEnemyId(TEXT("StoneSentinel")))
+	{
+		UDuckEnemyData* Sentinel = NewObject<UDuckEnemyData>(this, TEXT("Enemy_StoneSentinel"));
+		Sentinel->EnemyId = TEXT("StoneSentinel");
+		Sentinel->DisplayName = FText::FromString(TEXT("Stone Sentinel"));
+		Sentinel->BehaviorType = EDuckEnemyBehavior::TerracottaSentinel;
+		Sentinel->MinThreatLevel = 1.40f;
+		Sentinel->DirectorCreditCost = 26.f;
+		Sentinel->SpawnWeight = 0.78f;
+		Sentinel->BaseHealth = 265.f;
+		Sentinel->BaseAttackPower = 24.f;
+		Sentinel->BaseArmor = 24.f;
+		Sentinel->MoveSpeed = 390.f;
+		Sentinel->AttackRange = 360.f;
+		Sentinel->AttackCooldown = 2.45f;
+		Sentinel->GoldReward = 30;
+		Sentinel->ShardDropChance = 0.30f;
+		Sentinel->RelicDropChance = 0.16f;
+		Sentinel->PrimaryColor = FLinearColor(0.32f, 0.30f, 0.28f, 1.f);
+		Sentinel->AccentColor = FLinearColor(0.18f, 0.96f, 0.58f, 1.f);
+		Sentinel->Scale = 1.22f;
+		Enemies.Add(Sentinel);
+	}
+
+	if (!HasEnemyId(TEXT("StormTengu")))
+	{
+		UDuckEnemyData* Tengu = NewObject<UDuckEnemyData>(this, TEXT("Enemy_StormTengu"));
+		Tengu->EnemyId = TEXT("StormTengu");
+		Tengu->DisplayName = FText::FromString(TEXT("Storm Tengu"));
+		Tengu->BehaviorType = EDuckEnemyBehavior::StormTengu;
+		Tengu->MinThreatLevel = 1.20f;
+		Tengu->DirectorCreditCost = 20.f;
+		Tengu->SpawnWeight = 0.92f;
+		Tengu->BaseHealth = 120.f;
+		Tengu->BaseAttackPower = 20.f;
+		Tengu->BaseArmor = 8.f;
+		Tengu->MoveSpeed = 610.f;
+		Tengu->AttackRange = 760.f;
+		Tengu->AttackCooldown = 2.05f;
+		Tengu->GoldReward = 24;
+		Tengu->ShardDropChance = 0.24f;
+		Tengu->RelicDropChance = 0.13f;
+		Tengu->PrimaryColor = FLinearColor(0.16f, 0.22f, 0.36f, 1.f);
+		Tengu->AccentColor = FLinearColor(0.25f, 0.88f, 1.0f, 1.f);
+		Tengu->Scale = 1.02f;
+		Enemies.Add(Tengu);
 	}
 
 	// --- 5. STAGE THEMES ---

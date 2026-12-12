@@ -25,7 +25,7 @@ public:
 	float ThreatLevel = 1.0f;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
-	EDuckStagePhase StagePhase = EDuckStagePhase::Exploring;
+	EDuckStagePhase StagePhase = EDuckStagePhase::MainMenu;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	FString ActiveThemeName;

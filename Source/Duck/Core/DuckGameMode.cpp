@@ -10,9 +10,12 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Boss/DuckBossPortal.h"
+#include "Boss/DuckBossPylon.h"
 #include "World/DuckLootPickup.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Items/DuckInventoryComponent.h"
+#include "Items/DuckRelicComponent.h"
 #include "UI/DuckHUD.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -51,7 +54,8 @@ void ADuckGameMode::BeginPlay()
 		WorldBuilder->BuildWorldIfNeeded();
 	}
 
-	StartStage(1);
+	// Boot directly into the sunlit live Elden Ring world in Main Menu state
+	EnterMainMenuWorld(true);
 }
 
 void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
@@ -63,6 +67,209 @@ void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
 		if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
 		{
 			PS->SelectCharacterClass(Reg->GetClassByIndex(0));
+		}
+	}
+
+	const ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (GS && GS->StagePhase == EDuckStagePhase::MainMenu)
+	{
+		PositionPlayersForMenuShowcase();
+		if (ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(NewPlayer))
+		{
+			DuckPC->ClientOpenMainMenu();
+		}
+	}
+}
+
+void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
+{
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (GS)
+	{
+		GS->StageIndex = 1;
+		GS->StagePhase = EDuckStagePhase::MainMenu;
+		GS->RunElapsedSeconds = 0.f;
+		GS->ThreatLevel = 1.0f;
+		GS->ActiveThemeName = TEXT("THE GILDED HIGHLANDS");
+		GS->ActiveThemeDesc = TEXT("");
+		GS->BannerTitle = TEXT("");
+		GS->BannerSubtitle = TEXT("");
+		GS->BannerExpireServerTime = 0.f;
+		GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
+	}
+
+	if (ThreatDirector)
+	{
+		ThreatDirector->SetDirectorPaused(true);
+		ThreatDirector->ClearAllNonBossEnemies();
+	}
+	if (StageThemeComponent)
+	{
+		StageThemeComponent->SetActiveTheme(nullptr);
+	}
+
+	if (WorldBuilder && (bGenerateFreshWorld || !bHasFreshMenuWorld))
+	{
+		const uint32 RawSeed = static_cast<uint32>(FPlatformTime::Cycles())
+			^ (static_cast<uint32>(FMath::Rand()) << 7)
+			^ 2654435761u;
+		const int32 MenuSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
+		WorldBuilder->GenerateStageLayout(1, MenuSeed);
+		bHasFreshMenuWorld = true;
+	}
+
+	PositionPlayersForMenuShowcase();
+}
+
+void ADuckGameMode::PositionPlayersForMenuShowcase()
+{
+	const FVector SpawnCenter = WorldBuilder ? WorldBuilder->StageSpawnCenter : FVector(0.f, 0.f, 140.f);
+	const FVector TreeLoc = WorldBuilder ? WorldBuilder->GreatTreeLocation : FVector(1440.f, 15400.f, 0.f);
+	const FVector ToTree = (TreeLoc - SpawnCenter).GetSafeNormal2D();
+	// Face hero 3/4 toward the Character Select camera (which looks from in front of hero toward the Great-Tree behind them!)
+	const FRotator ShowcaseRot = ToTree.IsNearlyZero()
+		? FRotator::ZeroRotator
+		: FRotator(0.f, (-ToTree).Rotation().Yaw + 22.f, 0.f);
+
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		ADuckPlayerCharacter* Player = *It;
+		if (!Player) continue;
+		if (Player->IsDead())
+		{
+			Player->ReviveAtLocation(SpawnCenter - FVector(0.f, 0.f, 100.f));
+		}
+		else
+		{
+			Player->SetActorLocationAndRotation(SpawnCenter, ShowcaseRot, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (AController* Ctrl = Player->GetController())
+		{
+			Ctrl->SetControlRotation(ShowcaseRot);
+		}
+	}
+}
+
+void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
+{
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+	if (!GS || !Reg) return;
+
+	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+
+	// Clean up any leftover boss, pylons, or enemies
+	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+	{
+		if (ADuckBossPylon* Pylon = *It) Pylon->DeactivatePylon();
+	}
+	if (ActiveBoss.IsValid())
+	{
+		ActiveBoss->Destroy();
+		ActiveBoss.Reset();
+	}
+	if (ThreatDirector)
+	{
+		ThreatDirector->ClearAllNonBossEnemies();
+	}
+
+	GS->RunElapsedSeconds = 0.f;
+	GS->ThreatLevel = 1.0f;
+	GS->StageIndex = 1;
+	GS->StagePhase = EDuckStagePhase::Exploring;
+	GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
+
+	UDuckCharacterClassData* ChosenClass = Reg->GetClassByIndex(ClassIndex);
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
+	{
+		ADuckPlayerState* PS = *It;
+		if (!PS) continue;
+		PS->ResetRunStats();
+		if (UDuckRelicComponent* Rel = PS->GetRelicComponent())
+		{
+			Rel->ClearRelics();
+		}
+		if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
+		{
+			Inv->ResetForNewRun();
+		}
+		if (ChosenClass)
+		{
+			PS->SelectCharacterClass(ChosenClass);
+		}
+	}
+
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (ADuckPlayerCharacter* Player = *It)
+		{
+			Player->RefillDashCharges();
+		}
+	}
+
+	// Start Stage 1 Theme (smoothly reusing the freshly generated sunlit menu world if available)
+	UDuckStageThemeData* Theme = Reg->GetThemeForStage(1);
+	if (Theme && StageThemeComponent)
+	{
+		StageThemeComponent->SetActiveTheme(Theme);
+		GS->ActiveThemeName = Theme->DisplayName.ToString();
+		GS->ActiveThemeDesc = Theme->Description.ToString();
+		GS->ActiveThemeColor = Theme->AccentColor;
+	}
+
+	GS->SetStageBanner(
+		TEXT("THE GILDED HIGHLANDS — STAGE I"),
+		Theme ? Theme->Description.ToString() : TEXT("Seek the Boss Rift across the sunlit ruins"),
+		5.2f);
+
+	if (WorldBuilder && !bHasFreshMenuWorld)
+	{
+		const uint32 RawSeed = static_cast<uint32>(FPlatformTime::Cycles())
+			^ (static_cast<uint32>(FMath::Rand()) << 7)
+			^ 2654435761u;
+		const int32 NewSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
+		WorldBuilder->GenerateStageLayout(1, NewSeed);
+	}
+	bHasFreshMenuWorld = false;
+
+	if (ThreatDirector)
+	{
+		ThreatDirector->ResetForNewStage(1);
+		ThreatDirector->SetDirectorPaused(false);
+	}
+
+	TeleportPartyToStageStart();
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(It->Get()))
+		{
+			DuckPC->ClientCloseMenusToGameplay();
+		}
+	}
+}
+
+void ADuckGameMode::ReturnToMainMenu()
+{
+	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+
+	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+	{
+		if (ADuckBossPylon* Pylon = *It) Pylon->DeactivatePylon();
+	}
+	if (ActiveBoss.IsValid())
+	{
+		ActiveBoss->Destroy();
+		ActiveBoss.Reset();
+	}
+
+	EnterMainMenuWorld(true);
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(It->Get()))
+		{
+			DuckPC->ClientOpenMainMenu();
 		}
 	}
 }
@@ -113,9 +320,11 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 		const int32 NewSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
 		WorldBuilder->GenerateStageLayout(GS->StageIndex, NewSeed);
 	}
+	bHasFreshMenuWorld = false;
 	if (ThreatDirector)
 	{
 		ThreatDirector->ResetForNewStage(GS->StageIndex);
+		ThreatDirector->SetDirectorPaused(false);
 	}
 
 	TeleportPartyToStageStart();
@@ -241,8 +450,8 @@ void ADuckGameMode::AdvanceToNextStage()
 void ADuckGameMode::TeleportPartyToStageStart()
 {
 	const FVector SpawnCenter = WorldBuilder ? WorldBuilder->StageSpawnCenter : FVector(0.f, 0.f, 140.f);
-	const FVector InwardDir = (FVector(0.f, 0.f, SpawnCenter.Z) - SpawnCenter).GetSafeNormal2D();
-	const FRotator InwardRot = InwardDir.IsNearlyZero() ? FRotator::ZeroRotator : InwardDir.Rotation();
+	const FRotator InwardRot = WorldBuilder ? WorldBuilder->SpawnFacingRotation : FRotator::ZeroRotator;
+	const FVector InwardDir = InwardRot.Vector().GetSafeNormal2D();
 	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, InwardDir.IsNearlyZero() ? FVector::ForwardVector : InwardDir).GetSafeNormal2D();
 
 	int32 Idx = 0;
@@ -307,6 +516,27 @@ void ADuckGameMode::CheckTeamWipe()
 
 void ADuckGameMode::RestartRun()
 {
+	// Reset all Resonance Pylons cleanly before destroying the boss
+	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+	{
+		if (ADuckBossPylon* Pylon = *It)
+		{
+			Pylon->DeactivatePylon();
+		}
+	}
+
+	// Reset [Q] active item cooldown for every player on [F6] restart
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
+	{
+		if (ADuckPlayerState* PS = *It)
+		{
+			if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
+			{
+				Inv->ResetActiveItemCooldown();
+			}
+		}
+	}
+
 	if (ActiveBoss.IsValid())
 	{
 		ActiveBoss->Destroy();

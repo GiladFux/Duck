@@ -64,7 +64,46 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	// Direct responsive steering (works seamlessly even without a prebaked NavMesh!)
 	FVector DesiredMove = FVector::ZeroVector;
-	if (Data->BehaviorType == EDuckEnemyBehavior::Spitter || Data->BehaviorType == EDuckEnemyBehavior::Weaver)
+	if (Data->BehaviorType == EDuckEnemyBehavior::LanternWraith)
+	{
+		// Ashen Wraith: mid-range skirmisher that Misty-Blinks away if a player closes within 420 uu!
+		if (Dist < 420.f)
+		{
+			Enemy->TryWraithMistyBlink(Target);
+		}
+
+		const float IdealDist = Data->AttackRange * 0.70f;
+		if (Dist > Data->AttackRange * 0.90f)
+		{
+			DesiredMove = Dir2D;
+		}
+		else if (Dist < IdealDist * 0.58f)
+		{
+			DesiredMove = (-Dir2D + FVector::CrossProduct(FVector::UpVector, Dir2D) * (0.45f * StrafeDir)).GetSafeNormal();
+		}
+		else
+		{
+			DesiredMove = FVector::CrossProduct(FVector::UpVector, Dir2D) * StrafeDir;
+		}
+	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::StormTengu)
+	{
+		// Storm Tengu: fast flanking predator that orbits rapidly around target at strike range
+		if (Dist > Data->AttackRange * 0.85f)
+		{
+			const FVector Flank = FVector::CrossProduct(FVector::UpVector, Dir2D) * (0.55f * StrafeDir);
+			DesiredMove = (Dir2D + Flank).GetSafeNormal();
+		}
+		else if (Dist < 260.f)
+		{
+			DesiredMove = (-Dir2D * 0.45f + FVector::CrossProduct(FVector::UpVector, Dir2D) * (0.90f * StrafeDir)).GetSafeNormal();
+		}
+		else
+		{
+			DesiredMove = (Dir2D * 0.22f + FVector::CrossProduct(FVector::UpVector, Dir2D) * (0.98f * StrafeDir)).GetSafeNormal();
+		}
+	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::Spitter || Data->BehaviorType == EDuckEnemyBehavior::Weaver)
 	{
 		const float IdealDist = Data->AttackRange * 0.72f;
 		if (Dist > Data->AttackRange * 0.9f)
@@ -82,10 +121,11 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 	}
 	else
 	{
-		// Swarmer / Charger pursue & flank slightly
+		// Swarmer / Charger / TerracottaSentinel pursue & flank slightly
 		if (Dist > Data->AttackRange * 0.78f)
 		{
-			const FVector Flank = FVector::CrossProduct(FVector::UpVector, Dir2D) * (0.25f * StrafeDir);
+			const float FlankWeight = (Data->BehaviorType == EDuckEnemyBehavior::TerracottaSentinel) ? 0.12f : 0.25f;
+			const FVector Flank = FVector::CrossProduct(FVector::UpVector, Dir2D) * (FlankWeight * StrafeDir);
 			DesiredMove = (Dir2D + Flank).GetSafeNormal();
 		}
 	}

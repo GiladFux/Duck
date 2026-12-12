@@ -46,12 +46,25 @@ enum class EDuckRelicProcType : uint8
 };
 
 UENUM(BlueprintType)
+enum class EDuckActiveItemEffect : uint8
+{
+	StandardBuff		UMETA(DisplayName = "Standard Heal / Shield / Stat Buff"),
+	StormcallerBolts	UMETA(DisplayName = "Stormcaller Bell (Sky Lightning Bolts)"),
+	JadeAegisMirror		UMETA(DisplayName = "Jade Aegis Mirror (Invulnerability + Shockwave)"),
+	GalewingSurge		UMETA(DisplayName = "Galewing Talisman (Dash Reset + Wind Leap)"),
+	CinderFirestorm		UMETA(DisplayName = "Cinder Censer (Pulsing Solar Firestorm)")
+};
+
+UENUM(BlueprintType)
 enum class EDuckEnemyBehavior : uint8
 {
-	Swarmer		UMETA(DisplayName = "Swarmer (Fast Melee / Leap)"),
-	Spitter		UMETA(DisplayName = "Spitter (Ranged Kiter)"),
-	Charger		UMETA(DisplayName = "Charger (Telegraphed Bull Rush)"),
-	Weaver		UMETA(DisplayName = "Weaver (Support / Ground Eruption)")
+	Swarmer				UMETA(DisplayName = "Swarmer (Fast Melee / Leap)"),
+	Spitter				UMETA(DisplayName = "Spitter (Ranged Kiter)"),
+	Charger				UMETA(DisplayName = "Charger (Telegraphed Bull Rush)"),
+	Weaver				UMETA(DisplayName = "Weaver (Support / Ground Eruption)"),
+	LanternWraith		UMETA(DisplayName = "Lantern Wraith (3-Bolt Spread + Misty Blink)"),
+	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Jade Earth-Slam + Ally Shield)"),
+	StormTengu			UMETA(DisplayName = "Storm Tengu (Flanking Predator + Lightning Dive)")
 };
 
 UENUM(BlueprintType)
@@ -75,11 +88,22 @@ enum class EDuckStageThemeMechanic : uint8
 UENUM(BlueprintType)
 enum class EDuckStagePhase : uint8
 {
+	MainMenu		UMETA(DisplayName = "Main Menu"),
 	Exploring		UMETA(DisplayName = "Stage Exploration"),
 	PortalCountdown	UMETA(DisplayName = "Boss Portal Countdown"),
 	BossFight		UMETA(DisplayName = "Boss Arena"),
 	StageCleared	UMETA(DisplayName = "Stage Cleared"),
-	TeamWipe		UMETA(DisplayName = "Run Ended (Team Wipe)")
+	TeamWipe		UMETA(DisplayName = "Run Ended (Team Wipe)"),
+	GameOver		UMETA(DisplayName = "Game Over")
+};
+
+UENUM(BlueprintType)
+enum class EDuckMenuScreen : uint8
+{
+	None			UMETA(DisplayName = "In Gameplay"),
+	MainMenu		UMETA(DisplayName = "Main Menu"),
+	CharacterSelect	UMETA(DisplayName = "Character Selection"),
+	Options			UMETA(DisplayName = "Options")
 };
 
 USTRUCT(BlueprintType)

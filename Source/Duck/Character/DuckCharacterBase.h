@@ -34,7 +34,10 @@ enum class EDuckLocomotionGait : uint8
 	PredatorStalk,    // Rift Stalker: hunched low hunting gallop + counter-slashing scythe-claws!
 	SeraphHover,      // Jade Seraph: sinuous floating glide + rhythmic spirit-wing beats!
 	BehemothStomp,    // Obsidian Behemoth: heavy stomping trudge + ground dust + grinding bronze wheel-halo!
-	OracleLevitate    // Void Oracle: regal eerie levitation + dual tilted gyroscopic spinning runic rings!
+	OracleLevitate,   // Void Oracle: regal eerie levitation + dual tilted gyroscopic runic rings!
+	WraithFloat,      // Ashen Wraith: swaying levitation + pendulum swinging chain-lanterns!
+	SentinelMarch,    // Stone Sentinel: heavy rhythmic stone stomp + orbiting floating jade shields!
+	TenguSkim         // Storm Tengu: low banking predatory glide + fast rhythmic thunder-wing beats!
 };
 
 UCLASS(Abstract)
@@ -230,7 +233,9 @@ protected:
 	void RebuildCustomMeshMIDs();
 	void ClearArticulatedParts();
 	virtual bool IsGaitSurging() const { return ActiveAnimAction == EDuckAnimAction::EnemyTelegraph; }
+	virtual float GetExtraForwardLeanDegrees() const { return 0.f; }
 	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const {}
+	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed);
 
 	void BuildStylizedMaterials();
 	void BindMoveSpeedAttribute(UDuckAbilitySystemComponent* ASC);

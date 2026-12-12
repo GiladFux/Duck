@@ -14,6 +14,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Turret")
 	TObjectPtr<UStaticMeshComponent> BaseMesh;
@@ -33,9 +34,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
 	float Lifetime = 14.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_HealingSanctuary, Category = "Turret")
+	bool bHealingSanctuary = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
+	float HealPulseInterval = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
+	float HealPulseRadius = 700.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
+	float SanctuaryHealAmount = 12.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
+	float SanctuaryShieldAmount = 10.f;
+
+	void ConfigureAsSanctuarySpire();
+
 protected:
 	float FireTimer = 0.f;
+	float HealPulseTimer = 0.f;
 	float BobTime = 0.f;
 
+	UFUNCTION()
+	void OnRep_HealingSanctuary();
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastSanctuaryPulse();
+
+	void ApplyTurretMaterials();
 	AActor* FindBestTarget() const;
 };
