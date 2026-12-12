@@ -3,6 +3,9 @@
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckGameMode.h"
+#include "Boss/DuckBossPylon.h"
+#include "Enemies/DuckEnemyCharacter.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -147,11 +150,15 @@ void ADuckPlayerCharacter::RefreshEquippedWeaponVisual()
 	const FName WeaponId = Weapon->ItemId;
 	if (WeaponId == FName(TEXT("StarforgedCarbine")))
 	{
-		SetCustomWeaponMesh(
+		if (SetCustomWeaponMesh(
 			TEXT("/Game/Duck/Meshes/SM_Weapon_StarforgedCarbine.SM_Weapon_StarforgedCarbine"),
 			FVector(18.f, 44.f, 56.f),
 			FRotator(0.f, -4.f, 0.f),
-			0.78f);
+			0.78f))
+		{
+			// Glowing emitter core at the tip of the muzzle brake (see build_weapons.py)
+			SetWeaponMuzzle(FVector(78.5f, 0.f, 14.f));
+		}
 	}
 	else if (WeaponId == FName(TEXT("ThundercladBlade")))
 	{
@@ -198,6 +205,19 @@ void ADuckPlayerCharacter::ClientPunchCamera_Implementation(FVector ImpulseDir, 
 	PunchCamera(ImpulseDir, Strength, ShakeDuration, FovDelta);
 }
 
+void ADuckPlayerCharacter::MulticastPlayItemUsed_Implementation(FLinearColor Color, bool bHealing)
+{
+	ADuckVfxBurst::SpawnBurst(GetWorld(), GetActorLocation(), Color, 25.f, 190.f, 0.4f, EDuckVfxShape::ShockwaveRing);
+	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"), GetActorLocation() + FVector(0.f, 0.f, 48.f), FRotator::ZeroRotator, FVector(1.1f));
+	if (CombatJuice)
+	{
+		CombatJuice->TriggerSquashStretch(FVector(0.90f, 0.90f, 1.18f), 12.f);
+		CombatJuice->PlayStylizedSfxByPath(
+			bHealing ? TEXT("/Game/Duck/Audio/SFX_ReviveChime.SFX_ReviveChime") : TEXT("/Game/Duck/Audio/SFX_ShrineActivate.SFX_ShrineActivate"),
+			GetActorLocation(), 0.75f, 1.1f, 0.05f);
+	}
+}
+
 void ADuckPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -212,12 +232,10 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 		const float TargetArm = bDowned ? 560.f : BaseArmLength;
 		CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArm, DeltaTime, 6.f);
 
-		// Damped spring integration for directional impact punch
-		constexpr float Stiffness = 240.f;
-		constexpr float Damping = 20.f;
-		const FVector SpringAccel = (-Stiffness * CamPunchOffset) - (Damping * CamPunchVelocity);
-		CamPunchVelocity += SpringAccel * DeltaTime;
-		CamPunchOffset += CamPunchVelocity * DeltaTime;
+		// Damped spring for directional impact punch (stiffness 240, damping 20), solved exactly so long frames cannot blow it up
+		constexpr float PunchFrequencyHz = 2.4656f;
+		constexpr float PunchDampingRatio = 0.6455f;
+		FMath::SpringDamper(CamPunchOffset, CamPunchVelocity, FVector::ZeroVector, FVector::ZeroVector, DeltaTime, PunchFrequencyHz, PunchDampingRatio);
 		CamPunchOffset = CamPunchOffset.GetClampedToMaxSize(36.f);
 
 		FVector TargetBaseSocket = BaseSocketOffset;
@@ -250,11 +268,23 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 		CamFovPunch = FMath::FInterpTo(CamFovPunch, 0.f, DeltaTime, 10.f);
 		const float TargetFOV = 90.f + (bDashing ? 10.f : 0.f) + CamFovPunch;
 		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaTime, 14.f));
+
+		// When a wall pushes the camera into the duck, hide it from its own player only.
+		// OwnerNoSee is separate from the visibility flags used by death, revive and the mesh swaps.
+		const float CameraDist = FVector::Dist(FollowCamera->GetComponentLocation(), GetActorLocation());
+		const bool bTooClose = CameraDist < (bHiddenFromOwnCamera ? 160.f : 130.f);
+		if (bTooClose != bHiddenFromOwnCamera)
+		{
+			bHiddenFromOwnCamera = bTooClose;
+			ForEachComponent<UMeshComponent>(false, [bTooClose](UMeshComponent* MeshComp) { MeshComp->SetOwnerNoSee(bTooClose); });
+		}
 	}
 
 	// Server stamina & shield passive regeneration
 	if (HasAuthority() && !IsDead())
 	{
+		UpdateFallRescue(DeltaTime);
+
 		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
 		{
 			if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
@@ -268,6 +298,50 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			}
 		}
 	}
+}
+
+void ADuckPlayerCharacter::UpdateFallRescue(float DeltaTime)
+{
+	const ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>();
+	const ADuckWorldBuilder* WorldBuilder = GM ? GM->GetWorldBuilder() : nullptr;
+	if (!WorldBuilder) return;
+
+	if (GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
+	{
+		const FVector Dest = GetFallRescueLocation();
+		GetCharacterMovement()->StopMovementImmediately();
+		if (!TeleportTo(Dest, GetActorRotation()))
+		{
+			SetActorLocation(Dest, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		MulticastSpawnVfx(Dest, FLinearColor(0.25f, 0.95f, 1.0f, 1.f), 25.f, 240.f, 0.45f, EDuckVfxShape::ShockwaveRing);
+		return;
+	}
+
+	SafeGroundTimer -= DeltaTime;
+	if (SafeGroundTimer <= 0.f && GetCharacterMovement()->IsMovingOnGround())
+	{
+		SafeGroundTimer = 0.4f;
+		if (WorldBuilder->IsSafeStandingSpot(GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())))
+		{
+			LastSafeLocation = GetActorLocation();
+		}
+	}
+}
+
+FVector ADuckPlayerCharacter::GetFallRescueLocation() const
+{
+	const ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>();
+	const ADuckWorldBuilder* WorldBuilder = GM ? GM->GetWorldBuilder() : nullptr;
+	if (!WorldBuilder) return GetActorLocation();
+
+	// A spot remembered from the other island is no use after the party has been teleported
+	const FVector Loc = GetActorLocation();
+	if (LastSafeLocation.IsSet() && WorldBuilder->IsNearBossArena(*LastSafeLocation) == WorldBuilder->IsNearBossArena(Loc))
+	{
+		return *LastSafeLocation + FVector(0.f, 0.f, 10.f);
+	}
+	return WorldBuilder->GetIslandEntryPoint(Loc);
 }
 
 void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
@@ -329,14 +403,36 @@ FVector ADuckPlayerCharacter::GetAimDirectionFromPoint(const FVector& StartPoint
 	const FVector CamDir = GetControlRotation().Vector();
 	const FVector TraceEnd = CamLoc + CamDir * TraceDist;
 
+	// Begin at the muzzle's depth so cover between the camera and the player can never bend shots backwards
+	const float MuzzleDepth = FMath::Max(0.f, FVector::DotProduct(StartPoint - CamLoc, CamDir));
+	const FVector TraceStart = CamLoc + CamDir * MuzzleDepth;
+
 	FHitResult Hit;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(this);
 
-	FVector AimPoint = TraceEnd;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, CamLoc, TraceEnd, ECC_Visibility, Params))
+	bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params);
+
+	// Capsules ignore Visibility, so look for targets in front of that point separately
+	TArray<FHitResult> PawnHits;
+	GetWorld()->LineTraceMultiByObjectType(PawnHits, TraceStart, bHit ? FVector(Hit.ImpactPoint) : TraceEnd, FCollisionObjectQueryParams(ECC_Pawn), Params);
+	for (const FHitResult& PawnHit : PawnHits)
 	{
-		AimPoint = Hit.ImpactPoint;
+		const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(PawnHit.GetActor());
+		if ((Enemy && !Enemy->IsDead()) || Cast<ADuckBossPylon>(PawnHit.GetActor()))
+		{
+			Hit = PawnHit;
+			bHit = true;
+			break;
+		}
+	}
+
+	FVector AimPoint = TraceEnd;
+	if (bHit)
+	{
+		// Minimum convergence distance keeps point-blank shots from veering sideways out of the barrel
+		constexpr float MinConvergence = 250.f;
+		AimPoint = TraceStart + CamDir * FMath::Max(Hit.Distance, MinConvergence);
 	}
 
 	return (AimPoint - StartPoint).GetSafeNormal();
@@ -426,10 +522,17 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 	SetActorEnableCollision(false);
 	SetActorHiddenInGame(true);
 
-	// Spawn Co-op Revive Totem at death spot
+	// Spawn Co-op Revive Totem at death spot, or back on land if that is out over the ocean where no teammate can reach it
+	FVector TotemLoc = GetActorLocation();
+	FHitResult LandHit;
+	if (!GetWorld()->LineTraceSingleByObjectType(LandHit, TotemLoc, TotemLoc - FVector(0.f, 0.f, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic))
+		|| LandHit.ImpactPoint.Z < ADuckWorldBuilder::MinLandZ)
+	{
+		TotemLoc = GetFallRescueLocation();
+	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (ADuckReviveTotem* Totem = GetWorld()->SpawnActor<ADuckReviveTotem>(GetActorLocation(), FRotator::ZeroRotator, Params))
+	if (ADuckReviveTotem* Totem = GetWorld()->SpawnActor<ADuckReviveTotem>(TotemLoc, FRotator::ZeroRotator, Params))
 	{
 		Totem->BindToDownedPlayer(this);
 		ActiveReviveTotem = Totem;

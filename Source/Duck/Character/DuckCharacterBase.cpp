@@ -17,6 +17,7 @@ ADuckCharacterBase::ADuckCharacterBase()
 	bReplicates = true;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 92.f);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore); // Never shove a player's camera forward
 
 	StylizedRigRoot = CreateDefaultSubobject<USceneComponent>(TEXT("StylizedRigRoot"));
 	StylizedRigRoot->SetupAttachment(GetCapsuleComponent());
@@ -332,6 +333,8 @@ bool ADuckCharacterBase::SetCustomWeaponMesh(const FString& MeshPath, FVector In
 		return false;
 	}
 
+	bHasWeaponMuzzle = false;
+
 	if (MeshPath.IsEmpty())
 	{
 		WeaponMesh->SetVisibility(false);
@@ -360,6 +363,28 @@ bool ADuckCharacterBase::SetCustomWeaponMesh(const FString& MeshPath, FVector In
 	WeaponMesh->SetVisibility(false);
 	bHasCustomWeapon = false;
 	return false;
+}
+
+void ADuckCharacterBase::SetWeaponMuzzle(const FVector& InMuzzleOffset)
+{
+	WeaponMuzzleOffset = InMuzzleOffset;
+	bHasWeaponMuzzle = true;
+}
+
+bool ADuckCharacterBase::GetWeaponMuzzleLocation(FVector& OutLocation) const
+{
+	if (!bHasCustomWeapon || !bHasWeaponMuzzle || !WeaponMesh)
+	{
+		return false;
+	}
+
+	// Shots must not follow the body animation (dash spin, cast, bob), so rebuild the pose without it:
+	// actor transform + weapon mount + aim pitch
+	const FRotator AimPitch(FRotator::NormalizeAxis(GetControlRotation().Pitch), 0.f, 0.f);
+	const FVector MuzzleFromPivot = WeaponMesh->GetRelativeTransform().TransformPosition(WeaponMuzzleOffset);
+	const FVector RigOrigin(0.f, 0.f, -92.f);
+	OutLocation = GetActorTransform().TransformPosition(RigOrigin + WeaponBasePivotOffset + AimPitch.RotateVector(MuzzleFromPivot));
+	return true;
 }
 
 void ADuckCharacterBase::TriggerLandingDip()
@@ -875,9 +900,10 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		case EDuckAnimAction::RangedShot:
 		{
 			const float Kick = FMath::Pow(1.f - Alpha, 1.8f);
-			WepLoc.X -= 22.f * Kick;
-			WepLoc.Z += 4.f * Kick;
-			WepRot.Pitch += 14.f * Kick;
+			// Guns kick less so the barrel stays on the bolt's line
+			WepLoc.X -= (bHasWeaponMuzzle ? 10.f : 22.f) * Kick;
+			WepLoc.Z += (bHasWeaponMuzzle ? 2.f : 4.f) * Kick;
+			WepRot.Pitch += (bHasWeaponMuzzle ? 5.f : 14.f) * Kick;
 			RigRot.Pitch += 5.5f * Kick;
 			RigRot.Yaw += 5.f * Kick;
 			break;
@@ -1055,8 +1081,22 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 	}
 	if (WeaponPivot)
 	{
+		FQuat WepQuat = WepRot.Quaternion();
+		if (bHasWeaponMuzzle)
+		{
+			// Keep the barrel on the aim line (cancelling body lean/bob) except while a full-body action owns the pose
+			const bool bCanAim = (ActiveAnimAction == EDuckAnimAction::None || ActiveAnimAction == EDuckAnimAction::RangedShot);
+			GunAimAlpha = FMath::FInterpTo(GunAimAlpha, bCanAim ? 1.f : 0.f, DeltaTime, 14.f);
+
+			const FQuat AimQuat = FRotator(FRotator::NormalizeAxis(GetBaseAimRotation().Pitch), 0.f, 0.f).Quaternion();
+			const FQuat AimedQuat = RigRot.Quaternion().Inverse() * AimQuat * WepQuat;
+			WepQuat = FQuat::Slerp(WepQuat, AimedQuat, GunAimAlpha);
+
+			// The right wing rests swept back and outward; negative yaw swings it forward to the grip
+			PartR2Rot.Yaw -= 35.f * GunAimAlpha;
+		}
 		WeaponPivot->SetRelativeLocation(WepLoc);
-		WeaponPivot->SetRelativeRotation(WepRot);
+		WeaponPivot->SetRelativeRotation(WepQuat);
 	}
 	if (AnimPartL1 && bHasPartL1)
 	{
@@ -1166,6 +1206,11 @@ void ADuckCharacterBase::MulticastSpawnNiagara_Implementation(
 	{
 		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), *SystemAssetPath.ToString(), Location, Rotation, FVector(Scale));
 	}
+}
+
+void ADuckCharacterBase::MulticastMuzzleFlash_Implementation(FVector Location, FRotator Rotation, FLinearColor Color, float Scale)
+{
+	ADuckVfxBurst::SpawnMuzzleFlash(GetWorld(), Location, Rotation, Color, Scale);
 }
 
 void ADuckCharacterBase::MulticastSpawnBeam_Implementation(

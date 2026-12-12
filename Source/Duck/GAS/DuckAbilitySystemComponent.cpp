@@ -125,6 +125,12 @@ void UDuckAbilitySystemComponent::ApplyHealToSelf(float HealAmount)
 	ApplyGameplayEffectSpecToSelf(Spec);
 }
 
+float UDuckAbilitySystemComponent::GetTemporaryShieldCap() const
+{
+	const UDuckAttributeSet* AS = GetSet<UDuckAttributeSet>();
+	return AS ? FMath::Max(AS->GetMaxHealth() * 0.75f, AS->GetMaxShield()) : 0.f;
+}
+
 void UDuckAbilitySystemComponent::GrantTemporaryShield(float ShieldAmount)
 {
 	if (ShieldAmount <= 0.f || !GetOwner() || !GetOwner()->HasAuthority())
@@ -134,8 +140,7 @@ void UDuckAbilitySystemComponent::GrantTemporaryShield(float ShieldAmount)
 
 	if (const UDuckAttributeSet* AS = GetSet<UDuckAttributeSet>())
 	{
-		const float Cap = FMath::Max(AS->GetMaxHealth() * 0.75f, AS->GetMaxShield());
-		const float NewShield = FMath::Clamp(AS->GetShield() + ShieldAmount, 0.f, Cap);
+		const float NewShield = FMath::Clamp(AS->GetShield() + ShieldAmount, 0.f, GetTemporaryShieldCap());
 		SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), NewShield);
 	}
 }
@@ -207,20 +212,23 @@ FActiveGameplayEffectHandle UDuckAbilitySystemComponent::ApplyTimedTagEffect(
 		return FActiveGameplayEffectHandle();
 	}
 
-	UGameplayEffect* GE = NewObject<UGameplayEffect>(GetTransientPackage(), NAME_None);
-	GE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
-	GE->DurationMagnitude = FScalableFloat(DurationSeconds);
-
+	const UGameplayEffect* EffectDef = GetDefault<UDuckTimedTagEffect>();
 	if (!FMath::IsNearlyEqual(MoveSpeedMult, 1.0f))
 	{
+		// Slows and hastes stay server-side: clients get the resulting MoveSpeed by attribute replication
+		UGameplayEffect* GE = NewObject<UGameplayEffect>(GetTransientPackage(), NAME_None);
+		GE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
+
 		FGameplayModifierInfo Mod;
 		Mod.Attribute = UDuckAttributeSet::GetMoveSpeedAttribute();
 		Mod.ModifierOp = EGameplayModOp::MultiplyAdditive;
 		Mod.ModifierMagnitude = FScalableFloat(MoveSpeedMult);
 		GE->Modifiers.Add(Mod);
+		EffectDef = GE;
 	}
 
-	FGameplayEffectSpec Spec(GE, MakeEffectContext(), 1.0f);
+	FGameplayEffectSpec Spec(EffectDef, MakeEffectContext(), 1.0f);
+	Spec.SetDuration(DurationSeconds, true);
 	if (TagToGrant.IsValid())
 	{
 		Spec.DynamicGrantedTags.AddTag(TagToGrant);

@@ -3,6 +3,7 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "AbilitySystemGlobals.h"
+#include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 
 UDuckInventoryComponent::UDuckInventoryComponent()
@@ -13,10 +14,10 @@ UDuckInventoryComponent::UDuckInventoryComponent()
 void UDuckInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(UDuckInventoryComponent, BagItems);
+	DOREPLIFETIME(UDuckInventoryComponent, ActiveItem);
+	DOREPLIFETIME(UDuckInventoryComponent, ActiveItemReadyTime);
 	DOREPLIFETIME(UDuckInventoryComponent, EquippedWeapon);
 	DOREPLIFETIME(UDuckInventoryComponent, WeaponUpgradeLevel);
-	DOREPLIFETIME(UDuckInventoryComponent, EquippedArmor);
 	DOREPLIFETIME(UDuckInventoryComponent, Gold);
 	DOREPLIFETIME(UDuckInventoryComponent, RiftShards);
 }
@@ -71,129 +72,60 @@ bool UDuckInventoryComponent::SpendRiftShards(int32 Amount)
 	return true;
 }
 
-bool UDuckInventoryComponent::AddItem(UDuckItemData* Item, int32 Quantity, int32 UpgradeLevel)
+double UDuckInventoryComponent::GetServerTime() const
 {
-	if (!GetOwner() || !GetOwner()->HasAuthority() || !Item || Quantity <= 0) return false;
+	const AGameStateBase* GS = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	return GS ? GS->GetServerWorldTimeSeconds() : 0.0;
+}
 
-	// Auto-equip if empty slot
-	if (Item->Category == EDuckItemCategory::Weapon && !EquippedWeapon)
-	{
-		EquipWeaponDirect(Item, UpgradeLevel);
-		return true;
-	}
-	if (Item->Category == EDuckItemCategory::Armor && !EquippedArmor)
-	{
-		EquipArmorDirect(Item);
-		return true;
-	}
+float UDuckInventoryComponent::GetActiveItemCooldownRemaining() const
+{
+	return static_cast<float>(FMath::Max(0.0, ActiveItemReadyTime - GetServerTime()));
+}
 
-	// Stack if stackable
-	if (Item->MaxStack > 1)
-	{
-		for (FDuckInventorySlot& Slot : BagItems.Items)
-		{
-			if (Slot.Item == Item && Slot.UpgradeLevel == UpgradeLevel && Slot.Quantity < Item->MaxStack)
-			{
-				Slot.Quantity = FMath::Min(Item->MaxStack, Slot.Quantity + Quantity);
-				BagItems.MarkItemDirty(Slot);
-				OnInventoryChanged.Broadcast();
-				return true;
-			}
-		}
-	}
+UDuckItemData* UDuckInventoryComponent::SetActiveItem(UDuckItemData* Item)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !Item || Item->Category != EDuckItemCategory::Consumable) return nullptr;
 
-	FDuckInventorySlot NewSlot;
-	NewSlot.Item = Item;
-	NewSlot.Quantity = Quantity;
-	NewSlot.UpgradeLevel = UpgradeLevel;
-	BagItems.Items.Add(NewSlot);
-	BagItems.MarkItemDirty(BagItems.Items.Last());
+	// The cooldown belongs to the slot, so swapping items never refreshes it
+	UDuckItemData* Replaced = ActiveItem;
+	ActiveItem = Item;
+	OnInventoryChanged.Broadcast();
+	return Replaced;
+}
+
+bool UDuckInventoryComponent::WouldActiveItemHaveEffect() const
+{
+	const UDuckAbilitySystemComponent* ASC = GetOwnerASC();
+	const UDuckAttributeSet* AS = ASC ? ASC->GetSet<UDuckAttributeSet>() : nullptr;
+	if (!AS || !ActiveItem) return false;
+
+	const FDuckStatBonus NoBuff;
+	return !FDuckStatBonus::StaticStruct()->CompareScriptStruct(&ActiveItem->ConsumableTempBuff, &NoBuff, PPF_None)
+		|| (ActiveItem->ConsumableHealAmount > 0.f && AS->GetHealth() < AS->GetMaxHealth())
+		|| (ActiveItem->ConsumableShieldAmount > 0.f && AS->GetShield() < ASC->GetTemporaryShieldCap());
+}
+
+bool UDuckInventoryComponent::UseActiveItem()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !ActiveItem || GetActiveItemCooldownRemaining() > 0.f) return false;
+
+	UDuckAbilitySystemComponent* ASC = GetOwnerASC();
+	if (!ASC || !WouldActiveItemHaveEffect()) return false;
+
+	if (ActiveItem->ConsumableHealAmount > 0.f)
+	{
+		ASC->ApplyHealToSelf(ActiveItem->ConsumableHealAmount);
+	}
+	if (ActiveItem->ConsumableShieldAmount > 0.f)
+	{
+		ASC->GrantTemporaryShield(ActiveItem->ConsumableShieldAmount);
+	}
+	ASC->ApplyStatBonusesEffect(ActiveItem->ConsumableTempBuff, 1.0f, ActiveItem->ConsumableBuffDuration);
+
+	ActiveItemReadyTime = GetServerTime() + ActiveItem->ActiveCooldown;
 	OnInventoryChanged.Broadcast();
 	return true;
-}
-
-bool UDuckInventoryComponent::UseBagSlot(int32 SlotIndex)
-{
-	if (!GetOwner() || !GetOwner()->HasAuthority() || !BagItems.Items.IsValidIndex(SlotIndex)) return false;
-
-	FDuckInventorySlot& Slot = BagItems.Items[SlotIndex];
-	if (!Slot.Item || Slot.Quantity <= 0) return false;
-
-	if (Slot.Item->Category == EDuckItemCategory::Weapon || Slot.Item->Category == EDuckItemCategory::Armor)
-	{
-		return EquipItemFromBag(SlotIndex);
-	}
-
-	if (Slot.Item->Category == EDuckItemCategory::Consumable)
-	{
-		if (UDuckAbilitySystemComponent* ASC = GetOwnerASC())
-		{
-			if (Slot.Item->ConsumableHealAmount > 0.f)
-			{
-				ASC->ApplyHealToSelf(Slot.Item->ConsumableHealAmount);
-			}
-			if (Slot.Item->ConsumableShieldAmount > 0.f)
-			{
-				ASC->GrantTemporaryShield(Slot.Item->ConsumableShieldAmount);
-			}
-			ASC->ApplyStatBonusesEffect(Slot.Item->ConsumableTempBuff, 1.0f, Slot.Item->ConsumableBuffDuration);
-		}
-
-		Slot.Quantity--;
-		if (Slot.Quantity <= 0)
-		{
-			BagItems.Items.RemoveAt(SlotIndex);
-			BagItems.MarkArrayDirty();
-		}
-		else
-		{
-			BagItems.MarkItemDirty(Slot);
-		}
-		OnInventoryChanged.Broadcast();
-		return true;
-	}
-
-	return false;
-}
-
-bool UDuckInventoryComponent::EquipItemFromBag(int32 SlotIndex)
-{
-	if (!GetOwner() || !GetOwner()->HasAuthority() || !BagItems.Items.IsValidIndex(SlotIndex)) return false;
-
-	FDuckInventorySlot Slot = BagItems.Items[SlotIndex];
-	if (!Slot.Item) return false;
-
-	if (Slot.Item->Category == EDuckItemCategory::Weapon)
-	{
-		UDuckItemData* OldWeapon = EquippedWeapon;
-		const int32 OldLvl = WeaponUpgradeLevel;
-
-		BagItems.Items.RemoveAt(SlotIndex);
-		BagItems.MarkArrayDirty();
-
-		EquipWeaponDirect(Slot.Item, Slot.UpgradeLevel);
-		if (OldWeapon)
-		{
-			AddItem(OldWeapon, 1, OldLvl);
-		}
-		return true;
-	}
-	else if (Slot.Item->Category == EDuckItemCategory::Armor)
-	{
-		UDuckItemData* OldArmor = EquippedArmor;
-
-		BagItems.Items.RemoveAt(SlotIndex);
-		BagItems.MarkArrayDirty();
-
-		EquipArmorDirect(Slot.Item);
-		if (OldArmor)
-		{
-			AddItem(OldArmor, 1, 0);
-		}
-		return true;
-	}
-
-	return false;
 }
 
 void UDuckInventoryComponent::EquipWeaponDirect(UDuckItemData* Weapon, int32 InUpgradeLevel)
@@ -201,14 +133,6 @@ void UDuckInventoryComponent::EquipWeaponDirect(UDuckItemData* Weapon, int32 InU
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
 	EquippedWeapon = Weapon;
 	WeaponUpgradeLevel = FMath::Max(0, InUpgradeLevel);
-	ReapplyEquipmentEffects();
-	OnInventoryChanged.Broadcast();
-}
-
-void UDuckInventoryComponent::EquipArmorDirect(UDuckItemData* Armor)
-{
-	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
-	EquippedArmor = Armor;
 	ReapplyEquipmentEffects();
 	OnInventoryChanged.Broadcast();
 }
@@ -244,11 +168,6 @@ void UDuckInventoryComponent::ReapplyEquipmentEffects()
 		ASC->RemoveActiveGameplayEffect(WeaponEffectHandle);
 		WeaponEffectHandle.Invalidate();
 	}
-	if (ArmorEffectHandle.IsValid())
-	{
-		ASC->RemoveActiveGameplayEffect(ArmorEffectHandle);
-		ArmorEffectHandle.Invalidate();
-	}
 
 	if (EquippedWeapon)
 	{
@@ -262,10 +181,5 @@ void UDuckInventoryComponent::ReapplyEquipmentEffects()
 		Total.LifeSteal += EquippedWeapon->PerUpgradeLevelBonus.LifeSteal * Lvl;
 
 		WeaponEffectHandle = ASC->ApplyStatBonusesEffect(Total, 1.0f, -1.f);
-	}
-
-	if (EquippedArmor)
-	{
-		ArmorEffectHandle = ASC->ApplyStatBonusesEffect(EquippedArmor->EquipStatBonus, 1.0f, -1.f);
 	}
 }

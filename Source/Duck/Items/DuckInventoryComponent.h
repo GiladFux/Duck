@@ -2,48 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Net/Serialization/FastArraySerializer.h"
 #include "ActiveGameplayEffectHandle.h"
 #include "DuckTypes.h"
 #include "DuckInventoryComponent.generated.h"
 
 class UDuckItemData;
 class UDuckAbilitySystemComponent;
-
-USTRUCT(BlueprintType)
-struct FDuckInventorySlot : public FFastArraySerializerItem
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly)
-	TObjectPtr<UDuckItemData> Item = nullptr;
-
-	UPROPERTY(BlueprintReadOnly)
-	int32 Quantity = 0;
-
-	UPROPERTY(BlueprintReadOnly)
-	int32 UpgradeLevel = 0;
-};
-
-USTRUCT(BlueprintType)
-struct FDuckInventoryList : public FFastArraySerializer
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TArray<FDuckInventorySlot> Items;
-
-	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
-	{
-		return FFastArraySerializer::FastArrayDeltaSerialize<FDuckInventorySlot, FDuckInventoryList>(Items, DeltaParms, *this);
-	}
-};
-
-template<>
-struct TStructOpsTypeTraits<FDuckInventoryList> : public TStructOpsTypeTraitsBase2<FDuckInventoryList>
-{
-	enum { WithNetDeltaSerializer = true };
-};
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FDuckOnInventoryChanged);
 
@@ -60,17 +24,20 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FDuckOnInventoryChanged OnInventoryChanged;
 
+	/** The single active item the player carries. Passive items live in UDuckRelicComponent. */
 	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
-	FDuckInventoryList BagItems;
+	TObjectPtr<UDuckItemData> ActiveItem;
 
+	/** Server world time at which the active item can be used again */
+	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
+	double ActiveItemReadyTime = 0.0;
+
+	/** Weapon tied to the selected class */
 	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<UDuckItemData> EquippedWeapon;
 
 	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
 	int32 WeaponUpgradeLevel = 0;
-
-	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
-	TObjectPtr<UDuckItemData> EquippedArmor;
 
 	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
 	int32 Gold = 60;
@@ -90,20 +57,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool SpendRiftShards(int32 Amount);
 
+	/** Puts Item in the active slot and returns the item it replaced (null if the slot was empty) */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	bool AddItem(UDuckItemData* Item, int32 Quantity = 1, int32 UpgradeLevel = 0);
+	UDuckItemData* SetActiveItem(UDuckItemData* Item);
 
+	/** Returns false, without spending the cooldown, when the item is not ready or would do nothing */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	bool UseBagSlot(int32 SlotIndex);
+	bool UseActiveItem();
 
+	/** False when the held item only heals or shields and neither can go any higher */
+	bool WouldActiveItemHaveEffect() const;
+
+	/** Seconds until the active item is ready (0 = ready). Valid on server and clients. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	bool EquipItemFromBag(int32 SlotIndex);
+	float GetActiveItemCooldownRemaining() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void EquipWeaponDirect(UDuckItemData* Weapon, int32 InUpgradeLevel = 0);
-
-	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void EquipArmorDirect(UDuckItemData* Armor);
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool UpgradeEquippedWeapon();
@@ -119,9 +89,9 @@ public:
 
 protected:
 	FActiveGameplayEffectHandle WeaponEffectHandle;
-	FActiveGameplayEffectHandle ArmorEffectHandle;
 
 	UDuckAbilitySystemComponent* GetOwnerASC() const;
+	double GetServerTime() const;
 
 	UFUNCTION()
 	void OnRep_InventoryData();

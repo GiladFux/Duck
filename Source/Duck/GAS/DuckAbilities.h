@@ -38,6 +38,9 @@ public:
 	FGameplayTag ElementTag;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+
+protected:
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
 };
 
 /** Piercing Chrono-Rail (Strider Secondary) */
@@ -67,9 +70,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee")
 	float BaseAttackScale = 1.15f;
 
+	/** Damage multiplier of the third hit */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee")
+	float FinisherDamageMultiplier = 1.65f;
+
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
 	int32 ComboStep = 0;
 	double LastSwingTime = -10.0;
 };
@@ -113,7 +121,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE")
 	float StunDuration = 1.1f;
 
+	/** Shield granted to the caster */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE")
+	float ShieldAmount = 35.f;
+
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+
+protected:
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
 };
 
 /** Skybreaker Leap Slam (Aegis Special) */
@@ -134,6 +149,7 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
 	FTimerHandle SlamTimerHandle;
 	void ExecuteSlamImpact();
 };
@@ -148,4 +164,7 @@ public:
 	UGA_DuckDeployTurret();
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+
+protected:
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
 };

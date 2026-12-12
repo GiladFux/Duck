@@ -84,20 +84,20 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	AttributeSet->InitArmor(NewClass->BaseArmor);
 	AttributeSet->InitMoveSpeed(NewClass->BaseMoveSpeed);
 
-	// Equip starting weapon & starter consumable if empty
+	// Equip the class weapon & a starter active item if the slot is empty
 	if (InventoryComponent)
 	{
 		if (NewClass->StartingWeapon)
 		{
 			InventoryComponent->EquipWeaponDirect(NewClass->StartingWeapon, InventoryComponent->WeaponUpgradeLevel);
 		}
-		if (InventoryComponent->BagItems.Items.Num() == 0)
+		if (!InventoryComponent->ActiveItem)
 		{
 			if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
 			{
 				if (UDuckItemData* Potion = Reg->GetHealthPotionItem())
 				{
-					InventoryComponent->AddItem(Potion, 2);
+					InventoryComponent->SetActiveItem(Potion);
 				}
 			}
 		}

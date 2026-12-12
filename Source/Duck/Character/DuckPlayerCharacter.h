@@ -59,6 +59,10 @@ public:
 	UFUNCTION(Client, Unreliable)
 	void ClientPunchCamera(FVector ImpulseDir, float Strength, float ShakeDuration, float FovDelta = 0.f);
 
+	/** Sound and VFX everyone sees when this player uses their active item */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayItemUsed(FLinearColor Color, bool bHealing);
+
 protected:
 	int32 AirJumpsUsed = 0;
 	float StaminaRegenTimer = 0.f;
@@ -72,9 +76,17 @@ protected:
 	float CamShakeDuration = 0.f;
 	float CamShakeStrength = 0.f;
 	float CamFovPunch = 0.f;
+	bool bHiddenFromOwnCamera = false;
 
 	UPROPERTY()
 	TWeakObjectPtr<ADuckReviveTotem> ActiveReviveTotem;
+
+	/** Server: last place on firm ground away from any edge, where a fall off the island ends */
+	TOptional<FVector> LastSafeLocation;
+	float SafeGroundTimer = 0.f;
+
+	void UpdateFallRescue(float DeltaTime);
+	FVector GetFallRescueLocation() const;
 
 	void InitAbilityActorInfoFromPlayerState();
 	void HandleOutOfHealth(AActor* InstigatorActor, AActor* Causer, float KillingDamage);

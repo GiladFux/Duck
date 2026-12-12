@@ -47,7 +47,7 @@ public:
 	UDuckRelicData* GetRandomRelic(bool bRareOrBetter = false) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
-	UDuckItemData* GetRandomNormalItem() const;
+	UDuckItemData* GetRandomActiveItem(const UDuckItemData* Exclude = nullptr) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
 	UDuckItemData* GetHealthPotionItem() const;

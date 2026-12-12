@@ -77,6 +77,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
 	bool SetCustomWeaponMesh(const FString& MeshPath, FVector InPivotOffset, FRotator RestRot, float Scale);
 
+	/** Marks the held weapon as a gun: shots spawn from this mesh-space point and the gun pitches with the aim. */
+	void SetWeaponMuzzle(const FVector& InMuzzleOffset);
+
+	/** World-space muzzle of the held gun in its steady aim pose (ignores body animation). Returns false when the held weapon is not a gun. */
+	bool GetWeaponMuzzleLocation(FVector& OutLocation) const;
+
 	/**
 	 * Attaches an articulated limb/wing/claw/halo/ring mesh to StylizedRigRoot, preserving all imported
 	 * multi-material slots and collecting dynamic MIDs so HitFlash syncs with the body.
@@ -107,6 +113,9 @@ public:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastSpawnNiagara(FVector Location, FRotator Rotation, FName SystemAssetPath, float Scale = 1.0f);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastMuzzleFlash(FVector Location, FRotator Rotation, FLinearColor Color, float Scale);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastSpawnBeam(FVector Start, FVector End, FLinearColor Color, float Thickness, float Duration);
@@ -205,6 +214,11 @@ protected:
 	FVector WeaponBasePivotOffset = FVector(18.f, 44.f, 56.f);
 	FRotator WeaponBaseRestRot = FRotator::ZeroRotator;
 	bool bHasCustomWeapon = false;
+
+	FVector WeaponMuzzleOffset = FVector::ZeroVector;
+	bool bHasWeaponMuzzle = false;
+	/** 0 = gun follows the body animation, 1 = gun points where the player aims */
+	float GunAimAlpha = 0.f;
 
 	EDuckAnimAction ActiveAnimAction = EDuckAnimAction::None;
 	float AnimElapsed = 0.f;

@@ -46,7 +46,8 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	IA_Utility = MakeAction(TEXT("IA_DuckUtility"), EInputActionValueType::Boolean);
 	IA_Special = MakeAction(TEXT("IA_DuckSpecial"), EInputActionValueType::Boolean);
 	IA_Interact = MakeAction(TEXT("IA_DuckInteract"), EInputActionValueType::Boolean);
-	IA_ToggleInventory = MakeAction(TEXT("IA_DuckInv"), EInputActionValueType::Boolean);
+	IA_ActiveItem = MakeAction(TEXT("IA_DuckActiveItem"), EInputActionValueType::Boolean);
+	IA_HoldInventory = MakeAction(TEXT("IA_DuckInv"), EInputActionValueType::Boolean);
 	IA_ToggleClassMenu = MakeAction(TEXT("IA_DuckClass"), EInputActionValueType::Boolean);
 	IA_Slot1 = MakeAction(TEXT("IA_DuckSlot1"), EInputActionValueType::Boolean);
 	IA_Slot2 = MakeAction(TEXT("IA_DuckSlot2"), EInputActionValueType::Boolean);
@@ -84,9 +85,9 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	DefaultIMC->MapKey(IA_Secondary, EKeys::RightMouseButton);
 	DefaultIMC->MapKey(IA_Utility, EKeys::LeftShift);
 	DefaultIMC->MapKey(IA_Special, EKeys::R);
-	DefaultIMC->MapKey(IA_Special, EKeys::Q);
+	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Q);
 	DefaultIMC->MapKey(IA_Interact, EKeys::E);
-	DefaultIMC->MapKey(IA_ToggleInventory, EKeys::Tab);
+	DefaultIMC->MapKey(IA_HoldInventory, EKeys::Tab);
 	DefaultIMC->MapKey(IA_ToggleClassMenu, EKeys::C);
 	DefaultIMC->MapKey(IA_Slot1, EKeys::One);
 	DefaultIMC->MapKey(IA_Slot2, EKeys::Two);
@@ -129,7 +130,10 @@ void ADuckPlayerController::SetupInputComponent()
 		EIC->BindAction(IA_Special, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Special));
 
 		EIC->BindAction(IA_Interact, ETriggerEvent::Started, this, &ADuckPlayerController::HandleInteract);
-		EIC->BindAction(IA_ToggleInventory, ETriggerEvent::Started, this, &ADuckPlayerController::HandleToggleInventory);
+		EIC->BindAction(IA_ActiveItem, ETriggerEvent::Started, this, &ADuckPlayerController::HandleActiveItem);
+		EIC->BindAction(IA_HoldInventory, ETriggerEvent::Started, this, &ADuckPlayerController::HandleInventoryPressed);
+		EIC->BindAction(IA_HoldInventory, ETriggerEvent::Completed, this, &ADuckPlayerController::HandleInventoryReleased);
+		EIC->BindAction(IA_HoldInventory, ETriggerEvent::Canceled, this, &ADuckPlayerController::HandleInventoryReleased);
 		EIC->BindAction(IA_ToggleClassMenu, ETriggerEvent::Started, this, &ADuckPlayerController::HandleToggleClassMenu);
 		EIC->BindAction(IA_Slot1, ETriggerEvent::Started, this, &ADuckPlayerController::HandleSlot1);
 		EIC->BindAction(IA_Slot2, ETriggerEvent::Started, this, &ADuckPlayerController::HandleSlot2);
@@ -155,6 +159,9 @@ void ADuckPlayerController::HandleMove(const FInputActionValue& Value)
 
 void ADuckPlayerController::HandleLook(const FInputActionValue& Value)
 {
+	// The mouse drives the cursor while Tab is held
+	if (bShowInventoryOverlay) return;
+
 	const FVector2D Axis = Value.Get<FVector2D>();
 	AddYawInput(Axis.X * 0.65f);
 	AddPitchInput(Axis.Y * 0.65f);
@@ -170,6 +177,9 @@ void ADuckPlayerController::HandleJump()
 
 void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 {
+	// Mouse buttons belong to the cursor while Tab is held; movement skills still work
+	if (bShowInventoryOverlay && (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary)) return;
+
 	if (ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>())
 	{
 		if (UDuckAbilitySystemComponent* ASC = PS->GetDuckASC())
@@ -195,12 +205,46 @@ void ADuckPlayerController::HandleInteract()
 	ServerInteract();
 }
 
-void ADuckPlayerController::HandleToggleInventory()
+void ADuckPlayerController::HandleActiveItem()
 {
-	bShowInventoryOverlay = !bShowInventoryOverlay;
-	if (bShowInventoryOverlay)
+	ServerUseActiveItem();
+}
+
+void ADuckPlayerController::HandleInventoryPressed()
+{
+	SetInventoryOverlay(true);
+}
+
+void ADuckPlayerController::HandleInventoryReleased()
+{
+	SetInventoryOverlay(false);
+}
+
+void ADuckPlayerController::SetInventoryOverlay(bool bShow)
+{
+	if (bShowInventoryOverlay == bShow) return;
+	bShowInventoryOverlay = bShow;
+
+	if (bShow)
 	{
 		bShowClassSelectOverlay = false;
+		HandleAbilityReleased(DuckTags::Ability_Primary);
+
+		// Free the cursor so relics and abilities can be hovered
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
+		SetInputMode(Mode);
+		bShowMouseCursor = true;
+
+		int32 SizeX = 0, SizeY = 0;
+		GetViewportSize(SizeX, SizeY);
+		SetMouseLocation(SizeX / 2, SizeY / 2);
+	}
+	else
+	{
+		bShowMouseCursor = false;
+		SetInputMode(FInputModeGameOnly());
 	}
 }
 
@@ -220,7 +264,7 @@ void ADuckPlayerController::HandleToggleClassMenu()
 	bShowClassSelectOverlay = !bShowClassSelectOverlay;
 	if (bShowClassSelectOverlay)
 	{
-		bShowInventoryOverlay = false;
+		SetInventoryOverlay(false);
 	}
 }
 
@@ -231,10 +275,6 @@ void ADuckPlayerController::HandleSlot1()
 		ServerSelectClassByIndex(0);
 		bShowClassSelectOverlay = false;
 	}
-	else
-	{
-		ServerUseBagSlot(0);
-	}
 }
 
 void ADuckPlayerController::HandleSlot2()
@@ -243,10 +283,6 @@ void ADuckPlayerController::HandleSlot2()
 	{
 		ServerSelectClassByIndex(1);
 		bShowClassSelectOverlay = false;
-	}
-	else
-	{
-		ServerUseBagSlot(1);
 	}
 }
 
@@ -311,13 +347,24 @@ void ADuckPlayerController::ServerSelectClassByIndex_Implementation(int32 ClassI
 	}
 }
 
-void ADuckPlayerController::ServerUseBagSlot_Implementation(int32 SlotIndex)
+void ADuckPlayerController::ServerUseActiveItem_Implementation()
 {
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn());
+	if (!Char || Char->IsDead()) return;
+
 	if (ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>())
 	{
 		if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
 		{
-			Inv->UseBagSlot(SlotIndex);
+			const UDuckItemData* Item = Inv->ActiveItem;
+			if (Inv->UseActiveItem())
+			{
+				Char->MulticastPlayItemUsed(DuckColors::GetRarityColor(Item->Rarity), Item->ConsumableHealAmount > 0.f);
+			}
+			else if (Item)
+			{
+				ClientNotifyItemRefused();
+			}
 		}
 	}
 }
@@ -375,15 +422,10 @@ void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 		Inv->AddGold(120);
 		Inv->AddRiftShards(2);
 
-		if (UDuckItemData* TestItem = Reg->GetRandomNormalItem())
+		if (UDuckItemData* TestItem = Reg->GetRandomActiveItem(Inv->ActiveItem))
 		{
-			const bool bAutoEquipped =
-				(TestItem->Category == EDuckItemCategory::Weapon && !Inv->EquippedWeapon) ||
-				(TestItem->Category == EDuckItemCategory::Armor && !Inv->EquippedArmor);
-			if (Inv->AddItem(TestItem, 1, 0))
-			{
-				ClientNotifyItemAcquired(TestItem, 1, bAutoEquipped);
-			}
+			Inv->SetActiveItem(TestItem);
+			ClientNotifyItemAcquired(TestItem);
 		}
 	}
 }
@@ -403,17 +445,25 @@ void ADuckPlayerController::ClientNotifyRelicAcquired_Implementation(UDuckRelicD
 	}
 }
 
-void ADuckPlayerController::ClientNotifyItemAcquired_Implementation(UDuckItemData* Item, int32 Quantity, bool bAutoEquipped)
+void ADuckPlayerController::ClientNotifyItemAcquired_Implementation(UDuckItemData* Item)
 {
 	if (!Item) return;
 
 	if (ADuckHUD* DuckHUD = Cast<ADuckHUD>(GetHUD()))
 	{
-		DuckHUD->EnqueueItemReveal(Item, Quantity, bAutoEquipped);
+		DuckHUD->EnqueueItemReveal(Item);
 	}
 
 	if (USoundBase* PickupSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
 	{
 		UGameplayStatics::PlaySound2D(this, PickupSfx, 0.80f, GetLootRarityPitch(Item->Rarity));
+	}
+}
+
+void ADuckPlayerController::ClientNotifyItemRefused_Implementation()
+{
+	if (USoundBase* Sfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_JumpPop.SFX_JumpPop")))
+	{
+		UGameplayStatics::PlaySound2D(this, Sfx, 0.35f, 0.6f);
 	}
 }

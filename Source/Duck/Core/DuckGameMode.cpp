@@ -226,6 +226,9 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	{
 		WorldBuilder->NextStagePortal->SetPortalActive(true);
 	}
+
+	// A turret or stray bolt can finish the boss after the whole party is down: nobody could use the rift then
+	CheckTeamWipe();
 }
 
 void ADuckGameMode::AdvanceToNextStage()

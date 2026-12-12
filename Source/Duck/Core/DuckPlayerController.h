@@ -22,6 +22,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 
+	/** True while Tab is held */
 	UPROPERTY(BlueprintReadOnly, Category = "UI")
 	bool bShowInventoryOverlay = false;
 
@@ -35,7 +36,7 @@ public:
 	void ServerSelectClassByIndex(int32 ClassIndex);
 
 	UFUNCTION(Server, Reliable)
-	void ServerUseBagSlot(int32 SlotIndex);
+	void ServerUseActiveItem();
 
 	UFUNCTION(Server, Reliable)
 	void ServerWarpToBossDebug();
@@ -50,7 +51,11 @@ public:
 	void ClientNotifyRelicAcquired(UDuckRelicData* Relic, int32 NewStackCount);
 
 	UFUNCTION(Client, Reliable)
-	void ClientNotifyItemAcquired(UDuckItemData* Item, int32 Quantity, bool bAutoEquipped);
+	void ClientNotifyItemAcquired(UDuckItemData* Item);
+
+	/** Quiet cue when [Q] did nothing (on cooldown, or the item would have no effect) */
+	UFUNCTION(Client, Unreliable)
+	void ClientNotifyItemRefused();
 
 protected:
 	UPROPERTY() TObjectPtr<UInputMappingContext> DefaultIMC;
@@ -62,7 +67,8 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_Utility;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Special;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Interact;
-	UPROPERTY() TObjectPtr<UInputAction> IA_ToggleInventory;
+	UPROPERTY() TObjectPtr<UInputAction> IA_ActiveItem;
+	UPROPERTY() TObjectPtr<UInputAction> IA_HoldInventory;
 	UPROPERTY() TObjectPtr<UInputAction> IA_ToggleClassMenu;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Slot1;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Slot2;
@@ -78,7 +84,10 @@ protected:
 	void HandleAbilityPressed(FGameplayTag InputTag);
 	void HandleAbilityReleased(FGameplayTag InputTag);
 	void HandleInteract();
-	void HandleToggleInventory();
+	void HandleActiveItem();
+	void HandleInventoryPressed();
+	void HandleInventoryReleased();
+	void SetInventoryOverlay(bool bShow);
 	void HandleToggleClassMenu();
 	void HandleSlot1();
 	void HandleSlot2();

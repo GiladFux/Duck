@@ -44,6 +44,7 @@ public:
 	void RestartRun();
 
 	void CheckTeamWipe();
+	const ADuckWorldBuilder* GetWorldBuilder() const { return WorldBuilder; }
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> SpawnShrineAmbush(const FVector& Location);
 
 protected:

@@ -6,6 +6,7 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Camera/CameraComponent.h"
+#include "GameFramework/PlayerState.h"
 
 UDuckGameplayAbility::UDuckGameplayAbility()
 {
@@ -16,13 +17,49 @@ UDuckGameplayAbility::UDuckGameplayAbility()
 	ActivationBlockedTags.AddTag(DuckTags::State_Stunned);
 }
 
+FText UDuckGameplayAbility::GetFormattedDescription() const
+{
+	FFormatNamedArguments Args;
+	AddDescriptionArguments(Args);
+	return FText::Format(AbilityDescription, Args);
+}
+
+float UDuckGameplayAbility::GetEffectiveCooldown(const UAbilitySystemComponent* ASC) const
+{
+	float EffectiveCD = BaseCooldown;
+	if (const UDuckAttributeSet* AS = ASC ? ASC->GetSet<UDuckAttributeSet>() : nullptr)
+	{
+		if (bScaleCooldownWithAttackSpeed)
+		{
+			EffectiveCD /= FMath::Max(0.25f, AS->GetAttackSpeed());
+		}
+		else
+		{
+			EffectiveCD *= (1.0f - FMath::Clamp(AS->GetCooldownReduction(), 0.f, 0.75f));
+		}
+	}
+	return FMath::Max(0.08f, EffectiveCD);
+}
+
 bool UDuckGameplayAbility::CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const
 {
 	if (CooldownTag.IsValid() && ActorInfo && ActorInfo->AbilitySystemComponent.IsValid())
 	{
 		if (ActorInfo->AbilitySystemComponent->HasMatchingGameplayTag(CooldownTag))
 		{
-			return false;
+			if (ActorInfo->IsNetAuthority())
+			{
+				return false;
+			}
+
+			// A remote client may ask one round trip early, so latency does not slow its fire rate. The server still decides.
+			const UDuckAbilitySystemComponent* ASC = Cast<UDuckAbilitySystemComponent>(ActorInfo->AbilitySystemComponent.Get());
+			const APlayerState* PS = Cast<APlayerState>(ActorInfo->OwnerActor.Get());
+			float Remaining = 0.f, Total = 0.f;
+			if (!ASC || !PS || (ASC->GetCooldownRemainingForTag(CooldownTag, Remaining, Total) && Remaining > PS->GetPingInMilliseconds() * 0.001f))
+			{
+				return false;
+			}
 		}
 	}
 	return Super::CheckCooldown(Handle, ActorInfo, OptionalRelevantTags);
@@ -56,25 +93,8 @@ void UDuckGameplayAbility::ApplyCooldown(const FGameplayAbilitySpecHandle Handle
 		return;
 	}
 
-	float EffectiveCD = BaseCooldown;
-	if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
-	{
-		if (bScaleCooldownWithAttackSpeed)
-		{
-			EffectiveCD /= FMath::Max(0.25f, AS->GetAttackSpeed());
-		}
-		else
-		{
-			EffectiveCD *= (1.0f - FMath::Clamp(AS->GetCooldownReduction(), 0.f, 0.75f));
-		}
-	}
-	EffectiveCD = FMath::Max(0.08f, EffectiveCD);
-
-	UGameplayEffect* CooldownGE = NewObject<UGameplayEffect>(GetTransientPackage(), NAME_None);
-	CooldownGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
-	CooldownGE->DurationMagnitude = FScalableFloat(EffectiveCD);
-
-	FGameplayEffectSpec Spec(CooldownGE, ASC->MakeEffectContext(), 1.0f);
+	FGameplayEffectSpec Spec(GetDefault<UDuckTimedTagEffect>(), ASC->MakeEffectContext(), 1.0f);
+	Spec.SetDuration(GetEffectiveCooldown(ASC), true);
 	Spec.DynamicGrantedTags.AddTag(CooldownTag);
 	ASC->ApplyGameplayEffectSpecToSelf(Spec);
 }
@@ -117,7 +137,29 @@ FVector UDuckGameplayAbility::GetAimDirection(FVector& OutMuzzleOrStart, float T
 		return FVector::ForwardVector;
 	}
 
-	OutMuzzleOrStart = Avatar->GetActorLocation() + Avatar->GetActorForwardVector() * 75.f + FVector(0.f, 0.f, 45.f);
+	const ADuckCharacterBase* DuckChar = Cast<ADuckCharacterBase>(Avatar);
+	if (DuckChar && DuckChar->GetWeaponMuzzleLocation(OutMuzzleOrStart))
+	{
+		// If the barrel is poking through a wall or the ground, pull the shot back to the near side
+		FHitResult Blocked;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(Avatar);
+		if (Avatar->GetWorld()->SweepSingleByObjectType(
+			Blocked,
+			Avatar->GetActorLocation(),
+			OutMuzzleOrStart,
+			FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_WorldStatic),
+			FCollisionShape::MakeSphere(18.f),
+			Params) && !Blocked.bStartPenetrating)
+		{
+			OutMuzzleOrStart = Blocked.Location;
+		}
+	}
+	else
+	{
+		OutMuzzleOrStart = Avatar->GetActorLocation() + Avatar->GetActorForwardVector() * 75.f + FVector(0.f, 0.f, 45.f);
+	}
 
 	if (const ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Avatar))
 	{

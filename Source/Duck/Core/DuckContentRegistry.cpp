@@ -51,6 +51,9 @@ void UDuckContentRegistry::ScanAssetDirectory()
 		else if (UDuckEnemyData* Enm = Cast<UDuckEnemyData>(Loaded)) Enemies.AddUnique(Enm);
 		else if (UDuckStageThemeData* Thm = Cast<UDuckStageThemeData>(Loaded)) StageThemes.AddUnique(Thm);
 	}
+
+	// The registry returns assets in no fixed order. Class indices are sent over the network, so order must match everywhere
+	Classes.Sort([](const UDuckCharacterClassData& A, const UDuckCharacterClassData& B) { return A.GetFName().LexicalLess(B.GetFName()); });
 }
 
 void UDuckContentRegistry::PopulateBuiltInFallbacks()
@@ -343,7 +346,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Aegis->UtilityAbility = UGA_DuckDash::StaticClass();
 		Aegis->SpecialAbility = UGA_DuckLeapSlam::StaticClass();
 		Aegis->StartingWeapon = ThunderSword ? ThunderSword : (Items.Num() > 1 ? Items[1].Get() : nullptr);
-		Classes.Add(Aegis);
+		Classes.Insert(Aegis, 0); // Same order as the data assets
 	}
 
 	// --- 4. ENEMY ARCHETYPES ---
@@ -486,10 +489,18 @@ UDuckRelicData* UDuckContentRegistry::GetRandomRelic(bool bRareOrBetter) const
 	return Pool[FMath::RandRange(0, Pool.Num() - 1)];
 }
 
-UDuckItemData* UDuckContentRegistry::GetRandomNormalItem() const
+UDuckItemData* UDuckContentRegistry::GetRandomActiveItem(const UDuckItemData* Exclude) const
 {
-	if (Items.Num() == 0) return nullptr;
-	return Items[FMath::RandRange(0, Items.Num() - 1)];
+	// Weapons are tied to the class, so only active items ever drop
+	TArray<UDuckItemData*> Pool;
+	for (UDuckItemData* Item : Items)
+	{
+		if (Item && Item != Exclude && Item->Category == EDuckItemCategory::Consumable)
+		{
+			Pool.Add(Item);
+		}
+	}
+	return Pool.Num() > 0 ? Pool[FMath::RandRange(0, Pool.Num() - 1)] : nullptr;
 }
 
 UDuckItemData* UDuckContentRegistry::GetHealthPotionItem() const

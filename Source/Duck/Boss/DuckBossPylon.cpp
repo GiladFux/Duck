@@ -75,7 +75,7 @@ void ADuckBossPylon::BeginPlay()
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(this, this);
-		AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_Invulnerable);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
 	}
 
 	if (HasAuthority() && AttributeSet)
@@ -97,14 +97,16 @@ void ADuckBossPylon::ActivatePylon(ADuckBossCharacter* InBoss, float MaxHP)
 	if (AttributeSet)
 	{
 		AttributeSet->InitMaxHealth(MaxHP);
-		AttributeSet->InitHealth(MaxHP);
 		AttributeSet->InitArmor(0.f);
 	}
 
 	if (AbilitySystemComponent)
 	{
-		AbilitySystemComponent->RemoveLooseGameplayTag(DuckTags::State_Invulnerable);
-		AbilitySystemComponent->RemoveLooseGameplayTag(DuckTags::State_Dead);
+		// Through the ASC, not InitHealth: only that clears the "already died" flag, without which a re-used pylon ignores all damage
+		AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), MaxHP);
+		// Counts are set, not added, so repeated (de)activation cannot stack them
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 0);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_Dead, 0);
 	}
 
 	RefreshVisuals();
@@ -117,7 +119,7 @@ void ADuckBossPylon::DeactivatePylon()
 	bIsPylonActive = false;
 	if (AbilitySystemComponent)
 	{
-		AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_Invulnerable);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
 	}
 	RefreshVisuals();
 }
@@ -240,7 +242,7 @@ void ADuckBossPylon::HandlePylonOutOfHealth(AActor* Killer, AActor* Causer, floa
 	bIsPylonActive = false;
 	if (AbilitySystemComponent)
 	{
-		AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_Invulnerable);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
 	}
 	RefreshVisuals();
 

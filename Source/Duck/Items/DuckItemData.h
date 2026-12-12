@@ -7,7 +7,7 @@
 
 class UDuckGameplayAbility;
 
-/** Data Asset for Normal Items: Weapons, Armor, Consumables, and Crafting Materials */
+/** Data Asset for class weapons and Active Items (Category = Consumable: reusable, one held at a time, on a cooldown) */
 UCLASS(BlueprintType)
 class DUCK_API UDuckItemData : public UPrimaryDataAsset
 {
@@ -50,7 +50,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	TSubclassOf<UDuckGameplayAbility> OverridePrimaryAbility;
 
-	// --- Consumable Effects ---
+	// --- Active Item Effects ---
+	/** Seconds before the active item can be used again */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
+	float ActiveCooldown = 45.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
 	float ConsumableHealAmount = 0.f;
 

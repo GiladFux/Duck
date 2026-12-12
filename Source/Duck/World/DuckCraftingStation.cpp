@@ -151,7 +151,7 @@ void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interac
 		{
 			if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
 			{
-				Inv->AddItem(Reg->GetHealthPotionItem(), 1);
+				Inv->SetActiveItem(Reg->GetHealthPotionItem());
 				bSuccess = true;
 				VfxColor = FLinearColor(0.25f, 1.0f, 0.45f, 1.f);
 			}

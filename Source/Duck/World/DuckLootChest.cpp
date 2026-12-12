@@ -272,7 +272,7 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 		const FVector ParabolicLaunch = TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f);
 
-		// 72% chance for a stackable Roguelike Relic, 28% chance for a Normal Weapon/Armor/Consumable
+		// 72% chance for a stackable passive Relic, 28% chance for an Active Item (never the one already held)
 		if (FMath::FRand() < 0.72f || bGuaranteedRareOrBetter)
 		{
 			if (UDuckRelicData* Relic = Reg->GetRandomRelic(bGuaranteedRareOrBetter))
@@ -286,11 +286,11 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		}
 		else
 		{
-			if (UDuckItemData* Item = Reg->GetRandomNormalItem())
+			if (UDuckItemData* Item = Reg->GetRandomActiveItem(PS->GetInventoryComponent()->ActiveItem))
 			{
 				if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params))
 				{
-					Pickup->InitAsNormalItem(Item, 1);
+					Pickup->InitAsActiveItem(Item);
 					Pickup->SetLaunchVelocity(ParabolicLaunch);
 				}
 			}

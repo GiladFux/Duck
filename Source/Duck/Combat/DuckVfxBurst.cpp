@@ -1,6 +1,7 @@
 #include "Combat/DuckVfxBurst.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 
@@ -47,6 +48,23 @@ void ADuckVfxBurst::SpawnNiagaraEffect(
 			true,
 			ENCPoolMethod::AutoRelease);
 	}
+}
+
+void ADuckVfxBurst::SpawnMuzzleFlash(UWorld* World, const FVector& Location, const FRotator& Rotation, FLinearColor Color, float Scale)
+{
+	if (!World) return;
+
+	// The system's ArcaneFlash emitter is one fixed-size sprite (a head-sized ball) that ignores component scale,
+	// so switch it off here and draw a streak that does scale. Not pooled: the switch would leak into other users.
+	if (UNiagaraSystem* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")))
+	{
+		if (UNiagaraComponent* Motes = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Location, Rotation, FVector(Scale), true, false))
+		{
+			Motes->SetEmitterEnable(TEXT("ArcaneFlash"), false);
+			Motes->Activate();
+		}
+	}
+	SpawnBeam(World, Location, Location + Rotation.Vector() * 70.f * Scale, Color, 36.f * Scale, 0.07f);
 }
 
 void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)

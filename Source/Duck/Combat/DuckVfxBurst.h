@@ -33,6 +33,9 @@ public:
 		const FRotator& Rotation = FRotator::ZeroRotator,
 		const FVector& Scale = FVector::OneVector);
 
+	/** Small gun flash pointing along Rotation: a short bright streak plus arcane motes */
+	static void SpawnMuzzleFlash(UWorld* World, const FVector& Location, const FRotator& Rotation, FLinearColor Color, float Scale);
+
 	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")
 	static ADuckVfxBurst* SpawnBurst(
 		UWorld* World,

@@ -2,8 +2,22 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystemComponent.h"
+#include "GameplayEffect.h"
 #include "DuckTypes.h"
 #include "DuckAbilitySystemComponent.generated.h"
+
+/**
+ * Grants tags for a while (cooldowns, invulnerability). Duration and tags are set per spec.
+ * Being a class, clients can resolve it; effects built at runtime with NewObject reach them without a definition.
+ */
+UCLASS()
+class DUCK_API UDuckTimedTagEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UDuckTimedTagEffect() { DurationPolicy = EGameplayEffectDurationType::HasDuration; }
+};
 
 UCLASS()
 class DUCK_API UDuckAbilitySystemComponent : public UAbilitySystemComponent
@@ -45,6 +59,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|GAS")
 	void GrantTemporaryShield(float ShieldAmount);
+
+	/** The most shield GrantTemporaryShield can stack up to */
+	float GetTemporaryShieldCap() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|GAS")
 	FActiveGameplayEffectHandle ApplyStatBonusesEffect(const FDuckStatBonus& Bonus, float Scale = 1.0f, float DurationSeconds = -1.0f);

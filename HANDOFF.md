@@ -1,6 +1,6 @@
 # Duck — Complete Project State, Technical Architecture & Next-Iteration Handoff
 
-> **Last Updated**: 2026-12-12 (Post–**Iteration 3A: Articulated Walking Animations & 4 Dark-Mythic Fantasy Monsters**)  
+> **Last Updated**: 2026-12-12 (Post–**Iteration 3A.5: Gun Muzzle, Compact Tab Panel, One Active Item, Co-op & Boss Fixes** — see section 4)  
 > **Engine**: Unreal Engine `5.9.0` (Linux Fedora 45) — `/home/gilad/UnrealEngine/5.9.0`  
 > **Project**: `/home/gilad/Projects/Duck/Duck.uproject`  
 > **Current Build**: `libUnrealEditor-Duck-0013.so` (**0 errors, 0 warnings**, live hot-reloaded in Unreal Editor)  
@@ -52,7 +52,7 @@ Read these files first before making changes:
 * **Concept**: A *"Muck-like, but better"* **1–8 player Online Co-op Action-Roguelike** with third-person *Risk of Rain 2* / *Valheim* feel and **high-resolution, semi-realistic stylized craft** (cohesive PBR tactile surfaces, dramatic Lumen lighting, dark-fantasy obsidian/gold RPG UI — NOT flat greyboxes or blocky low-poly cones).
 * **Zero Tedious Gathering**: Players earn **Gold**, **Rift Shards**, and **Loot Drops** from combat, chests, and challenge shrines, then upgrade/craft gear at stage crafting stations.
 * **Dual Item System**:
-  1. **Equipment & Backpack (`UDuckInventoryComponent`)**: Weapons (upgradeable `+N` at Forge), Armor, Consumables (`[1]`/`[2]` quick-use), Materials.
+  1. **Equipment & Backpack (`UDuckInventoryComponent`)**: Weapons (upgradeable `+N` at Forge), Armor, Consumables (`[1]`/`[2]` quick-use), Materials. ***(Replaced in Iteration 3A.5: no backpack or armor. The weapon belongs to the class, and the player carries ONE active item on `[Q]` with a cooldown.)***
   2. **Roguelike Relics (`UDuckRelicComponent`)**: Stackable passive stat items (`Linear` / `Hyperbolic` / `Logarithmic` scaling) with event-driven GAS combat procs (`OnHit`, `OnCrit`, `OnKill`, `OnDodge`, `OnAbilityUsed`, `OnDamaged`).
 * **Smart Difficulty Scaling**: Credit-based Threat Director (`UDuckThreatDirectorComponent`) + dynamic **Stage Themes** (*Meteor Storm*, *Blood Moon*, *Arcane Tempest*) + mechanical **Elite Affixes** (*Blazing*, *Voltaic*, *Glacial*, *Vampiric*).
 * **Dedicated Isolated Boss Arenas**: Activating the Stage **Boss Portal** (or debug `[F8]`) teleports the co-op party to an isolated volcanic obsidian Boss Island (`X = 16000`), where Stage 1 Boss **THE PRISM WARDEN** raises a translucent holographic forcefield at 65% & 30% HP tethered to destructible Resonance Pylons (`State.BossShattered` `+50%` damage window).
@@ -68,16 +68,16 @@ Dependencies in `Duck.Build.cs`: `Core`, `CoreUObject`, `Engine`, `InputCore`, `
 | Directory | Files | Key Implemented Features |
 | :--- | :--- | :--- |
 | **Root** | `Duck.h/.cpp`, `Duck.Build.cs`, `DuckTypes.h` | Shared enums, `FDuckStatBonus`, `FDuckDamageFeedback`, `DuckColors`. |
-| **`Core/`** | `DuckContentRegistry`, `DuckGameMode`, `DuckGameState`, `DuckPlayerState`, `DuckPlayerController`, `DuckTelemetrySubsystem` | Auto-scans `/Game/Duck/Data/`; Listen Server stage/boss/wipe/restart; `PlayerState`-owned ASC + Inventory + Relics; Enhanced Input (`WASD`, `Mouse`, `Space`, `LMB`, `RMB`, `Shift`, `R`/`Q`, `E`, `1`/`2`, `Tab`, `C`, debug: `F6` Restart, `F7` Grant Loot/Relic, `F8` Boss Arena); CSV combat telemetry (`Saved/Telemetry/DuckCombatTelemetry.csv`). |
+| **`Core/`** | `DuckContentRegistry`, `DuckGameMode`, `DuckGameState`, `DuckPlayerState`, `DuckPlayerController`, `DuckTelemetrySubsystem` | Auto-scans `/Game/Duck/Data/`; Listen Server stage/boss/wipe/restart; `PlayerState`-owned ASC + Inventory + Relics; Enhanced Input (`WASD`, `Mouse`, `Space`, `LMB`, `RMB`, `Shift`, `R` Special, `Q` Active Item, `E`, hold `Tab`, `C` (then `1`/`2` to pick a class), debug: `F6` Restart, `F7` Grant Loot/Relic, `F8` Boss Arena); CSV combat telemetry (`Saved/Telemetry/DuckCombatTelemetry.csv`). |
 | **`GAS/`** | `DuckGameplayTags`, `DuckAttributeSet`, `DuckDamageExecCalculation`, `DuckAbilitySystemComponent`, `DuckGameplayAbility`, `DuckAbilities` | 17 replicated attributes; damage execution (`State.Invulnerable`, `+50%` `State.BossShattered`, armor mitigation, lifesteal, player-only crits); 7 generic abilities wired to Niagara VFX & `SlashArc`. |
 | **`Character/`** | `DuckCharacterBase`, `DuckPlayerCharacter`, `DuckCharacterClassData` | `TryApplyCustomMesh(...)` preserving per-slot `CustomMeshMIDs`, `HitFlash` (`1.0 -> 0.0` over `0.12s`), multicast Niagara/SlashArc/DamageNumber RPCs, `UDuckCombatJuiceComponent`, multi-jump, Downed → `ADuckReviveTotem` → Revive. *(NOTE: `WeaponMesh` is still a placeholder bar — attach `SM_Weapon_*` in Iteration 2!)* |
 | **`Combat/`** | `DuckCombatJuiceComponent`, `DuckProjectile`, `DuckHazardZone`, `DuckTurretActor`, `DuckVfxBurst` | Squash-and-stretch, co-op-safe actor-local hitstop on crits, pitch-randomized SFX, piercing/homing/explosive projectiles, `ADuckHazardZone` (`M_DuckTelegraphRing` + `NS_MeteorImpact`), crystal turret, `ADuckVfxBurst` (`SlashArc`, `ShockwaveRing`, `SpawnNiagaraEffect`). |
-| **`Items/`** | `DuckItemData`, `DuckRelicData`, `DuckInventoryComponent`, `DuckRelicComponent` | `FFastArraySerializer`-replicated Equipment/Backpack & Stackable Relics; event-driven proc listener. |
+| **`Items/`** | `DuckItemData`, `DuckRelicData`, `DuckInventoryComponent`, `DuckRelicComponent` | Replicated weapon + single active item (`ActiveItem`, `ActiveItemReadyTime`) & `FFastArraySerializer` Stackable Relics; event-driven proc listener. |
 | **`Enemies/`** | `DuckEnemyData`, `DuckEnemyCharacter`, `DuckEnemyAIController` | 4 archetypes (*Rift Swarmer*, *Prism Spitter*, *Obsidian Charger*, *Hex Weaver*) using high-res `SM_Enemy*` meshes + 4 Elite Affixes. |
 | **`Boss/`** | `DuckBossCharacter`, `DuckBossPylon`, `DuckBossPortal` | **THE PRISM WARDEN** (`SM_BossDuck`, 8k tris) with translucent Phase-2 Barrier (`M_DuckEnergyShield`), destructible `SM_BossPylon`s with tethers, and sculpted `SM_BossPortalArch` + `M_DuckPortalVortex`. |
 | **`Stage/`** | `DuckWorldBuilder`, `DuckThreatDirectorComponent`, `DuckStageThemeComponent`, `DuckStageThemeData` | Open-world sculpted terrain (`SM_StageTerrain`, `SM_BossTerrain`, `SM_DistantIslands`, `M_DuckStylizedWater`) with `SampleGroundZ` terrain-snapped spawning; Stage-1 14s Meteor Storm grace + 3.5s spawn grace. |
 | **`World/`** | `DuckInteractableInterface`, `DuckLootChest`, `DuckLootPickup`, `DuckCraftingStation`, `DuckRiskShrine`, `DuckReviveTotem` | Wired to high-res Blender meshes (`SM_LootChest`, `SM_LootPedestal`, `SM_CraftingStation`, `SM_RiskShrine`, `SM_ReviveTotem`). |
-| **`UI/`** | `DuckHUD` *(Iteration 1 Overhaul)* | sRGB-corrected (`FromSRGBColor`) dark brushed-obsidian + brushed-gold + forged-iron RPG Canvas HUD; loads `T_UI_ObsidianPanelBg`, `T_UI_SlotSocket`, `T_UI_Portrait_{Aegis,Strider}`, and all 21 `T_Icon_*` logos; `[Tab]` Guardian Loadout (Hero Portrait header, Gear & Consumables, 4-group Combat Attributes + Build Summary plaque, 3×4 engraved Relic Vault `I–XII`), `[C]` Class Picker, Main HUD & Boss bar. |
+| **`UI/`** | `DuckHUD` *(Iteration 1 Overhaul)* | sRGB-corrected (`FromSRGBColor`) dark brushed-obsidian + brushed-gold + forged-iron RPG Canvas HUD; loads `T_UI_ObsidianPanelBg`, `T_UI_SlotSocket`, `T_UI_Portrait_{Aegis,Strider}`, and all 21 `T_Icon_*` logos; hold-`[Tab]` compact panel (relic logos with hover descriptions + plain-number stats; NO health/shield, bars, gun or abilities), `[C]` Class Picker, Main HUD & Boss bar. |
 
 ### B. Unreal Content Assets (`/Game/Duck/`) & Staged Assets (`AssetsStaging/`)
 
@@ -165,11 +165,32 @@ All C++ systems expect these **exact asset paths and parameter names**:
 3. **15 Dark-Mythic Creature Material Instances + 5 Supernatural Niagara VFX (`/Game/Duck/Materials/Instances/`, `/Game/Duck/VFX/`)**:
    - All 15 creature PBR MIs (`MI_Swarmer*`, `MI_Spitter*`, `MI_Charger*`, `MI_Weaver*`, `MI_EliteHalo`) + 5 lightweight Niagara systems (`NS_EnemyAura_Cinder`, `NS_EnemyAura_Jade`, `NS_EnemyAura_Magma`, `NS_EnemyAura_Void`, `NS_FootstepDust`) compiled (`UpToDate`, 0 errors, 0 warnings) and saved.
 
+### Completed in Iteration 3A.5 (User-Requested Gameplay/UI Changes + Full QA Loop — Compiled, 3 PIE QA Passes, Final PASS)
+Run with the Manager + Workers flow: QA capture runner, 3 read-only critics (UI 7/10, 3D 7/10, gameplay 7/10, all scored before the fixes), C++ worker, 2 more QA passes.
+1. **Gun**: bolts and flash leave the barrel tip (`SetWeaponMuzzle` / `GetWeaponMuzzleLocation`). The shot origin ignores body animation, the gun pitches with aim, and the crosshair trace hits living enemies, boss and pylons but never teammates.
+2. **Tab panel (user brief, keep it this way)**: hold to open; relic logos + plain numbers only. Hovering the bottom ability dock shows `AbilityDescription`; dock names come from `AbilityHudLabel`.
+3. **Risk-of-Rain items**: one active item on `[Q]` (`UDuckItemData::ActiveCooldown`, default 45 s; the cooldown belongs to the slot, so swapping does not reset it). Picking up another drops the old one. Chests give relics, active items or gold. Voidfang Edge and Aegis Riftplate no longer drop (assets kept). Only Elixir of Mending and Berserk Tonic exist so far.
+4. **World**: the editor waits for solid meshes before building the stage. `SampleGroundZ` counts only terrain as ground; chests/shrines need a spot clear of foliage (`IsClearOfFoliage`). Players who fall off an island return to safe ground; fallen enemies are removed.
+5. **Co-op**: runtime terrain/props are net-addressable, so clients follow restarts and stage changes. Class order is sorted (Aegis = 1, Strider = 2).
+6. **Boss**: pylons take damage and can be broken again in the 30% phase (tags use set counts, not stacked loose tags).
+7. **Camera**: frame-rate-independent punch spring (no more NaN view at low fps); capsules, trees and pillars no longer push the camera in.
+8. **Options menu**: `[P]` (plus `Esc` outside the editor, where `Esc` is the editor's Stop key). `UDuckSettings` saves to `GameUserSettings.ini`; `DrawOptionsMenu` draws it and handles the mouse. Motion blur is off by default (user request). Pauses only when one player is in the game.
+9. **Collision shapes**: trees collide as a trunk capsule only, pillars and the portal arch use their visible mesh, rocks/shrines/totems use several hulls. Never put a single auto-convex hull on these, it makes invisible walls.
+
+**Known leftovers**
+- `ReplicatedGameplayEffect with no UGameplayEffect def` still logs on clients for stat-bonus effects built at runtime. Values replicate; the proper fix is one native SetByCaller effect class.
+- Restart keeps relics, gold, weapon level and the active item. Switching class fully heals. Both are design decisions for the user.
+- The revive totem floats about 1 m. At ~1018 px width, 3-digit gold pushes `SHARDS` slightly past the vitals box.
+- The boss's 30% barrier is skipped if it dies inside the shattered window.
+- Sound was never checked (QA runs muted), including the new `[Q]` sound.
+
+**Windows notes**: engine at `C:\Users\alons\Epic Games\UE_5.9`; build with `Engine\Build\BatchFiles\Build.bat DuckEditor Win64 Development -Project=<path>\Duck.uproject -WaitMutex` with the editor closed. Only one editor can own MCP port 8000: an open Project Browser blocks it.
+
 ### Concrete Polish Items Queued for Iteration 3B (Next Session Priority #1!)
 1. **Live PIE Visual Verification & Tuning of the 4 New Monsters + Articulated Walking**:
    - Spawn all 4 dark-mythic monsters (`Rift Stalker`, `Jade Seraph`, `Obsidian Behemoth`, `Void Oracle`) plus an Elite variant in PIE alongside the running Hero Duck; capture close-up showcase screenshots, verify limb/wing/halo/ring pivot alignment and walking footstep cadence visually, and run a 3-Critic review!
 2. **Downed Camera Clipping & UI Micro-Polish (`DuckHUD.cpp`)**:
-   - Fix downed camera near-clip inside `ADuckReviveTotem`/helmet; widen Class Picker Column 3 (`114px → 136px`) so `220 HP · 65 SHD` never truncates; thicken `[Tab]` attribute bars slightly; shorten ability dock labels so none ellipsis-truncate on `72px` tiles.
+   - Fix downed camera near-clip inside `ADuckReviveTotem`/helmet; widen Class Picker Column 3 (`114px → 136px`) so `220 HP · 65 SHD` never truncates; *(Class Picker width and dock labels: done in 3A.5. The `[Tab]` bars no longer exist.)*
 3. **Wukong Audio SFX, Karst Fog Blend & Stage Theme Weather Sync**:
    - Upgrade combat SFX (`Tools/audio/generate_duck_sfx.py`) to heavy metallic blade clangs, bassy impacts, and sharp wind-whooshes; soften `SM_DistantIslands` white snow caps into misty slate horizon haze; wire `UDuckStageThemeComponent` real-time sky/fog/sun tint sync (`Blood Moon` / `Meteor Storm` / `Arcane Tempest`).
 

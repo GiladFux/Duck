@@ -12,6 +12,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
+#include "Engine/OverlapResult.h"
+#if WITH_EDITOR
+#include "StaticMeshCompiler.h"
+#endif
 
 namespace DuckStageLandmarks
 {
@@ -41,6 +45,7 @@ ADuckWorldBuilder::ADuckWorldBuilder()
 	TreesISM->SetCollisionObjectType(ECC_WorldStatic);
 	TreesISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	TreesISM->SetCollisionResponseToAllChannels(ECR_Block);
+	TreesISM->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 	RocksISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("RocksISM"));
 	RocksISM->SetupAttachment(Root);
@@ -53,6 +58,7 @@ ADuckWorldBuilder::ADuckWorldBuilder()
 	PillarsISM->SetCollisionObjectType(ECC_WorldStatic);
 	PillarsISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	PillarsISM->SetCollisionResponseToAllChannels(ECR_Block);
+	PillarsISM->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 	GrassISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("GrassISM"));
 	GrassISM->SetupAttachment(Root);
@@ -105,13 +111,81 @@ float ADuckWorldBuilder::SampleGroundZ(const FVector2D& XY, float FallbackZ) con
 	const FVector TraceStart(XY.X, XY.Y, FallbackZ + 3800.f);
 	const FVector TraceEnd(XY.X, XY.Y, FallbackZ - 1800.f);
 
-	FHitResult Hit;
+	// Only the terrain this actor built counts as ground: not scattered trees/rocks/pillars, chests, or the portal
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DuckSampleGroundZ), true);
-	if (GetWorld()->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_WorldStatic, QueryParams))
+	QueryParams.AddIgnoredComponent(TreesISM.Get());
+	QueryParams.AddIgnoredComponent(RocksISM.Get());
+	QueryParams.AddIgnoredComponent(PillarsISM.Get());
+
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, TraceStart, TraceEnd, FCollisionObjectQueryParams(ECC_WorldStatic), QueryParams);
+	for (const FHitResult& Hit : Hits)
 	{
-		return Hit.ImpactPoint.Z;
+		if (Hit.GetActor() == this)
+		{
+			return Hit.ImpactPoint.Z;
+		}
 	}
 	return FallbackZ;
+}
+
+FVector ADuckWorldBuilder::GetIslandEntryPoint(const FVector& Loc) const
+{
+	return IsNearBossArena(Loc) ? BossArenaCenter + FVector(-1150.f, 0.f, 40.f) : StageSpawnCenter;
+}
+
+bool ADuckWorldBuilder::IsSafeStandingSpot(const FVector& FeetLoc) const
+{
+	constexpr float ArenaFloorRadius = 2050.f;
+	if (FeetLoc.Z < MinLandZ || (IsNearBossArena(FeetLoc) && FVector::Dist2D(FeetLoc, BossArenaCenter) > ArenaFloorRadius))
+	{
+		return false;
+	}
+
+	// Keep a few steps away from any drop
+	constexpr int32 NumProbes = 8;
+	constexpr float ProbeRadius = 300.f;
+	constexpr float MaxDrop = 200.f;
+	for (int32 i = 0; i < NumProbes; ++i)
+	{
+		const FVector Probe = FeetLoc + FRotator(0.f, i * 360.f / NumProbes, 0.f).Vector() * ProbeRadius;
+		FHitResult Hit;
+		if (!GetWorld()->LineTraceSingleByObjectType(
+			Hit,
+			Probe + FVector(0.f, 0.f, MaxDrop),
+			Probe - FVector(0.f, 0.f, MaxDrop),
+			FCollisionObjectQueryParams(ECC_WorldStatic)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ADuckWorldBuilder::IsClearOfFoliage(const FVector& GroundLoc, float Radius) const
+{
+	// Simple shapes catch the inside of boulders; the visible meshes catch roots, which have no walking collision
+	for (const bool bTraceComplex : { false, true })
+	{
+		TArray<FOverlapResult> Overlaps;
+		GetWorld()->OverlapMultiByObjectType(
+			Overlaps,
+			GroundLoc + FVector(0.f, 0.f, Radius),
+			FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_WorldStatic),
+			FCollisionShape::MakeSphere(Radius),
+			FCollisionQueryParams(SCENE_QUERY_STAT(DuckClearOfFoliage), bTraceComplex));
+
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			const UPrimitiveComponent* Comp = Overlap.GetComponent();
+			if (Comp && (Comp == TreesISM || Comp == RocksISM || Comp == PillarsISM))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 UStaticMeshComponent* ADuckWorldBuilder::AddWorldBlock(
@@ -126,6 +200,7 @@ UStaticMeshComponent* ADuckWorldBuilder::AddWorldBlock(
 	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, Name);
 	if (!Comp) return nullptr;
 
+	Comp->SetNetAddressable();
 	Comp->RegisterComponent();
 	Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 	Comp->SetWorldLocationAndRotation(WorldLoc, Rot);
@@ -174,6 +249,7 @@ UStaticMeshComponent* ADuckWorldBuilder::AddGroundSurface(
 	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, Name);
 	if (!Comp) return nullptr;
 
+	Comp->SetNetAddressable();
 	Comp->RegisterComponent();
 	Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 	Comp->SetWorldLocationAndRotation(WorldLoc, Rot);
@@ -239,6 +315,7 @@ UStaticMeshComponent* ADuckWorldBuilder::AddStylizedProp(
 			Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
 
+		Comp->SetNetAddressable();
 		Comp->RegisterComponent();
 		Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 		Comp->SetWorldLocationAndRotation(WorldLoc, Rot);
@@ -265,6 +342,7 @@ UStaticMeshComponent* ADuckWorldBuilder::AddInvisibleBlocker(
 	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, Name);
 	if (!Comp) return nullptr;
 
+	Comp->SetNetAddressable();
 	Comp->RegisterComponent();
 	Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 	Comp->SetWorldLocationAndRotation(WorldLoc, Rot);
@@ -323,6 +401,20 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	static constexpr const TCHAR* MeshRock           = TEXT("/Game/Duck/Meshes/SM_IslandRock.SM_IslandRock");
 	static constexpr const TCHAR* MeshPillar         = TEXT("/Game/Duck/Meshes/SM_RuinPillar.SM_RuinPillar");
 
+#if WITH_EDITOR
+	// The editor builds meshes in the background on first use, and they have no collision until that finishes.
+	// Wait for the solid ones, otherwise SampleGroundZ misses the terrain and everyone spawns under the map.
+	TArray<UStaticMesh*> SolidMeshes;
+	for (const TCHAR* Path : { MeshStageTerrain, MeshBossTerrain, MeshRock, MeshPillar, TEXT("/Game/Duck/Meshes/SM_StylizedTree.SM_StylizedTree") })
+	{
+		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path))
+		{
+			SolidMeshes.Add(Mesh);
+		}
+	}
+	FStaticMeshCompilingManager::Get().FinishCompilation(SolidMeshes);
+#endif
+
 	// =========================================================================
 	// 1. SCULPTED 2.25x OPEN-WORLD STAGE ISLAND + OCEAN + HORIZON MOUNTAINS
 	// =========================================================================
@@ -335,6 +427,8 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 			TerrainComp->SetCollisionObjectType(ECC_WorldStatic);
 			TerrainComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			TerrainComp->SetCollisionResponseToAllChannels(ECR_Block);
+			// Players stand on it: without a stable net name, clients cannot resolve their movement base and drop corrections
+			TerrainComp->SetNetAddressable();
 			TerrainComp->RegisterComponent();
 			TerrainComp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 			TerrainComp->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
@@ -413,6 +507,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 			BossTerrainComp->SetCollisionObjectType(ECC_WorldStatic);
 			BossTerrainComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			BossTerrainComp->SetCollisionResponseToAllChannels(ECR_Block);
+			BossTerrainComp->SetNetAddressable();
 			BossTerrainComp->RegisterComponent();
 			BossTerrainComp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 			BossTerrainComp->SetWorldLocationAndRotation(BossArenaCenter + FVector(0.f, 0.f, -140.f), FRotator::ZeroRotator);
@@ -888,6 +983,12 @@ void ADuckWorldBuilder::GenerateStageLayout(int32 StageIndex, int32 NewSeed)
 	}
 	DynamicStageActors.Empty();
 
+	// Uncollected loot never carries over. Boss loot is safe until here: only entering the rift or a restart gets us here
+	for (TActorIterator<ADuckLootPickup> It(GetWorld()); It; ++It)
+	{
+		It->Destroy();
+	}
+
 	TArray<FVector2D> PlacedInteractableXYs;
 
 	auto IsSpotFreeForInteractable = [&](const FVector2D& XY, float MinFromSpawn, float MinFromPortal, float MinSpacing, float& OutZ) -> bool
@@ -900,7 +1001,7 @@ void ADuckWorldBuilder::GenerateStageLayout(int32 StageIndex, int32 NewSeed)
 			if (FVector2D::Distance(XY, Used) < MinSpacing) return false;
 		}
 		OutZ = SampleGroundZ(XY, -500.f);
-		return (OutZ >= -200.f);
+		return (OutZ >= -200.f) && IsClearOfFoliage(FVector(XY.X, XY.Y, OutZ), 130.f);
 	};
 
 	// --- 4A. 10-12 Loot Chests (3 Rare Rift Vaults + 7-9 Standard Chests) ---

@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
+#include "GameFramework/GameStateBase.h"
 
 ADuckLootPickup::ADuckLootPickup()
 {
@@ -61,6 +62,7 @@ void ADuckLootPickup::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckLootPickup, Amount);
 	DOREPLIFETIME(ADuckLootPickup, ItemData);
 	DOREPLIFETIME(ADuckLootPickup, RelicData);
+	DOREPLIFETIME(ADuckLootPickup, InteractableTime);
 }
 
 void ADuckLootPickup::BeginPlay()
@@ -90,11 +92,11 @@ void ADuckLootPickup::InitAsRiftShard(int32 InShards)
 	RefreshVisuals();
 }
 
-void ADuckLootPickup::InitAsNormalItem(UDuckItemData* InItem, int32 InQty)
+void ADuckLootPickup::InitAsActiveItem(UDuckItemData* InItem)
 {
-	PickupKind = EDuckPickupKind::NormalItem;
+	PickupKind = EDuckPickupKind::ActiveItem;
 	ItemData = InItem;
-	Amount = FMath::Max(1, InQty);
+	Amount = 1;
 	RefreshVisuals();
 }
 
@@ -139,7 +141,7 @@ void ADuckLootPickup::RefreshVisuals()
 		bShowBeam = true;
 		bShowPedestal = false;
 		break;
-	case EDuckPickupKind::NormalItem:
+	case EDuckPickupKind::ActiveItem:
 		Color = ItemData ? DuckColors::GetRarityColor(ItemData->Rarity) : FLinearColor::White;
 		if (CoreMesh)
 		{
@@ -256,7 +258,7 @@ void ADuckLootPickup::Tick(float DeltaTime)
 		if (LaunchVelocity.Z < 0.f && GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation() + FVector(0.f, 0.f, 40.f), NextLoc - FVector(0.f, 0.f, 45.f), ECC_WorldStatic, Params))
 		{
 			// SM_LootPedestal has min_z = 0.0 so flush with terrain; loose Gold/Shards sit slightly above ground
-			const float GroundOffset = (PickupKind == EDuckPickupKind::Relic || PickupKind == EDuckPickupKind::NormalItem) ? 0.f : 16.f;
+			const float GroundOffset = (PickupKind == EDuckPickupKind::Relic || PickupKind == EDuckPickupKind::ActiveItem) ? 0.f : 16.f;
 			NextLoc = Hit.ImpactPoint + FVector(0.f, 0.f, GroundOffset);
 			bSettled = true;
 		}
@@ -292,7 +294,8 @@ void ADuckLootPickup::Tick(float DeltaTime)
 
 bool ADuckLootPickup::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return Interactor && !Interactor->IsDead();
+	const AGameStateBase* GS = GetWorld()->GetGameState();
+	return Interactor && !Interactor->IsDead() && (!GS || GS->GetServerWorldTimeSeconds() >= InteractableTime);
 }
 
 FText ADuckLootPickup::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
@@ -303,9 +306,17 @@ FText ADuckLootPickup::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 		return FText::FromString(FString::Printf(TEXT("[E] +%d Gold"), Amount));
 	case EDuckPickupKind::RiftShard:
 		return FText::FromString(FString::Printf(TEXT("[E] +%d Rift Shard"), Amount));
-	case EDuckPickupKind::NormalItem:
-		return FText::FromString(FString::Printf(TEXT("[E] %s"),
-			ItemData ? *ItemData->DisplayName.ToString() : TEXT("Item")));
+	case EDuckPickupKind::ActiveItem:
+	{
+		const FString ItemName = ItemData ? ItemData->DisplayName.ToString() : TEXT("Item");
+		const ADuckPlayerState* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
+		const UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
+		if (Inv && Inv->ActiveItem)
+		{
+			return FText::FromString(FString::Printf(TEXT("[E] %s · replaces %s"), *ItemName, *Inv->ActiveItem->DisplayName.ToString()));
+		}
+		return FText::FromString(FString::Printf(TEXT("[E] %s"), *ItemName));
+	}
 	case EDuckPickupKind::Relic:
 		return FText::FromString(FString::Printf(TEXT("[E] %s"),
 			RelicData ? *RelicData->DisplayName.ToString() : TEXT("Relic")));
@@ -334,20 +345,33 @@ void ADuckLootPickup::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		if (PS->GetInventoryComponent()) PS->GetInventoryComponent()->AddRiftShards(Amount);
 		BurstColor = FLinearColor(0.85f, 0.3f, 1.f, 1.f);
 		break;
-	case EDuckPickupKind::NormalItem:
+	case EDuckPickupKind::ActiveItem:
 		if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
 		{
 			if (ItemData)
 			{
-				const bool bAutoEquipped =
-					(ItemData->Category == EDuckItemCategory::Weapon && !Inv->EquippedWeapon) ||
-					(ItemData->Category == EDuckItemCategory::Armor && !Inv->EquippedArmor);
-				Inv->AddItem(ItemData, Amount);
+				// Only one active item can be carried: the old one pops out, away from the player
+				if (UDuckItemData* Replaced = Inv->SetActiveItem(ItemData))
+				{
+					FActorSpawnParameters Params;
+					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (ADuckLootPickup* Dropped = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 0.f, 60.f), FRotator::ZeroRotator, Params))
+					{
+						Dropped->InitAsActiveItem(Replaced);
+						FVector TossDir = (GetActorLocation() - Interactor->GetActorLocation()).GetSafeNormal2D();
+						if (TossDir.IsNearlyZero()) TossDir = Interactor->GetActorForwardVector();
+						Dropped->SetLaunchVelocity(TossDir * 190.f + FVector(0.f, 0.f, 260.f));
+						if (const AGameStateBase* GS = GetWorld()->GetGameState())
+						{
+							Dropped->InteractableTime = GS->GetServerWorldTimeSeconds() + 0.6;
+						}
+					}
+				}
 				BurstColor = DuckColors::GetRarityColor(ItemData->Rarity);
 				bTriggerItemReceiveAnim = true;
 				if (PC)
 				{
-					PC->ClientNotifyItemAcquired(ItemData, Amount, bAutoEquipped);
+					PC->ClientNotifyItemAcquired(ItemData);
 				}
 			}
 		}

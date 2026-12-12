@@ -58,12 +58,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	float GetPlayableStageRadius() const { return 9600.f; }
 
+	/** Anything below this has fallen off an island. Well under the ocean surface (Z -520). */
+	static constexpr float FallRescueZ = -800.f;
+
+	/** Ground lower than this is cliff or shoreline, not playable land */
+	static constexpr float MinLandZ = -200.f;
+
+	bool IsNearBossArena(const FVector& Loc) const { return Loc.X > BossArenaCenter.X * 0.5f; }
+
+	/** Where the party enters whichever island is nearest to Loc */
+	FVector GetIslandEntryPoint(const FVector& Loc) const;
+
+	/** True if a character can be put back here: level land around it, and inside the arena walls */
+	bool IsSafeStandingSpot(const FVector& FeetLoc) const;
+
 	void BuildWorldIfNeeded();
 	void GenerateStageLayout(int32 StageIndex, int32 NewSeed);
 	void PopulateStageInteractables(int32 StageIndex);
 
 	/** Traces vertically downward against WorldStatic terrain to snap props, interactables, and spawns onto rolling hills */
 	float SampleGroundZ(const FVector2D& XY, float FallbackZ = 0.f) const;
+
+	/** True if no scattered tree, rock, or pillar is within Radius of a spot on the ground */
+	bool IsClearOfFoliage(const FVector& GroundLoc, float Radius) const;
 
 protected:
 	TArray<TWeakObjectPtr<AActor>> DynamicStageActors;

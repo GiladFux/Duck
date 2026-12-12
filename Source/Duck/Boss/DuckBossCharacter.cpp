@@ -9,6 +9,8 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Stage/DuckWorldBuilder.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
@@ -125,8 +127,8 @@ void ADuckBossCharacter::StartPylonBarrierPhase(int32 NumPylonsToActivate)
 
 	if (AbilitySystemComponent)
 	{
-		AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_Invulnerable);
-		AbilitySystemComponent->RemoveLooseGameplayTag(DuckTags::State_BossShattered);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_BossShattered, 0);
 	}
 
 	RemainingActivePylons = 0;
@@ -138,6 +140,12 @@ void ADuckBossCharacter::StartPylonBarrierPhase(int32 NumPylonsToActivate)
 			Pylon->ActivatePylon(this, PylonHP);
 			RemainingActivePylons++;
 		}
+	}
+	if (RemainingActivePylons == 0)
+	{
+		// Nothing to shatter, so the barrier could never fall
+		EnterShatteredWindow();
+		return;
 	}
 
 	SyncBossStateToGameState();
@@ -166,8 +174,8 @@ void ADuckBossCharacter::EnterShatteredWindow()
 
 	if (AbilitySystemComponent)
 	{
-		AbilitySystemComponent->RemoveLooseGameplayTag(DuckTags::State_Invulnerable);
-		AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_BossShattered);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 0);
+		AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_BossShattered, 1);
 	}
 
 	MulticastSpawnVfx(GetActorLocation(), FLinearColor(1.0f, 0.85f, 0.15f, 1.f), 80.f, 820.f, 0.7f, EDuckVfxShape::ShockwaveRing);
@@ -200,6 +208,13 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 
 	if (!HasAuthority() || IsDead()) return;
 
+	// The fight cannot end without the boss, so bring it back if it ever leaves the arena
+	if (GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+		SetActorLocation(ArenaCenter + FVector(0.f, 0.f, 140.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
 	const float HPFrac = GetHealthPercent();
 
 	// Trigger Gimmick Barrier Phases at 65% and 30% HP
@@ -228,7 +243,7 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 			OnRep_GimmickState();
 			if (AbilitySystemComponent)
 			{
-				AbilitySystemComponent->RemoveLooseGameplayTag(DuckTags::State_BossShattered);
+				AbilitySystemComponent->SetLooseGameplayTagCount(DuckTags::State_BossShattered, 0);
 			}
 			SyncBossStateToGameState();
 		}

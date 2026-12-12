@@ -4,6 +4,7 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "AbilitySystemGlobals.h"
 #include "Combat/DuckProjectile.h"
 #include "Combat/DuckHazardZone.h"
@@ -272,6 +273,13 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 	}
 
 	if (!HasAuthority()) return;
+
+	// Fell off the island: just remove it, so it stops counting as alive and drops nothing. The boss returns to its arena instead.
+	if (!bIsBoss && GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
+	{
+		Destroy();
+		return;
+	}
 
 	// Obsidian Behemoth smoldering cinder wake after charge launch
 	if (ChargeWakeTimer > 0.f)

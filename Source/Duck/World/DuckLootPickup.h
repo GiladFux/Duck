@@ -15,7 +15,7 @@ enum class EDuckPickupKind : uint8
 {
 	Gold,
 	RiftShard,
-	NormalItem,
+	ActiveItem,
 	Relic
 };
 
@@ -55,9 +55,13 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_PickupData, BlueprintReadOnly, Category = "Pickup")
 	TObjectPtr<UDuckRelicData> RelicData;
 
+	/** Server world time from which the pickup can be taken. Swapped-out items wait briefly so a second press cannot undo the swap. */
+	UPROPERTY(Replicated)
+	double InteractableTime = 0.0;
+
 	void InitAsGold(int32 InGold);
 	void InitAsRiftShard(int32 InShards = 1);
-	void InitAsNormalItem(UDuckItemData* InItem, int32 InQty = 1);
+	void InitAsActiveItem(UDuckItemData* InItem);
 	void InitAsRelic(UDuckRelicData* InRelic);
 	void SetLaunchVelocity(const FVector& InVelocity);
 

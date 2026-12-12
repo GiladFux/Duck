@@ -60,6 +60,23 @@ struct FDuckLootRevealBanner
 	float Duration = 3.20f;
 };
 
+/** A HUD icon that shows a description when hovered while Tab is held. Rebuilt every frame. */
+struct FDuckHudHoverTarget
+{
+	FBox2D Rect = FBox2D(ForceInit);
+	FString Title;
+	FString Subtitle;
+	FString Description;
+	FLinearColor Color = FLinearColor::White;
+
+	/** Relics: the panel they sit in and its STATS column. The tooltip goes under the panel, or over the stats, never over other relics. */
+	FBox2D Panel = FBox2D(ForceInit);
+	float StatsX = 0.f;
+
+	/** Ability dock: width of the key badge on the icon's top border (0 = not in the dock) */
+	float KeyBadgeW = 0.f;
+};
+
 UCLASS()
 class DUCK_API ADuckHUD : public AHUD
 {
@@ -74,11 +91,12 @@ public:
 	void AddDamageFeedback(const FDuckDamageFeedback& Feedback);
 
 	void EnqueueRelicReveal(const UDuckRelicData* Relic, int32 NewStackCount);
-	void EnqueueItemReveal(const UDuckItemData* Item, int32 Quantity, bool bAutoEquipped);
+	void EnqueueItemReveal(const UDuckItemData* Item);
 
 protected:
 	TArray<FDuckActiveDamageNumber> ActiveDamageNumbers;
 	TArray<FDuckLootRevealBanner> LootRevealQueue;
+	TArray<FDuckHudHoverTarget> HoverTargets;
 
 	float HitmarkerTimer = 0.f;
 	bool bHitmarkerCrit = false;
@@ -210,6 +228,12 @@ protected:
 
 	float GetAbilityDockTopY() const;
 
+	/** Left edge of the ability dock: its [Q] slot */
+	float GetAbilityDockLeftX() const;
+
+	/** Stage, theme and threat card in the top-right corner */
+	FBox2D GetStageCardRect() const;
+
 	// --- Main HUD Sections ---
 	void DrawCrosshair();
 	void DrawTopRightStageInfo();
@@ -226,5 +250,8 @@ protected:
 	// --- Full-Screen Overlays ---
 	void DrawOverlays();
 	void DrawInventoryDashboard(ADuckPlayerState* PS);
+	/** The returned reference is only valid until the next call */
+	FDuckHudHoverTarget& AddHoverTarget(float X, float Y, float Size, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
+	void DrawHoverTooltip();
 	void DrawClassSelectionModal(ADuckPlayerState* PS);
 };

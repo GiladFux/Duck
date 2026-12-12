@@ -21,6 +21,8 @@
 UGA_DuckProjectileAttack::UGA_DuckProjectileAttack()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Arcane Bolt"));
+	AbilityHudLabel = FText::FromString(TEXT("Bolt"));
+	AbilityDescription = FText::FromString(TEXT("Fire a fast arcane bolt for {Damage} attack power. Fire rate scales with Attack Speed."));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
@@ -28,6 +30,13 @@ UGA_DuckProjectileAttack::UGA_DuckProjectileAttack()
 	bScaleCooldownWithAttackSpeed = true;
 	ElementTag = DuckTags::Damage_Arcane;
 	AbilityAccentColor = FLinearColor(0.18f, 0.90f, 1.0f, 1.f);
+}
+
+void UGA_DuckProjectileAttack::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Count"), FMath::Max(1, ProjectileCount));
+	Args.Add(TEXT("Pierce"), PierceCount);
 }
 
 void UGA_DuckProjectileAttack::ActivateAbility(
@@ -81,11 +90,7 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 		if (ADuckCharacterBase* Char = GetDuckCharacter())
 		{
 			Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.18f, AbilityAccentColor);
-			Char->MulticastSpawnNiagara(
-				StartLoc,
-				BaseRot,
-				FName(TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")),
-				ProjectileCount > 1 ? 1.15f : 0.85f);
+			Char->MulticastMuzzleFlash(StartLoc, BaseRot, AbilityAccentColor, ProjectileCount > 1 ? 0.5f : 0.28f);
 			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 			{
 				const bool bHeavyRail = (ProjectileCount > 1 || ExplosionRadius > 10.f);
@@ -110,6 +115,8 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 UGA_DuckChronoRail::UGA_DuckChronoRail()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Chrono-Rail"));
+	AbilityHudLabel = FText::FromString(TEXT("Rail"));
+	AbilityDescription = FText::FromString(TEXT("Fire a {Count}-bolt lightning volley. Each bolt deals {Damage} attack power, explodes on impact and pierces up to {Pierce} enemies."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
@@ -133,12 +140,20 @@ UGA_DuckChronoRail::UGA_DuckChronoRail()
 UGA_DuckMeleeCombo::UGA_DuckMeleeCombo()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Storm Cleave"));
+	AbilityHudLabel = FText::FromString(TEXT("Cleave"));
+	AbilityDescription = FText::FromString(TEXT("Swing a 3-hit sweeping combo for {Damage} attack power per hit. The third hit is wider, deals {FinisherBonus} more damage and launches enemies."));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
 	BaseCooldown = 0.38f;
 	bScaleCooldownWithAttackSpeed = true;
 	AbilityAccentColor = FLinearColor(1.0f, 0.65f, 0.15f, 1.f);
+}
+
+void UGA_DuckMeleeCombo::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(BaseAttackScale));
+	Args.Add(TEXT("FinisherBonus"), FText::AsPercent(FinisherDamageMultiplier - 1.f));
 }
 
 void UGA_DuckMeleeCombo::ActivateAbility(
@@ -162,7 +177,7 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 		LastSwingTime = Now;
 
 		const bool bFinisher = (ComboStep == 2);
-		const float Scale = BaseAttackScale * (bFinisher ? 1.65f : 1.0f);
+		const float Scale = BaseAttackScale * (bFinisher ? FinisherDamageMultiplier : 1.0f);
 		const float Radius = CleaveRadius * (bFinisher ? 1.35f : 1.0f);
 		const FLinearColor Color = bFinisher ? FLinearColor(1.0f, 0.88f, 0.25f, 1.f) : AbilityAccentColor;
 
@@ -267,6 +282,8 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 UGA_DuckDash::UGA_DuckDash()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Phase Dash"));
+	AbilityHudLabel = FText::FromString(TEXT("Dash"));
+	AbilityDescription = FText::FromString(TEXT("Dash in your movement direction, briefly becoming invulnerable."));
 	ShortKeyLabel = TEXT("SHIFT");
 	AbilityInputTag = DuckTags::Ability_Utility;
 	CooldownTag = DuckTags::Cooldown_Utility;
@@ -332,12 +349,20 @@ void UGA_DuckDash::ActivateAbility(
 UGA_DuckAoEBlast::UGA_DuckAoEBlast()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Aegis Shockwave"));
+	AbilityHudLabel = FText::FromString(TEXT("Shock"));
+	AbilityDescription = FText::FromString(TEXT("Release a shockwave for {Damage} attack power that knocks back and stuns nearby enemies. Grants you {Shield} shield."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 4.5f;
 	StaminaCost = 20.f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.78f, 0.15f, 1.f);
+}
+
+void UGA_DuckAoEBlast::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Shield"), FMath::RoundToInt(ShieldAmount));
 }
 
 void UGA_DuckAoEBlast::ActivateAbility(
@@ -371,7 +396,7 @@ void UGA_DuckAoEBlast::ActivateAbility(
 		if (Char->HasAuthority() && ASC)
 		{
 			// Grant defensive barrier on cast
-			ASC->GrantTemporaryShield(35.f);
+			ASC->GrantTemporaryShield(ShieldAmount);
 
 			TArray<FOverlapResult> Overlaps;
 			FCollisionQueryParams QParams;
@@ -420,12 +445,19 @@ void UGA_DuckAoEBlast::ActivateAbility(
 UGA_DuckLeapSlam::UGA_DuckLeapSlam()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Skybreaker Slam"));
+	AbilityHudLabel = FText::FromString(TEXT("Slam"));
+	AbilityDescription = FText::FromString(TEXT("Leap forward and slam the ground for {Damage} attack power in a large area. You are invulnerable during the leap."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
 	BaseCooldown = 8.5f;
 	StaminaCost = 25.f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.35f, 0.12f, 1.f);
+}
+
+void UGA_DuckLeapSlam::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
 }
 
 void UGA_DuckLeapSlam::ActivateAbility(
@@ -528,12 +560,21 @@ void UGA_DuckLeapSlam::ExecuteSlamImpact()
 UGA_DuckDeployTurret::UGA_DuckDeployTurret()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Rift Sentinel"));
+	AbilityHudLabel = FText::FromString(TEXT("Sentinel"));
+	AbilityDescription = FText::FromString(TEXT("Deploy a crystal turret that fires at nearby enemies for {Damage} attack power per shot. Lasts {Duration} seconds."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
 	BaseCooldown = 11.0f;
 	StaminaCost = 20.f;
 	AbilityAccentColor = FLinearColor(0.20f, 0.95f, 1.0f, 1.f);
+}
+
+void UGA_DuckDeployTurret::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	const ADuckTurretActor* Turret = GetDefault<ADuckTurretActor>();
+	Args.Add(TEXT("Damage"), FText::AsPercent(Turret->AttackPowerScale));
+	Args.Add(TEXT("Duration"), FMath::RoundToInt(Turret->Lifetime));
 }
 
 void UGA_DuckDeployTurret::ActivateAbility(
