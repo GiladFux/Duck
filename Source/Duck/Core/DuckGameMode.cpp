@@ -11,6 +11,8 @@
 #include "Boss/DuckBossCharacter.h"
 #include "Boss/DuckBossPortal.h"
 #include "World/DuckLootPickup.h"
+#include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckGameplayTags.h"
 #include "UI/DuckHUD.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -105,7 +107,11 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 
 	if (WorldBuilder)
 	{
-		WorldBuilder->PopulateStageInteractables(GS->StageIndex);
+		const uint32 RawSeed = static_cast<uint32>(FPlatformTime::Cycles())
+			^ (static_cast<uint32>(FMath::Rand()) << 7)
+			^ (static_cast<uint32>(GS->StageIndex) * 2654435761u);
+		const int32 NewSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
+		WorldBuilder->GenerateStageLayout(GS->StageIndex, NewSeed);
 	}
 	if (ThreatDirector)
 	{
@@ -121,7 +127,7 @@ void ADuckGameMode::ActivateBossPortal()
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
 
 	GS->StagePhase = EDuckStagePhase::PortalCountdown;
-	GS->SetStageBanner(TEXT("RIFT OPENING..."), TEXT("Teleporting entire party to the Boss Arena in 2 seconds!"), 2.2f);
+	GS->SetStageBanner(TEXT("ENTERING BOSS ARENA"), TEXT("Brace for combat"), 2.2f);
 
 	if (WorldBuilder && WorldBuilder->StageBossPortal)
 	{
@@ -181,7 +187,7 @@ void ADuckGameMode::TeleportPartyToBossArena()
 		ActiveBoss = Boss;
 	}
 
-	GS->SetStageBanner(TEXT("THE PRISM WARDEN AWAKENS"), TEXT("Shatter tethered Resonance Pylons to break its Impervious Barrier!"), 5.0f);
+	GS->SetStageBanner(TEXT("THE PRISM WARDEN"), TEXT("Shatter the Resonance Pylons"), 5.0f);
 }
 
 void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
@@ -191,7 +197,7 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	if (!GS || !Reg) return;
 
 	GS->StagePhase = EDuckStagePhase::StageCleared;
-	GS->SetStageBanner(TEXT("PRISM WARDEN VANQUISHED!"), TEXT("Claim your Boss Loot and step through the Green Rift Portal to Stage ") + FString::FromInt(GS->StageIndex + 1), 6.0f);
+	GS->SetStageBanner(TEXT("WARDEN VANQUISHED"), FString::Printf(TEXT("Claim loot · Enter Rift to Stage %d"), GS->StageIndex + 1), 6.0f);
 
 	// Spawn Boss Loot Fountain (2 Rare/Epic Relics + 3 Rift Shards + Gold)
 	FActorSpawnParameters Params;
@@ -232,20 +238,42 @@ void ADuckGameMode::AdvanceToNextStage()
 void ADuckGameMode::TeleportPartyToStageStart()
 {
 	const FVector SpawnCenter = WorldBuilder ? WorldBuilder->StageSpawnCenter : FVector(0.f, 0.f, 140.f);
+	const FVector InwardDir = (FVector(0.f, 0.f, SpawnCenter.Z) - SpawnCenter).GetSafeNormal2D();
+	const FRotator InwardRot = InwardDir.IsNearlyZero() ? FRotator::ZeroRotator : InwardDir.Rotation();
+	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, InwardDir.IsNearlyZero() ? FVector::ForwardVector : InwardDir).GetSafeNormal2D();
+
 	int32 Idx = 0;
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		ADuckPlayerCharacter* Player = *It;
 		if (!Player) continue;
-		const FVector Dest = SpawnCenter + FVector(0.f, Idx * 160.f, 40.f);
+
+		const float Lateral = (Idx == 0) ? 0.f : ((Idx % 2 == 1 ? 1.f : -1.f) * ((Idx + 1) / 2) * 165.f);
+		FVector Dest = SpawnCenter + RightDir * Lateral;
+		if (WorldBuilder)
+		{
+			Dest.Z = WorldBuilder->SampleGroundZ(FVector2D(Dest.X, Dest.Y), SpawnCenter.Z - 115.f) + 115.f;
+		}
+
 		if (Player->IsDead())
 		{
-			Player->ReviveAtLocation(Dest);
+			Player->ReviveAtLocation(Dest - FVector(0.f, 0.f, 100.f));
 		}
 		else
 		{
-			Player->SetActorLocation(Dest, false, nullptr, ETeleportType::TeleportPhysics);
+			Player->SetActorLocationAndRotation(Dest, InwardRot, false, nullptr, ETeleportType::TeleportPhysics);
 		}
+
+		if (AController* Ctrl = Player->GetController())
+		{
+			Ctrl->SetControlRotation(InwardRot);
+		}
+
+		if (UDuckAbilitySystemComponent* ASC = Player->GetDuckASC())
+		{
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3.5f, 1.0f);
+		}
+
 		Idx++;
 	}
 }
@@ -269,7 +297,7 @@ void ADuckGameMode::CheckTeamWipe()
 	if (TotalPlayers > 0 && LivingPlayers == 0)
 	{
 		GS->StagePhase = EDuckStagePhase::TeamWipe;
-		GS->SetStageBanner(TEXT("ALL GUARDIANS FALLEN"), TEXT("Press [F6] to Restart Run from Stage 1"), 30.f);
+		GS->SetStageBanner(TEXT("FALLEN"), TEXT("Press [F6] to Rise Again"), 30.f);
 		if (ThreatDirector) ThreatDirector->SetDirectorPaused(true);
 	}
 }

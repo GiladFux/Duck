@@ -8,7 +8,12 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckRelicComponent.h"
+#include "Items/DuckRelicData.h"
+#include "Items/DuckItemData.h"
+#include "UI/DuckHUD.h"
 #include "World/DuckInteractableInterface.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
@@ -333,22 +338,82 @@ void ADuckPlayerController::ServerRestartRun_Implementation()
 	}
 }
 
+namespace
+{
+	float GetLootRarityPitch(EDuckRarity Rarity)
+	{
+		switch (Rarity)
+		{
+		case EDuckRarity::Common:    return 0.95f;
+		case EDuckRarity::Uncommon:  return 1.02f;
+		case EDuckRarity::Rare:      return 1.09f;
+		case EDuckRarity::Epic:      return 1.16f;
+		case EDuckRarity::Legendary: return 1.22f;
+		default:                     return 1.00f;
+		}
+	}
+}
+
 void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 {
 	ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!PS || !Reg) return;
 
-	if (PS->GetInventoryComponent())
-	{
-		PS->GetInventoryComponent()->AddGold(120);
-		PS->GetInventoryComponent()->AddRiftShards(2);
-	}
-	if (PS->GetRelicComponent())
+	if (UDuckRelicComponent* Rel = PS->GetRelicComponent())
 	{
 		if (UDuckRelicData* R = Reg->GetRandomRelic(false))
 		{
-			PS->GetRelicComponent()->AddRelic(R, 1);
+			Rel->AddRelic(R, 1);
+			const int32 NewStacks = Rel->GetRelicStacks(R);
+			ClientNotifyRelicAcquired(R, NewStacks);
 		}
+	}
+
+	if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
+	{
+		Inv->AddGold(120);
+		Inv->AddRiftShards(2);
+
+		if (UDuckItemData* TestItem = Reg->GetRandomNormalItem())
+		{
+			const bool bAutoEquipped =
+				(TestItem->Category == EDuckItemCategory::Weapon && !Inv->EquippedWeapon) ||
+				(TestItem->Category == EDuckItemCategory::Armor && !Inv->EquippedArmor);
+			if (Inv->AddItem(TestItem, 1, 0))
+			{
+				ClientNotifyItemAcquired(TestItem, 1, bAutoEquipped);
+			}
+		}
+	}
+}
+
+void ADuckPlayerController::ClientNotifyRelicAcquired_Implementation(UDuckRelicData* Relic, int32 NewStackCount)
+{
+	if (!Relic) return;
+
+	if (ADuckHUD* DuckHUD = Cast<ADuckHUD>(GetHUD()))
+	{
+		DuckHUD->EnqueueRelicReveal(Relic, NewStackCount);
+	}
+
+	if (USoundBase* PickupSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
+	{
+		UGameplayStatics::PlaySound2D(this, PickupSfx, 0.85f, GetLootRarityPitch(Relic->Rarity));
+	}
+}
+
+void ADuckPlayerController::ClientNotifyItemAcquired_Implementation(UDuckItemData* Item, int32 Quantity, bool bAutoEquipped)
+{
+	if (!Item) return;
+
+	if (ADuckHUD* DuckHUD = Cast<ADuckHUD>(GetHUD()))
+	{
+		DuckHUD->EnqueueItemReveal(Item, Quantity, bAutoEquipped);
+	}
+
+	if (USoundBase* PickupSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
+	{
+		UGameplayStatics::PlaySound2D(this, PickupSfx, 0.80f, GetLootRarityPitch(Item->Rarity));
 	}
 }

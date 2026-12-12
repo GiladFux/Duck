@@ -6,6 +6,8 @@
 #include "DuckBossPortal.generated.h"
 
 class USphereComponent;
+class UNiagaraComponent;
+class UMaterialInstanceDynamic;
 
 UENUM(BlueprintType)
 enum class EDuckPortalMode : uint8
@@ -48,6 +50,12 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<UStaticMeshComponent> SkyBeaconMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UStaticMeshComponent> FloatingRingMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UNiagaraComponent> AmbientVfxComp;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_PortalState, Category = "Portal")
 	EDuckPortalMode PortalMode = EDuckPortalMode::EnterBossArena;
 
@@ -63,6 +71,13 @@ public:
 
 protected:
 	float PulseTime = 0.f;
+	float ActivationSurgeTimer = 0.f;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> VortexMID;
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayActivationSurge();
 
 	UFUNCTION()
 	void OnRep_PortalState();

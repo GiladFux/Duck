@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "Fonts/SlateFontInfo.h"
 #include "DuckTypes.h"
 #include "DuckHUD.generated.h"
 
@@ -16,11 +17,47 @@ class UDuckInventoryComponent;
 class UDuckRelicComponent;
 class ADuckPlayerState;
 
+UENUM()
+enum class EDuckTextStyle : uint8
+{
+	BannerDisplay, // 34pt Serif Bold, 2px outline
+	HeroTitle,     // 28pt Serif Bold, 2px outline
+	SectionHeader, // 20pt Serif Bold, 1px outline
+	HudNumeric,    // 18pt Sans Bold, 2px outline
+	BodyReadable,  // 15pt Sans Regular, 1px outline
+	BadgeCompact,  // 13pt Sans Bold, 1px outline (hard minimum floor: 13pt)
+	DamageNormal,  // 22pt Sans Bold, 2px outline
+	DamageCrit     // 32pt Serif Bold, 3px outline
+};
+
+enum class EDuckTextAlign : uint8
+{
+	Left,
+	Center,
+	Right
+};
+
 struct FDuckActiveDamageNumber
 {
 	FDuckDamageFeedback Data;
 	float RemainingTime = 0.85f;
+	float TotalLifetime = 0.85f;
 	FVector Velocity = FVector(0.f, 0.f, 75.f);
+};
+
+struct FDuckLootRevealBanner
+{
+	FString CategoryLabel;
+	FString DisplayName;
+	FString SummaryLine;
+	FLinearColor RarityColor = FLinearColor::White;
+	EDuckRarity Rarity = EDuckRarity::Common;
+	TWeakObjectPtr<UTexture2D> IconTex;
+	FString FallbackGlyph;
+	int32 StackOrQty = 1;
+	bool bIsRelic = true;
+	float Elapsed = 0.f;
+	float Duration = 3.20f;
 };
 
 UCLASS()
@@ -36,59 +73,118 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void AddDamageFeedback(const FDuckDamageFeedback& Feedback);
 
+	void EnqueueRelicReveal(const UDuckRelicData* Relic, int32 NewStackCount);
+	void EnqueueItemReveal(const UDuckItemData* Item, int32 Quantity, bool bAutoEquipped);
+
 protected:
 	TArray<FDuckActiveDamageNumber> ActiveDamageNumbers;
+	TArray<FDuckLootRevealBanner> LootRevealQueue;
+
 	float HitmarkerTimer = 0.f;
 	bool bHitmarkerCrit = false;
+	float CachedUiScale = 1.0f;
+	bool bFontsInitialized = false;
+
+	UPROPERTY()
+	TObjectPtr<UFont> SerifFont;
+
+	UPROPERTY()
+	TObjectPtr<UFont> SansFont;
 
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UTexture2D>> CachedTextures;
 
-	// --- Stylized Drawing Helpers ---
+	// --- Vector FreeType Typography ---
+	void EnsureFontsLoaded();
+	FSlateFontInfo MakeFontInfo(EDuckTextStyle Style, float SizeOverride = 0.f, float OutlineAlphaScale = 1.f);
+	FVector2D MeasureStyledText(const FString& Text, EDuckTextStyle Style, float SizeOverride = 0.f);
+
+	void DrawStyledText(
+		const FString& Text,
+		FLinearColor Color,
+		float X,
+		float Y,
+		EDuckTextStyle Style,
+		EDuckTextAlign Align = EDuckTextAlign::Left,
+		float SizeOverride = 0.f,
+		float ScaleMultiplier = 1.0f);
+
+	void DrawFittedText(
+		const FString& Text,
+		FLinearColor Color,
+		float X,
+		float Y,
+		float MaxWidth,
+		EDuckTextStyle Style,
+		EDuckTextAlign Align = EDuckTextAlign::Left,
+		float StartSizeOverride = 0.f,
+		float MinPointSize = 13.f);
+
+	void DrawInkRule(
+		float X,
+		float Y,
+		float W,
+		FLinearColor GoldColor,
+		bool bCenterDiamond = true,
+		float Progress = 1.0f);
+
+	// --- Asset & Icon Lookup ---
 	UTexture2D* LoadCachedTexture(const FString& AssetPath);
 	UTexture2D* GetIconForRelic(const UDuckRelicData* Relic);
 	UTexture2D* GetIconForItem(const UDuckItemData* Item);
 	UTexture2D* GetIconForAbility(const UDuckGameplayAbility* AbilityCDO);
+	UTexture2D* GetPortraitForClass(const UDuckCharacterClassData* Cls);
+
+	// --- Stylized Dark-Mythic Drawing Primitives ---
 	void DrawRelicIconOrEmblem(const UDuckRelicData* Relic, float X, float Y, float Size);
 	void DrawItemEmblem(const UDuckItemData* Item, float X, float Y, float Size);
 	void DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac = 0.f);
 
-	void DrawShadowedText(
-		const FString& Text,
-		FLinearColor Color,
-		float X,
-		float Y,
-		UFont* Font,
-		float Scale = 1.0f,
-		float ShadowOffset = 1.5f);
-
-	void DrawCenteredText(
-		const FString& Text,
-		FLinearColor Color,
-		float CenterX,
-		float Y,
-		UFont* Font,
-		float Scale = 1.0f);
-
-	void DrawRightAlignedText(
-		const FString& Text,
-		FLinearColor Color,
-		float RightX,
-		float Y,
-		UFont* Font,
-		float Scale = 1.0f);
-
-	void DrawPanel(float X, float Y, float W, float H, FLinearColor FillColor, FLinearColor BorderColor);
-
-	void DrawStylizedCard(
+	void DrawGradientRect(
 		float X,
 		float Y,
 		float W,
 		float H,
-		FLinearColor FillColor,
-		FLinearColor AccentColor,
-		float HeaderBarH = 3.f,
-		bool bCornerTicks = true);
+		FLinearColor TopCol,
+		FLinearColor BottomCol,
+		int32 Steps = 10);
+
+	void DrawHorizontalFadeRect(
+		float X,
+		float Y,
+		float W,
+		float H,
+		FLinearColor LeftCol,
+		FLinearColor RightCol,
+		int32 Steps = 14);
+
+	void DrawTaperedInkRibbon(
+		float X,
+		float Y,
+		float W,
+		float H,
+		FLinearColor CenterCol,
+		int32 Steps = 16);
+
+	void DrawOrnatePanel(
+		float X,
+		float Y,
+		float W,
+		float H,
+		FLinearColor AccentCol,
+		bool bDrawVignetteTexture = true,
+		bool bGoldTrim = true,
+		float BorderStrength = 1.0f);
+
+	void DrawForgedSlot(
+		float X,
+		float Y,
+		float Size,
+		FLinearColor RarityCol,
+		bool bOccupied,
+		UTexture2D* IconTex,
+		const FString& FallbackTag = TEXT(""),
+		float Alpha = 1.0f);
 
 	void DrawPillBadge(
 		float X,
@@ -99,7 +195,7 @@ protected:
 		FLinearColor BgColor,
 		FLinearColor BorderColor,
 		FLinearColor TextColor,
-		float TextScale = 0.86f);
+		float PointSize = 13.f);
 
 	void DrawProgressBar(
 		float X,
@@ -109,9 +205,10 @@ protected:
 		float Pct,
 		FLinearColor FillColor,
 		FLinearColor BgColor,
-		const FString& Label,
 		const FString& RightLabel = TEXT(""),
 		int32 Segments = 0);
+
+	float GetAbilityDockTopY() const;
 
 	// --- Main HUD Sections ---
 	void DrawCrosshair();
@@ -120,7 +217,9 @@ protected:
 	void DrawBottomCenterAbilities();
 	void DrawBottomRightRelics();
 	void DrawBossBarAndBanner();
+	void DrawPortalCompassIndicator();
 	void DrawInteractPrompt();
+	void DrawLootRevealBanner(float DeltaTime);
 	void DrawWorldSpaceHealthBars();
 	void DrawFloatingDamageNumbers(float DeltaTime);
 

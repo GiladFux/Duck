@@ -174,8 +174,28 @@ void ADuckBossCharacter::EnterShatteredWindow()
 	SyncBossStateToGameState();
 }
 
+void ADuckBossCharacter::GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const
+{
+	if (GimmickState == EDuckBossGimmickState::PylonBarrierPhase)
+	{
+		// Smooth ominous levitation during Impervious Barrier Phase
+		OutLocOffset.Z += 46.f + FMath::Sin(BossAnimTime * 2.2f) * 16.f;
+		OutRotOffset.Pitch += FMath::Sin(BossAnimTime * 1.4f) * 4.f;
+		OutRotOffset.Roll += FMath::Cos(BossAnimTime * 1.1f) * 4.5f;
+	}
+	else if (GimmickState == EDuckBossGimmickState::ShatteredVulnerable)
+	{
+		// Slumped forward stagger kneel with tremor during +50% damage vulnerable window
+		OutLocOffset.Z -= 28.f;
+		OutRotOffset.Pitch -= 24.f;
+		OutRotOffset.Roll += FMath::Sin(BossAnimTime * 34.f) * 3.5f;
+		OutRotOffset.Yaw += FMath::Cos(BossAnimTime * 28.f) * 2.5f;
+	}
+}
+
 void ADuckBossCharacter::Tick(float DeltaTime)
 {
+	BossAnimTime += DeltaTime;
 	Super::Tick(DeltaTime);
 
 	if (!HasAuthority() || IsDead()) return;
@@ -303,6 +323,7 @@ void ADuckBossCharacter::FireRadialBoltVolley(int32 BoltCount, float AngleOffset
 				0.f);
 		}
 	}
+	MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.45f, FLinearColor(0.85f, 0.25f, 1.0f, 1.f));
 	PlayAttackPulse(FLinearColor(0.85f, 0.25f, 1.0f, 1.f));
 }
 
@@ -314,6 +335,8 @@ void ADuckBossCharacter::SummonBossGroundSlams(int32 SlamCount)
 		if (*It && !(*It)->IsDead()) LivingPlayers.Add(*It);
 	}
 	if (LivingPlayers.Num() == 0) return;
+
+	MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.50f, FLinearColor(1.0f, 0.25f, 0.55f, 1.f));
 
 	for (int32 i = 0; i < SlamCount; ++i)
 	{

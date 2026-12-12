@@ -57,6 +57,9 @@ protected:
 	float SweepAngle = 0.f;
 	float ShatteredTimer = 0.f;
 	float BossHealthScale = 1.f;
+	float BossAnimTime = 0.f;
+
+	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const override;
 
 	UFUNCTION()
 	void OnRep_GimmickState();

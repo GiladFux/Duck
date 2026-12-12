@@ -1,5 +1,6 @@
 #include "Stage/DuckStageThemeComponent.h"
 #include "Stage/DuckStageThemeData.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckGameState.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
@@ -95,6 +96,38 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 	{
 	case EDuckStageThemeMechanic::MeteorStorm:
 	{
+		// Stage-1 Safe Spawn Grace: for the first 25s, skip targeting players standing within 650 uu of StageSpawnCenter
+		TArray<ADuckPlayerCharacter*> MeteorTargets;
+		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+		const bool bStage1SpawnGrace = (GS && GS->StageIndex == 1 && GS->RunElapsedSeconds < 25.0f);
+		FVector SpawnCenter = FVector(0.f, 0.f, 140.f);
+		if (bStage1SpawnGrace)
+		{
+			for (TActorIterator<ADuckWorldBuilder> WBIt(GetWorld()); WBIt; ++WBIt)
+			{
+				if (*WBIt)
+				{
+					SpawnCenter = (*WBIt)->StageSpawnCenter;
+					break;
+				}
+			}
+			for (ADuckPlayerCharacter* Player : LivingPlayers)
+			{
+				if (Player && FVector::Dist2D(Player->GetActorLocation(), SpawnCenter) > 650.f)
+				{
+					MeteorTargets.Add(Player);
+				}
+			}
+			if (MeteorTargets.Num() == 0)
+			{
+				break;
+			}
+		}
+		else
+		{
+			MeteorTargets = LivingPlayers;
+		}
+
 		// Drop 2 telegraphed meteors at Threat 1.0, scaling up with Threat, with minimum spread so they don't stack on one pixel
 		const int32 Count = FMath::Clamp(2 + FMath::FloorToInt(FMath::Max(0.f, ThreatLevel - 1.0f) * 0.65f), 2, 5);
 		TArray<FVector> SpawnedMeteorLocs;
@@ -102,7 +135,7 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 
 		for (int32 i = 0; i < Count; ++i)
 		{
-			ADuckPlayerCharacter* Anchor = LivingPlayers[i % LivingPlayers.Num()];
+			ADuckPlayerCharacter* Anchor = MeteorTargets[i % MeteorTargets.Num()];
 			FVector SpawnLoc = Anchor->GetActorLocation() - FVector(0.f, 0.f, 80.f);
 
 			for (int32 Attempt = 0; Attempt < 10; ++Attempt)
@@ -111,6 +144,11 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 				const float Dist = FMath::FRandRange(180.f, 620.f);
 				const FVector Candidate = Anchor->GetActorLocation()
 					+ FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, -80.f);
+
+				if (bStage1SpawnGrace && FVector::Dist2D(Candidate, SpawnCenter) < 650.f)
+				{
+					continue;
+				}
 
 				bool bTooClose = false;
 				for (const FVector& Existing : SpawnedMeteorLocs)

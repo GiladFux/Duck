@@ -5,6 +5,8 @@
 #include "Combat/DuckTurretActor.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Character/DuckCharacterBase.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Combat/DuckCombatJuiceComponent.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Boss/DuckBossPylon.h"
 #include "AbilitySystemBlueprintLibrary.h"
@@ -78,11 +80,17 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 
 		if (ADuckCharacterBase* Char = GetDuckCharacter())
 		{
+			Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.18f, AbilityAccentColor);
 			Char->MulticastSpawnNiagara(
 				StartLoc,
 				BaseRot,
 				FName(TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")),
 				ProjectileCount > 1 ? 1.15f : 0.85f);
+			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+			{
+				const bool bHeavyRail = (ProjectileCount > 1 || ExplosionRadius > 10.f);
+				PlayerChar->ClientPunchCamera(-AimDir, bHeavyRail ? 12.f : 4.5f, bHeavyRail ? 0.14f : 0.08f, bHeavyRail ? -2.2f : -0.6f);
+			}
 		}
 
 		BroadcastAbilityUsedEvent();
@@ -169,20 +177,29 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 
 		if (Char->HasAuthority())
 		{
-			// Sweeping curved melee blade crescent arc alternating left-to-right / right-to-left on combo steps
-			const float SlashRoll = (ComboStep == 0) ? -14.f : (ComboStep == 1 ? 16.f : 0.f);
+			const EDuckAnimAction SwingAction = (ComboStep == 0)
+				? EDuckAnimAction::MeleeSwing1
+				: (ComboStep == 1 ? EDuckAnimAction::MeleeSwing2 : EDuckAnimAction::MeleeSwing3);
+			const float SwingDur = bFinisher ? 0.46f : 0.34f;
+			Char->MulticastPlayAnimAction(SwingAction, SwingDur, Color);
+
+			// Aligned curved melee blade arcs:
+			// Swing 1: horizontal right-to-left | Swing 2: upward diagonal reverse | Swing 3: vertical heavy overhead slam + shockwave
+			const float SlashRoll = (ComboStep == 0) ? -12.f : (ComboStep == 1 ? 28.f : 86.f);
 			const bool bReverseSweep = (ComboStep == 1);
 			const FRotator SlashRot(0.f, FlatDir.Rotation().Yaw, SlashRoll);
-			const FVector SlashOrigin = Char->GetActorLocation() + FlatDir * 60.f + FVector(0.f, 0.f, 15.f);
-			Char->MulticastSpawnSlashArc(SlashOrigin, SlashRot, Color, Radius, bFinisher ? 0.26f : 0.20f, bReverseSweep);
+			const FVector SlashOrigin = Char->GetActorLocation() + FlatDir * 64.f + FVector(0.f, 0.f, bFinisher ? 32.f : 16.f);
+			Char->MulticastSpawnSlashArc(SlashOrigin, SlashRot, Color, Radius, bFinisher ? 0.28f : 0.22f, bReverseSweep);
 			if (bFinisher)
 			{
-				Char->MulticastSpawnNiagara(CleaveCenter, SlashRot, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.1f);
+				Char->MulticastSpawnVfx(CleaveCenter, Color, 28.f, Radius * 1.15f, 0.34f, EDuckVfxShape::ShockwaveRing);
+				Char->MulticastSpawnNiagara(CleaveCenter, SlashRot, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
 			}
 		}
 
 		if (Char->HasAuthority() && ASC)
 		{
+			bool bHitAnyTarget = false;
 			TArray<FOverlapResult> Overlaps;
 			FCollisionQueryParams QParams;
 			QParams.AddIgnoredActor(Char);
@@ -203,6 +220,7 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 					if (!Target->IsA<ADuckEnemyCharacter>() && !Target->IsA<ADuckBossPylon>()) continue;
 
 					HitSet.Add(Target);
+					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
 
 					if (bFinisher)
@@ -213,6 +231,26 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 							TargetChar->LaunchCharacter(PushDir * 600.f + FVector(0.f, 0.f, 220.f), false, false);
 						}
 					}
+				}
+			}
+
+			if (bHitAnyTarget)
+			{
+				// Attacker-side asymmetric Wukong hitstop (0.036s finisher / 0.018s light)
+				if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
+				{
+					Juice->TriggerAsymmetricHitstop(bFinisher, true);
+				}
+				if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+				{
+					PlayerChar->ClientPunchCamera(FlatDir, bFinisher ? 22.f : 11.f, bFinisher ? 0.22f : 0.12f, bFinisher ? -4.0f : -1.5f);
+				}
+			}
+			else if (bFinisher)
+			{
+				if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+				{
+					PlayerChar->ClientPunchCamera(FVector::DownVector, 13.f, 0.14f, -2.0f);
 				}
 			}
 
@@ -263,7 +301,12 @@ void UGA_DuckDash::ActivateAbility(
 		Char->LaunchCharacter(DashDir * DashImpulse + FVector(0.f, 0.f, 140.f), true, false);
 		if (Char->HasAuthority())
 		{
+			Char->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, 0.34f, AbilityAccentColor);
 			Char->MulticastSpawnNiagara(Char->GetActorLocation(), DashDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.0f);
+			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+			{
+				PlayerChar->ClientPunchCamera(-DashDir, 10.f, 0.14f, 10.f);
+			}
 		}
 
 		if (Char->HasAuthority() && ASC)
@@ -316,8 +359,13 @@ void UGA_DuckAoEBlast::ActivateAbility(
 		const FVector Origin = Char->GetActorLocation();
 		if (Char->HasAuthority())
 		{
+			Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.38f, AbilityAccentColor);
 			Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 35.f, BlastRadius, 0.42f, EDuckVfxShape::ShockwaveRing);
 			Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
+			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+			{
+				PlayerChar->ClientPunchCamera(FVector::DownVector, 18.f, 0.20f, -3.5f);
+			}
 		}
 
 		if (Char->HasAuthority() && ASC)
@@ -402,6 +450,7 @@ void UGA_DuckLeapSlam::ActivateAbility(
 		Char->LaunchCharacter(FlatDir * 1100.f + FVector(0.f, 0.f, 680.f), true, true);
 		if (Char->HasAuthority())
 		{
+			Char->MulticastPlayAnimAction(EDuckAnimAction::LeapSlamAir, 0.58f, AbilityAccentColor);
 			Char->MulticastSpawnNiagara(Char->GetActorLocation(), FlatDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.25f);
 		}
 
@@ -430,6 +479,14 @@ void UGA_DuckLeapSlam::ExecuteSlamImpact()
 		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 40.f, SlamRadius, 0.48f, EDuckVfxShape::ShockwaveRing);
 		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.35f);
 		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact")), 1.15f);
+		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+		{
+			PlayerChar->ClientPunchCamera(FVector::DownVector, 28.f, 0.28f, -4.5f);
+		}
+		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
+		{
+			Juice->TriggerSquashStretch(FVector(1.28f, 1.28f, 0.72f), 14.f);
+		}
 
 		TArray<FOverlapResult> Overlaps;
 		FCollisionQueryParams QParams;
@@ -500,6 +557,7 @@ void UGA_DuckDeployTurret::ActivateAbility(
 		Params.Instigator = Char;
 		Params.Owner = Char;
 		Char->GetWorld()->SpawnActor<ADuckTurretActor>(SpawnLoc, FRotator::ZeroRotator, Params);
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.36f, AbilityAccentColor);
 		Char->MulticastSpawnNiagara(SpawnLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")), 1.0f);
 		BroadcastAbilityUsedEvent();
 	}

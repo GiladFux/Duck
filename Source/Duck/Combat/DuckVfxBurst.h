@@ -11,7 +11,8 @@ enum class EDuckVfxShape : uint8
 	ShockwaveRing,
 	BeamArc,
 	PillarBeam,
-	SlashArc
+	SlashArc,
+	SpiritOrb
 };
 
 UCLASS()
@@ -61,6 +62,15 @@ public:
 		float Thickness = 12.f,
 		float Duration = 0.25f);
 
+	/** Spirals a glowing spirit orb from PickupOrigin into TargetActor's chest, firing NS_ItemReceive on arrival */
+	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")
+	static ADuckVfxBurst* SpawnSpiritOrbAbsorption(
+		UWorld* World,
+		const FVector& PickupOrigin,
+		AActor* TargetActor,
+		FLinearColor Color,
+		float Duration = 0.45f);
+
 protected:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UStaticMeshComponent> MeshComp;
@@ -78,6 +88,10 @@ protected:
 	FRotator SlashBaseRot = FRotator::ZeroRotator;
 	float SlashSweepDegrees = 75.f;
 	FLinearColor BaseColor = FLinearColor::White;
+
+	FVector OrbStartLoc = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> OrbTargetActor;
+	bool bOrbArrived = false;
 
 	void InitVisual(FLinearColor Color, EDuckVfxShape InShape);
 };

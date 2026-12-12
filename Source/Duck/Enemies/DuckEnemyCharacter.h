@@ -8,6 +8,7 @@
 class UDuckEnemyData;
 class UDuckAbilitySystemComponent;
 class UDuckAttributeSet;
+class UNiagaraComponent;
 
 UCLASS()
 class DUCK_API ADuckEnemyCharacter : public ADuckCharacterBase
@@ -32,6 +33,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UStaticMeshComponent> EliteCrownMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UNiagaraComponent> AmbientAuraComp;
 
 	UPROPERTY(ReplicatedUsing = OnRep_EnemyConfig, BlueprintReadOnly, Category = "Enemy")
 	TObjectPtr<UDuckEnemyData> EnemyData;
@@ -59,6 +63,11 @@ protected:
 	float ChargerTelegraphTimer = 0.f;
 	FVector PendingChargeDir = FVector::ForwardVector;
 	bool bChargingNow = false;
+	float CrownAnimTime = 0.f;
+	float ChargeWakeTimer = 0.f;
+	float ChargeWakeTickAccum = 0.f;
+
+	virtual bool IsGaitSurging() const override { return bChargingNow || Super::IsGaitSurging(); }
 
 	UFUNCTION()
 	void OnRep_EnemyConfig();

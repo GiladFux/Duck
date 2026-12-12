@@ -59,6 +59,7 @@ public:
 	void InitAsRiftShard(int32 InShards = 1);
 	void InitAsNormalItem(UDuckItemData* InItem, int32 InQty = 1);
 	void InitAsRelic(UDuckRelicData* InRelic);
+	void SetLaunchVelocity(const FVector& InVelocity);
 
 	virtual bool CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const override;
 	virtual FText GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const override;

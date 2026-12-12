@@ -115,7 +115,7 @@ bool ADuckReviveTotem::CanInteract_Implementation(ADuckPlayerCharacter* Interact
 
 FText ADuckReviveTotem::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return FText::FromString(FString::Printf(TEXT("[E] Revive %s (%d Gold or Free if broke)"), *DownedPlayerName, ReviveGoldCost));
+	return FText::FromString(FString::Printf(TEXT("[E] Revive %s · %d Gold"), *DownedPlayerName, ReviveGoldCost));
 }
 
 void ADuckReviveTotem::Interact_Implementation(ADuckPlayerCharacter* Interactor)

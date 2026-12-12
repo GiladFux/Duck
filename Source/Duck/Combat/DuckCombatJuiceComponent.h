@@ -35,6 +35,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Duck|Juice")
 	void TriggerActorHitstop(float DurationSeconds = 0.038f, float Dilation = 0.08f);
 
+	/** Asymmetric Wukong-style hitstop: heavier freeze on victim, snappier freeze on attacker. */
+	UFUNCTION(BlueprintCallable, Category = "Duck|Juice")
+	void TriggerAsymmetricHitstop(bool bIsHeavyOrCrit, bool bIsAttacker);
+
 	/** Play a stylized SoundWave/SoundCue by asset path with pitch jitter; safe no-op if asset not imported yet. */
 	UFUNCTION(BlueprintCallable, Category = "Duck|Juice")
 	void PlayStylizedSfxByPath(

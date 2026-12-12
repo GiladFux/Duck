@@ -64,7 +64,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		StarCarbine = NewObject<UDuckItemData>(this, TEXT("Item_StarforgedCarbine"));
 		StarCarbine->ItemId = TEXT("StarforgedCarbine");
 		StarCarbine->DisplayName = FText::FromString(TEXT("Starforged Carbine"));
-		StarCarbine->Description = FText::FromString(TEXT("Rapid arcane pulse rifle. Upgrades increase Attack Power & Crit."));
+		StarCarbine->Description = FText::FromString(TEXT("Rapid arcane pulse rifle imbued with starlight."));
 		StarCarbine->Category = EDuckItemCategory::Weapon;
 		StarCarbine->Rarity = EDuckRarity::Common;
 		StarCarbine->EquipStatBonus.AttackPower = 8.f;
@@ -351,7 +351,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckEnemyData* Swarmer = NewObject<UDuckEnemyData>(this, TEXT("Enemy_RiftSwarmer"));
 		Swarmer->EnemyId = TEXT("RiftSwarmer");
-		Swarmer->DisplayName = FText::FromString(TEXT("Rift Swarmer"));
+		Swarmer->DisplayName = FText::FromString(TEXT("Rift Stalker"));
 		Swarmer->BehaviorType = EDuckEnemyBehavior::Swarmer;
 		Swarmer->MinThreatLevel = 1.0f;
 		Swarmer->DirectorCreditCost = 10.f;
@@ -363,12 +363,12 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Swarmer->GoldReward = 12;
 		Swarmer->PrimaryColor = FLinearColor(0.82f, 0.18f, 0.24f, 1.f);
 		Swarmer->AccentColor = FLinearColor(1.0f, 0.52f, 0.12f, 1.f);
-		Swarmer->Scale = 0.85f;
+		Swarmer->Scale = 0.95f;
 		Enemies.Add(Swarmer);
 
 		UDuckEnemyData* Spitter = NewObject<UDuckEnemyData>(this, TEXT("Enemy_PrismSpitter"));
 		Spitter->EnemyId = TEXT("PrismSpitter");
-		Spitter->DisplayName = FText::FromString(TEXT("Prism Spitter"));
+		Spitter->DisplayName = FText::FromString(TEXT("Jade Seraph"));
 		Spitter->BehaviorType = EDuckEnemyBehavior::Spitter;
 		Spitter->MinThreatLevel = 1.0f;
 		Spitter->DirectorCreditCost = 14.f;
@@ -380,12 +380,12 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Spitter->GoldReward = 16;
 		Spitter->PrimaryColor = FLinearColor(0.22f, 0.65f, 0.35f, 1.f);
 		Spitter->AccentColor = FLinearColor(0.55f, 1.0f, 0.25f, 1.f);
-		Spitter->Scale = 0.95f;
+		Spitter->Scale = 1.02f;
 		Enemies.Add(Spitter);
 
 		UDuckEnemyData* Charger = NewObject<UDuckEnemyData>(this, TEXT("Enemy_ObsidianCharger"));
 		Charger->EnemyId = TEXT("ObsidianCharger");
-		Charger->DisplayName = FText::FromString(TEXT("Obsidian Charger"));
+		Charger->DisplayName = FText::FromString(TEXT("Obsidian Behemoth"));
 		Charger->BehaviorType = EDuckEnemyBehavior::Charger;
 		Charger->MinThreatLevel = 1.45f;
 		Charger->DirectorCreditCost = 24.f;
@@ -400,12 +400,12 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Charger->RelicDropChance = 0.14f;
 		Charger->PrimaryColor = FLinearColor(0.22f, 0.18f, 0.28f, 1.f);
 		Charger->AccentColor = FLinearColor(1.0f, 0.22f, 0.12f, 1.f);
-		Charger->Scale = 1.38f;
+		Charger->Scale = 1.18f;
 		Enemies.Add(Charger);
 
 		UDuckEnemyData* Weaver = NewObject<UDuckEnemyData>(this, TEXT("Enemy_HexWeaver"));
 		Weaver->EnemyId = TEXT("HexWeaver");
-		Weaver->DisplayName = FText::FromString(TEXT("Hex Weaver"));
+		Weaver->DisplayName = FText::FromString(TEXT("Void Oracle"));
 		Weaver->BehaviorType = EDuckEnemyBehavior::Weaver;
 		Weaver->MinThreatLevel = 1.85f;
 		Weaver->DirectorCreditCost = 28.f;
@@ -419,7 +419,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Weaver->RelicDropChance = 0.18f;
 		Weaver->PrimaryColor = FLinearColor(0.42f, 0.14f, 0.62f, 1.f);
 		Weaver->AccentColor = FLinearColor(0.92f, 0.35f, 1.0f, 1.f);
-		Weaver->Scale = 1.15f;
+		Weaver->Scale = 1.05f;
 		Enemies.Add(Weaver);
 	}
 

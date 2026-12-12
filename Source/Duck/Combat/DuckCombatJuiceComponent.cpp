@@ -42,6 +42,20 @@ void UDuckCombatJuiceComponent::TriggerActorHitstop(float DurationSeconds, float
 	Owner->CustomTimeDilation = FMath::Clamp(Dilation, 0.02f, 1.0f);
 }
 
+void UDuckCombatJuiceComponent::TriggerAsymmetricHitstop(bool bIsHeavyOrCrit, bool bIsAttacker)
+{
+	if (bIsHeavyOrCrit)
+	{
+		// Crit or Combo Finisher: 0.052s victim / 0.036s attacker
+		TriggerActorHitstop(bIsAttacker ? 0.036f : 0.052f, bIsAttacker ? 0.09f : 0.06f);
+	}
+	else
+	{
+		// Light melee hit: 0.024s victim / 0.018s attacker
+		TriggerActorHitstop(bIsAttacker ? 0.018f : 0.024f, bIsAttacker ? 0.14f : 0.10f);
+	}
+}
+
 void UDuckCombatJuiceComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);

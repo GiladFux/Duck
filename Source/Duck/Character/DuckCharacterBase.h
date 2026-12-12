@@ -10,6 +10,33 @@ class UDuckAbilitySystemComponent;
 class UDuckAttributeSet;
 class UDuckCombatJuiceComponent;
 
+UENUM(BlueprintType)
+enum class EDuckAnimAction : uint8
+{
+	None,
+	MeleeSwing1,
+	MeleeSwing2,
+	MeleeSwing3,
+	RangedShot,
+	DashRoll,
+	AbilityCast,
+	LeapSlamAir,
+	ItemReceive,
+	EnemyTelegraph,
+	HitStagger,
+	DeathFall
+};
+
+UENUM(BlueprintType)
+enum class EDuckLocomotionGait : uint8
+{
+	HeroBiped,        // Articulated 2-foot stride + wing pump + footstep dust puffs + hip weight shift!
+	PredatorStalk,    // Rift Stalker: hunched low hunting gallop + counter-slashing scythe-claws!
+	SeraphHover,      // Jade Seraph: sinuous floating glide + rhythmic spirit-wing beats!
+	BehemothStomp,    // Obsidian Behemoth: heavy stomping trudge + ground dust + grinding bronze wheel-halo!
+	OracleLevitate    // Void Oracle: regal eerie levitation + dual tilted gyroscopic spinning runic rings!
+};
+
 UCLASS(Abstract)
 class DUCK_API ADuckCharacterBase : public ACharacter, public IAbilitySystemInterface
 {
@@ -31,20 +58,46 @@ public:
 	void SetStylizedColors(FLinearColor PrimaryColor, FLinearColor AccentColor);
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
-	void PlayHitFlash(FLinearColor FlashColor = FLinearColor(1.f, 0.25f, 0.2f, 1.f));
+	void PlayHitFlash(FLinearColor FlashColor = FLinearColor(1.0f, 0.78f, 0.32f, 1.f));
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
 	void PlayAttackPulse(FLinearColor PulseColor);
 
 	/**
-	 * Attempts to swap the primitive placeholder meshes for an imported stylized Blender mesh
-	 * (e.g. /Game/Duck/Meshes/SM_DuckHero.SM_DuckHero). Safe no-op if asset is not imported yet.
+	 * Swaps primitive placeholder meshes for an imported stylized Blender mesh.
+	 * Hides WeaponMesh by default to prevent stray floating artifacts on enemies/bosses.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
 	bool TryApplyCustomMesh(const FString& MeshAssetPath, float UniformScale = 1.0f);
 
+	/**
+	 * Attaches a sculpted 3D weapon mesh to WeaponPivot preserving all imported multi-material slots.
+	 * Hides WeaponMesh gracefully if the asset is not found yet.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
+	bool SetCustomWeaponMesh(const FString& MeshPath, FVector InPivotOffset, FRotator RestRot, float Scale);
+
+	/**
+	 * Attaches an articulated limb/wing/claw/halo/ring mesh to StylizedRigRoot, preserving all imported
+	 * multi-material slots and collecting dynamic MIDs so HitFlash syncs with the body.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
+	bool SetArticulatedPartMesh(UStaticMeshComponent* PartComp, const FString& MeshPath, FVector InOffset, FRotator InRestRot, float InScale = 1.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Duck|Anim")
+	EDuckLocomotionGait LocomotionGait = EDuckLocomotionGait::HeroBiped;
+
 	UFUNCTION(BlueprintCallable, Category = "Duck|Juice")
 	UDuckCombatJuiceComponent* GetCombatJuice() const { return CombatJuice; }
+
+	UFUNCTION(BlueprintCallable, Category = "Duck|Anim")
+	void TriggerLandingDip();
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayAnimAction(EDuckAnimAction Action, float Duration, FLinearColor AccentColor = FLinearColor::White);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayItemReceive(FVector PickupOrigin, FLinearColor RarityColor);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastSpawnVfx(FVector Location, FLinearColor Color, float StartRadius, float EndRadius, float Duration, EDuckVfxShape Shape);
@@ -66,6 +119,9 @@ protected:
 	TObjectPtr<USceneComponent> StylizedRigRoot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<USceneComponent> WeaponPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UStaticMeshComponent> BodyMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
@@ -79,6 +135,18 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UStaticMeshComponent> CustomStylizedMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> AnimPartL1;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> AnimPartR1;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> AnimPartL2;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> AnimPartR2;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Juice")
 	TObjectPtr<UDuckCombatJuiceComponent> CombatJuice;
@@ -95,9 +163,60 @@ protected:
 	FLinearColor StoredPrimaryColor = FLinearColor(0.2f, 0.72f, 1.f, 1.f);
 	FLinearColor StoredAccentColor = FLinearColor(1.f, 0.8f, 0.2f, 1.f);
 	float HitFlashTimer = 0.f;
-	static constexpr float HitFlashDuration = 0.12f;
+	static constexpr float HitFlashDuration = 0.09f;
 	float AttackPulseTimer = 0.f;
 	float WalkBobPhase = 0.f;
+	float IdleBreathPhase = 0.f;
+	float GaitAnimTime = 0.f;
+	float WingBeatPhase = 0.f;
+	float HaloSpinAngle = 0.f;
+	float OracleOuterYaw = 0.f;
+	float OracleOuterRoll = 0.f;
+	float OracleInnerYaw = 0.f;
+	float OracleInnerRoll = 0.f;
+	float SmoothedMoveAlpha = 0.f;
+	int32 LastFootstepHalfCycle = 0;
+	float LandingDipTimer = 0.f;
+	float SmoothedForwardLean = 0.f;
+	float SmoothedBankRoll = 0.f;
+	float PrevActorYaw = 0.f;
+	bool bPrevYawInitialized = false;
+
+	FVector PartL1Offset = FVector::ZeroVector;
+	FRotator PartL1RestRot = FRotator::ZeroRotator;
+	float PartL1BaseScale = 1.f;
+	bool bHasPartL1 = false;
+
+	FVector PartR1Offset = FVector::ZeroVector;
+	FRotator PartR1RestRot = FRotator::ZeroRotator;
+	float PartR1BaseScale = 1.f;
+	bool bHasPartR1 = false;
+
+	FVector PartL2Offset = FVector::ZeroVector;
+	FRotator PartL2RestRot = FRotator::ZeroRotator;
+	float PartL2BaseScale = 1.f;
+	bool bHasPartL2 = false;
+
+	FVector PartR2Offset = FVector::ZeroVector;
+	FRotator PartR2RestRot = FRotator::ZeroRotator;
+	float PartR2BaseScale = 1.f;
+	bool bHasPartR2 = false;
+
+	FVector WeaponBasePivotOffset = FVector(18.f, 44.f, 56.f);
+	FRotator WeaponBaseRestRot = FRotator::ZeroRotator;
+	bool bHasCustomWeapon = false;
+
+	EDuckAnimAction ActiveAnimAction = EDuckAnimAction::None;
+	float AnimElapsed = 0.f;
+	float AnimDuration = 0.f;
+	FLinearColor AnimAccentColor = FLinearColor::White;
+	bool bTriggeredActionImpact = false;
+
+	void PlayLocalAnimAction(EDuckAnimAction Action, float Duration, FLinearColor AccentColor);
+	void RebuildCustomMeshMIDs();
+	void ClearArticulatedParts();
+	virtual bool IsGaitSurging() const { return ActiveAnimAction == EDuckAnimAction::EnemyTelegraph; }
+	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const {}
 
 	void BuildStylizedMaterials();
 	void BindMoveSpeedAttribute(UDuckAbilitySystemComponent* ASC);

@@ -12,6 +12,7 @@
 
 ADuckLootChest::ADuckLootChest()
 {
+	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
 
 	InteractSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractSphere"));
@@ -26,9 +27,13 @@ ADuckLootChest::ADuckLootChest()
 	BaseMesh->SetRelativeLocation(FVector(0.f, 0.f, 35.f));
 	BaseMesh->SetRelativeScale3D(FVector(1.05f, 0.72f, 0.62f));
 
+	LidHinge = CreateDefaultSubobject<USceneComponent>(TEXT("LidHinge"));
+	LidHinge->SetupAttachment(InteractSphere);
+	LidHinge->SetRelativeLocation(FVector(-37.f, 0.f, 56.f));
+
 	LidMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LidMesh"));
-	LidMesh->SetupAttachment(InteractSphere);
-	LidMesh->SetRelativeLocation(FVector(0.f, 0.f, 72.f));
+	LidMesh->SetupAttachment(LidHinge);
+	LidMesh->SetRelativeLocation(FVector(37.f, 0.f, 14.f));
 	LidMesh->SetRelativeScale3D(FVector(1.10f, 0.76f, 0.22f));
 
 	RarityBeamMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RarityBeamMesh"));
@@ -67,14 +72,42 @@ void ADuckLootChest::BeginPlay()
 		? FLinearColor(0.86f, 0.36f, 1.0f, 1.f)
 		: FLinearColor(1.0f, 0.80f, 0.22f, 1.f);
 
-	// Swap primitive box to imported Blender SM_LootChest (preserving multi-material slots)
-	if (UStaticMesh* CustomChest = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest.SM_LootChest")))
+	BaseMeshScale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
+
+	// Prefer split hinged SM_LootChest_Base + SM_LootChest_Lid (fallback cleanly to SM_LootChest)
+	UStaticMesh* SplitBase = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest_Base.SM_LootChest_Base"));
+	UStaticMesh* SplitLid = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest_Lid.SM_LootChest_Lid"));
+
+	if (SplitBase && SplitLid)
+	{
+		bUsingSplitCustomMesh = true;
+		bUsingCustomMesh = true;
+		BaseMesh->SetStaticMesh(SplitBase);
+		BaseMesh->SetRelativeLocation(FVector::ZeroVector);
+		BaseMesh->SetRelativeScale3D(FVector(BaseMeshScale));
+
+		if (LidHinge)
+		{
+			LidHinge->SetRelativeLocation(FVector(-37.f, 0.f, 56.f) * BaseMeshScale);
+			LidHinge->SetRelativeRotation(FRotator::ZeroRotator);
+		}
+		if (LidMesh)
+		{
+			LidMesh->SetStaticMesh(SplitLid);
+			LidMesh->SetRelativeLocation(FVector::ZeroVector);
+			LidMesh->SetRelativeRotation(FRotator::ZeroRotator);
+			LidMesh->SetRelativeScale3D(FVector(BaseMeshScale));
+			LidMesh->SetVisibility(true);
+			LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+	else if (UStaticMesh* CustomChest = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest.SM_LootChest")))
 	{
 		bUsingCustomMesh = true;
+		bUsingSplitCustomMesh = false;
 		BaseMesh->SetStaticMesh(CustomChest);
 		BaseMesh->SetRelativeLocation(FVector::ZeroVector);
-		const float Scale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
-		BaseMesh->SetRelativeScale3D(FVector(Scale));
+		BaseMesh->SetRelativeScale3D(FVector(BaseMeshScale));
 
 		if (LidMesh)
 		{
@@ -139,17 +172,68 @@ void ADuckLootChest::OnRep_Opened()
 		RarityBeamMesh->SetVisibility(false);
 	}
 
-	if (bUsingCustomMesh && BaseMesh)
+	bAnimatingOpen = true;
+	OpenAnimElapsed = 0.f;
+
+	// Light shaft VFX bursting out of the opened chest
+	ADuckVfxBurst::SpawnNiagaraEffect(
+		GetWorld(),
+		TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"),
+		GetActorLocation() + FVector(0.f, 0.f, 62.f),
+		FRotator::ZeroRotator,
+		FVector(bGuaranteedRareOrBetter ? 1.25f : 0.95f));
+}
+
+void ADuckLootChest::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (!bAnimatingOpen) return;
+
+	constexpr float OpenAnimDuration = 0.48f;
+	OpenAnimElapsed += DeltaTime;
+	const float Alpha = FMath::Clamp(OpenAnimElapsed / OpenAnimDuration, 0.f, 1.f);
+
+	// Elastic back-out curve for crisp lid pop (0 -> -108 deg)
+	const float Overshoot = 1.f - FMath::Pow(1.f - Alpha, 3.f) * FMath::Cos(Alpha * PI * 1.5f);
+	const float ClampedEase = FMath::Clamp(Overshoot, 0.f, 1.12f);
+
+	// Base pop squash-and-stretch settling smoothly back to rest scale
+	const float SquashWave = FMath::Sin(Alpha * PI) * (1.f - Alpha * 0.4f);
+	if (BaseMesh)
 	{
-		// Satisfying open-pop scale settle on the custom chest mesh
-		const float BaseScale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
-		BaseMesh->SetRelativeScale3D(FVector(BaseScale * 1.08f, BaseScale * 1.08f, BaseScale * 0.84f));
-		BaseMesh->SetRelativeRotation(FRotator(-8.f, 0.f, 0.f));
+		const float Sx = BaseMeshScale * (1.f + 0.14f * SquashWave);
+		const float Sz = BaseMeshScale * (1.f - 0.16f * SquashWave);
+		if (bUsingCustomMesh)
+		{
+			BaseMesh->SetRelativeScale3D(FVector(Sx, Sx, Sz));
+		}
 	}
-	else if (LidMesh)
+
+	if (bUsingSplitCustomMesh || !bUsingCustomMesh)
 	{
-		LidMesh->SetRelativeLocation(FVector(-32.f, 0.f, 92.f));
-		LidMesh->SetRelativeRotation(FRotator(-65.f, 0.f, 0.f));
+		if (LidHinge)
+		{
+			// Positive Pitch lifts +X forward lid UP and BACKWARD around rear hinge
+			LidHinge->SetRelativeRotation(FRotator(108.f * ClampedEase, 0.f, 0.f));
+		}
+	}
+	else if (BaseMesh)
+	{
+		BaseMesh->SetRelativeRotation(FRotator(-8.f * Alpha, 0.f, 0.f));
+	}
+
+	if (Alpha >= 1.f)
+	{
+		bAnimatingOpen = false;
+		if (BaseMesh && bUsingCustomMesh)
+		{
+			BaseMesh->SetRelativeScale3D(FVector(BaseMeshScale));
+		}
+		if ((bUsingSplitCustomMesh || !bUsingCustomMesh) && LidHinge)
+		{
+			LidHinge->SetRelativeRotation(FRotator(108.f, 0.f, 0.f));
+		}
 	}
 }
 
@@ -160,8 +244,8 @@ bool ADuckLootChest::CanInteract_Implementation(ADuckPlayerCharacter* Interactor
 
 FText ADuckLootChest::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return FText::FromString(FString::Printf(TEXT("[E] Open %s (%d Gold)"),
-		bGuaranteedRareOrBetter ? TEXT("Rift Vault") : TEXT("Loot Chest"),
+	return FText::FromString(FString::Printf(TEXT("[E] %s · %d Gold"),
+		bGuaranteedRareOrBetter ? TEXT("Rift Vault") : TEXT("Chest"),
 		GoldCost));
 }
 
@@ -185,6 +269,8 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
+		const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		const FVector ParabolicLaunch = TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f);
 
 		// 72% chance for a stackable Roguelike Relic, 28% chance for a Normal Weapon/Armor/Consumable
 		if (FMath::FRand() < 0.72f || bGuaranteedRareOrBetter)
@@ -194,6 +280,7 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 				if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params))
 				{
 					Pickup->InitAsRelic(Relic);
+					Pickup->SetLaunchVelocity(ParabolicLaunch);
 				}
 			}
 		}
@@ -204,6 +291,7 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 				if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params))
 				{
 					Pickup->InitAsNormalItem(Item, 1);
+					Pickup->SetLaunchVelocity(ParabolicLaunch);
 				}
 			}
 		}
@@ -214,6 +302,7 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 			if (ADuckLootPickup* Shard = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc + FVector(30.f, 0.f, 10.f), FRotator::ZeroRotator, Params))
 			{
 				Shard->InitAsRiftShard(1);
+				Shard->SetLaunchVelocity(TowardPlayer * 180.f + FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), 470.f));
 			}
 		}
 	}

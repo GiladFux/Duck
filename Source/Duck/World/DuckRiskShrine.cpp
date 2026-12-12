@@ -99,7 +99,7 @@ bool ADuckRiskShrine::CanInteract_Implementation(ADuckPlayerCharacter* Interacto
 
 FText ADuckRiskShrine::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return FText::FromString(TEXT("[E] Challenge Shrine — Summon Elite Pack for Rare Relic"));
+	return FText::FromString(TEXT("[E] Blood Shrine · Summon Elites"));
 }
 
 void ADuckRiskShrine::Interact_Implementation(ADuckPlayerCharacter* Interactor)

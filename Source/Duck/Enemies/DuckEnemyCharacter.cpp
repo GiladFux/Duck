@@ -15,9 +15,23 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "NiagaraFunctionLibrary.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
+
+namespace DuckEnemyPartMounts
+{
+	static const FVector SwarmerClawLOffset(34.f, -30.f, 102.9f);
+	static const FVector SwarmerClawROffset(34.f, 30.f, 102.9f);
+	static const FVector SpitterWingLOffset(-14.f, -16.f, 145.f);
+	static const FVector SpitterWingROffset(-14.f, 16.f, 145.f);
+	static const FVector ChargerHaloOffset(-58.f, 0.f, 188.f);
+	static const FVector WeaverRingOffset(-10.f, 0.f, 148.f);
+	static constexpr float EliteCrownBaseZ = 255.f;
+}
 
 ADuckEnemyCharacter::ADuckEnemyCharacter()
 {
@@ -33,15 +47,14 @@ ADuckEnemyCharacter::ADuckEnemyCharacter()
 	EliteCrownMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("EliteCrownMesh"));
 	EliteCrownMesh->SetupAttachment(StylizedRigRoot);
 	EliteCrownMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	EliteCrownMesh->SetRelativeLocation(FVector(0.f, 0.f, 185.f));
-	EliteCrownMesh->SetRelativeScale3D(FVector(0.45f, 0.45f, 0.22f));
+	EliteCrownMesh->SetRelativeLocation(FVector(0.f, 0.f, DuckEnemyPartMounts::EliteCrownBaseZ));
+	EliteCrownMesh->SetRelativeScale3D(FVector(1.0f));
 	EliteCrownMesh->SetVisibility(false);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
-	if (ConeMesh.Succeeded())
-	{
-		EliteCrownMesh->SetStaticMesh(ConeMesh.Object);
-	}
+	AmbientAuraComp = CreateDefaultSubobject<UNiagaraComponent>(TEXT("AmbientAuraComp"));
+	AmbientAuraComp->SetupAttachment(StylizedRigRoot);
+	AmbientAuraComp->SetRelativeLocation(FVector(0.f, 0.f, 92.f));
+	AmbientAuraComp->bAutoActivate = false;
 
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 540.f, 0.f);
@@ -128,17 +141,72 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 	SetStylizedColors(EnemyData->PrimaryColor, Accent);
 
 	FString EnemyMeshPath;
+	FString AuraPath;
+	ClearArticulatedParts();
+
 	switch (EnemyData->BehaviorType)
 	{
-	case EDuckEnemyBehavior::Swarmer: EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemySwarmer.SM_EnemySwarmer"); break;
-	case EDuckEnemyBehavior::Spitter: EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemySpitter.SM_EnemySpitter"); break;
-	case EDuckEnemyBehavior::Charger: EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemyCharger.SM_EnemyCharger"); break;
-	case EDuckEnemyBehavior::Weaver:  EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemyWeaver.SM_EnemyWeaver"); break;
-	default: break;
+	case EDuckEnemyBehavior::Swarmer:
+		EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemySwarmer.SM_EnemySwarmer");
+		AuraPath = TEXT("/Game/Duck/VFX/NS_EnemyAura_Cinder.NS_EnemyAura_Cinder");
+		LocomotionGait = EDuckLocomotionGait::PredatorStalk;
+		break;
+	case EDuckEnemyBehavior::Spitter:
+		EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemySpitter.SM_EnemySpitter");
+		AuraPath = TEXT("/Game/Duck/VFX/NS_EnemyAura_Jade.NS_EnemyAura_Jade");
+		LocomotionGait = EDuckLocomotionGait::SeraphHover;
+		break;
+	case EDuckEnemyBehavior::Charger:
+		EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemyCharger.SM_EnemyCharger");
+		AuraPath = TEXT("/Game/Duck/VFX/NS_EnemyAura_Magma.NS_EnemyAura_Magma");
+		LocomotionGait = EDuckLocomotionGait::BehemothStomp;
+		break;
+	case EDuckEnemyBehavior::Weaver:
+		EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemyWeaver.SM_EnemyWeaver");
+		AuraPath = TEXT("/Game/Duck/VFX/NS_EnemyAura_Void.NS_EnemyAura_Void");
+		LocomotionGait = EDuckLocomotionGait::OracleLevitate;
+		break;
+	default:
+		break;
 	}
 	if (!EnemyMeshPath.IsEmpty())
 	{
 		TryApplyCustomMesh(EnemyMeshPath, 1.0f);
+	}
+
+	// Mount creature-specific articulated limbs/wings/halos/gyro-rings
+	switch (EnemyData->BehaviorType)
+	{
+	case EDuckEnemyBehavior::Swarmer:
+		SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Swarmer_ClawL.SM_Swarmer_ClawL"), DuckEnemyPartMounts::SwarmerClawLOffset, FRotator::ZeroRotator, 1.0f);
+		SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_Swarmer_ClawR.SM_Swarmer_ClawR"), DuckEnemyPartMounts::SwarmerClawROffset, FRotator::ZeroRotator, 1.0f);
+		break;
+	case EDuckEnemyBehavior::Spitter:
+		SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Spitter_WingL.SM_Spitter_WingL"), DuckEnemyPartMounts::SpitterWingLOffset, FRotator::ZeroRotator, 1.0f);
+		SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_Spitter_WingR.SM_Spitter_WingR"), DuckEnemyPartMounts::SpitterWingROffset, FRotator::ZeroRotator, 1.0f);
+		break;
+	case EDuckEnemyBehavior::Charger:
+		SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Charger_Halo.SM_Charger_Halo"), DuckEnemyPartMounts::ChargerHaloOffset, FRotator::ZeroRotator, 1.0f);
+		break;
+	case EDuckEnemyBehavior::Weaver:
+		SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Weaver_RingOuter.SM_Weaver_RingOuter"), DuckEnemyPartMounts::WeaverRingOffset, FRotator::ZeroRotator, 1.0f);
+		SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_Weaver_RingInner.SM_Weaver_RingInner"), DuckEnemyPartMounts::WeaverRingOffset, FRotator::ZeroRotator, 1.0f);
+		break;
+	default:
+		break;
+	}
+
+	// Activate per-archetype supernatural Niagara ambient aura
+	if (AmbientAuraComp && !AuraPath.IsEmpty())
+	{
+		if (UNiagaraSystem* AuraSystem = LoadObject<UNiagaraSystem>(nullptr, *AuraPath))
+		{
+			if (AmbientAuraComp->GetAsset() != AuraSystem)
+			{
+				AmbientAuraComp->SetAsset(AuraSystem);
+			}
+			AmbientAuraComp->Activate(true);
+		}
 	}
 
 	if (EliteCrownMesh)
@@ -146,6 +214,18 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 		EliteCrownMesh->SetVisibility(bIsElite);
 		if (bIsElite)
 		{
+			if (UStaticMesh* CrownMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_EliteHaloCrown.SM_EliteHaloCrown")))
+			{
+				EliteCrownMesh->SetStaticMesh(CrownMesh);
+				EliteCrownMesh->SetRelativeScale3D(FVector(1.0f));
+			}
+			else if (UStaticMesh* ConeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")))
+			{
+				EliteCrownMesh->SetStaticMesh(ConeMesh);
+				EliteCrownMesh->SetRelativeScale3D(FVector(0.45f, 0.45f, 0.22f));
+			}
+			EliteCrownMesh->SetRelativeLocation(FVector(0.f, 0.f, DuckEnemyPartMounts::EliteCrownBaseZ));
+
 			UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
 			if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 			if (BaseMat)
@@ -154,7 +234,11 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 				{
 					MID->SetVectorParameterValue(TEXT("Color"), Accent * 3.f);
 					MID->SetVectorParameterValue(TEXT("EmissiveColor"), Accent * 5.f);
-					EliteCrownMesh->SetMaterial(0, MID);
+					const int32 NumCrownMats = FMath::Max(1, EliteCrownMesh->GetNumMaterials());
+					for (int32 SlotIdx = 0; SlotIdx < NumCrownMats; ++SlotIdx)
+					{
+						EliteCrownMesh->SetMaterial(SlotIdx, MID);
+					}
 				}
 			}
 		}
@@ -165,7 +249,43 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (!HasAuthority() || IsDead()) return;
+	// Client + Server visual animation: floating rotating Elite Halo Crown & death aura fade
+	if (IsDead())
+	{
+		if (AmbientAuraComp && AmbientAuraComp->IsActive())
+		{
+			AmbientAuraComp->Deactivate();
+		}
+		return;
+	}
+
+	if (EliteCrownMesh && EliteCrownMesh->IsVisible())
+	{
+		CrownAnimTime += DeltaTime;
+		FRotator CrownRot = EliteCrownMesh->GetRelativeRotation();
+		CrownRot.Yaw = FMath::Fmod(CrownRot.Yaw + DeltaTime * 55.f, 360.f);
+		EliteCrownMesh->SetRelativeRotation(CrownRot);
+		EliteCrownMesh->SetRelativeLocation(FVector(
+			0.f,
+			0.f,
+			DuckEnemyPartMounts::EliteCrownBaseZ + FMath::Sin(CrownAnimTime * 2.8f) * 8.f));
+	}
+
+	if (!HasAuthority()) return;
+
+	// Obsidian Behemoth smoldering cinder wake after charge launch
+	if (ChargeWakeTimer > 0.f)
+	{
+		ChargeWakeTimer = FMath::Max(0.f, ChargeWakeTimer - DeltaTime);
+		ChargeWakeTickAccum += DeltaTime;
+		if (ChargeWakeTickAccum >= 0.14f)
+		{
+			ChargeWakeTickAccum = 0.f;
+			const FVector WakeLoc = GetActorLocation() - FVector(0.f, 0.f, 82.f);
+			MulticastSpawnNiagara(WakeLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact")), 0.95f);
+			MulticastSpawnNiagara(WakeLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust")), 1.25f);
+		}
+	}
 
 	// Charger telegraph & bull-rush resolution
 	if (bChargingNow)
@@ -174,8 +294,12 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		if (ChargerTelegraphTimer <= 0.f)
 		{
 			bChargingNow = false;
+			ChargeWakeTimer = 0.55f;
+			ChargeWakeTickAccum = 0.f;
 			LaunchCharacter(PendingChargeDir * 1550.f + FVector(0.f, 0.f, 120.f), true, false);
 			MulticastSpawnVfx(GetActorLocation(), FLinearColor(1.f, 0.35f, 0.1f, 1.f), 30.f, 220.f, 0.3f, EDuckVfxShape::ShockwaveRing);
+			MulticastSpawnNiagara(GetActorLocation() - FVector(0.f, 0.f, 80.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact")), 0.85f);
+			MulticastSpawnNiagara(GetActorLocation() - FVector(0.f, 0.f, 75.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst")), 1.15f);
 
 			// Impact check along charge
 			TArray<FOverlapResult> Overlaps;
@@ -257,9 +381,13 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 	{
 	case EDuckEnemyBehavior::Swarmer:
 	{
-		// Lunge strike
+		// Rift Stalker: predatory lunge with blazing crimson-amber SlashArc + cinder sparks!
 		const FVector FlatDir = FVector(DirToTarget.X, DirToTarget.Y, 0.f).GetSafeNormal();
+		const FLinearColor StalkerSlashColor(1.0f, 0.34f, 0.12f, 1.f);
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, 0.30f, EnemyData->AccentColor);
 		LaunchCharacter(FlatDir * 520.f + FVector(0.f, 0.f, 180.f), false, false);
+		MulticastSpawnSlashArc(MyLoc + FlatDir * 95.f + FVector(0.f, 0.f, 45.f), FlatDir.Rotation(), StalkerSlashColor, 175.f, 0.24f, FMath::RandBool());
+		MulticastSpawnNiagara(MyLoc + FlatDir * 85.f + FVector(0.f, 0.f, 45.f), FlatDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact")), 0.90f);
 		PlayAttackPulse(EnemyData->AccentColor);
 		if (FVector::Dist(MyLoc, TargetLoc) <= EnemyData->AttackRange + 90.f)
 		{
@@ -277,7 +405,9 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 
 	case EDuckEnemyBehavior::Spitter:
 	{
-		const FVector Muzzle = MyLoc + DirToTarget * 75.f + FVector(0.f, 0.f, 45.f);
+		// Jade Seraph: luminous jade-emerald twin-burst (main fast bolt + slight offset arcane venom orb when Elite) + emerald muzzle sparks!
+		const FVector Muzzle = MyLoc + DirToTarget * 75.f + FVector(0.f, 0.f, 55.f);
+		const FLinearColor JadeColor(0.22f, 1.0f, 0.56f, 1.f);
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (ADuckProjectile* Proj = GetWorld()->SpawnActor<ADuckProjectile>(Muzzle, DirToTarget.Rotation(), Params))
@@ -286,13 +416,32 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 				this,
 				0.f,
 				1.0f,
-				1450.f,
-				EnemyData->AccentColor,
+				1500.f,
+				JadeColor,
 				false,
 				DuckTags::Damage_Arcane,
 				0.f);
 		}
-		PlayAttackPulse(EnemyData->AccentColor);
+		if (EliteAffix != EDuckEliteAffix::None)
+		{
+			const FRotator OffsetRot = DirToTarget.Rotation() + FRotator(0.f, 8.f, 0.f);
+			const FVector SideMuzzle = Muzzle + GetActorRightVector() * 28.f;
+			if (ADuckProjectile* VenomOrb = GetWorld()->SpawnActor<ADuckProjectile>(SideMuzzle, OffsetRot, Params))
+			{
+				VenomOrb->ConfigureProjectile(
+					this,
+					0.f,
+					0.75f,
+					1280.f,
+					FLinearColor(0.45f, 1.0f, 0.28f, 1.f),
+					false,
+					DuckTags::Damage_Arcane,
+					0.f);
+			}
+		}
+		MulticastSpawnNiagara(Muzzle, DirToTarget.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), 0.90f);
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, 0.34f, JadeColor);
+		PlayAttackPulse(JadeColor);
 		break;
 	}
 
@@ -303,6 +452,7 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 			bChargingNow = true;
 			ChargerTelegraphTimer = 0.72f;
 			PendingChargeDir = FVector(DirToTarget.X, DirToTarget.Y, 0.f).GetSafeNormal();
+			MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, 0.70f, FLinearColor(1.f, 0.25f, 0.12f, 1.f));
 			// Visible telegraph beam showing exact charge lane!
 			MulticastSpawnBeam(MyLoc + FVector(0.f, 0.f, 35.f), MyLoc + PendingChargeDir * 780.f + FVector(0.f, 0.f, 35.f), FLinearColor(1.f, 0.15f, 0.1f, 1.f), 26.f, 0.7f);
 		}
@@ -311,7 +461,11 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 
 	case EDuckEnemyBehavior::Weaver:
 	{
-		// Summon delayed arcane ground eruption under target
+		// Void Oracle: eerie vertical violet-gold ritual sky-pillar beam + delayed arcane ground eruption!
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, 0.55f, FLinearColor(0.75f, 0.22f, 1.0f, 1.f));
+		const FVector CenserLoc = MyLoc + FVector(0.f, 0.f, 115.f);
+		MulticastSpawnBeam(CenserLoc, CenserLoc + FVector(0.f, 0.f, 1600.f), FLinearColor(0.82f, 0.45f, 1.0f, 1.f), 34.f, 0.65f);
+		MulticastSpawnBeam(CenserLoc, CenserLoc + FVector(0.f, 0.f, 1450.f), FLinearColor(1.0f, 0.82f, 0.35f, 1.f), 12.f, 0.55f);
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (ADuckHazardZone* Eruption = GetWorld()->SpawnActor<ADuckHazardZone>(TargetLoc - FVector(0.f, 0.f, 80.f), FRotator::ZeroRotator, Params))
@@ -345,6 +499,10 @@ float ADuckEnemyCharacter::GetHealthPercent() const
 void ADuckEnemyCharacter::HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation)
 {
 	MulticastDamageNumber(HitLocation, Damage, bWasCrit, false);
+	if (!bIsBoss && !IsDead())
+	{
+		MulticastPlayAnimAction(EDuckAnimAction::HitStagger, 0.22f, FLinearColor(1.0f, 0.78f, 0.32f, 1.f));
+	}
 }
 
 void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage)
@@ -412,6 +570,12 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		}
 	}
 
+	if (GetCharacterMovement())
+	{
+		GetCharacterMovement()->DisableMovement();
+	}
+	SetActorEnableCollision(false);
+	MulticastPlayAnimAction(EDuckAnimAction::DeathFall, 0.55f, EnemyData ? EnemyData->AccentColor : FLinearColor::Red);
 	MulticastSpawnVfx(GetActorLocation(), EnemyData ? EnemyData->AccentColor : FLinearColor::Red, 25.f, 180.f, 0.35f, EDuckVfxShape::SphereBurst);
-	SetLifeSpan(0.08f);
+	SetLifeSpan(0.58f);
 }

@@ -1,9 +1,12 @@
 #include "Boss/DuckBossPortal.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckGameMode.h"
+#include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Net/UnrealNetwork.h"
 
 ADuckBossPortal::ADuckBossPortal()
@@ -62,6 +65,19 @@ ADuckBossPortal::ADuckBossPortal()
 	SkyBeaconMesh->SetCastShadow(false);
 	SkyBeaconMesh->SetRelativeLocation(FVector(0.f, 0.f, 1150.f));
 	SkyBeaconMesh->SetRelativeScale3D(FVector(0.14f, 0.14f, 18.f));
+
+	FloatingRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FloatingRingMesh"));
+	FloatingRingMesh->SetupAttachment(InteractSphere);
+	FloatingRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FloatingRingMesh->SetCastShadow(false);
+	FloatingRingMesh->SetRelativeLocation(FVector(0.f, 0.f, 305.f));
+	FloatingRingMesh->SetRelativeScale3D(FVector::OneVector);
+	FloatingRingMesh->SetVisibility(false);
+
+	AmbientVfxComp = CreateDefaultSubobject<UNiagaraComponent>(TEXT("AmbientVfxComp"));
+	AmbientVfxComp->SetupAttachment(InteractSphere);
+	AmbientVfxComp->SetRelativeLocation(FVector(0.f, 0.f, 210.f));
+	AmbientVfxComp->bAutoActivate = false;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeMesh.Succeeded())
@@ -140,16 +156,52 @@ void ADuckBossPortal::RefreshVisuals()
 	if (PortalCoreBackMesh) PortalCoreBackMesh->SetVisibility(bPortalActive);
 	if (SkyBeaconMesh) SkyBeaconMesh->SetVisibility(bPortalActive);
 
+	// Floating sculpted rune ring inside the portal arch
+	if (FloatingRingMesh)
+	{
+		if (UStaticMesh* RingMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_PortalRuneRing.SM_PortalRuneRing")))
+		{
+			FloatingRingMesh->SetStaticMesh(RingMesh);
+			FloatingRingMesh->SetVisibility(bPortalActive);
+		}
+		else
+		{
+			FloatingRingMesh->SetVisibility(false);
+		}
+	}
+
+	// Ambient Niagara rift particles
+	if (AmbientVfxComp)
+	{
+		if (UNiagaraSystem* AmbientSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_PortalAmbient.NS_PortalAmbient")))
+		{
+			if (AmbientVfxComp->GetAsset() != AmbientSys)
+			{
+				AmbientVfxComp->SetAsset(AmbientSys);
+			}
+			if (bPortalActive)
+			{
+				AmbientVfxComp->Activate(true);
+			}
+			else
+			{
+				AmbientVfxComp->Deactivate();
+			}
+		}
+	}
+
 	// Swirling translucent portal vortex material
 	UMaterialInterface* VortexMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckPortalVortex.M_DuckPortalVortex"));
 	if (!VortexMat) VortexMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
 	if (!VortexMat) VortexMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
 	if (VortexMat)
 	{
-		if (UMaterialInstanceDynamic* VortexMID = UMaterialInstanceDynamic::Create(VortexMat, this))
+		VortexMID = UMaterialInstanceDynamic::Create(VortexMat, this);
+		if (VortexMID)
 		{
 			VortexMID->SetVectorParameterValue(TEXT("PortalColor"), CoreColor);
 			VortexMID->SetScalarParameterValue(TEXT("SpinSpeed"), 1.85f);
+			VortexMID->SetScalarParameterValue(TEXT("Intensity"), 1.25f);
 			// Fallback params
 			VortexMID->SetVectorParameterValue(TEXT("ShieldColor"), CoreColor);
 			VortexMID->SetVectorParameterValue(TEXT("Color"), CoreColor * 2.4f);
@@ -194,16 +246,50 @@ void ADuckBossPortal::RefreshVisuals()
 	}
 }
 
+void ADuckBossPortal::MulticastPlayActivationSurge_Implementation()
+{
+	ActivationSurgeTimer = 2.2f;
+	ADuckVfxBurst::SpawnNiagaraEffect(
+		GetWorld(),
+		TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"),
+		GetActorLocation() + FVector(0.f, 0.f, 180.f),
+		GetActorRotation(),
+		FVector(1.45f));
+}
+
 void ADuckBossPortal::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (!bPortalActive) return;
+
+	const bool bSurging = (ActivationSurgeTimer > 0.f);
+	if (bSurging)
+	{
+		ActivationSurgeTimer = FMath::Max(0.f, ActivationSurgeTimer - DeltaTime);
+	}
+
+	if (!bPortalActive && !bSurging) return;
 
 	PulseTime += DeltaTime;
-	const float Pulse = 1.0f + FMath::Sin(PulseTime * 3.0f) * 0.04f;
+	const float SurgeAlpha = bSurging ? FMath::Clamp(ActivationSurgeTimer / 2.2f, 0.f, 1.f) : 0.f;
+	const float SpinMult = 1.0f + 3.0f * SurgeAlpha;
+
+	const float Pulse = 1.0f + FMath::Sin(PulseTime * (3.0f * SpinMult)) * (0.04f + 0.08f * SurgeAlpha);
 	const FVector CoreScale(2.8f * Pulse, 2.3f * Pulse, 1.f);
 	if (PortalCoreMesh) PortalCoreMesh->SetRelativeScale3D(CoreScale);
 	if (PortalCoreBackMesh) PortalCoreBackMesh->SetRelativeScale3D(CoreScale);
+
+	if (FloatingRingMesh && FloatingRingMesh->IsVisible())
+	{
+		FloatingRingMesh->AddLocalRotation(FRotator(0.f, -55.f * SpinMult * DeltaTime, 22.f * SpinMult * DeltaTime));
+		const float RingZ = 305.f + FMath::Sin(PulseTime * 2.2f) * 14.f;
+		FloatingRingMesh->SetRelativeLocation(FVector(0.f, 0.f, RingZ));
+	}
+
+	if (VortexMID)
+	{
+		VortexMID->SetScalarParameterValue(TEXT("SpinSpeed"), FMath::Lerp(1.85f, 7.4f, SurgeAlpha));
+		VortexMID->SetScalarParameterValue(TEXT("Intensity"), FMath::Lerp(1.25f, 4.2f, SurgeAlpha));
+	}
 }
 
 bool ADuckBossPortal::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
@@ -215,14 +301,16 @@ FText ADuckBossPortal::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 {
 	if (PortalMode == EDuckPortalMode::EnterBossArena)
 	{
-		return FText::FromString(TEXT("[E] Enter Boss Arena — Challenge THE PRISM WARDEN"));
+		return FText::FromString(TEXT("[E] Challenge Prism Warden"));
 	}
-	return FText::FromString(TEXT("[E] Step Through Rift — Advance to Next Stage"));
+	return FText::FromString(TEXT("[E] Next Stage Rift"));
 }
 
 void ADuckBossPortal::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
 	if (!HasAuthority() || !bPortalActive) return;
+
+	MulticastPlayActivationSurge();
 
 	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{

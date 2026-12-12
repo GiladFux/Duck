@@ -10,6 +10,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/OverlapResult.h"
 
@@ -49,6 +51,10 @@ ADuckProjectile::ADuckProjectile()
 	MovementComp->bShouldBounce = false;
 	MovementComp->ProjectileGravityScale = 0.0f;
 
+	TrailVfxComp = CreateDefaultSubobject<UNiagaraComponent>(TEXT("TrailVfxComp"));
+	TrailVfxComp->SetupAttachment(CollisionComp);
+	TrailVfxComp->bAutoActivate = false;
+
 	ElementTag = DuckTags::Damage_Arcane;
 }
 
@@ -64,6 +70,26 @@ void ADuckProjectile::BeginPlay()
 
 	CollisionComp->OnComponentBeginOverlap.AddDynamic(this, &ADuckProjectile::OnSphereOverlap);
 	CollisionComp->OnComponentHit.AddDynamic(this, &ADuckProjectile::OnSphereHit);
+
+	if (MeshComp)
+	{
+		if (UStaticMesh* BoltMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxProjectileBolt.SM_VfxProjectileBolt")))
+		{
+			MeshComp->SetStaticMesh(BoltMesh);
+			MeshComp->SetRelativeScale3D(FVector(1.0f));
+			MeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+		}
+	}
+
+	if (TrailVfxComp)
+	{
+		if (UNiagaraSystem* TrailSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_ProjectileTrail.NS_ProjectileTrail")))
+		{
+			TrailVfxComp->SetAsset(TrailSys);
+			TrailVfxComp->Activate(true);
+		}
+	}
+
 	ApplyColorToMesh();
 }
 
@@ -88,6 +114,11 @@ void ADuckProjectile::ApplyColorToMesh()
 			MID->SetVectorParameterValue(TEXT("EmissiveColor"), ProjectileColor * 6.0f);
 			MeshComp->SetMaterial(0, MID);
 		}
+	}
+	if (TrailVfxComp)
+	{
+		TrailVfxComp->SetVariableLinearColor(FName(TEXT("TrailColor")), ProjectileColor);
+		TrailVfxComp->SetVariableLinearColor(FName(TEXT("Color")), ProjectileColor);
 	}
 }
 

@@ -8,6 +8,8 @@
 
 class UInputMappingContext;
 class UInputAction;
+class UDuckRelicData;
+class UDuckItemData;
 
 UCLASS()
 class DUCK_API ADuckPlayerController : public APlayerController
@@ -43,6 +45,12 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerGrantTestLootDebug();
+
+	UFUNCTION(Client, Reliable)
+	void ClientNotifyRelicAcquired(UDuckRelicData* Relic, int32 NewStackCount);
+
+	UFUNCTION(Client, Reliable)
+	void ClientNotifyItemAcquired(UDuckItemData* Item, int32 Quantity, bool bAutoEquipped);
 
 protected:
 	UPROPERTY() TObjectPtr<UInputMappingContext> DefaultIMC;

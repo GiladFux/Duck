@@ -5,6 +5,7 @@
 #include "Items/DuckRelicComponent.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckPlayerController.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -103,6 +104,12 @@ void ADuckLootPickup::InitAsRelic(UDuckRelicData* InRelic)
 	RelicData = InRelic;
 	Amount = 1;
 	RefreshVisuals();
+}
+
+void ADuckLootPickup::SetLaunchVelocity(const FVector& InVelocity)
+{
+	LaunchVelocity = InVelocity;
+	bSettled = false;
 }
 
 void ADuckLootPickup::RefreshVisuals()
@@ -293,19 +300,17 @@ FText ADuckLootPickup::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 	switch (PickupKind)
 	{
 	case EDuckPickupKind::Gold:
-		return FText::FromString(FString::Printf(TEXT("[E] Collect %d Gold"), Amount));
+		return FText::FromString(FString::Printf(TEXT("[E] +%d Gold"), Amount));
 	case EDuckPickupKind::RiftShard:
-		return FText::FromString(FString::Printf(TEXT("[E] Collect %d Rift Shard"), Amount));
+		return FText::FromString(FString::Printf(TEXT("[E] +%d Rift Shard"), Amount));
 	case EDuckPickupKind::NormalItem:
-		return FText::FromString(FString::Printf(TEXT("[E] Pick Up %s (%s)"),
-			ItemData ? *ItemData->DisplayName.ToString() : TEXT("Item"),
-			ItemData ? *DuckColors::GetRarityName(ItemData->Rarity) : TEXT("")));
+		return FText::FromString(FString::Printf(TEXT("[E] %s"),
+			ItemData ? *ItemData->DisplayName.ToString() : TEXT("Item")));
 	case EDuckPickupKind::Relic:
-		return FText::FromString(FString::Printf(TEXT("[E] Equip Relic: %s — %s"),
-			RelicData ? *RelicData->DisplayName.ToString() : TEXT("Relic"),
-			RelicData ? *RelicData->Description.ToString() : TEXT("")));
+		return FText::FromString(FString::Printf(TEXT("[E] %s"),
+			RelicData ? *RelicData->DisplayName.ToString() : TEXT("Relic")));
 	default:
-		return FText::FromString(TEXT("[E] Pick Up"));
+		return FText::FromString(TEXT("[E] Take"));
 	}
 }
 
@@ -316,7 +321,9 @@ void ADuckLootPickup::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 	ADuckPlayerState* PS = Interactor->GetPlayerState<ADuckPlayerState>();
 	if (!PS) return;
 
+	ADuckPlayerController* PC = Cast<ADuckPlayerController>(Interactor->GetController());
 	FLinearColor BurstColor = FLinearColor(1.f, 0.85f, 0.2f, 1.f);
+	bool bTriggerItemReceiveAnim = false;
 
 	switch (PickupKind)
 	{
@@ -328,21 +335,48 @@ void ADuckLootPickup::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		BurstColor = FLinearColor(0.85f, 0.3f, 1.f, 1.f);
 		break;
 	case EDuckPickupKind::NormalItem:
-		if (PS->GetInventoryComponent() && ItemData)
+		if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
 		{
-			PS->GetInventoryComponent()->AddItem(ItemData, Amount);
-			BurstColor = DuckColors::GetRarityColor(ItemData->Rarity);
+			if (ItemData)
+			{
+				const bool bAutoEquipped =
+					(ItemData->Category == EDuckItemCategory::Weapon && !Inv->EquippedWeapon) ||
+					(ItemData->Category == EDuckItemCategory::Armor && !Inv->EquippedArmor);
+				Inv->AddItem(ItemData, Amount);
+				BurstColor = DuckColors::GetRarityColor(ItemData->Rarity);
+				bTriggerItemReceiveAnim = true;
+				if (PC)
+				{
+					PC->ClientNotifyItemAcquired(ItemData, Amount, bAutoEquipped);
+				}
+			}
 		}
 		break;
 	case EDuckPickupKind::Relic:
-		if (PS->GetRelicComponent() && RelicData)
+		if (UDuckRelicComponent* RelicComp = PS->GetRelicComponent())
 		{
-			PS->GetRelicComponent()->AddRelic(RelicData, 1);
-			BurstColor = DuckColors::GetRarityColor(RelicData->Rarity);
+			if (RelicData)
+			{
+				RelicComp->AddRelic(RelicData, 1);
+				const int32 NewStackCount = RelicComp->GetRelicStacks(RelicData);
+				BurstColor = DuckColors::GetRarityColor(RelicData->Rarity);
+				bTriggerItemReceiveAnim = true;
+				if (PC)
+				{
+					PC->ClientNotifyRelicAcquired(RelicData, NewStackCount);
+				}
+			}
 		}
 		break;
 	}
 
-	Interactor->MulticastSpawnVfx(GetActorLocation(), BurstColor, 15.f, 120.f, 0.25f, EDuckVfxShape::SphereBurst);
+	if (bTriggerItemReceiveAnim)
+	{
+		Interactor->MulticastPlayItemReceive(GetActorLocation(), BurstColor);
+	}
+	else
+	{
+		Interactor->MulticastSpawnVfx(GetActorLocation(), BurstColor, 15.f, 120.f, 0.25f, EDuckVfxShape::SphereBurst);
+	}
 	Destroy();
 }

@@ -16,6 +16,7 @@ public:
 	ADuckLootChest();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
@@ -23,6 +24,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
 	TObjectPtr<UStaticMeshComponent> BaseMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
+	TObjectPtr<USceneComponent> LidHinge;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chest")
 	TObjectPtr<UStaticMeshComponent> LidMesh;
@@ -46,6 +50,10 @@ public:
 
 protected:
 	bool bUsingCustomMesh = false;
+	bool bUsingSplitCustomMesh = false;
+	bool bAnimatingOpen = false;
+	float OpenAnimElapsed = 0.f;
+	float BaseMeshScale = 1.02f;
 
 	UFUNCTION()
 	void OnRep_Opened();

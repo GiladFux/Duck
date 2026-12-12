@@ -1,4 +1,5 @@
 #include "Stage/DuckThreatDirectorComponent.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckContentRegistry.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -17,7 +18,8 @@ void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
 	ClearAllNonBossEnemies();
 	DirectorCredits = 28.f + StageIndex * 14.f;
 	SpawnWaveTimer = 2.5f;
-	StageGraceTimer = 3.5f;
+	// 14s Stage 1 grace so players can inspect [Tab]/[C] and claim the starter relic before waves begin
+	StageGraceTimer = (StageIndex == 1) ? 14.0f : 4.5f;
 	bIsPaused = false;
 }
 
@@ -67,6 +69,34 @@ void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick Tic
 	{
 		StageGraceTimer = FMath::Max(0.f, StageGraceTimer - DeltaTime);
 		return;
+	}
+
+	// Stage-1 Safe Spawn Grace: for the first 25s, delay spawning while all living players remain within 650 uu of StageSpawnCenter
+	if (GS->StageIndex == 1 && GS->RunElapsedSeconds < 25.0f)
+	{
+		FVector SpawnCenter = FVector(0.f, 0.f, 140.f);
+		for (TActorIterator<ADuckWorldBuilder> WBIt(GetWorld()); WBIt; ++WBIt)
+		{
+			if (*WBIt)
+			{
+				SpawnCenter = (*WBIt)->StageSpawnCenter;
+				break;
+			}
+		}
+
+		bool bAnyPlayerLeftSpawn = false;
+		for (TActorIterator<ADuckPlayerCharacter> PlIt(GetWorld()); PlIt; ++PlIt)
+		{
+			if (*PlIt && !(*PlIt)->IsDead() && FVector::Dist2D((*PlIt)->GetActorLocation(), SpawnCenter) > 650.f)
+			{
+				bAnyPlayerLeftSpawn = true;
+				break;
+			}
+		}
+		if (!bAnyPlayerLeftSpawn)
+		{
+			return;
+		}
 	}
 
 	const float Threat = GS->ThreatLevel;
@@ -140,18 +170,18 @@ void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
 			if (DirectorCredits < Pick->DirectorCreditCost) break;
 		}
 
-		constexpr float MinPlayerSpawnDist = 1050.f;
-		constexpr float MaxStageSpawnRadius = 2850.f;
+		constexpr float MinPlayerSpawnDist = 1100.f;
+		constexpr float MaxStageSpawnRadius = 9400.f;
 		FVector SpawnLoc = FVector::ZeroVector;
 		bool bFoundValidLoc = false;
 
-		for (int32 Attempt = 0; Attempt < 12; ++Attempt)
+		for (int32 Attempt = 0; Attempt < 18; ++Attempt)
 		{
 			const float Angle = FMath::FRandRange(0.f, 2.f * PI);
-			const float Dist = FMath::FRandRange(MinPlayerSpawnDist + 50.f, 1850.f);
+			const float Dist = FMath::FRandRange(MinPlayerSpawnDist + 80.f, 2200.f);
 			FVector Candidate = Anchor->GetActorLocation() + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 120.f);
 
-			// Keep spawns inside circular stage bounds
+			// Keep spawns inside circular 2.25x stage bounds
 			const float RadialDist = FVector2D(Candidate.X, Candidate.Y).Size();
 			if (RadialDist > MaxStageSpawnRadius)
 			{
@@ -169,13 +199,28 @@ void UDuckThreatDirectorComponent::SpendCreditsOnWave(float ThreatLevel)
 					break;
 				}
 			}
-
-			if (bSafeFromAllPlayers)
+			if (!bSafeFromAllPlayers)
 			{
-				SpawnLoc = Candidate;
-				bFoundValidLoc = true;
-				break;
+				continue;
 			}
+
+			// Validate walkable ground: reject ocean skirts (GroundZ < -200) and steep karst cliffs
+			FHitResult GroundHit;
+			FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuckDirectorSpawnCheck), true);
+			const FVector TraceStart(Candidate.X, Candidate.Y, 3500.f);
+			const FVector TraceEnd(Candidate.X, Candidate.Y, -1500.f);
+			if (!GetWorld()->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
+			{
+				continue;
+			}
+			if (GroundHit.ImpactPoint.Z < -200.f || GroundHit.ImpactNormal.Z < 0.72f)
+			{
+				continue;
+			}
+
+			SpawnLoc = FVector(Candidate.X, Candidate.Y, GroundHit.ImpactPoint.Z + 95.f);
+			bFoundValidLoc = true;
+			break;
 		}
 
 		if (!bFoundValidLoc)

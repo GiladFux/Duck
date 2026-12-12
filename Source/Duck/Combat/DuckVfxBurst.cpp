@@ -80,11 +80,16 @@ void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
 		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
 		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
 	}
-	else // SphereBurst: sleek subtle translucent energy shimmer (never a giant opaque ball!)
+	else if (InShape == EDuckVfxShape::SpiritOrb)
 	{
-		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
-		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
+		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxProjectileBolt.SM_VfxProjectileBolt"));
+		if (!Mesh) Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		BaseMat = LoadDuckEmissiveFallback();
+	}
+	else // SphereBurst: Niagara-driven burst; hide fallback cartoon sphere cleanly
+	{
+		if (MeshComp) MeshComp->SetVisibility(false);
+		return;
 	}
 
 	if (Mesh && MeshComp)
@@ -101,6 +106,7 @@ void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
 			{
 				DynMat->SetVectorParameterValue(TEXT("SlashColor"), Color);
 				DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), 1.0f);
+				DynMat->SetScalarParameterValue(TEXT("SwipeProgress"), 0.0f);
 			}
 			else if (InShape == EDuckVfxShape::ShockwaveRing)
 			{
@@ -147,7 +153,9 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 	}
 	else if (Shape == EDuckVfxShape::SphereBurst)
 	{
+		SpawnNiagaraEffect(World, TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact"), Location);
 		SpawnNiagaraEffect(World, TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst"), Location);
+		return nullptr;
 	}
 	else if (Shape == EDuckVfxShape::SlashArc)
 	{
@@ -273,6 +281,34 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBeam(
 	return Beam;
 }
 
+ADuckVfxBurst* ADuckVfxBurst::SpawnSpiritOrbAbsorption(
+	UWorld* World,
+	const FVector& PickupOrigin,
+	AActor* TargetActor,
+	FLinearColor Color,
+	float Duration)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADuckVfxBurst* Orb = World->SpawnActor<ADuckVfxBurst>(PickupOrigin, FRotator::ZeroRotator, Params);
+	if (Orb)
+	{
+		Orb->LifeDuration = FMath::Max(0.15f, Duration);
+		Orb->OrbStartLoc = PickupOrigin + FVector(0.f, 0.f, 35.f);
+		Orb->OrbTargetActor = TargetActor;
+		Orb->StartScale = 0.34f;
+		Orb->EndScale = 0.12f;
+		Orb->InitVisual(Color, EDuckVfxShape::SpiritOrb);
+		Orb->SetActorScale3D(FVector(Orb->StartScale));
+	}
+	return Orb;
+}
+
 void ADuckVfxBurst::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -281,9 +317,41 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 	const float Alpha = FMath::Clamp(Elapsed / LifeDuration, 0.f, 1.f);
 	const float Fade = 1.f - Alpha;
 
-	if (VfxShape == EDuckVfxShape::SlashArc)
+	if (VfxShape == EDuckVfxShape::SpiritOrb)
 	{
-		// Fast snappy ease-out sweep across ~76 degrees
+		const FVector TargetChest = OrbTargetActor.IsValid()
+			? (OrbTargetActor->GetActorLocation() + FVector(0.f, 0.f, 48.f))
+			: (OrbStartLoc + FVector(0.f, 0.f, 90.f));
+
+		const float EaseInOut = FMath::SmoothStep(0.f, 1.f, Alpha);
+		const FVector BasePos = FMath::Lerp(OrbStartLoc, TargetChest, EaseInOut);
+		const float SpiralRadius = 92.f * (1.f - Alpha) * FMath::Sin(Alpha * PI);
+		const float SpiralAngle = Alpha * 4.5f * PI;
+		const float ArcLift = FMath::Sin(Alpha * PI) * 85.f;
+
+		const FVector NewPos = BasePos + FVector(
+			FMath::Cos(SpiralAngle) * SpiralRadius,
+			FMath::Sin(SpiralAngle) * SpiralRadius,
+			ArcLift);
+		const FVector TravelDir = (NewPos - GetActorLocation()).GetSafeNormal();
+		SetActorLocation(NewPos);
+		if (!TravelDir.IsNearlyZero())
+		{
+			SetActorRotation(TravelDir.Rotation());
+		}
+
+		const float OrbScale = FMath::Lerp(StartScale, EndScale, Alpha);
+		SetActorScale3D(FVector(OrbScale));
+
+		if (Alpha >= 1.f && !bOrbArrived)
+		{
+			bOrbArrived = true;
+			SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"), TargetChest, FRotator::ZeroRotator, FVector(1.1f));
+		}
+	}
+	else if (VfxShape == EDuckVfxShape::SlashArc)
+	{
+		// Fast snappy ease-out sweep across ~76 degrees with animated SwipeProgress 0 -> 1
 		const float EaseAlpha = 1.f - FMath::Pow(1.f - Alpha, 2.2f);
 		FRotator SweptRot = SlashBaseRot;
 		SweptRot.Yaw += FMath::Lerp(-SlashSweepDegrees * 0.5f, SlashSweepDegrees * 0.5f, EaseAlpha);
@@ -295,8 +363,8 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 
 		if (DynMat)
 		{
-			// Bright crisp slash peak early, smooth clean fade-out
 			const float FadeAlpha = FMath::Clamp(FMath::Pow(Fade, 1.15f), 0.f, 1.f);
+			DynMat->SetScalarParameterValue(TEXT("SwipeProgress"), EaseAlpha);
 			DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), FadeAlpha);
 			DynMat->SetVectorParameterValue(TEXT("SlashColor"), BaseColor);
 		}

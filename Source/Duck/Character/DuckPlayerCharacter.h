@@ -49,10 +49,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Class")
 	void RefreshVisualsFromClass();
 
+	UFUNCTION(BlueprintCallable, Category = "Class")
+	void RefreshEquippedWeaponVisual();
+
+	/** Directional camera spring punch, trauma shake, and FOV punch for Wukong combat weight */
+	UFUNCTION(BlueprintCallable, Category = "Camera")
+	void PunchCamera(FVector ImpulseDir, float Strength, float ShakeDuration, float FovDelta = 0.f);
+
+	UFUNCTION(Client, Unreliable)
+	void ClientPunchCamera(FVector ImpulseDir, float Strength, float ShakeDuration, float FovDelta = 0.f);
+
 protected:
 	int32 AirJumpsUsed = 0;
 	float StaminaRegenTimer = 0.f;
 	bool bASCInitialized = false;
+
+	FVector BaseSocketOffset = FVector(0.f, 70.f, 80.f);
+	float BaseArmLength = 420.f;
+	FVector CamPunchOffset = FVector::ZeroVector;
+	FVector CamPunchVelocity = FVector::ZeroVector;
+	float CamShakeRemaining = 0.f;
+	float CamShakeDuration = 0.f;
+	float CamShakeStrength = 0.f;
+	float CamFovPunch = 0.f;
 
 	UPROPERTY()
 	TWeakObjectPtr<ADuckReviveTotem> ActiveReviveTotem;
