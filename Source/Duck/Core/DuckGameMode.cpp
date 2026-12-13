@@ -147,7 +147,7 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 void ADuckGameMode::PositionPlayersForMenuShowcase()
 {
 	const FVector SpawnCenter = WorldBuilder ? WorldBuilder->StageSpawnCenter : FVector(0.f, 0.f, 140.f);
-	const FVector TreeLoc = WorldBuilder ? WorldBuilder->GreatTreeLocation : FVector(1440.f, 15400.f, 0.f);
+	const FVector TreeLoc = WorldBuilder ? WorldBuilder->GreatTreeLocation : FVector(1440.f, -15400.f, 0.f);
 	const FVector ToTree = (TreeLoc - SpawnCenter).GetSafeNormal2D();
 	// Face hero 3/4 toward the Character Select camera (which looks from in front of hero toward the Great-Tree behind them!)
 	const FRotator ShowcaseRot = ToTree.IsNearlyZero()

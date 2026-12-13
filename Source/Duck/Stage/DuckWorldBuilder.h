@@ -32,7 +32,7 @@ public:
 	FVector StageSpawnCenter = FVector(0.f, 0.f, 140.f);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Stage")
-	FVector GreatTreeLocation = FVector(1440.f, 15400.f, 0.f);
+	FVector GreatTreeLocation = FVector(1440.f, -15400.f, 0.f);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Stage")
 	FVector SpawnArchLocation = FVector::ZeroVector;
@@ -127,6 +127,15 @@ public:
 	bool IsClearOfFoliage(const FVector& GroundLoc, float Radius) const;
 
 protected:
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> RiftHalo;
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> FallingLeaves;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UPointLightComponent>> GateLights;
+
 	TArray<TWeakObjectPtr<AActor>> DynamicStageActors;
 	bool bGeometryBuilt = false;
 
@@ -134,6 +143,8 @@ protected:
 	void OnRep_StageLayoutSeed();
 
 	void ConfigureBiomeISMs();
+	void BuildSanctumPerimeter();
+	void PlaceHighlandRewards(FRandomStream& Stream, int32 StageIndex);
 	void RebuildFoliageFromSeed(int32 Seed, FVector2D& OutSpawnXY, FVector2D& OutPortalXY, FRotator& OutPortalRot, int32& OutSpawnLandmarkIdx, int32& OutPortalLandmarkIdx, FRandomStream& OutRng);
 
 	UStaticMeshComponent* AddWorldBlock(

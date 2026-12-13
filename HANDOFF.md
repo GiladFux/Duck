@@ -1,6 +1,6 @@
 # Duck • Shattered Realms
 
-**Checkpoint 2026-12-12** · UE 5.9.0 · Linux · Five champions, nine enemy types, three rotating bosses.
+**Checkpoint 2026-12-13** · UE 5.9.0 · Linux · Five champions, nine enemy types, three rotating bosses.
 
 Start with [GEMINI.md](GEMINI.md) for project conventions. This file describes the playable build. The latest Linux Development editor module loaded successfully. Standalone Play in Editor (PIE) is the tested path. **Next priority is the co-op GameplayEffect error**, followed by an unassisted balance run and a packaged smoke test.
 
@@ -41,6 +41,14 @@ Paths below are relative to [Source/Duck](Source/Duck). Keep gameplay authority 
 | Combat feedback | `Combat/DuckProjectile.cpp` layers spinning spell visuals and trails. `DuckVfxBurst` grounds rings against static scenery. Jump and dash use softer dust. The HUD combines HP and shield without a player name, separates stage and threat, and hides enemy bars behind cover. |
 | World and weather | `Stage/DuckWorldBuilder.cpp` uses a replicated layout seed, eight clearings and a 175 m playable stage radius. Sample ground before placing props, reject foliage overlaps and keep tree collision on trunks. Screen-space sun shafts are disabled. `DuckStageThemeComponent` and `DuckGameState` coordinate sun and fog for Meteor Storm, Arcane Tempest and Blood Moon. |
 
+## Highlands routes and Sanctum vistas
+
+The current level has one exploration island and one boss arena. [DuckHighlandPaths.h](Source/Duck/Stage/DuckHighlandPaths.h) holds the eight plazas, 11 dirt roads and 16 start/rift pairs. Stage one draws from the first four pairs. The replicated seed selects the pair on every machine. The GLB import maps Blender Y to negative Unreal Y. Keep the roads and 24 samples per bend in sync with `_build_stage_path_polylines` in `Tools/blender/build_wukong_world_assets.py`.
+
+- Follow the paired lamps out of a junction, then single lamps on the verge toward the suspended rune wheel. Unlit roads lead to optional courts. [DuckHighlandRewards.cpp](Source/Duck/Stage/DuckHighlandRewards.cpp) favors detours for the four vaults and checks for room around shrine guardians.
+- [DuckSanctum.cpp](Source/Duck/Stage/DuckSanctum.cpp) places the distant cathedral and containment walls. Keep the east opening aligned with the exit. The floor, climbable cloisters, combat cover and pylons remain in `DuckWorldBuilder.cpp`.
+- For another terrain, supply its own clearings and connected roads. Check every journey in both directions for a clear arch opening, space on bends and a visible destination. Compare spawn and rift Z with the exported plaza elevations.
+
 ## Boss encounters and terrain
 
 Enter the Boss Rift, defeat the boss, collect loot and take the next rift. The cycle repeats from stage four with increased difficulty. Start in [DuckBossCharacter.cpp](Source/Duck/Boss/DuckBossCharacter.cpp) at `FormForStage`, `StartMove` and `SyncBossStateToGameState`. Keep the encounter title, portal hint and HUD cue in sync.
@@ -51,7 +59,7 @@ Enter the Boss Rift, defeat the boss, collect loot and take the next rift. The c
 | 2 | Veil of the Eclipse | Follow the off-screen cue after the flank teleport. Leave the staggered violet seals. Starfall channels through the last detonation before showing recovery. Watch for rays and volleys. |
 | 3 | Caldera King | Move away from the marked landing, then jump or climb before the fist slam. Ground quakes reach 15.5 m and miss feet more than 68 cm above the impact. Avoid lingering fire. |
 
-The boss floor grew from 44 m to 114 m across. Center is `(78000, 0, 140)` cm, with floor at Z 0. Keep the entrance and exit lane clear. Two broken cloisters rise in 95 cm steps to 3.8 m. Low stones evade quakes, pillars stop rays, and arches, towers, monuments and basalt peaks frame the perimeter. If changing the radius, review perimeter collision, fall rescue, blink and leap limits, pylons and exit placement together.
+The boss floor grew from 44 m to 114 m across. Center is `(78000, 0, 140)` cm, with floor at Z 0. Keep the entrance and exit lane clear. Two broken cloisters rise in 95 cm steps to 3.8 m. Low stones evade quakes, pillars stop rays, and the eastern apse frames the exit beyond the dueling circle. If changing the radius, review perimeter collision, fall rescue, blink and leap limits, pylons and exit placement together.
 
 ## Enemies and encounter pacing
 
@@ -62,6 +70,12 @@ The boss floor grew from 44 m to 114 m across. Center is `(78000, 0, 140)` cm, w
 - Enemy tuning values sit in the `DuckEnemyTuning` namespace at the top of `DuckEnemyCharacter.cpp`. Spitter and Tengu fly (`IsFlyer`, `TickHover`): `MOVE_Flying` at a fixed height above the ground. Charger and Tengu dive share `BeginRush`/`TickRush`/`EndRush`, which hits each player touched once along the whole run.
 - Enemy bolts and the Tengu dive test against the visible duck through `ADuckPlayerCharacter::IsBodyTouchedBy`, not the movement capsule, which is 42 cm taller than the duck. Aim enemy shots at `DuckChest`, from the muzzle. Player bolts keep the 18 cm sphere.
 - Warnings and hits must look different. Use `EDuckVfxShape::GroundWarning` (fixed circle that fills, silent, follows the slope) before an attack and `ImpactWave` (rolling dome with debris) for the hit. Play positional enemy sounds with `MulticastWorldSfx`, or `BlastSound` on a hazard zone.
+
+## Autumn environment art
+
+Nine environment meshes come from the Blender generators in `Tools/blender`. Run each with `~/.local/bin/blender -b --factory-startup -P Tools/blender/build_NAME.py` in a fresh process. Some generators clear the active scene. Use `autumn` for the maple, pine and Heartwood, `abbey` for the entrance arch, `belfry` for the tower, `lantern` for the votive lamps, `ridges` for the mountain range, `sedge` for meadow tufts and `leaves` for drifting leaves.
+
+[finish_highlands.py](Tools/unreal/finish_highlands.py) rebuilds the Unreal environment outside PIE. Run it after the Sanctum import when regenerating everything. For one mesh call its `geometry('Belfry')` helper with the name following `SM_`. Keep the original tree meshes for reference dimensions and trunk collision. The material palette binds [CC0 scans](AssetsStaging/Textures/Highlands/SOURCES.md) in world space. The Sanctum inlay uses undeformed local coordinates so its pattern stays centered at different floor scales.
 
 ## Rebuilding assets
 
@@ -99,7 +113,11 @@ Open the relevant `SKILL.md` under [.agents/skills](.agents/skills). Some genera
 
 ## Verification and remaining work
 
-**Passed in standalone PIE.** Menu and options, all five previews, dash, movement dust, ranged spells, HUD, patrol arrivals and a jump between raised platforms. The same Warden ray depleted 22 shield in the open and left all 22 behind cover. Verified pylon break, blink, seal timing, vault and quake. Scripted travel and damage confirmed three victories, exit rifts and the stage-four cycle. The patrol close-up used repositioned live enemies.
+**Autumn art, 2026-12-13.** The Linux Development build passed. Final standalone PIE covered all 16 journeys in 40 scripted layout generations. Tested gate traversal, movement, primary attack, dash and scripted Warden entry. No material warnings or runtime errors in this session. A 4.27 s editor movement sample had a 10.02 ms median tick and 11.4 ms 95th percentile with a 125 ms maximum. The editor throttles inactive windows. This is not a packaged benchmark. Final in-game captures are in `Saved/Screenshots/Autumn/{Opening,Arrival,Highlands,PilgrimRoad,Heartwood,Cathedral}00000.png`.
+
+**Earlier map pass, 2026-12-13.** Linux Development DuckEditor built successfully. A scripted standalone PIE sweep of 50 layouts covered all 16 journeys. Spawn and portal heights matched plaza elevations. Each layout had six exploration landmarks, 16–20 chests including four vaults, and 5–6 shrines. Checked all four opening views, movement through the gate, chest interaction, the rift approach and scripted Warden entry. See `Saved/Screenshots/Routes/{Opening,Highlands,Rift,Sanctum}00000.png`. The subsequent art pass disabled Nanite for `SM_VfxSlashArc` to support its translucent material. Co-op and packaged play remain unverified for this pass.
+
+**Previously passed in standalone PIE.** Menu and options, all five previews, dash, movement dust, ranged spells, HUD, patrol arrivals and a jump between raised platforms. The same Warden ray depleted 22 shield in the open and left all 22 behind cover. Verified pylon break, blink, seal timing, vault and quake. Scripted travel and damage confirmed three victories, exit rifts and the stage-four cycle. The patrol close-up used repositioned live enemies.
 
 **Local evidence.** See `Saved/Screenshots/{Menu,Champions,Gameplay,Sanctum}`, `Saved/Logs/Duck.log` and, when generated, `Saved/Telemetry/DuckCombatTelemetry.csv`. Git ignores `Saved/`. Capture a foreground PIE window at normal speed with `CaptureGameViewport`. Check `GetFrameTimings` and new log entries between StartPIE and StopPIE. Accelerated testing produced movement substep warnings. The last normal-speed checks were clean.
 

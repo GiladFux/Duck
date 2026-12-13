@@ -246,7 +246,7 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 	}
 
 	const FVector SpawnLoc = WB ? WB->StageSpawnCenter : FVector(0.f, 0.f, 140.f);
-	const FVector TreeLoc = WB ? WB->GreatTreeLocation : FVector(1440.f, 15400.f, 0.f);
+	const FVector TreeLoc = WB ? WB->GreatTreeLocation : FVector(1440.f, -15400.f, 0.f);
 	const FVector ArchLoc = (WB && !WB->SpawnArchLocation.IsNearlyZero()) ? WB->SpawnArchLocation : (SpawnLoc + FVector(0.f, 850.f, 0.f));
 	const FVector SightDir = WB ? WB->SpawnFacingRotation.Vector().GetSafeNormal2D() : (TreeLoc - SpawnLoc).GetSafeNormal2D();
 	const FVector SightRight = FVector::CrossProduct(FVector::UpVector, SightDir.IsNearlyZero() ? FVector::ForwardVector : SightDir).GetSafeNormal2D();

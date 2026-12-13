@@ -6,7 +6,7 @@ NAMES = ('BossEclipse', 'BossCaldera', 'Caldera_Fist', 'EnemyMoth', 'Moth_WingL'
          'EnemyJackal', 'Jackal_LegFront', 'Jackal_LegRear', 'SanctumPier')
 
 
-def import_mesh(name):
+def import_glb(name):
     folder = "/Game/Duck/Meshes"
     src = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())) / 'AssetsStaging' / 'Meshes'
     pipeline = ue.InterchangeGenericAssetsPipeline()
@@ -28,6 +28,11 @@ def import_mesh(name):
     mesh, = [obj for obj in imported if isinstance(obj, ue.StaticMesh)]
     if mesh.get_path_name() != folder + '/SM_' + name + '.SM_' + name:
         raise RuntimeError(mesh.get_path_name())
+    return mesh
+
+
+def import_mesh(name):
+    mesh = import_glb(name)
     slots = []
     for i, slot in enumerate(mesh.static_materials):
         key = str(slot.get_editor_property('imported_material_slot_name'))

@@ -33,11 +33,11 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 	// Returning to the live menu clears the previous stage's weather. In play,
 	// keep a cool haze behind the warm foreground, including during Meteor Storm.
 	const FLinearColor SunColor = Theme
-		? FMath::Lerp(FLinearColor(1.f, 0.87f, 0.73f), Theme->SunTintColor, 0.72f)
+		? FMath::Lerp(FLinearColor(1.f, 0.81f, 0.59f), Theme->SunTintColor, 0.58f)
 		: FLinearColor(FColor(255, 220, 165));
 	const FLinearColor FogColor = Theme
 		? FMath::Lerp(FLinearColor(0.46f, 0.56f, 0.69f), Theme->FogTintColor, 0.42f)
-		: FLinearColor(0.48f, 0.43f, 0.34f);
+		: FLinearColor(0.37f, 0.46f, 0.58f);
 
 	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 	{
