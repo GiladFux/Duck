@@ -52,7 +52,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile")
 	float ExplosionRadius = 0.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_Team, Category = "Projectile")
 	bool bFriendlyToPlayers = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ProjectileColor, Category = "Projectile")
@@ -78,6 +78,13 @@ public:
 		AActor* InHomingTarget = nullptr);
 
 protected:
+	/** Enemy bolts are hit-tested along this path against the visible duck. */
+	FVector LastTestedLocation = FVector::ZeroVector;
+	void TestHitAgainstPlayers(float NoseLength);
+
+	UFUNCTION()
+	void OnRep_Team();
+
 	TSet<TWeakObjectPtr<AActor>> AlreadyHitActors;
 
 	UPROPERTY(Transient)

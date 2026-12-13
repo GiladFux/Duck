@@ -63,6 +63,7 @@ protected:
 	FTimerHandle PortalCountdownHandle;
 	bool bHasFreshMenuWorld = false;
 
+	void StartPlaytestRun();
 	void EnterMainMenuWorld(bool bGenerateFreshWorld);
 	void PositionPlayersForMenuShowcase();
 	void TeleportPartyToBossArena();

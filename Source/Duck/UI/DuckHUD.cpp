@@ -3172,12 +3172,12 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 
 	Lettering(Hero->DisplayName.ToString().ToUpper(), Mid, 51.f, InnerW, 26.f, Gold,
 		EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-	FString Role = Hero->RoleTitle.ToString();
+	FString RoleText = Hero->RoleTitle.ToString();
 	if (Hero->BaseBonusJumps >= 1.f)
 	{
-		Role += FString::Printf(TEXT("  ·  +%.0f Air Jump"), Hero->BaseBonusJumps);
+		RoleText += FString::Printf(TEXT("  ·  +%.0f Air Jump"), Hero->BaseBonusJumps);
 	}
-	Lettering(Role, Mid, 82.f, InnerW, 16.f, Ivory);
+	Lettering(RoleText, Mid, 82.f, InnerW, 16.f, Ivory);
 
 	// Reserve the same three lines for lore and for a hovered ability's full effect.
 	const TSubclassOf<UDuckGameplayAbility> Kit[] = {
@@ -3328,10 +3328,13 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 {
 	if (!PC || !Canvas || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
 
-	// Keep the engraving, type and hit areas together in a 760 x 520 design space.
-	const float S = FMath::Min3(Canvas->ClipX / 860.f, Canvas->ClipY / 680.f, 2.25f);
+	// Keep the engraving, type and hit areas together in a 760 x 591 design space.
+	constexpr float PanelH = 591.f;
+	constexpr float MidY = PanelH * 0.5f;
+	constexpr float ActionY = 536.f;
+	const float S = FMath::Min3(Canvas->ClipX / 860.f, Canvas->ClipY / 751.f, 2.25f);
 	const float X = (Canvas->ClipX - 760.f * S) * 0.5f;
-	const float Y = (Canvas->ClipY - 520.f * S) * 0.5f;
+	const float Y = (Canvas->ClipY - PanelH * S) * 0.5f;
 	const float Hairline = FMath::Max(1.f, S);
 	float MX = 0.f, MY = 0.f;
 	const bool bHasMouse = PC->GetMousePosition(MX, MY);
@@ -3365,29 +3368,29 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 	};
 
 	DrawRect(InkDeep(0.52f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
-	DrawRect(InkRecessed(0.42f), X - 4.f * S, Y - 2.f * S, 768.f * S, 530.f * S);
-	DrawGradientRect(X, Y, 760.f * S, 520.f * S, SRGB(31, 29, 25, 0.96f), InkDeep(0.98f));
+	DrawRect(InkRecessed(0.42f), X - 4.f * S, Y - 2.f * S, 768.f * S, (PanelH + 10.f) * S);
+	DrawGradientRect(X, Y, 760.f * S, PanelH * S, SRGB(31, 29, 25, 0.96f), InkDeep(0.98f));
 	if (UTexture2D* Grain = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_ObsidianPanelBg.T_UI_ObsidianPanelBg")))
 	{
-		DrawTexture(Grain, X, Y, 760.f * S, 520.f * S, 0.f, 0.f, 1.f, 1.f, SRGB(245, 224, 191, 0.4f));
+		DrawTexture(Grain, X, Y, 760.f * S, PanelH * S, 0.f, 0.f, 1.f, 1.f, SRGB(245, 224, 191, 0.4f));
 	}
 
 	// Inlaid corner diamonds and a central pair of interlocking lozenges on each divider.
 	for (float Side : { -1.f, 1.f })
 	{
 		const float EdgeX = 380.f - Side * 369.f;
-		const float EdgeY = 260.f - Side * 249.f;
-		Line(EdgeX, 35.f, EdgeX, 485.f, AgedGold(0.44f));
+		const float EdgeY = MidY - Side * (MidY - 11.f);
+		Line(EdgeX, 35.f, EdgeX, PanelH - 35.f, AgedGold(0.44f));
 		Line(35.f, EdgeY, 725.f, EdgeY, AgedGold(0.6f));
 		for (float Vertical : { -1.f, 1.f })
 		{
-			const float CornerY = 260.f - Vertical * 249.f;
+			const float CornerY = MidY - Vertical * (MidY - 11.f);
 			Line(EdgeX, CornerY + Vertical * 24.f, EdgeX + Side * 24.f, CornerY, AgedGold(0.9f));
 			Diamond(EdgeX + Side * 12.f, CornerY + Vertical * 12.f, 6.f, 6.f, BurnishedGold());
 		}
 	}
 	Inscription(TEXT("O P T I O N S"), 380.f, 59.f, 31.f, 560.f, BurnishedGold(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-	for (float CY : { 100.f, 422.f })
+	for (float CY : { 100.f, 493.f })
 	{
 		DrawInkRule(X + 36.f * S, Y + CY * S, 688.f * S, AgedGold(0.82f), false);
 		Diamond(380.f, CY, 17.f, 6.f, AgedGold());
@@ -3400,10 +3403,10 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 	constexpr float TrackR = RightArrow - 31.f;
 	auto DrawRow = [&](const TCHAR* Label, float CY, bool bToggle, bool bCanDecrease, bool bCanIncrease)
 	{
-		const bool bHover = bHasMouse && FMath::Abs(MY - CY) < 28.f && MX >= (bToggle ? 44.f : LeftArrow - 22.f) && MX <= RightArrow + 22.f;
+		const bool bHover = bHasMouse && FMath::Abs(MY - CY) < 23.f && MX >= (bToggle ? 44.f : LeftArrow - 22.f) && MX <= RightArrow + 22.f;
 		if (bHover)
 		{
-			DrawHorizontalFadeRect(X + 32.f * S, Y + (CY - 27.f) * S, 696.f * S, 54.f * S, AgedGold(0.03f), AgedGold(0.16f));
+			DrawHorizontalFadeRect(X + 32.f * S, Y + (CY - 22.f) * S, 696.f * S, 44.f * S, AgedGold(0.03f), AgedGold(0.16f));
 			Diamond(46.f, CY, 4.f, 7.f, BurnishedGold());
 		}
 		Inscription(Label, 64.f, CY, 19.f, 237.f, bHover ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Left);
@@ -3433,8 +3436,16 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		if (!bClick || !bHover) return false;
 
 		const float Previous = Value;
-		if (MX <= LeftArrow + 22.f) Value -= Step;
-		else if (MX >= RightArrow - 22.f) Value += Step;
+		if (MX <= LeftArrow + 22.f)
+		{
+			if (Value <= Low) return false;
+			Value -= Step;
+		}
+		else if (MX >= RightArrow - 22.f)
+		{
+			if (Value >= High) return false;
+			Value += Step;
+		}
 		else
 		{
 			const float Fraction = (MX - TrackL) / (TrackR - TrackL);
@@ -3446,37 +3457,52 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 	auto Toggle = [&](const TCHAR* Label, float CY, bool& bEnabled)
 	{
 		const bool bHover = DrawRow(Label, CY, true, true, true);
-		if (bHover && bClick) bEnabled = !bEnabled;
+		const bool bChanged = bHover && bClick;
+		if (bChanged) bEnabled = !bEnabled;
 		Inscription(bEnabled ? TEXT("On") : TEXT("Off"), (LeftArrow + RightArrow) * 0.5f, CY, 19.f, 130.f,
 			bEnabled ? BurnishedGold() : ParchmentIvory(0.8f), EDuckTextAlign::Center);
+		return bChanged;
 	};
 
-	for (int32 Index = 0; Index < 4; ++Index)
+	for (int32 Index = 0; Index < 7; ++Index)
 	{
-		const float CY = 171.f + Index * 60.f;
+		const float CY = 156.f + Index * 46.f;
 		DrawRect(AgedGold(0.14f), X + 55.f * S, Y + CY * S, 650.f * S, Hairline);
 	}
-	Slider(TEXT("Mouse Sensitivity"), 141.f, PC->OptionMouseSensitivity, 0.20f, 1.60f, 0.05f, FString::Printf(TEXT("%.2f"), PC->OptionMouseSensitivity));
-	Slider(TEXT("Field of View"), 201.f, PC->OptionFieldOfView, 75.f, 110.f, 5.f, FString::Printf(TEXT("%.0f°"), PC->OptionFieldOfView));
-	if (Slider(TEXT("Master Volume"), 261.f, PC->OptionMasterVolume, 0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionMasterVolume * 100.f)))
+	bool bSave = false;
+	bSave |= Slider(TEXT("Mouse Sensitivity"), 133.f, PC->OptionMouseSensitivity, 0.20f, 1.60f, 0.05f, FString::Printf(TEXT("%.2f"), PC->OptionMouseSensitivity));
+	bSave |= Toggle(TEXT("Invert Look"), 179.f, PC->OptionInvertLook);
+	bSave |= Slider(TEXT("Field of View"), 225.f, PC->OptionFieldOfView, 75.f, 110.f, 5.f, FString::Printf(TEXT("%.0f°"), PC->OptionFieldOfView));
+	bSave |= Toggle(TEXT("Motion Blur"), 271.f, PC->OptionMotionBlur);
+	bSave |= Toggle(TEXT("Camera Shake"), 317.f, PC->OptionCameraShake);
+	bSave |= Toggle(TEXT("Damage Numbers"), 363.f, PC->OptionShowDamageNumbers);
+	if (Slider(TEXT("Master Volume"), 409.f, PC->OptionMasterVolume, 0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionMasterVolume * 100.f)))
 	{
 		PC->ApplyMasterVolumeOption();
+		bSave = true;
 	}
-	Toggle(TEXT("Damage Numbers"), 321.f, PC->OptionShowDamageNumbers);
-	Toggle(TEXT("Camera Shake"), 381.f, PC->OptionCameraShake);
+	if (bSave) PC->SaveOptions();
+
+	static const TCHAR* QualityNames[] = { TEXT("Custom"), TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
+	const int32 QualityLevel = FMath::Clamp(ADuckPlayerController::GetGraphicsQuality(), -1, 4);
+	float Quality = QualityLevel;
+	if (Slider(TEXT("Graphics Quality"), 455.f, Quality, 0.f, 3.f, 1.f, QualityNames[QualityLevel + 1]))
+	{
+		ADuckPlayerController::SetGraphicsQuality(FMath::RoundToInt(Quality));
+	}
 
 	auto Action = [&](const TCHAR* Label, float CX)
 	{
-		const bool bHover = bHasMouse && FMath::Abs(MX - CX) < 127.f && FMath::Abs(MY - 465.f) < 28.f;
+		const bool bHover = bHasMouse && FMath::Abs(MX - CX) < 127.f && FMath::Abs(MY - ActionY) < 28.f;
 		if (bHover)
 		{
-			DrawGradientRect(X + (CX - 127.f) * S, Y + 441.f * S, 254.f * S, 48.f * S, AgedGold(0.01f), AgedGold(0.13f));
+			DrawGradientRect(X + (CX - 127.f) * S, Y + (ActionY - 24.f) * S, 254.f * S, 48.f * S, AgedGold(0.01f), AgedGold(0.13f));
 		}
 		for (float Side : { -1.f, 1.f })
 		{
-			Diamond(CX + Side * 111.f, 465.f, 9.f, 4.f, AgedGold(bHover ? 1.f : 0.55f));
+			Diamond(CX + Side * 111.f, ActionY, 9.f, 4.f, AgedGold(bHover ? 1.f : 0.55f));
 		}
-		Inscription(Label, CX, 465.f, 19.f, 186.f, bHover ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center);
+		Inscription(Label, CX, ActionY, 19.f, 186.f, bHover ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center);
 		return bHover && bClick;
 	};
 	if (PC->OptionsReturnScreen == EDuckMenuScreen::None)

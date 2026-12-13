@@ -3,6 +3,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckPlaytestSettings.h"
 #include "Items/DuckRelicComponent.h"
 #include "AbilitySystemComponent.h"
 
@@ -57,6 +58,12 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 
 	// Respect invulnerability (dash i-frames, boss barrier phase, etc.)
 	if (TargetASC->HasMatchingGameplayTag(DuckTags::State_Invulnerable))
+	{
+		return;
+	}
+
+	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+		Playtest && Playtest->bInvincible && Cast<ADuckPlayerCharacter>(TargetASC->GetAvatarActor()))
 	{
 		return;
 	}

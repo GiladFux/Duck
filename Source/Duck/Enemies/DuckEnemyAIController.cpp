@@ -57,14 +57,27 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 
 void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Target, const FVector& Direction, const FCollisionShape& Clearance)
 {
-	// Scenery is generated at run time. Keep probes at torso height to ignore gentle slopes.
+	// Scenery is generated at run time.
 	const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
 	bHasClearSight = !GetWorld()->LineTraceTestByObjectType(Origin, Target, Scenery);
+	const UCharacterMovementComponent* Body = CastChecked<ACharacter>(GetPawn())->GetCharacterMovement();
 	const FVector Approach = bHasClearSight ? Direction : (Target - Origin).GetSafeNormal2D();
 	auto Blocked = [&](float Yaw)
 	{
 		const FVector End = Origin + Approach.RotateAngleAxis(Yaw, FVector::UpVector) * 180.f;
-		return GetWorld()->SweepTestByObjectType(Origin, End, FQuat::Identity, Scenery, Clearance);
+		FHitResult Hit;
+		if (!GetWorld()->SweepSingleByObjectType(Hit, Origin, End, FQuat::Identity, Scenery, Clearance)) return false;
+		// A slope that can be walked up is not a wall. Follow it and check only for what stands on it.
+		const float WalkableZ = Body->GetWalkableFloorZ();
+		for (int32 Pass = 0; Pass < 2 && !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= WalkableZ; ++Pass)
+		{
+			const FVector Along = FVector::VectorPlaneProject(End - Origin, Hit.ImpactNormal);
+			const FVector From = Hit.Location + Hit.ImpactNormal * 3.f;
+			const float Left = FVector::Dist2D(From, End);
+			const FVector To = From + Along * (Left / FMath::Max(1., Along.Size2D()));
+			if (!GetWorld()->SweepSingleByObjectType(Hit, From, To, FQuat::Identity, Scenery, Clearance)) return false;
+		}
+		return true;
 	};
 	if (Approach.IsNearlyZero() || !Blocked(0.f))
 	{
@@ -151,7 +164,7 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 	}
 	else if (Data->BehaviorType == EDuckEnemyBehavior::StormTengu)
 	{
-		// Storm Tengu: fast flanking predator that orbits rapidly around target at strike range
+		// Storm Tengu: circles overhead at strike range between dives
 		if (Dist > Data->AttackRange * 0.85f)
 		{
 			const FVector Flank = FVector::CrossProduct(FVector::UpVector, Dir2D) * (0.55f * StrafeDir);
@@ -193,6 +206,9 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 			DesiredMove = (Dir2D + Flank).GetSafeNormal();
 		}
 	}
+
+	// A flyer that backed off the island turns around instead of hovering out of reach.
+	if (Enemy->IsOverVoid()) DesiredMove = Dir2D;
 
 	DesiredMove = GetSteeredDirection(DeltaTime, TargetLoc, DesiredMove);
 

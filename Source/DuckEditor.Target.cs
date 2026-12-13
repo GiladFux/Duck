@@ -8,6 +8,6 @@ public class DuckEditorTarget : TargetRules
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-		ExtraModuleNames.Add("Duck");
+		ExtraModuleNames.AddRange(new string[] { "Duck", "DuckEditor" });
 	}
 }

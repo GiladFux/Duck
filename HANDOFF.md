@@ -21,9 +21,10 @@ Both startup maps point to `/Game/Duck/Maps/L_DuckArena`. The menu, Gilded Highl
 | Move | WASD, mouse look, Space to jump, Left Ctrl to toggle sprint, Left Shift to dash |
 | Fight and collect | LMB / RMB primary and secondary, R special, Q active item, E interact |
 | Inspect | Hold Tab for relics and ability hover descriptions. C opens the class picker. P opens Options. PIE can intercept Esc. |
+| Playtest panel | Toolbar button **Duck Playtest** (or Tools menu, or console `Duck.Playtest`). Pick enemy types, spawn rate, enemy cap, elite chance, class, stage, fixed difficulty and invincibility, then **Play With These Settings**. Enemy and run values also apply live. Code: `Source/DuckEditor` and `Core/DuckPlaytestSettings`. Game code must read it only through `UDuckPlaytestSettings::GetActive()`, which is null in normal Play and packaged builds. |
 | Development shortcuts | F6 restart, F7 loot, F8 boss portal. PIE may take F8 for eject. Use the rift or call `activate_boss_portal()` on the PIE game mode. |
 
-**Embark resets run stats, inventory and relics.** F6 restarts the stage sequence and resets the active cooldown but retains equipment and relics. Use Embark for baseline tests. Options are controller-local. Opening the overlay does not pause combat or guarantee settings survive a restart.
+**Embark resets run stats, inventory and relics.** F6 restarts the stage sequence and resets the active cooldown but retains equipment and relics. Use Embark for baseline tests. Options are controller-local and saved under `[Duck.Options]` in `GameUserSettings.ini`. Motion blur is off by default. Graphics quality is saved by the standalone game only, because inside the editor it changes the editor's own quality. Opening the overlay does not pause combat.
 
 ## Where to make changes
 
@@ -58,6 +59,9 @@ The boss floor grew from 44 m to 114 m across. Center is `(78000, 0, 140)` cm, w
 - Stage one waits 7 s and skips scouts within 6.5 m of spawn for the first 25 s. Later stages wait 4.5 s. A quiet start is expected. Threat and party size scale pressure up to 24 roaming slots, reserving four of 28 for shrine guards. Distant unseen patrols can retire. Shrine guards stay tied to their encounter.
 - `Enemies/DuckEnemyAIController.cpp` handles sight and steering. `DuckEnemyCharacter.cpp` handles poses, windups, attacks and recovery. Replicate `EnemyId` and resolve through `OnRep_EnemyConfig` so runtime defaults work on clients. Preserve separate limb pivots on articulated static meshes.
 - Ember Jackal flanks and pounces. Moonsilk Moth casts a crescent of delayed blooms. They join the Swarmer, Spitter, Charger, Weaver, Wraith, Sentinel and Tengu. The existing seven retain their meshes with revised motion and combat feedback.
+- Enemy tuning values sit in the `DuckEnemyTuning` namespace at the top of `DuckEnemyCharacter.cpp`. Spitter and Tengu fly (`IsFlyer`, `TickHover`): `MOVE_Flying` at a fixed height above the ground. Charger and Tengu dive share `BeginRush`/`TickRush`/`EndRush`, which hits each player touched once along the whole run.
+- Enemy bolts and the Tengu dive test against the visible duck through `ADuckPlayerCharacter::IsBodyTouchedBy`, not the movement capsule, which is 42 cm taller than the duck. Aim enemy shots at `DuckChest`, from the muzzle. Player bolts keep the 18 cm sphere.
+- Warnings and hits must look different. Use `EDuckVfxShape::GroundWarning` (fixed circle that fills, silent, follows the slope) before an attack and `ImpactWave` (rolling dome with debris) for the hit. Play positional enemy sounds with `MulticastWorldSfx`, or `BlastSound` on a hazard zone.
 
 ## Rebuilding assets
 
@@ -67,7 +71,7 @@ Imported assets are already saved in [Content/Duck](Content/Duck). Regenerate on
 |---|---|
 | Sanctum meshes | Run `~/.local/bin/blender --background --factory-startup --python Tools/blender/build_sanctum.py` in a fresh process. The script clears its scene and uses `build_new_enemies.py`. Run [import_sanctum.py](Tools/unreal/import_sanctum.py) as a Python script inside Unreal, outside PIE. It replaces ten GLBs at flat `/Game/Duck/Meshes/SM_*` paths, preserves normals, binds existing material instances and configures pier collision. |
 | Materials and Niagara | [build_field_materials.py](Tools/unreal/build_field_materials.py) rebuilds the graphs of `M_FieldWind`, `M_CloudStep` and `M_GildedMote` in Unreal. It also tunes foliage and terrain instances. Preserve `HitFlash` on character material slots. Check `NS_DashBurst`, `NS_FootstepDust` and `NS_ArcaneBoltBurst` after edits. |
-| Sound | Run `python3 Tools/audio/generate_spell_sfx.py` and reimport the five WAVs into `/Game/Duck/Audio`. The cues are RuneCast, EmberCast, GaleCast, ShadowCast and RuneBreak with the `SFX_` prefix. |
+| Sound | Run `python3 Tools/audio/generate_spell_sfx.py` and reimport the five WAVs into `/Game/Duck/Audio`. The cues are RuneCast, EmberCast, GaleCast, ShadowCast and RuneBreak with the `SFX_` prefix. `generate_enemy_sfx.py` does the same for HexBlast, MoonBlast and StoneSlam. |
 | UI | The atlas source is `AssetsStaging/Textures/Icons/T_AbilityEmblems.png`. Keep the cell order and verify the select screen and combat dock. Fonts live under `/Game/Duck/UI/Fonts`. |
 
 ## Tools and manager-worker workflow

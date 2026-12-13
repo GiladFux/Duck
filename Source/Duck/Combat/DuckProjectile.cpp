@@ -17,6 +17,12 @@
 #include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 
+namespace
+{
+	// Half the thickness of the visible bolt. Player shots keep the wider, forgiving sphere.
+	constexpr float EnemyBoltRadius = 9.f;
+}
+
 ADuckProjectile::ADuckProjectile()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -64,12 +70,14 @@ void ADuckProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckProjectile, ProjectileColor);
+	DOREPLIFETIME(ADuckProjectile, bFriendlyToPlayers);
 }
 
 void ADuckProjectile::BeginPlay()
 {
 	Super::BeginPlay();
 
+	LastTestedLocation = GetActorLocation();
 	CollisionComp->OnComponentBeginOverlap.AddDynamic(this, &ADuckProjectile::OnSphereOverlap);
 	CollisionComp->OnComponentHit.AddDynamic(this, &ADuckProjectile::OnSphereHit);
 
@@ -150,6 +158,32 @@ void ADuckProjectile::CreateSpellVisuals()
 	}
 }
 
+void ADuckProjectile::OnRep_Team()
+{
+	if (!bFriendlyToPlayers) CollisionComp->SetSphereRadius(EnemyBoltRadius);
+}
+
+void ADuckProjectile::TestHitAgainstPlayers(float NoseLength)
+{
+	const FVector From = LastTestedLocation;
+	const FVector Here = GetActorLocation();
+	LastTestedLocation = Here;
+	const FVector To = Here + GetActorForwardVector() * NoseLength;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		ADuckPlayerCharacter* Player = *It;
+		if (Player->IsDead() || AlreadyHitActors.Contains(Player) || !Player->IsBodyTouchedBy(From, To, EnemyBoltRadius)) continue;
+		// The nose may reach past a thin wall before the bolt itself stops on it.
+		const FVector Chest(Player->GetActorLocation().X, Player->GetActorLocation().Y, Here.Z);
+		if (GetWorld()->LineTraceTestByObjectType(From, Chest, FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		AlreadyHitActors.Add(Player);
+		FHitResult Contact;
+		Contact.Location = Contact.ImpactPoint = Here;
+		HandleImpact(Player, Contact);
+		if (IsActorBeingDestroyed()) return;
+	}
+}
+
 void ADuckProjectile::OnRep_ProjectileColor()
 {
 	ApplyColorToMesh();
@@ -202,6 +236,9 @@ void ADuckProjectile::ConfigureProjectile(
 	ExplosionRadius = InExplosionRadius;
 	HomingTarget = InHomingTarget;
 
+	OnRep_Team();
+	LastTestedLocation = GetActorLocation();
+
 	if (HomingTarget.IsValid())
 	{
 		HomingTurnRate = 7.5f;
@@ -224,6 +261,12 @@ void ADuckProjectile::Tick(float DeltaTime)
 	if (MeshComp && WakeMaterial)
 	{
 		MeshComp->AddLocalRotation(FRotator(0.f, 0.f, 430.f * DeltaTime));
+	}
+
+	if (HasAuthority() && !bFriendlyToPlayers)
+	{
+		TestHitAgainstPlayers(26.f);
+		if (IsActorBeingDestroyed()) return;
 	}
 
 	if (HasAuthority() && HomingTurnRate > 0.f && MovementComp)
@@ -310,7 +353,6 @@ void ADuckProjectile::OnSphereOverlap(
 	}
 
 	// Team filtering (ignore inactive/shattered pylons so they never absorb or falsely spark projectiles)
-	const bool bTargetIsPlayer = OtherActor->IsA<ADuckPlayerCharacter>();
 	const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(OtherActor);
 	const bool bTargetIsEnemyOrPylon = OtherActor->IsA<ADuckEnemyCharacter>() || (Pylon && Pylon->IsPylonActive());
 
@@ -318,8 +360,9 @@ void ADuckProjectile::OnSphereOverlap(
 	{
 		return;
 	}
-	if (!bFriendlyToPlayers && !bTargetIsPlayer)
+	if (!bFriendlyToPlayers)
 	{
+		// This overlap is with the movement capsule. TestHitAgainstPlayers checks the duck itself.
 		return;
 	}
 
@@ -342,6 +385,13 @@ void ADuckProjectile::OnSphereHit(
 	if (OtherActor == GetOwner() || OtherActor == GetInstigator())
 	{
 		return;
+	}
+
+	if (!bFriendlyToPlayers)
+	{
+		// Catch a duck passed between the last tick and this wall.
+		TestHitAgainstPlayers(0.f);
+		if (IsActorBeingDestroyed()) return;
 	}
 
 	HandleImpact(nullptr, Hit);

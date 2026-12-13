@@ -69,6 +69,23 @@ ADuckPlayerCharacter::ADuckPlayerCharacter()
 	FollowCamera->bUsePawnControlRotation = false;
 }
 
+bool ADuckPlayerCharacter::IsBodyTouchedBy(const FVector& From, const FVector& To, float Thickness) const
+{
+	// The movement capsule is 42 units taller than the duck and as wide as its spread wings.
+	// These two capsules follow the modelled torso and head.
+	const float Scale = GetActorScale3D().Z;
+	const FVector Feet = GetActorLocation() - FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Forward = GetActorForwardVector();
+	auto Touches = [&](float Low, float High, float Ahead, float Radius)
+	{
+		const FVector Base = Feet + Forward * Ahead * Scale;
+		FVector OnPath, OnBody;
+		FMath::SegmentDistToSegmentSafe(From, To, Base + FVector::UpVector * Low * Scale, Base + FVector::UpVector * High * Scale, OnPath, OnBody);
+		return FVector::DistSquared(OnPath, OnBody) <= FMath::Square(Radius * Scale + Thickness);
+	};
+	return Touches(32.f, 60.f, 0.f, 34.f) || Touches(92.f, 118.f, 12.f, 23.f);
+}
+
 void ADuckPlayerCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
@@ -540,6 +557,9 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 		CamFovPunch = FMath::FInterpTo(CamFovPunch, 0.f, DeltaTime, 10.f);
 		const float TargetFOV = BaseFov + (bDashing ? 8.f : 0.f) + (bIsSprinting ? 5.f : 0.f) + CamFovPunch;
 		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaTime, bDashing ? 24.f : 14.f));
+
+		FollowCamera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		FollowCamera->PostProcessSettings.MotionBlurAmount = DuckPC && DuckPC->OptionMotionBlur ? 0.5f : 0.f;
 
 		// When a wall pushes the camera into the duck, hide it from its own player only (never while in menus!).
 		// OwnerNoSee is separate from the visibility flags used by death, revive and the mesh swaps.

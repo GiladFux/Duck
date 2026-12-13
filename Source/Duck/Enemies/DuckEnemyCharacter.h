@@ -61,6 +61,11 @@ public:
 	/** Called by AI when a LanternWraith's target closes within 420 uu to execute a Misty Blink escape */
 	bool TryWraithMistyBlink(AActor* ThreatTarget);
 
+	/** Prism Spitter and Storm Tengu hover above the ground instead of walking on it. */
+	bool IsFlyer() const;
+	/** A flyer with no land below it. */
+	bool IsOverVoid() const { return bOverVoid; }
+
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	bool IsBoss() const { return bIsBoss; }
 
@@ -77,14 +82,36 @@ protected:
 	float ChargeWakeTimer = 0.f;
 	float ChargeWakeTickAccum = 0.f;
 
+	// Charger bull-rush and Tengu dive: a fast committed run that hits each player it touches once.
+	bool bRushing = false;
+	bool bRushStarted = false;
+	FVector RushVelocity = FVector::ZeroVector;
+	FVector RushLastLocation = FVector::ZeroVector;
+	float RushTime = 0.f;
+	float RushStallTime = 0.f;
+	TSet<TWeakObjectPtr<AActor>> RushHits;
+	void BeginRush(const FVector& Velocity, float Duration);
+	void TickRush(float DeltaTime);
+	void EndRush(bool bBlocked);
+	void HitPlayersInRush();
+
+	// Hovering
+	float HoverProbeIn = 0.f;
+	float HoverGroundZ = 0.f;
+	float KnockbackTime = 0.f;
+	bool bHasHoverGround = false;
+	bool bOverVoid = false;
+	void TickHover(float DeltaTime);
+	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;
+
 	// New dark-mythic enemy ability state
 	float WraithBlinkCooldown = 0.f;
 	bool bSentinelSlamming = false;
 	float SentinelSlamTimer = 0.f;
+	FVector SentinelSlamCenter = FVector::ZeroVector;
 	int32 SentinelAttackCounter = 0;
 	bool bTenguDiving = false;
 	float TenguTelegraphTimer = 0.f;
-	FVector PendingDiveDir = FVector::ForwardVector;
 
 	TWeakObjectPtr<AActor> WindupTarget;
 	FVector StrikePoint = FVector::ZeroVector;
@@ -107,7 +134,7 @@ protected:
 	void UpdateOrnaments(float DeltaTime);
 	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const override;
 
-	virtual bool IsGaitSurging() const override { return bChargingNow || bSentinelSlamming || bTenguDiving || Super::IsGaitSurging(); }
+	virtual bool IsGaitSurging() const override { return bChargingNow || bRushing || bSentinelSlamming || bTenguDiving || Super::IsGaitSurging(); }
 
 	UFUNCTION()
 	void OnRep_EnemyConfig();

@@ -1,4 +1,7 @@
 #include "Combat/DuckVfxBurst.h"
+#include "Character/DuckCharacterBase.h"
+#include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckGameplayTags.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
@@ -10,6 +13,48 @@ static UMaterialInterface* LoadDuckEmissiveFallback()
 	UMaterialInterface* CustomMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
 	if (CustomMat) return CustomMat;
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+}
+
+// Lay a flat circle along the slope underneath it, so its edge is not buried uphill or floating downhill.
+static void FitToGround(const UWorld* World, const FVector& Center, float Radius, FVector& OutLocation, FRotator& OutRotation)
+{
+	const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
+	FHitResult Hit;
+	OutRotation = FRotator::ZeroRotator;
+	OutLocation = Center;
+	if (World->LineTraceSingleByObjectType(Hit, Center + FVector(0.f, 0.f, 120.f), Center - FVector(0.f, 0.f, 420.f), Scenery))
+	{
+		OutLocation.Z = Hit.ImpactPoint.Z;
+	}
+
+	constexpr int32 Samples = 8;
+	const float Reach = Radius * 0.85f;
+	TArray<FVector, TInlineAllocator<Samples>> Rim;
+	double SlopeX = 0.0, SlopeY = 0.0;
+	for (int32 I = 0; I < Samples; ++I)
+	{
+		const FVector Offset = FRotator(0.f, I * 360.f / Samples, 0.f).Vector() * Reach;
+		const FVector Top = OutLocation + Offset + FVector(0.f, 0.f, Reach * 0.6f);
+		float Rise = 0.f;
+		// Ignore rocks and walls standing inside the circle.
+		if (World->LineTraceSingleByObjectType(Hit, Top, Top - FVector(0.f, 0.f, Reach * 1.2f), Scenery) && Hit.ImpactNormal.Z > 0.7f)
+		{
+			Rise = Hit.ImpactPoint.Z - OutLocation.Z;
+			Rim.Add(FVector(Offset.X, Offset.Y, Rise));
+		}
+		SlopeX += Rise * Offset.X;
+		SlopeY += Rise * Offset.Y;
+	}
+	const double Norm = 0.5 * Samples * Reach * Reach;
+	SlopeX /= Norm;
+	SlopeY /= Norm;
+	float Lift = 0.f;
+	for (const FVector& Point : Rim)
+	{
+		Lift = FMath::Max(Lift, static_cast<float>(Point.Z - SlopeX * Point.X - SlopeY * Point.Y));
+	}
+	OutLocation.Z += 8.f + FMath::Min(Lift, 45.f);
+	OutRotation = FRotationMatrix::MakeFromZX(FVector(-SlopeX, -SlopeY, 1.0), FVector::ForwardVector).Rotator();
 }
 
 ADuckVfxBurst::ADuckVfxBurst()
@@ -88,11 +133,17 @@ void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
 		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckSlashArc.M_DuckSlashArc"));
 		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
 	}
-	else if (InShape == EDuckVfxShape::ShockwaveRing)
+	else if (InShape == EDuckVfxShape::ShockwaveRing || InShape == EDuckVfxShape::GroundWarning)
 	{
 		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
 		if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
+	}
+	else if (InShape == EDuckVfxShape::ImpactWave)
+	{
+		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
 		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
 	}
 	else if (InShape == EDuckVfxShape::PillarBeam || InShape == EDuckVfxShape::BeamArc)
@@ -128,6 +179,12 @@ void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
 				DynMat->SetVectorParameterValue(TEXT("SlashColor"), Color);
 				DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), 1.0f);
 				DynMat->SetScalarParameterValue(TEXT("SwipeProgress"), 0.0f);
+			}
+			else if (InShape == EDuckVfxShape::GroundWarning)
+			{
+				DynMat->SetVectorParameterValue(TEXT("RingColor"), Color);
+				DynMat->SetScalarParameterValue(TEXT("FillProgress"), 0.f);
+				DynMat->SetScalarParameterValue(TEXT("PulseSpeed"), 3.2f);
 			}
 			else if (InShape == EDuckVfxShape::ShockwaveRing)
 			{
@@ -184,6 +241,21 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 	}
 
 	FVector SpawnLoc = Location;
+	FRotator SpawnRot = FRotator::ZeroRotator;
+	if (Shape == EDuckVfxShape::GroundWarning || Shape == EDuckVfxShape::ImpactWave)
+	{
+		FitToGround(World, Location, EndRadius, SpawnLoc, SpawnRot);
+	}
+	if (Shape == EDuckVfxShape::ImpactWave)
+	{
+		// Debris thrown up along the edge, so the reach of the hit stays readable after the flash.
+		const int32 Puffs = FMath::Clamp(FMath::RoundToInt(EndRadius / 52.f), 5, 12);
+		for (int32 I = 0; I < Puffs; ++I)
+		{
+			const FVector Out = SpawnRot.RotateVector(FRotator(0.f, (I + FMath::FRand() * .5f) * 360.f / Puffs, 0.f).Vector());
+			SpawnNiagaraEffect(World, TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust"), SpawnLoc + Out * EndRadius * .86f, SpawnRot, FVector(1.9f));
+		}
+	}
 	if (Shape == EDuckVfxShape::ShockwaveRing)
 	{
 		// A channel trace also hits pawn capsules. Keep rings on the floor
@@ -203,7 +275,7 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	ADuckVfxBurst* Burst = World->SpawnActor<ADuckVfxBurst>(SpawnLoc, FRotator::ZeroRotator, Params);
+	ADuckVfxBurst* Burst = World->SpawnActor<ADuckVfxBurst>(SpawnLoc, SpawnRot, Params);
 	if (Burst)
 	{
 		Burst->StartScale = StartRadius / 50.f;
@@ -211,7 +283,12 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 		Burst->LifeDuration = FMath::Max(0.05f, Duration);
 		Burst->InitVisual(Color, Shape);
 
-		if (Shape == EDuckVfxShape::ShockwaveRing)
+		if (Shape == EDuckVfxShape::ImpactWave)
+		{
+			Burst->WaveHeight = FMath::Clamp(EndRadius * 0.28f, 45.f, 95.f) / 50.f;
+			Burst->SetActorScale3D(FVector(Burst->StartScale, Burst->StartScale, Burst->WaveHeight * 0.4f));
+		}
+		else if (Shape == EDuckVfxShape::ShockwaveRing || Shape == EDuckVfxShape::GroundWarning)
 		{
 			Burst->SetActorScale3D(FVector(Burst->StartScale, Burst->StartScale, 1.f));
 		}
@@ -336,6 +413,17 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	if (VfxShape == EDuckVfxShape::GroundWarning)
+	{
+		const ADuckCharacterBase* Attacker = Cast<ADuckCharacterBase>(GetOwner());
+		const UDuckAbilitySystemComponent* ASC = Attacker ? Attacker->GetDuckASC() : nullptr;
+		if (!Attacker || Attacker->IsDead() || (ASC && ASC->HasMatchingGameplayTag(DuckTags::State_Stunned)))
+		{
+			Destroy();
+			return;
+		}
+	}
+
 	Elapsed += DeltaTime;
 	const float Alpha = FMath::Clamp(Elapsed / LifeDuration, 0.f, 1.f);
 	const float Fade = 1.f - Alpha;
@@ -397,6 +485,17 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 		const float W = FMath::Lerp(BeamWidth, 0.01f, Alpha);
 		SetActorScale3D(FVector(W, W, BeamLength));
 	}
+	else if (VfxShape == EDuckVfxShape::GroundWarning)
+	{
+		const float S = FMath::Lerp(StartScale, EndScale, Alpha);
+		SetActorScale3D(FVector(S, S, 1.f));
+		if (DynMat) DynMat->SetScalarParameterValue(TEXT("FillProgress"), Alpha);
+	}
+	else if (VfxShape == EDuckVfxShape::ImpactWave)
+	{
+		const float S = FMath::Lerp(StartScale, EndScale, 1.f - FMath::Square(Fade));
+		SetActorScale3D(FVector(S, S, WaveHeight * FMath::Sin(PI * FMath::Lerp(.25f, .95f, Alpha))));
+	}
 	else if (VfxShape == EDuckVfxShape::ShockwaveRing)
 	{
 		const float S = FMath::Lerp(StartScale, EndScale, FMath::Sqrt(Alpha));
@@ -418,9 +517,10 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 		SetActorScale3D(FVector(S));
 	}
 
-	if (DynMat && VfxShape != EDuckVfxShape::SlashArc && VfxShape != EDuckVfxShape::ShockwaveRing)
+	if (DynMat && VfxShape != EDuckVfxShape::SlashArc && VfxShape != EDuckVfxShape::ShockwaveRing && VfxShape != EDuckVfxShape::GroundWarning)
 	{
-		DynMat->SetScalarParameterValue(TEXT("OpacityScale"), Fade * (VfxShape == EDuckVfxShape::SphereBurst ? 0.45f : 0.65f));
+		const float Strength = VfxShape == EDuckVfxShape::SphereBurst ? 0.45f : (VfxShape == EDuckVfxShape::ImpactWave ? 1.5f : 0.65f);
+		DynMat->SetScalarParameterValue(TEXT("OpacityScale"), Fade * Strength);
 		DynMat->SetVectorParameterValue(TEXT("Color"), BaseColor * (2.6f * Fade));
 		DynMat->SetVectorParameterValue(TEXT("EmissiveColor"), BaseColor * (4.5f * Fade));
 		DynMat->SetScalarParameterValue(TEXT("Opacity"), Fade * 0.75f);

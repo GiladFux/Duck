@@ -23,6 +23,7 @@ public:
 	ADuckPlayerController();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupInputComponent() override;
 
@@ -62,6 +63,20 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
 	bool OptionCameraShake = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	bool OptionMotionBlur = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	bool OptionInvertLook = false;
+
+	/** Options are kept per machine in GameUserSettings.ini */
+	void LoadOptions();
+	void SaveOptions() const;
+
+	/** 0 = Low ... 3 = Epic, 4 = Cinematic, -1 = custom mix. Resolution scale is left alone. */
+	static int32 GetGraphicsQuality();
+	static void SetGraphicsQuality(int32 Level);
 
 	// --- Menu Navigation API ---
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
@@ -137,6 +152,9 @@ protected:
 	float MenuCamElapsed = 0.f;
 	FName ShowcaseClassId;
 	float ShowcaseTime = 0.f;
+
+	/** The click that closed a menu must not also attack */
+	bool bIgnorePrimaryUntilReleased = false;
 
 	UPROPERTY() TObjectPtr<UInputMappingContext> DefaultIMC;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Move;

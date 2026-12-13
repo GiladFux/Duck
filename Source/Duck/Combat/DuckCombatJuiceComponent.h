@@ -48,6 +48,9 @@ public:
 		float BasePitch = 1.0f,
 		float PitchJitter = 0.08f);
 
+	/** Like PlayStylizedSfxByPath, but heard from its direction and quieter with distance. */
+	static void PlayWorldSfx(UWorld* World, const FString& AssetPath, const FVector& Location, float Volume = 1.f, float BasePitch = 1.f, float PitchJitter = 0.05f);
+
 protected:
 	UPROPERTY()
 	TWeakObjectPtr<USceneComponent> VisualRigRoot;

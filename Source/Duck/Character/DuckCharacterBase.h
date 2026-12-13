@@ -131,6 +131,9 @@ public:
 	void MulticastSpawnNiagara(FVector Location, FRotator Rotation, FName SystemAssetPath, float Scale = 1.0f);
 
 	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastWorldSfx(FName SoundPath, FVector Location, float Volume, float Pitch);
+
+	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastMuzzleFlash(FVector Location, FRotator Rotation, FLinearColor Color, float Scale);
 
 	UFUNCTION(NetMulticast, Unreliable)

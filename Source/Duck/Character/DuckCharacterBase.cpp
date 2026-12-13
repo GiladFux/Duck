@@ -433,7 +433,8 @@ void ADuckCharacterBase::PlayLocalAnimAction(EDuckAnimAction Action, float Durat
 	{
 		if (LocomotionGait == EDuckLocomotionGait::JackalBound)
 		{
-			CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast"), GetActorLocation(), .38f, .68f, .06f);
+			// A soft inhale from the jackal. The fiery thump is kept for the landing.
+			UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"), GetActorLocation(), .30f, .62f, .05f);
 		}
 		else if (LocomotionGait == EDuckLocomotionGait::MothFlutter)
 		{
@@ -1540,7 +1541,9 @@ void ADuckCharacterBase::MulticastSpawnVfx_Implementation(
 	float Duration,
 	EDuckVfxShape Shape)
 {
-	ADuckVfxBurst::SpawnBurst(GetWorld(), Location, Color, StartRadius, EndRadius, Duration, Shape);
+	ADuckVfxBurst* Burst = ADuckVfxBurst::SpawnBurst(GetWorld(), Location, Color, StartRadius, EndRadius, Duration, Shape);
+	// Tied to the attacker, so a cancelled attack does not leave its warning behind.
+	if (Burst && Shape == EDuckVfxShape::GroundWarning) Burst->SetOwner(this);
 }
 
 void ADuckCharacterBase::MulticastSpawnSlashArc_Implementation(
@@ -1564,6 +1567,11 @@ void ADuckCharacterBase::MulticastSpawnNiagara_Implementation(
 	{
 		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), *SystemAssetPath.ToString(), Location, Rotation, FVector(Scale));
 	}
+}
+
+void ADuckCharacterBase::MulticastWorldSfx_Implementation(FName SoundPath, FVector Location, float Volume, float Pitch)
+{
+	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), SoundPath.ToString(), Location, Volume, Pitch);
 }
 
 void ADuckCharacterBase::MulticastMuzzleFlash_Implementation(FVector Location, FRotator Rotation, FLinearColor Color, float Scale)

@@ -908,7 +908,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Tengu->BaseArmor = 8.f;
 		Tengu->MoveSpeed = 610.f;
 		Tengu->AttackRange = 760.f;
-		Tengu->AttackCooldown = 2.05f;
+		Tengu->AttackCooldown = 3.0f;
 		Tengu->GoldReward = 24;
 		Tengu->ShardDropChance = 0.24f;
 		Tengu->RelicDropChance = 0.13f;

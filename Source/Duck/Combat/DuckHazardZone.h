@@ -50,6 +50,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
 	FGameplayTag ElementTag;
 
+	/** Played where the zone goes off. Silent when not set. */
+	FName BlastSound;
+	float BlastVolume = 1.f;
+	float BlastPitch = 1.f;
+
 	void ConfigureHazard(
 		AActor* InInstigator,
 		float InRadius,
@@ -76,5 +81,5 @@ protected:
 	void TriggerImpactDamage(float Amount);
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastDetonateVfx();
+	void MulticastDetonateVfx(FName Sound, float Volume, float Pitch);
 };

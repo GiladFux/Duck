@@ -19,6 +19,9 @@ class DUCK_API ADuckPlayerCharacter : public ADuckCharacterBase
 public:
 	ADuckPlayerCharacter();
 
+	/** True when something this thick, moving from From to To, touches the visible duck (not its larger movement capsule). */
+	bool IsBodyTouchedBy(const FVector& From, const FVector& To, float Thickness) const;
+
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

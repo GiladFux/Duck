@@ -1,5 +1,6 @@
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckVfxBurst.h"
+#include "Combat/DuckCombatJuiceComponent.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Boss/DuckBossPylon.h"
@@ -72,6 +73,17 @@ void ADuckHazardZone::ConfigureHazard(
 	ZoneColor = InColor;
 	ElementTag = InElementTag.IsValid() ? InElementTag : DuckTags::Damage_Fire;
 	bApplyChillSlow = bInChill;
+
+	// Most callers configure the zone after it has begun play, so bring the visible circle in line with the real one.
+	if (HasActorBegunPlay())
+	{
+		const float BaseScale = Radius / 50.f;
+		TelegraphDisc->SetWorldScale3D(FVector(BaseScale, BaseScale, 1.f));
+		if (OuterMID)
+		{
+			OuterMID->SetVectorParameterValue(TEXT("RingColor"), ZoneColor);
+		}
+	}
 }
 
 void ADuckHazardZone::BeginPlay()
@@ -163,10 +175,13 @@ void ADuckHazardZone::Tick(float DeltaTime)
 			if (HasAuthority())
 			{
 				TriggerImpactDamage(DamageAmount);
-				MulticastDetonateVfx();
+				MulticastDetonateVfx(BlastSound, BlastVolume, BlastPitch);
 				if (ActiveDuration <= 0.05f)
 				{
-					Destroy();
+					// Destroying right away would drop the multicast before it reaches joined players.
+					SetActorHiddenInGame(true);
+					SetActorTickEnabled(false);
+					SetLifeSpan(0.6f);
 				}
 			}
 		}
@@ -243,9 +258,13 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount)
 	}
 }
 
-void ADuckHazardZone::MulticastDetonateVfx_Implementation()
+void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Volume, float Pitch)
 {
 	const FVector ImpactLoc = GetActorLocation() + FVector(0.f, 0.f, 10.f);
+	if (!Sound.IsNone())
+	{
+		UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), Sound.ToString(), ImpactLoc, Volume, Pitch);
+	}
 	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), ImpactLoc);
 	ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 20.f, Radius * 1.08f, 0.36f, EDuckVfxShape::ShockwaveRing);
 }

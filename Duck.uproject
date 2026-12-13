@@ -14,6 +14,11 @@
 				"AIModule",
 				"UMG"
 			]
+		},
+		{
+			"Name": "DuckEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

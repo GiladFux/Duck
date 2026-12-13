@@ -24,6 +24,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "AudioDevice.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Scalability.h"
 #include "EngineUtils.h"
 #include "Sound/SoundBase.h"
 #include "EnhancedInputComponent.h"
@@ -123,6 +126,7 @@ void ADuckPlayerController::BeginPlay()
 
 	if (IsLocalController())
 	{
+		LoadOptions();
 		BuildDefaultEnhancedInput();
 		if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
@@ -141,6 +145,19 @@ void ADuckPlayerController::BeginPlay()
 	}
 }
 
+void ADuckPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// The editor may share its audio device with the game, so do not leave it turned down
+	if (GIsEditor && IsLocalController() && GetWorld())
+	{
+		if (FAudioDeviceHandle AudioDevice = GetWorld()->GetAudioDevice())
+		{
+			AudioDevice->SetTransientPrimaryVolume(1.f);
+		}
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
 void ADuckPlayerController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -148,6 +165,11 @@ void ADuckPlayerController::Tick(float DeltaTime)
 	if (!IsLocalController())
 	{
 		return;
+	}
+
+	if (bIgnorePrimaryUntilReleased && !IsInputKeyDown(EKeys::LeftMouseButton))
+	{
+		bIgnorePrimaryUntilReleased = false;
 	}
 
 	HandleMenuKeyboardNavigation();
@@ -511,6 +533,7 @@ void ADuckPlayerController::CloseMenusToGameplay()
 	MenuHiddenBeams.Reset();
 	bMenuCamInitialized = false;
 	ActiveMenuScreen = EDuckMenuScreen::None;
+	bIgnorePrimaryUntilReleased = IsInputKeyDown(EKeys::LeftMouseButton);
 	ApplyMenuInputMode(false);
 
 	if (APawn* MyPawn = GetPawn())
@@ -558,12 +581,82 @@ void ADuckPlayerController::QuitToDesktop()
 void ADuckPlayerController::ApplyMasterVolumeOption()
 {
 	OptionMasterVolume = FMath::Clamp(OptionMasterVolume, 0.f, 1.f);
+
+#if WITH_EDITOR
+	// Keep the editor's own game-sound mute. Read by name, because game code cannot link against UnrealEd.
+	if (const UClass* PlaySettings = GIsEditor ? FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.LevelEditorPlaySettings")) : nullptr)
+	{
+		const FBoolProperty* GameSound = FindFProperty<FBoolProperty>(PlaySettings, TEXT("EnableGameSound"));
+		if (GameSound && !GameSound->GetPropertyValue_InContainer(PlaySettings->GetDefaultObject())) return;
+	}
+#endif
+
 	if (UWorld* World = GetWorld())
 	{
 		if (FAudioDeviceHandle AudioDevice = World->GetAudioDevice())
 		{
 			AudioDevice->SetTransientPrimaryVolume(OptionMasterVolume);
 		}
+	}
+}
+
+static const TCHAR* DuckOptionsSection = TEXT("Duck.Options");
+
+void ADuckPlayerController::LoadOptions()
+{
+	// Options missing from the file keep their defaults
+	GConfig->GetFloat(DuckOptionsSection, TEXT("MouseSensitivity"), OptionMouseSensitivity, GGameUserSettingsIni);
+	GConfig->GetFloat(DuckOptionsSection, TEXT("FieldOfView"), OptionFieldOfView, GGameUserSettingsIni);
+	GConfig->GetFloat(DuckOptionsSection, TEXT("MasterVolume"), OptionMasterVolume, GGameUserSettingsIni);
+	GConfig->GetBool(DuckOptionsSection, TEXT("DamageNumbers"), OptionShowDamageNumbers, GGameUserSettingsIni);
+	GConfig->GetBool(DuckOptionsSection, TEXT("CameraShake"), OptionCameraShake, GGameUserSettingsIni);
+	GConfig->GetBool(DuckOptionsSection, TEXT("MotionBlur"), OptionMotionBlur, GGameUserSettingsIni);
+	GConfig->GetBool(DuckOptionsSection, TEXT("InvertLook"), OptionInvertLook, GGameUserSettingsIni);
+
+	OptionMouseSensitivity = FMath::Clamp(OptionMouseSensitivity, 0.2f, 1.6f);
+	OptionFieldOfView = FMath::Clamp(OptionFieldOfView, 75.f, 110.f);
+	ApplyMasterVolumeOption();
+}
+
+void ADuckPlayerController::SaveOptions() const
+{
+	GConfig->SetFloat(DuckOptionsSection, TEXT("MouseSensitivity"), OptionMouseSensitivity, GGameUserSettingsIni);
+	GConfig->SetFloat(DuckOptionsSection, TEXT("FieldOfView"), OptionFieldOfView, GGameUserSettingsIni);
+	GConfig->SetFloat(DuckOptionsSection, TEXT("MasterVolume"), OptionMasterVolume, GGameUserSettingsIni);
+	GConfig->SetBool(DuckOptionsSection, TEXT("DamageNumbers"), OptionShowDamageNumbers, GGameUserSettingsIni);
+	GConfig->SetBool(DuckOptionsSection, TEXT("CameraShake"), OptionCameraShake, GGameUserSettingsIni);
+	GConfig->SetBool(DuckOptionsSection, TEXT("MotionBlur"), OptionMotionBlur, GGameUserSettingsIni);
+	GConfig->SetBool(DuckOptionsSection, TEXT("InvertLook"), OptionInvertLook, GGameUserSettingsIni);
+	if (UGameUserSettings* User = !GIsEditor && GEngine ? GEngine->GetGameUserSettings() : nullptr)
+	{
+		// Writes the file's version too. Without it the engine wipes the file on the next launch.
+		User->SaveSettings();
+	}
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+int32 ADuckPlayerController::GetGraphicsQuality()
+{
+	Scalability::FQualityLevels Levels = Scalability::GetQualityLevels();
+	Scalability::FQualityLevels Preset = Levels;
+	Preset.SetFromSingleQualityLevel(Levels.ViewDistanceQuality);
+	Levels.ResolutionQuality = Preset.ResolutionQuality;
+	return Levels == Preset ? Levels.ViewDistanceQuality : INDEX_NONE;
+}
+
+void ADuckPlayerController::SetGraphicsQuality(int32 Level)
+{
+	Scalability::FQualityLevels Levels = Scalability::GetQualityLevels();
+	const float ResolutionQuality = Levels.ResolutionQuality;
+	Levels.SetFromSingleQualityLevel(Level);
+	Levels.ResolutionQuality = ResolutionQuality;
+	Scalability::SetQualityLevels(Levels);
+
+	// Inside the editor this is the editor's own quality, which is not the game's to save
+	if (UGameUserSettings* User = !GIsEditor && GEngine ? GEngine->GetGameUserSettings() : nullptr)
+	{
+		User->ScalabilityQuality = Levels;
+		User->SaveSettings();
 	}
 }
 
@@ -629,7 +722,7 @@ void ADuckPlayerController::HandleLook(const FInputActionValue& Value)
 
 	const FVector2D Axis = Value.Get<FVector2D>();
 	AddYawInput(Axis.X * OptionMouseSensitivity);
-	AddPitchInput(Axis.Y * OptionMouseSensitivity);
+	AddPitchInput(Axis.Y * OptionMouseSensitivity * (OptionInvertLook ? -1.f : 1.f));
 }
 
 void ADuckPlayerController::HandleJump()
@@ -665,6 +758,7 @@ void ADuckPlayerController::HandleSprintToggle()
 void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 {
 	if (ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (bIgnorePrimaryUntilReleased && InputTag == DuckTags::Ability_Primary) return;
 
 	// Mouse buttons belong to the cursor while Tab is held; movement skills still work
 	if (bShowInventoryOverlay && (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary)) return;

@@ -3,6 +3,8 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckPlaytestSettings.h"
+#include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckStageThemeComponent.h"
@@ -57,6 +59,26 @@ void ADuckGameMode::BeginPlay()
 
 	// Boot directly into the sunlit live Elden Ring world in Main Menu state
 	EnterMainMenuWorld(true);
+
+	if (UDuckPlaytestSettings::GetActive())
+	{
+		// Skip the menus once the player's own BeginPlay has run
+		GetWorldTimerManager().SetTimerForNextTick(this, &ADuckGameMode::StartPlaytestRun);
+	}
+}
+
+void ADuckGameMode::StartPlaytestRun()
+{
+	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+	const UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+	if (!Playtest || !Reg) return;
+
+	const int32 ClassIndex = Reg->GetAllClasses().IndexOfByPredicate([Playtest](const UDuckCharacterClassData* Class)
+	{
+		return Class && Class->DisplayName.ToString() == Playtest->StartingClass.ToString();
+	});
+	StartSinglePlayerRun(FMath::Max(0, ClassIndex));
+	if (Playtest->StartingStage > 1) StartStage(Playtest->StartingStage);
 }
 
 void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
@@ -287,6 +309,10 @@ void ADuckGameMode::Tick(float DeltaTime)
 		GS->RunElapsedSeconds += DeltaTime;
 		// Smooth continuous time-based threat escalation + stage offset
 		GS->ThreatLevel = 1.0f + (GS->StageIndex - 1) * 0.85f + (GS->RunElapsedSeconds / 75.f);
+		if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
+		{
+			GS->ThreatLevel = Playtest->Difficulty;
+		}
 	}
 }
 
@@ -557,7 +583,8 @@ void ADuckGameMode::RestartRun()
 		GS->RunElapsedSeconds = 0.f;
 		GS->ThreatLevel = 1.0f;
 	}
-	StartStage(1);
+	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+	StartStage(Playtest ? Playtest->StartingStage : 1);
 }
 
 TArray<TWeakObjectPtr<ADuckEnemyCharacter>> ADuckGameMode::SpawnShrineAmbush(const FVector& Location)

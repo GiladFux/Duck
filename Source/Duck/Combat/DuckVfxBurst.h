@@ -12,7 +12,9 @@ enum class EDuckVfxShape : uint8
 	BeamArc,
 	PillarBeam,
 	SlashArc,
-	SpiritOrb
+	SpiritOrb,
+	GroundWarning, // Fixed-size circle on the ground that fills up until the attack lands. No smoke, no sound.
+	ImpactWave     // The attack itself: a low dome of force rolling outward with debris along its edge
 };
 
 UCLASS()
@@ -90,6 +92,7 @@ protected:
 	float BeamWidth = 0.15f;
 	FRotator SlashBaseRot = FRotator::ZeroRotator;
 	float SlashSweepDegrees = 75.f;
+	float WaveHeight = 1.f;
 	FLinearColor BaseColor = FLinearColor::White;
 
 	FVector OrbStartLoc = FVector::ZeroVector;

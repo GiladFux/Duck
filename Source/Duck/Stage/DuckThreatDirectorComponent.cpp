@@ -2,6 +2,7 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckPlaytestSettings.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
@@ -41,9 +42,12 @@ namespace DuckEncounters
 		// Weighted reservoir sampling keeps the data asset weights meaningful within each role.
 		UDuckEnemyData* Pick = nullptr;
 		float TotalWeight = 0.f;
+		const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+		const bool bIgnoreUnlocks = Playtest && Playtest->bIgnoreUnlocks;
 		for (UDuckEnemyData* Data : Registry.GetAllEnemies())
 		{
-			if (!Data || Data->MinThreatLevel > Threat || Data->SpawnWeight <= 0.f ||
+			if (Playtest && Data && !Playtest->AllowsEnemy(Data->DisplayName)) continue;
+			if (!Data || (Data->MinThreatLevel > Threat && !bIgnoreUnlocks) || Data->SpawnWeight <= 0.f ||
 				Data->DirectorCreditCost <= 0.f || Data->DirectorCreditCost > Credits) continue;
 
 			const float Weight = Data->SpawnWeight * (GetRole(Data->BehaviorType) == Role ? 5.f : 1.f)
@@ -175,6 +179,12 @@ void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick Tic
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
 
+	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive())
+	{
+		DeltaTime *= Playtest->SpawnRate;
+		if (DeltaTime <= 0.f) return;
+	}
+
 	if (StageGraceTimer > 0.f)
 	{
 		StageGraceTimer -= DeltaTime;
@@ -200,7 +210,9 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	const TArray<ADuckPlayerCharacter*> Party = LivingParty(GetWorld());
 	if (Party.IsEmpty()) return;
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
-	const bool bProtectStart = GS->StageIndex == 1 && GS->RunElapsedSeconds < 25.f;
+	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+	const bool bFixedLimit = Playtest && Playtest->bOverrideMaxEnemies;
+	const bool bProtectStart = !Playtest && GS->StageIndex == 1 && GS->RunElapsedSeconds < 25.f;
 
 	// A distant patrol left behind by a sprinting party shouldn't fill the cap
 	// forever. Shrine guardians belong to the shrine and are never retired here.
@@ -218,7 +230,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	});
 
 	// Let pressure ebb naturally instead of instantly filling every vacancy.
-	const int32 Limit = FMath::Min(MaxActiveEnemies - ShrinePackSize,
+	const int32 Limit = bFixedLimit ? Playtest->MaxEnemies : FMath::Min(MaxActiveEnemies - ShrinePackSize,
 		6 + FMath::FloorToInt(ThreatLevel * 2.f) + (Party.Num() - 1) * 3);
 	const int32 Slots = Limit - CountEnemies(GetWorld());
 	if (Slots <= 0)
@@ -249,7 +261,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 			{
 				if (!It->IsDead() && FVector::Dist2D(It->GetActorLocation(), Scout->GetActorLocation()) < 1800.f) ++Nearby;
 			}
-			if (Nearby >= FMath::Min(7, 3 + FMath::FloorToInt(ThreatLevel))) continue;
+			if (!bFixedLimit && Nearby >= FMath::Min(7, 3 + FMath::FloorToInt(ThreatLevel))) continue;
 			PackTarget = Scout;
 			break;
 		}
@@ -271,7 +283,12 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 
 	// Limit elite rolls to the patrol leader. Only debit a successful spawn.
 	EDuckEliteAffix Affix = EDuckEliteAffix::None;
-	if (MembersSpawned == 0 && DirectorCredits >= Pick->DirectorCreditCost * EliteCostMultiplier)
+	const bool bFixedElites = Playtest && Playtest->bOverrideEliteChance;
+	if (bFixedElites)
+	{
+		Affix = RollEliteAffix(ThreatLevel, false);
+	}
+	else if (MembersSpawned == 0 && DirectorCredits >= Pick->DirectorCreditCost * EliteCostMultiplier)
 	{
 		Affix = RollEliteAffix(ThreatLevel, false);
 	}
@@ -307,7 +324,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 		if (!Enemy) continue;
 		RoamingEnemies.Add(Enemy);
 		LastEnemyId = Pick->EnemyId;
-		DirectorCredits -= Pick->DirectorCreditCost * (Affix == EDuckEliteAffix::None ? 1.f : EliteCostMultiplier);
+		DirectorCredits -= Pick->DirectorCreditCost * (Affix == EDuckEliteAffix::None || bFixedElites ? 1.f : EliteCostMultiplier);
 		if (MembersSpawned == 0) PackOrigin = Entry;
 		++MembersSpawned;
 		if (MembersSpawned < PackSize && Slots > 1)
@@ -329,7 +346,9 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 
 EDuckEliteAffix UDuckThreatDirectorComponent::RollEliteAffix(float ThreatLevel, bool bForceElite) const
 {
-	const float EliteChance = FMath::Clamp((ThreatLevel - 1.35f) * 0.14f, 0.f, 0.48f);
+	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+	const float EliteChance = Playtest && Playtest->bOverrideEliteChance ? Playtest->EliteChance * 0.01f
+		: FMath::Clamp((ThreatLevel - 1.35f) * 0.14f, 0.f, 0.48f);
 	if (!bForceElite && FMath::FRand() >= EliteChance) return EDuckEliteAffix::None;
 	switch (FMath::RandRange(0, 3))
 	{
@@ -353,7 +372,9 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 	// Summoning is explicit at a blood shrine. Keep the entire challenge synchronous
 	// so the shrine can track every guardian and only reward a completed fight.
 	const TArray<ADuckPlayerCharacter*> Party = LivingParty(GetWorld());
-	if (Party.IsEmpty() || CountEnemies(GetWorld()) + ShrinePackSize > MaxActiveEnemies) return Result;
+	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+	const bool bFixedLimit = Playtest && Playtest->bOverrideMaxEnemies;
+	if (Party.IsEmpty() || (!bFixedLimit && CountEnemies(GetWorld()) + ShrinePackSize > MaxActiveEnemies)) return Result;
 	const float BaseYaw = FMath::FRandRange(0.f, 360.f);
 	FName Previous;
 	for (int32 i = 0; i < ShrinePackSize; ++i)

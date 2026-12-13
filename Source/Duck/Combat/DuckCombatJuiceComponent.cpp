@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
 
 UDuckCombatJuiceComponent::UDuckCombatJuiceComponent()
 {
@@ -111,6 +112,26 @@ USoundBase* UDuckCombatJuiceComponent::ResolveCachedSound(const FString& AssetPa
 
 	MissingCache.Add(AssetPath);
 	return nullptr;
+}
+
+void UDuckCombatJuiceComponent::PlayWorldSfx(UWorld* World, const FString& AssetPath, const FVector& Location, float Volume, float BasePitch, float PitchJitter)
+{
+	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
+	USoundBase* Sound = ResolveCachedSound(AssetPath);
+	if (!Sound) return;
+
+	// The imported waves carry no falloff, so without this every sound plays as if it were right at the listener.
+	static USoundAttenuation* Falloff = nullptr;
+	if (!Falloff)
+	{
+		Falloff = NewObject<USoundAttenuation>(GetTransientPackage(), TEXT("DuckWorldSfxFalloff"));
+		Falloff->AddToRoot();
+		Falloff->Attenuation.AttenuationShapeExtents = FVector(650.f);
+		Falloff->Attenuation.FalloffDistance = 3200.f;
+		Falloff->Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::Linear;
+	}
+	const float Pitch = FMath::Clamp(BasePitch + FMath::FRandRange(-PitchJitter, PitchJitter), 0.4f, 2.0f);
+	UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, FRotator::ZeroRotator, Volume, Pitch, 0.f, Falloff);
 }
 
 void UDuckCombatJuiceComponent::PlayStylizedSfxByPath(
