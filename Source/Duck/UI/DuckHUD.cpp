@@ -1,4 +1,6 @@
 #include "UI/DuckHUD.h"
+#include "UI/DuckIconPaths.h"
+#include "Misc/PackageName.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
@@ -687,6 +689,18 @@ UTexture2D* ADuckHUD::GetPortraitForClass(const UDuckCharacterClassData* Cls)
 
 UTexture2D* ADuckHUD::GetIconForItem(const UDuckItemData* Item)
 {
+	const TCHAR* Path = DuckIconPaths::ForItem(Item);
+	return Path ? LoadCachedTexture(Path) : nullptr;
+}
+
+UTexture2D* ADuckHUD::GetIconForRelic(const UDuckRelicData* Relic)
+{
+	const TCHAR* Path = DuckIconPaths::ForRelic(Relic);
+	return Path ? LoadCachedTexture(Path) : nullptr;
+}
+
+const TCHAR* DuckIconPaths::ForItem(const UDuckItemData* Item)
+{
 	if (!Item) return nullptr;
 
 	const FString IdLower = Item->ItemId.ToString().ToLower();
@@ -694,67 +708,69 @@ UTexture2D* ADuckHUD::GetIconForItem(const UDuckItemData* Item)
 
 	if (IdLower.Contains(TEXT("stormcaller")) || NameLower.Contains(TEXT("stormcaller")) || NameLower.Contains(TEXT("bell")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_StormcallerBell.T_Icon_StormcallerBell"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_StormcallerBell.T_Icon_StormcallerBell");
 	}
 	if (IdLower.Contains(TEXT("jademirror")) || IdLower.Contains(TEXT("mirror")) || NameLower.Contains(TEXT("mirror")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_JadeMirror.T_Icon_JadeMirror"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_JadeMirror.T_Icon_JadeMirror");
 	}
 	if (IdLower.Contains(TEXT("galewing")) || IdLower.Contains(TEXT("talisman")) || NameLower.Contains(TEXT("galewing")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_GalewingTalisman.T_Icon_GalewingTalisman"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_GalewingTalisman.T_Icon_GalewingTalisman");
 	}
 	if (IdLower.Contains(TEXT("cindercenser")) || IdLower.Contains(TEXT("censer")) || NameLower.Contains(TEXT("censer")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_CinderCenser.T_Icon_CinderCenser"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_CinderCenser.T_Icon_CinderCenser");
 	}
 	if (IdLower.Contains(TEXT("starforged")) || IdLower.Contains(TEXT("carbine")) || NameLower.Contains(TEXT("carbine")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_StarforgedCarbine.T_Icon_StarforgedCarbine"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_StarforgedCarbine.T_Icon_StarforgedCarbine");
 	}
 	if (IdLower.Contains(TEXT("thunderclad")) || IdLower.Contains(TEXT("blade")) || NameLower.Contains(TEXT("thunderclad")) || NameLower.Contains(TEXT("greatsword")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ThundercladBlade.T_Icon_ThundercladBlade"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ThundercladBlade.T_Icon_ThundercladBlade");
 	}
 	if (IdLower.Contains(TEXT("voidfang")) || NameLower.Contains(TEXT("voidfang")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_VoidfangEdge.T_Icon_VoidfangEdge"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_VoidfangEdge.T_Icon_VoidfangEdge");
 	}
 	if (IdLower.Contains(TEXT("solarstaff")) || NameLower.Contains(TEXT("solaris")) || NameLower.Contains(TEXT("emberstaff")))
 	{
-		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SolarStaff.T_Icon_SolarStaff"))) return Tex;
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SunfireLantern.T_Icon_SunfireLantern"));
+		static const bool bHasIcon = FPackageName::DoesPackageExist(TEXT("/Game/Duck/Textures/Icons/T_Icon_SolarStaff"));
+		if (bHasIcon) return TEXT("/Game/Duck/Textures/Icons/T_Icon_SolarStaff.T_Icon_SolarStaff");
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_SunfireLantern.T_Icon_SunfireLantern");
 	}
 	if (IdLower.Contains(TEXT("grovehalberd")) || NameLower.Contains(TEXT("grove")) || NameLower.Contains(TEXT("halberd")))
 	{
-		if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_GroveHalberd.T_Icon_GroveHalberd"))) return Tex;
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ThundercladBlade.T_Icon_ThundercladBlade"));
+		static const bool bHasIcon = FPackageName::DoesPackageExist(TEXT("/Game/Duck/Textures/Icons/T_Icon_GroveHalberd"));
+		if (bHasIcon) return TEXT("/Game/Duck/Textures/Icons/T_Icon_GroveHalberd.T_Icon_GroveHalberd");
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ThundercladBlade.T_Icon_ThundercladBlade");
 	}
 	if (IdLower.Contains(TEXT("aegis")) || IdLower.Contains(TEXT("plate")) || NameLower.Contains(TEXT("aegis")) || NameLower.Contains(TEXT("riftplate")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_AegisPlate.T_Icon_AegisPlate"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_AegisPlate.T_Icon_AegisPlate");
 	}
 	if (IdLower.Contains(TEXT("elixir")) || IdLower.Contains(TEXT("mending")) || NameLower.Contains(TEXT("elixir")) || NameLower.Contains(TEXT("mending")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ElixirMending.T_Icon_ElixirMending"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ElixirMending.T_Icon_ElixirMending");
 	}
 	if (IdLower.Contains(TEXT("berserk")) || IdLower.Contains(TEXT("tonic")) || NameLower.Contains(TEXT("berserk")) || NameLower.Contains(TEXT("tonic")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_BerserkTonic.T_Icon_BerserkTonic"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_BerserkTonic.T_Icon_BerserkTonic");
 	}
 
 	if (Item->Category == EDuckItemCategory::Armor)
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_AegisPlate.T_Icon_AegisPlate"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_AegisPlate.T_Icon_AegisPlate");
 	}
 	if (Item->Category == EDuckItemCategory::Consumable)
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ElixirMending.T_Icon_ElixirMending"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ElixirMending.T_Icon_ElixirMending");
 	}
-	return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_StarforgedCarbine.T_Icon_StarforgedCarbine"));
+	return TEXT("/Game/Duck/Textures/Icons/T_Icon_StarforgedCarbine.T_Icon_StarforgedCarbine");
 }
 
-UTexture2D* ADuckHUD::GetIconForRelic(const UDuckRelicData* Relic)
+const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 {
 	if (!Relic) return nullptr;
 
@@ -763,77 +779,77 @@ UTexture2D* ADuckHUD::GetIconForRelic(const UDuckRelicData* Relic)
 
 	if (IdLower.Contains(TEXT("windrunner")) || NameLower.Contains(TEXT("windrunner")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_WindrunnerBell.T_Icon_WindrunnerBell"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_WindrunnerBell.T_Icon_WindrunnerBell");
 	}
 	if (IdLower.Contains(TEXT("executioner")) || NameLower.Contains(TEXT("executioner")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ExecutionerSeal.T_Icon_ExecutionerSeal"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ExecutionerSeal.T_Icon_ExecutionerSeal");
 	}
 	if (IdLower.Contains(TEXT("sunfire")) || IdLower.Contains(TEXT("lantern")) || NameLower.Contains(TEXT("sunfire")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SunfireLantern.T_Icon_SunfireLantern"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_SunfireLantern.T_Icon_SunfireLantern");
 	}
 	if (IdLower.Contains(TEXT("lotus")) || NameLower.Contains(TEXT("lotus")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_LotusWard.T_Icon_LotusWard"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_LotusWard.T_Icon_LotusWard");
 	}
 	if (IdLower.Contains(TEXT("tempest")) || IdLower.Contains(TEXT("quiver")) || NameLower.Contains(TEXT("tempest")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_TempestQuiver.T_Icon_TempestQuiver"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_TempestQuiver.T_Icon_TempestQuiver");
 	}
 	if (IdLower.Contains(TEXT("chalice")) || IdLower.Contains(TEXT("soulchalice")) || NameLower.Contains(TEXT("chalice")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_SoulChalice.T_Icon_SoulChalice"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_SoulChalice.T_Icon_SoulChalice");
 	}
 	if (IdLower.Contains(TEXT("chainfeather")) || IdLower.Contains(TEXT("volt")) || NameLower.Contains(TEXT("volt")) || NameLower.Contains(TEXT("chain")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ChainFeather.T_Icon_ChainFeather"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ChainFeather.T_Icon_ChainFeather");
 	}
 	if (IdLower.Contains(TEXT("novaegg")) || IdLower.Contains(TEXT("ember")) || NameLower.Contains(TEXT("ember")) || NameLower.Contains(TEXT("nova")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_NovaEgg.T_Icon_NovaEgg"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_NovaEgg.T_Icon_NovaEgg");
 	}
 	if (IdLower.Contains(TEXT("frostquill")) || IdLower.Contains(TEXT("glacial")) || IdLower.Contains(TEXT("frost")) || NameLower.Contains(TEXT("glacial")) || NameLower.Contains(TEXT("frost")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_FrostQuill.T_Icon_FrostQuill"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_FrostQuill.T_Icon_FrostQuill");
 	}
 	if (IdLower.Contains(TEXT("vampiricfang")) || IdLower.Contains(TEXT("crimson")) || IdLower.Contains(TEXT("fang")) || NameLower.Contains(TEXT("fang")) || NameLower.Contains(TEXT("vampir")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_VampiricFang.T_Icon_VampiricFang"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_VampiricFang.T_Icon_VampiricFang");
 	}
 	if (IdLower.Contains(TEXT("aether")) || IdLower.Contains(TEXT("prism")) || NameLower.Contains(TEXT("aether")) || NameLower.Contains(TEXT("prism")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_AetherPrism.T_Icon_AetherPrism"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_AetherPrism.T_Icon_AetherPrism");
 	}
 	if (IdLower.Contains(TEXT("bastion")) || IdLower.Contains(TEXT("sigil")) || NameLower.Contains(TEXT("bastion")) || NameLower.Contains(TEXT("sigil")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_BastionSigil.T_Icon_BastionSigil"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_BastionSigil.T_Icon_BastionSigil");
 	}
 	if (IdLower.Contains(TEXT("golden")) || IdLower.Contains(TEXT("idol")) || NameLower.Contains(TEXT("golden")) || NameLower.Contains(TEXT("gilded")) || NameLower.Contains(TEXT("idol")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_GoldenIdol.T_Icon_GoldenIdol"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_GoldenIdol.T_Icon_GoldenIdol");
 	}
 	if (IdLower.Contains(TEXT("phantom")) || IdLower.Contains(TEXT("feather")) || NameLower.Contains(TEXT("phantom")) || NameLower.Contains(TEXT("feather")))
 	{
-		return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_PhantomFeather.T_Icon_PhantomFeather"));
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_PhantomFeather.T_Icon_PhantomFeather");
 	}
 
 	for (const FDuckRelicProcDefinition& Proc : Relic->Procs)
 	{
 		switch (Proc.ProcType)
 		{
-		case EDuckRelicProcType::ChainLightning: return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_ChainFeather.T_Icon_ChainFeather"));
-		case EDuckRelicProcType::ExplosiveNova:  return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_NovaEgg.T_Icon_NovaEgg"));
-		case EDuckRelicProcType::FrostZone:      return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_FrostQuill.T_Icon_FrostQuill"));
-		case EDuckRelicProcType::VampiricHeal:   return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_VampiricFang.T_Icon_VampiricFang"));
-		case EDuckRelicProcType::HomingMissiles: return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_AetherPrism.T_Icon_AetherPrism"));
-		case EDuckRelicProcType::GrantBarrier:   return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_BastionSigil.T_Icon_BastionSigil"));
-		case EDuckRelicProcType::TempFrenzyBuff: return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_PhantomFeather.T_Icon_PhantomFeather"));
+		case EDuckRelicProcType::ChainLightning: return TEXT("/Game/Duck/Textures/Icons/T_Icon_ChainFeather.T_Icon_ChainFeather");
+		case EDuckRelicProcType::ExplosiveNova:  return TEXT("/Game/Duck/Textures/Icons/T_Icon_NovaEgg.T_Icon_NovaEgg");
+		case EDuckRelicProcType::FrostZone:      return TEXT("/Game/Duck/Textures/Icons/T_Icon_FrostQuill.T_Icon_FrostQuill");
+		case EDuckRelicProcType::VampiricHeal:   return TEXT("/Game/Duck/Textures/Icons/T_Icon_VampiricFang.T_Icon_VampiricFang");
+		case EDuckRelicProcType::HomingMissiles: return TEXT("/Game/Duck/Textures/Icons/T_Icon_AetherPrism.T_Icon_AetherPrism");
+		case EDuckRelicProcType::GrantBarrier:   return TEXT("/Game/Duck/Textures/Icons/T_Icon_BastionSigil.T_Icon_BastionSigil");
+		case EDuckRelicProcType::TempFrenzyBuff: return TEXT("/Game/Duck/Textures/Icons/T_Icon_PhantomFeather.T_Icon_PhantomFeather");
 		default: break;
 		}
 	}
 
-	return LoadCachedTexture(TEXT("/Game/Duck/Textures/Icons/T_Icon_GoldenIdol.T_Icon_GoldenIdol"));
+	return TEXT("/Game/Duck/Textures/Icons/T_Icon_GoldenIdol.T_Icon_GoldenIdol");
 }
 
 bool ADuckHUD::DrawAbilityEmblem(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor Tint)
@@ -1104,7 +1120,8 @@ void ADuckHUD::DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float
 		WithAlpha(AccentColor, 0.f),
 		WithAlpha(AccentColor, bOnCD ? 0.05f : 0.22f));
 
-	const float Pad = 3.f;
+	// Leave room for the hotkey at the top and the dash charge badge below.
+	const float Pad = Size * 0.12f;
 	const FLinearColor Tint = bOnCD ? SRGB(98, 106, 122) : FLinearColor::White;
 	if (AbilityCDO && !DrawAbilityEmblem(AbilityCDO, X + Pad, Y + Pad, Size - Pad * 2.f, Tint))
 	{
@@ -1451,7 +1468,7 @@ void ADuckHUD::DrawBottomLeftVitals()
 	const float S = GetCombatHudScale();
 	const float X = 16.f * S;
 	const float W = GetVitalsRightX() - X;
-	const float H = 124.f * S;
+	const float H = 100.f * S;
 	const float Y = Canvas->ClipY - H - 14.f * S;
 	const float Left = X + 14.f * S;
 	const float Right = X + W - 14.f * S;
@@ -1505,20 +1522,15 @@ void ADuckHUD::DrawBottomLeftVitals()
 	DrawGradientRect(Left, StaminaY, TrackW * Stamina, 5.f * S, BurnishedGold(), AgedGold(0.74f));
 
 	const float InfoY = Y + 82.f * S;
+	const float StatW = TrackW * 0.31f;
 	DrawCombatLabel(FString::Printf(TEXT("Slain  %d"), PS->GetKills()), ParchmentIvory(),
-		Right, InfoY, TrackW * 0.32f, 14.f * S, EDuckTextAlign::Right);
+		Right, InfoY, StatW, 14.f * S, EDuckTextAlign::Right);
 	if (Inv)
 	{
-		const UDuckItemData* Wpn = Inv->EquippedWeapon.Get();
-		DrawItemEmblem(Wpn, Left, Y + 73.f * S, 40.f * S);
-		const float InfoX = Left + 48.f * S;
-		const FLinearColor Rarity = Wpn ? GetRichRarityColor(Wpn->Rarity) : MutedStone();
-		DrawCombatLabel(Wpn ? Wpn->DisplayName.ToString() : TEXT("Unarmed"),
-			FMath::Lerp(Rarity, ParchmentIvory(), 0.52f), InfoX, InfoY, Right - InfoX - TrackW * 0.35f, 15.f * S);
 		DrawCombatLabel(FString::Printf(TEXT("Gold  %d"), Inv->Gold), BurnishedGold(),
-			InfoX, Y + 106.f * S, (Right - InfoX) * 0.46f, 14.f * S);
+			Left, InfoY, StatW, 14.f * S);
 		DrawCombatLabel(FString::Printf(TEXT("Shards  %d"), Inv->RiftShards), ShieldColor,
-			Right, Y + 106.f * S, (Right - InfoX) * 0.51f, 14.f * S, EDuckTextAlign::Right);
+			(Left + Right) * 0.5f, InfoY, StatW, 14.f * S, EDuckTextAlign::Center);
 	}
 }
 
@@ -1587,7 +1599,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		const float KeyW = 28.f;
 		const float KeyH = 19.f;
 		DrawPillBadge(
-			ItemX + (ItemSz - KeyW) * 0.5f, ItemY - KeyH * 0.5f, KeyW, KeyH,
+			ItemX + (ItemSz - KeyW) * 0.5f, ItemY - KeyH * 0.7f, KeyW, KeyH,
 			TEXT("Q"),
 			InkDeep(0.96f),
 			bReady ? AgedGold(0.92f) : WeatheredSlate(0.65f),

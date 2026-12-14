@@ -19,6 +19,9 @@ public:
 	FText DisplayName;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy")
+	FText Description;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy")
 	EDuckEnemyBehavior BehaviorType = EDuckEnemyBehavior::Swarmer;
 
 	/** Minimum threat level before Threat Director can spawn this archetype */

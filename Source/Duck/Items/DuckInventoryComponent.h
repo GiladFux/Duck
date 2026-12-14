@@ -102,7 +102,7 @@ protected:
 	int32 FirestormRemainingTicks = 0;
 	float FirestormRadius = 480.f;
 
-	void TriggerFirestormPulse();
+	void TriggerFirestormPulse(float FirestormAttackMultiplier);
 
 	UDuckAbilitySystemComponent* GetOwnerASC() const;
 	double GetServerTime() const;

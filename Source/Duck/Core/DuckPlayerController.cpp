@@ -17,6 +17,7 @@
 #include "World/DuckLootChest.h"
 #include "World/DuckLootPickup.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/MaterialBillboardComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Camera/CameraActor.h"
@@ -356,7 +357,15 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 			}
 		};
 		for (TActorIterator<ADuckLootChest> It(GetWorld()); It; ++It) HideBeam(It->RarityBeamMesh);
-		for (TActorIterator<ADuckLootPickup> It(GetWorld()); It; ++It) HideBeam(It->RarityBeamMesh);
+		for (TActorIterator<ADuckLootPickup> It(GetWorld()); It; ++It)
+		{
+			HideBeam(It->RarityBeamMesh);
+			if (UMaterialBillboardComponent* Aura = It->FindComponentByClass<UMaterialBillboardComponent>())
+			{
+				HideBeam(Aura);
+				HideBeam(It->CoreMesh);
+			}
+		}
 	}
 	// Cut straight to the portrait camera instead of sweeping through the pawn.
 	if (!bMenuCamInitialized || bShowcase || bLeavingShowcase)

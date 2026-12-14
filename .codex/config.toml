@@ -5,7 +5,8 @@ url = "http://127.0.0.1:8000/mcp"
 approval_mode = "approve"
 
 [mcp_servers.blender]
-command = "/home/gilad/.local/bin/blender-mcp"
+command = "C:\\Program Files\\Blender Foundation\\Blender 5.2\\5.2\\python\\bin\\python.exe"
+args = ["C:\\Users\\alons\\joe\\Duck\\Tools\\blender\\duck_mcp.py"]
 
 [mcp_servers.blender.env]
 BLENDER_HOST = "127.0.0.1"

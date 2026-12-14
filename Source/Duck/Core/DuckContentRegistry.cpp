@@ -1,4 +1,5 @@
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckBalance.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Items/DuckItemData.h"
 #include "Items/DuckRelicData.h"
@@ -28,6 +29,11 @@ void UDuckContentRegistry::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	ScanAssetDirectory();
 	PopulateBuiltInFallbacks();
+	// The playtest panel also constructs a temporary registry without a world context.
+	if (GetGameInstance()->GetWorldContext())
+	{
+		DuckBalance::Apply(*this);
+	}
 }
 
 void UDuckContentRegistry::ScanAssetDirectory()

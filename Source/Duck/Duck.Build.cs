@@ -5,6 +5,7 @@ public class Duck : ModuleRules
 	public Duck(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		RuntimeDependencies.Add("$(ProjectDir)/Config/Balance/*.ini", StagedFileType.UFS);
 
 		PublicIncludePaths.AddRange(new string[]
 		{

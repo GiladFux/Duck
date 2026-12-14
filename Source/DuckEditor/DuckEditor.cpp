@@ -1,10 +1,13 @@
 #include "Core/DuckPlaytestSettings.h"
+#include "Core/DuckBalance.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
 #include "Framework/Docking/TabManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/Paths.h"
 #include "IAssetViewport.h"
 #include "IDetailCustomization.h"
 #include "IDetailsView.h"
@@ -116,6 +119,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		DuckBalance::RestoreEditorValues();
 		PlayCommand.Reset();
 		FEditorDelegates::PreBeginPIE.RemoveAll(this);
 		FEditorDelegates::EndPIE.RemoveAll(this);
@@ -175,6 +179,19 @@ private:
 					})
 				]
 			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(8.f, 0.f, 8.f, 8.f)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.Text(LOCTEXT("OpenBalance", "Open Balance Folder"))
+				.ToolTipText(LOCTEXT("OpenBalanceTip", "Edit Characters.ini, Enemies.ini or Items.ini. Save and start Play again to apply changes."))
+				.OnClicked_Lambda([]
+				{
+					const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir() / TEXT("Balance"));
+					FPlatformProcess::ExploreFolder(*Folder);
+					return FReply::Handled();
+				})
+			]
 			+ SVerticalBox::Slot().FillHeight(1.f)
 			[
 				Details
@@ -216,6 +233,7 @@ private:
 
 	void HandlePlayCancelled()
 	{
+		DuckBalance::RestoreEditorValues();
 		UDuckPlaytestSettings::bRunActive = false;
 		bPlayRequested = false;
 	}

@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -NoProfile -NonInteractive -Command \"& 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\5.2\\python\\bin\\python.exe' 'C:\\Users\\alons\\joe\\Duck\\Tools\\duck_hooks.py'\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -NoProfile -NonInteractive -Command \"& 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\5.2\\python\\bin\\python.exe' 'C:\\Users\\alons\\joe\\Duck\\Tools\\duck_hooks.py'\"",
+            "timeout": 5
+          }
+        ],
+        "matcher": "^Bash$"
+      }
+    ]
+  }
+}

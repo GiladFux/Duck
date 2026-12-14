@@ -5,6 +5,7 @@
 #include "Combat/DuckProjectile.h"
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckVfxBurst.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckGameMode.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -36,22 +37,26 @@ namespace DuckBoss
 
 FString ADuckBossCharacter::GetStageBossTitle(int32 StageIndex)
 {
+	const TCHAR* DefaultTitle;
 	switch (DuckBoss::FormForStage(StageIndex))
 	{
-	case EDuckBossForm::Eclipse: return TEXT("VEIL OF THE ECLIPSE");
-	case EDuckBossForm::Caldera: return TEXT("THE CALDERA KING");
-	default: return TEXT("THE PRISM WARDEN");
+	case EDuckBossForm::Eclipse: DefaultTitle = TEXT("VEIL OF THE ECLIPSE"); break;
+	case EDuckBossForm::Caldera: DefaultTitle = TEXT("THE CALDERA KING"); break;
+	default: DefaultTitle = TEXT("THE PRISM WARDEN"); break;
 	}
+	return DuckBalance::BossText(StageIndex, TEXT("DisplayName"), DefaultTitle);
 }
 
 FString ADuckBossCharacter::GetStageBossHint(int32 StageIndex)
 {
+	const TCHAR* DefaultHint;
 	switch (DuckBoss::FormForStage(StageIndex))
 	{
-	case EDuckBossForm::Eclipse: return TEXT("Follow the blink and escape the star seals");
-	case EDuckBossForm::Caldera: return TEXT("Jump the quake or climb to high ground");
-	default: return TEXT("Shelter behind ruins and shatter the pylons");
+	case EDuckBossForm::Eclipse: DefaultHint = TEXT("Follow the blink and escape the star seals"); break;
+	case EDuckBossForm::Caldera: DefaultHint = TEXT("Jump the quake or climb to high ground"); break;
+	default: DefaultHint = TEXT("Shelter behind ruins and shatter the pylons"); break;
 	}
+	return DuckBalance::BossText(StageIndex, TEXT("Description"), DefaultHint);
 }
 
 FLinearColor ADuckBossCharacter::GetSpellColor() const
@@ -206,13 +211,16 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	}
 
 	BossHealthScale = 1.0f + (StageIndex - 1) * 0.65f + (ThreatLevel - 1.0f) * 0.25f;
-	const float BaseHP = Form == EDuckBossForm::Caldera ? 1480.f : (Form == EDuckBossForm::Eclipse ? 1080.f : 1250.f);
+	const float BaseHP = DuckBalance::BossValue(StageIndex, TEXT("BaseHealth"),
+		Form == EDuckBossForm::Caldera ? 1480.f : (Form == EDuckBossForm::Eclipse ? 1080.f : 1250.f));
 	const float MaxHP = FMath::RoundToFloat(BaseHP * BossHealthScale);
 	AttributeSet->InitMaxHealth(MaxHP);
 	AttributeSet->InitHealth(MaxHP);
-	AttributeSet->InitAttackPower(24.f * (1.f + (StageIndex - 1) * 0.3f));
-	AttributeSet->InitArmor(18.f);
-	const float Speed = Form == EDuckBossForm::Caldera ? 375.f : (Form == EDuckBossForm::Eclipse ? 545.f : 440.f);
+	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), 24.f);
+	AttributeSet->InitAttackPower(BaseAttack * (1.f + (StageIndex - 1) * 0.3f));
+	AttributeSet->InitArmor(DuckBalance::BossValue(StageIndex, TEXT("BaseArmor"), 18.f));
+	const float Speed = DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"),
+		Form == EDuckBossForm::Caldera ? 375.f : (Form == EDuckBossForm::Eclipse ? 545.f : 440.f));
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), Speed);
 	GetCharacterMovement()->MaxWalkSpeed = Speed;
 	if (Form == EDuckBossForm::Caldera)

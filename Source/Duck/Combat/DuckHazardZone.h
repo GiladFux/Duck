@@ -68,6 +68,12 @@ public:
 		bool bInChill = false);
 
 protected:
+	// Clients need the visual choice, not the server's damage rules.
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Hazard")
+	bool bFriendlyFrost = false;
+
+	void RefreshZoneVisuals();
+
 	float Elapsed = 0.f;
 	float TickDamageTimer = 0.f;
 	bool bHasDetonated = false;

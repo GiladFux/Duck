@@ -7,6 +7,10 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
 #include "Combat/DuckVfxBurst.h"
+#include "UI/DuckIconPaths.h"
+#include "Components/MaterialBillboardComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Misc/PackageName.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -116,6 +120,61 @@ void ADuckLootPickup::SetLaunchVelocity(const FVector& InVelocity)
 
 void ADuckLootPickup::RefreshVisuals()
 {
+	if (GetNetMode() == NM_DedicatedServer) return;
+
+	// Only the aura faces the camera. The mesh and HUD icon share a single asset key.
+	UMaterialBillboardComponent* Aura = FindComponentByClass<UMaterialBillboardComponent>();
+	const bool bItem = PickupKind == EDuckPickupKind::ActiveItem;
+	const bool bRelic = PickupKind == EDuckPickupKind::Relic;
+	const TCHAR* Path = bItem ? DuckIconPaths::ForItem(ItemData) :
+		(bRelic ? DuckIconPaths::ForRelic(RelicData) : nullptr);
+	if (Path)
+	{
+		FString Key = FPackageName::ObjectPathToObjectName(FString(Path));
+		Key.RemoveFromStart(TEXT("T_Icon_"));
+		const FString ModelPath = FString::Printf(TEXT("/Game/Duck/Meshes/SM_Loot_%s.SM_Loot_%s"), *Key, *Key);
+		if (UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, *ModelPath))
+		{
+			// A pickup starts as currency. Clear the orb's emissive override before using enamel slots.
+			CoreMesh->EmptyOverrideMaterials();
+			CoreMesh->SetStaticMesh(Model);
+			CoreMesh->SetRelativeScale3D(FVector::OneVector);
+			CoreMesh->SetVisibility(true);
+			PedestalMesh->SetVisibility(false);
+			RarityBeamMesh->SetVisibility(false);
+			if (!Aura)
+			{
+				if (UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/VFX/M_LootBillboard.M_LootBillboard")))
+				{
+					Aura = NewObject<UMaterialBillboardComponent>(this, TEXT("LootAura"));
+					Aura->SetupAttachment(CoreMesh);
+					Aura->SetAbsolute(false, true, true);
+					Aura->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					Aura->SetCastShadow(false);
+					Aura->AddElement(UMaterialInstanceDynamic::Create(Glow, this), nullptr, false, 70.f, 70.f, nullptr);
+					Aura->RegisterComponent();
+				}
+			}
+			const float CenterZ = Model->GetBounds().Origin.Z;
+			CoreMesh->SetRelativeLocation(FVector(0.f, 0.f, 108.f - CenterZ));
+			if (Aura)
+			{
+				Aura->SetRelativeLocation(FVector(0.f, 0.f, CenterZ));
+				Aura->SetVisibility(true);
+				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Aura->GetMaterial(0)))
+				{
+					const EDuckRarity Tier = bItem ? ItemData->Rarity : RelicData->Rarity;
+					MID->SetVectorParameterValue(TEXT("AuraColor"), DuckColors::GetRarityColor(Tier));
+					MID->SetScalarParameterValue(TEXT("RarityTier"), static_cast<float>(Tier));
+				}
+			}
+			return;
+		}
+	}
+
+	// Auto-collected currency and fallback while replicated data is unresolved.
+	if (Aura) Aura->SetVisibility(false);
+	CoreMesh->SetVisibility(true);
 	FLinearColor Color = FLinearColor(1.0f, 0.84f, 0.14f, 1.f);
 	bool bShowBeam = true;
 	bool bShowPedestal = false;
@@ -235,13 +294,14 @@ void ADuckLootPickup::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	BobTime += DeltaTime;
-	const bool bHasVisiblePedestal = PedestalMesh && PedestalMesh->IsVisible();
-	const float HoverBaseZ = bHasVisiblePedestal ? 108.f : 32.f;
+	const bool bEquipment = PickupKind == EDuckPickupKind::ActiveItem || PickupKind == EDuckPickupKind::Relic;
+	const float HoverBaseZ = bEquipment ? 108.f : 32.f;
 
 	if (CoreMesh)
 	{
-		CoreMesh->AddLocalRotation(FRotator(0.f, 115.f * DeltaTime, 0.f));
-		CoreMesh->SetRelativeLocation(FVector(0.f, 0.f, HoverBaseZ + FMath::Sin(BobTime * 3.4f) * 10.f));
+		const float CenterZ = bEquipment && CoreMesh->GetStaticMesh() ? CoreMesh->GetStaticMesh()->GetBounds().Origin.Z : 0.f;
+		CoreMesh->AddLocalRotation(FRotator(0.f, (bEquipment ? 62.f : 115.f) * DeltaTime, 0.f));
+		CoreMesh->SetRelativeLocation(FVector(0.f, 0.f, HoverBaseZ - CenterZ + FMath::Sin(BobTime * 3.4f) * 10.f));
 	}
 
 	if (!HasAuthority()) return;

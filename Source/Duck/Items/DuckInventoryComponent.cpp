@@ -161,6 +161,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 
 	ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(ASC->GetAvatarActor());
 	UWorld* World = GetWorld();
+	const float Magnitude = ActiveItem->ActiveEffectMagnitude;
 
 	switch (ActiveItem->ActiveEffect)
 	{
@@ -210,7 +211,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 				const FVector TargetLoc = Target->GetActorLocation();
 				PlayerChar->MulticastSpawnBeam(TargetLoc + FVector(0.f, 0.f, 1500.f), TargetLoc + FVector(0.f, 0.f, 40.f), StormCol, 28.f, 0.36f);
 				PlayerChar->MulticastSpawnNiagara(TargetLoc + FVector(0.f, 0.f, 40.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
-				ASC->ApplyDamageToTarget(Target, 0.f, 2.6f, DuckTags::Damage_Lightning, 0.75f, PlayerChar, nullptr);
+				ASC->ApplyDamageToTarget(Target, 0.f, Magnitude, DuckTags::Damage_Lightning, 0.75f, PlayerChar, nullptr);
 
 				// Brief stagger on non-boss enemies
 				if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
@@ -234,7 +235,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 	case EDuckActiveItemEffect::JadeAegisMirror:
 	{
 		ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3.0f, 1.0f);
-		ASC->GrantTemporaryShield(90.f);
+		ASC->GrantTemporaryShield(Magnitude);
 
 		if (PlayerChar && World)
 		{
@@ -294,7 +295,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 		{
 			BaseSpeed = AS->GetMoveSpeed();
 		}
-		GaleBuff.MoveSpeed = BaseSpeed * 0.35f;
+		GaleBuff.MoveSpeed = BaseSpeed * Magnitude;
 		GaleBuff.BonusJumps = 2.f;
 		ASC->ApplyStatBonusesEffect(GaleBuff, 1.0f, 8.0f);
 		break;
@@ -307,10 +308,11 @@ bool UDuckInventoryComponent::UseActiveItem()
 			World->GetTimerManager().ClearTimer(FirestormTimerHandle);
 			FirestormRadius = FMath::Max(320.f, ActiveItem->ActiveEffectRadius > 0.f ? ActiveItem->ActiveEffectRadius : 480.f);
 			FirestormRemainingTicks = 12; // 6.0s total ticking every 0.5s
-			TriggerFirestormPulse();
+			TriggerFirestormPulse(Magnitude);
 			if (FirestormRemainingTicks > 0)
 			{
-				World->GetTimerManager().SetTimer(FirestormTimerHandle, this, &UDuckInventoryComponent::TriggerFirestormPulse, 0.50f, true);
+				const FTimerDelegate Pulse = FTimerDelegate::CreateUObject(this, &UDuckInventoryComponent::TriggerFirestormPulse, Magnitude);
+				World->GetTimerManager().SetTimer(FirestormTimerHandle, Pulse, 0.50f, true);
 			}
 		}
 		break;
@@ -336,7 +338,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 	return true;
 }
 
-void UDuckInventoryComponent::TriggerFirestormPulse()
+void UDuckInventoryComponent::TriggerFirestormPulse(float FirestormAttackMultiplier)
 {
 	UWorld* World = GetWorld();
 	UDuckAbilitySystemComponent* ASC = GetOwnerASC();
@@ -378,7 +380,7 @@ void UDuckInventoryComponent::TriggerFirestormPulse()
 			if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
 
 			HitSet.Add(Target);
-			ASC->ApplyDamageToTarget(Target, 0.f, 0.65f, DuckTags::Damage_Fire, 0.35f, PlayerChar, nullptr);
+			ASC->ApplyDamageToTarget(Target, 0.f, FirestormAttackMultiplier, DuckTags::Damage_Fire, 0.35f, PlayerChar, nullptr);
 		}
 	}
 

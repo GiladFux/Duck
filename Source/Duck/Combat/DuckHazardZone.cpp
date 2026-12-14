@@ -48,6 +48,7 @@ void ADuckHazardZone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckHazardZone, TelegraphDuration);
 	DOREPLIFETIME(ADuckHazardZone, ActiveDuration);
 	DOREPLIFETIME(ADuckHazardZone, ZoneColor);
+	DOREPLIFETIME(ADuckHazardZone, bFriendlyFrost);
 }
 
 void ADuckHazardZone::ConfigureHazard(
@@ -73,16 +74,12 @@ void ADuckHazardZone::ConfigureHazard(
 	ZoneColor = InColor;
 	ElementTag = InElementTag.IsValid() ? InElementTag : DuckTags::Damage_Fire;
 	bApplyChillSlow = bInChill;
+	bFriendlyFrost = bDamagesEnemies && !bDamagesPlayers && ElementTag == DuckTags::Damage_Frost;
 
-	// Most callers configure the zone after it has begun play, so bring the visible circle in line with the real one.
+	// The server usually configures after spawn. Clients receive these values before BeginPlay.
 	if (HasActorBegunPlay())
 	{
-		const float BaseScale = Radius / 50.f;
-		TelegraphDisc->SetWorldScale3D(FVector(BaseScale, BaseScale, 1.f));
-		if (OuterMID)
-		{
-			OuterMID->SetVectorParameterValue(TEXT("RingColor"), ZoneColor);
-		}
+		RefreshZoneVisuals();
 	}
 }
 
@@ -121,18 +118,33 @@ void ADuckHazardZone::BeginPlay()
 		}
 	}
 
+	RefreshZoneVisuals();
+}
+
+void ADuckHazardZone::RefreshZoneVisuals()
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+
 	const float BaseScale = Radius / 50.f;
 	TelegraphDisc->SetWorldScale3D(FVector(BaseScale, BaseScale, 1.f));
 
-	UMaterialInterface* TelegraphMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
+	UMaterialInterface* TelegraphMat = bFriendlyFrost
+		? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/VFX/M_FriendlyFrost.M_FriendlyFrost"))
+		: LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
 	if (TelegraphMat)
 	{
-		OuterMID = UMaterialInstanceDynamic::Create(TelegraphMat, this);
+		if (!OuterMID || OuterMID->Parent != TelegraphMat)
+		{
+			OuterMID = UMaterialInstanceDynamic::Create(TelegraphMat, this);
+		}
 		if (OuterMID)
 		{
 			OuterMID->SetVectorParameterValue(TEXT("RingColor"), ZoneColor);
-			OuterMID->SetScalarParameterValue(TEXT("FillProgress"), 0.0f);
-			OuterMID->SetScalarParameterValue(TEXT("PulseSpeed"), 3.2f);
+			if (!bFriendlyFrost)
+			{
+				OuterMID->SetScalarParameterValue(TEXT("FillProgress"), 0.0f);
+				OuterMID->SetScalarParameterValue(TEXT("PulseSpeed"), 3.2f);
+			}
 			TelegraphDisc->SetMaterial(0, OuterMID);
 		}
 		InnerFillDisc->SetVisibility(false);
@@ -160,11 +172,16 @@ void ADuckHazardZone::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	Elapsed += DeltaTime;
+	if (bFriendlyFrost && OuterMID)
+	{
+		const float Lifetime = FMath::Max(TelegraphDuration + ActiveDuration, UE_SMALL_NUMBER);
+		OuterMID->SetScalarParameterValue(TEXT("FrostAge"), FMath::Min(Elapsed / Lifetime, 1.f));
+	}
 
 	if (!bHasDetonated)
 	{
 		const float Alpha = TelegraphDuration > 0.f ? FMath::Clamp(Elapsed / TelegraphDuration, 0.f, 1.f) : 1.f;
-		if (OuterMID)
+		if (OuterMID && !bFriendlyFrost)
 		{
 			OuterMID->SetScalarParameterValue(TEXT("FillProgress"), Alpha);
 		}
@@ -265,6 +282,8 @@ void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Vol
 	{
 		UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), Sound.ToString(), ImpactLoc, Volume, Pitch);
 	}
+	// The ice itself blooms on activation. Reserve the explosion and warning ring for other attacks.
+	if (bFriendlyFrost) return;
 	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), ImpactLoc);
 	ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 20.f, Radius * 1.08f, 0.36f, EDuckVfxShape::ShockwaveRing);
 }
