@@ -5,6 +5,60 @@
 #include "GAS/DuckGameplayTags.h"
 #include "AbilitySystemGlobals.h"
 
+namespace
+{
+	struct FBonusBinding
+	{
+		FGameplayAttribute Attribute;
+		float FDuckStatBonus::* Value;
+	};
+
+	TConstArrayView<FBonusBinding> BonusBindings()
+	{
+		static const FBonusBinding Bindings[] = {
+			{UDuckAttributeSet::GetMaxHealthAttribute(), &FDuckStatBonus::MaxHealth},
+			{UDuckAttributeSet::GetMaxShieldAttribute(), &FDuckStatBonus::MaxShield},
+			{UDuckAttributeSet::GetAttackPowerAttribute(), &FDuckStatBonus::AttackPower},
+			{UDuckAttributeSet::GetAttackSpeedAttribute(), &FDuckStatBonus::AttackSpeed},
+			{UDuckAttributeSet::GetCritChanceAttribute(), &FDuckStatBonus::CritChance},
+			{UDuckAttributeSet::GetCritMultiplierAttribute(), &FDuckStatBonus::CritMultiplier},
+			{UDuckAttributeSet::GetArmorAttribute(), &FDuckStatBonus::Armor},
+			{UDuckAttributeSet::GetArmorPenetrationAttribute(), &FDuckStatBonus::ArmorPenetration},
+			{UDuckAttributeSet::GetMoveSpeedAttribute(), &FDuckStatBonus::MoveSpeed},
+			{UDuckAttributeSet::GetCooldownReductionAttribute(), &FDuckStatBonus::CooldownReduction},
+			{UDuckAttributeSet::GetLifeStealAttribute(), &FDuckStatBonus::LifeSteal},
+			{UDuckAttributeSet::GetGoldMultiplierAttribute(), &FDuckStatBonus::GoldMultiplier},
+			{UDuckAttributeSet::GetBonusJumpsAttribute(), &FDuckStatBonus::BonusJumps},
+		};
+		return Bindings;
+	}
+
+	FGameplayModifierInfo CallerModifier(FGameplayAttribute Attribute, EGameplayModOp::Type Op)
+	{
+		FSetByCallerFloat Caller;
+		Caller.DataName = Attribute.GetUProperty()->GetFName();
+		FGameplayModifierInfo Mod;
+		Mod.Attribute = Attribute;
+		Mod.ModifierOp = Op;
+		Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(Caller);
+		return Mod;
+	}
+}
+
+UDuckStatBonusEffect::UDuckStatBonusEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	for (const FBonusBinding& Binding : BonusBindings())
+	{
+		Modifiers.Add(CallerModifier(Binding.Attribute, EGameplayModOp::Additive));
+	}
+}
+
+UDuckTimedSpeedEffect::UDuckTimedSpeedEffect()
+{
+	Modifiers.Add(CallerModifier(UDuckAttributeSet::GetMoveSpeedAttribute(), EGameplayModOp::MultiplyAdditive));
+}
+
 UDuckAbilitySystemComponent::UDuckAbilitySystemComponent()
 {
 	SetIsReplicated(true);
@@ -155,50 +209,22 @@ FActiveGameplayEffectHandle UDuckAbilitySystemComponent::ApplyStatBonusesEffect(
 		return FActiveGameplayEffectHandle();
 	}
 
-	UGameplayEffect* GE = NewObject<UGameplayEffect>(GetTransientPackage(), NAME_None);
-	if (DurationSeconds > 0.f)
+	const UGameplayEffect* Definition = DurationSeconds > 0.f
+		? GetDefault<UDuckTimedStatBonusEffect>() : GetDefault<UDuckStatBonusEffect>();
+	FGameplayEffectSpec Spec(Definition, MakeEffectContext(), 1.f);
+	if (DurationSeconds > 0.f) Spec.SetDuration(DurationSeconds, true);
+
+	// GAS needs a value for every modifier in the stable definition, including
+	// zeroes. Clients receive the evaluated magnitudes in this same order.
+	bool bAnyBonus = false;
+	for (const FBonusBinding& Binding : BonusBindings())
 	{
-		GE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
-		GE->DurationMagnitude = FScalableFloat(DurationSeconds);
+		const float Value = (Bonus.*Binding.Value) * Scale;
+		const bool bZero = FMath::IsNearlyZero(Value);
+		bAnyBonus |= !bZero;
+		Spec.SetSetByCallerMagnitude(Binding.Attribute.GetUProperty()->GetFName(), bZero ? 0.f : Value);
 	}
-	else
-	{
-		GE->DurationPolicy = EGameplayEffectDurationType::Infinite;
-	}
-
-	auto AddMod = [&](const FGameplayAttribute& Attr, float Value)
-	{
-		const float Scaled = Value * Scale;
-		if (!FMath::IsNearlyZero(Scaled))
-		{
-			FGameplayModifierInfo Info;
-			Info.Attribute = Attr;
-			Info.ModifierOp = EGameplayModOp::Additive;
-			Info.ModifierMagnitude = FScalableFloat(Scaled);
-			GE->Modifiers.Add(Info);
-		}
-	};
-
-	AddMod(UDuckAttributeSet::GetMaxHealthAttribute(), Bonus.MaxHealth);
-	AddMod(UDuckAttributeSet::GetMaxShieldAttribute(), Bonus.MaxShield);
-	AddMod(UDuckAttributeSet::GetAttackPowerAttribute(), Bonus.AttackPower);
-	AddMod(UDuckAttributeSet::GetAttackSpeedAttribute(), Bonus.AttackSpeed);
-	AddMod(UDuckAttributeSet::GetCritChanceAttribute(), Bonus.CritChance);
-	AddMod(UDuckAttributeSet::GetCritMultiplierAttribute(), Bonus.CritMultiplier);
-	AddMod(UDuckAttributeSet::GetArmorAttribute(), Bonus.Armor);
-	AddMod(UDuckAttributeSet::GetArmorPenetrationAttribute(), Bonus.ArmorPenetration);
-	AddMod(UDuckAttributeSet::GetMoveSpeedAttribute(), Bonus.MoveSpeed);
-	AddMod(UDuckAttributeSet::GetCooldownReductionAttribute(), Bonus.CooldownReduction);
-	AddMod(UDuckAttributeSet::GetLifeStealAttribute(), Bonus.LifeSteal);
-	AddMod(UDuckAttributeSet::GetGoldMultiplierAttribute(), Bonus.GoldMultiplier);
-	AddMod(UDuckAttributeSet::GetBonusJumpsAttribute(), Bonus.BonusJumps);
-
-	if (GE->Modifiers.Num() == 0)
-	{
-		return FActiveGameplayEffectHandle();
-	}
-
-	FGameplayEffectSpec Spec(GE, MakeEffectContext(), 1.0f);
+	if (!bAnyBonus) return FActiveGameplayEffectHandle();
 	return ApplyGameplayEffectSpecToSelf(Spec);
 }
 
@@ -212,22 +238,13 @@ FActiveGameplayEffectHandle UDuckAbilitySystemComponent::ApplyTimedTagEffect(
 		return FActiveGameplayEffectHandle();
 	}
 
-	const UGameplayEffect* EffectDef = GetDefault<UDuckTimedTagEffect>();
-	if (!FMath::IsNearlyEqual(MoveSpeedMult, 1.0f))
+	const bool bChangeSpeed = !FMath::IsNearlyEqual(MoveSpeedMult, 1.f);
+	const UGameplayEffect* EffectDef = bChangeSpeed ? GetDefault<UDuckTimedSpeedEffect>() : GetDefault<UDuckTimedTagEffect>();
+	FGameplayEffectSpec Spec(EffectDef, MakeEffectContext(), 1.f);
+	if (bChangeSpeed)
 	{
-		// Slows and hastes stay server-side: clients get the resulting MoveSpeed by attribute replication
-		UGameplayEffect* GE = NewObject<UGameplayEffect>(GetTransientPackage(), NAME_None);
-		GE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
-
-		FGameplayModifierInfo Mod;
-		Mod.Attribute = UDuckAttributeSet::GetMoveSpeedAttribute();
-		Mod.ModifierOp = EGameplayModOp::MultiplyAdditive;
-		Mod.ModifierMagnitude = FScalableFloat(MoveSpeedMult);
-		GE->Modifiers.Add(Mod);
-		EffectDef = GE;
+		Spec.SetSetByCallerMagnitude(GET_MEMBER_NAME_CHECKED(UDuckAttributeSet, MoveSpeed), MoveSpeedMult);
 	}
-
-	FGameplayEffectSpec Spec(EffectDef, MakeEffectContext(), 1.0f);
 	Spec.SetDuration(DurationSeconds, true);
 	if (TagToGrant.IsValid())
 	{

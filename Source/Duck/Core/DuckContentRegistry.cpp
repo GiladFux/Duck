@@ -39,6 +39,11 @@ void UDuckContentRegistry::Initialize(FSubsystemCollectionBase& Collection)
 void UDuckContentRegistry::ScanAssetDirectory()
 {
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+#if WITH_EDITOR
+	// Uncooked -game sessions can initialize the game instance before the
+	// background registry scan reaches Duck. Both peers need the same assets.
+	AssetRegistryModule.Get().ScanPathsSynchronous({TEXT("/Game/Duck/Data")});
+#endif
 	TArray<FAssetData> FoundAssets;
 
 	FARFilter Filter;
@@ -58,8 +63,13 @@ void UDuckContentRegistry::ScanAssetDirectory()
 		else if (UDuckStageThemeData* Thm = Cast<UDuckStageThemeData>(Loaded)) StageThemes.AddUnique(Thm);
 	}
 
-	// The registry returns assets in no fixed order. Class indices are sent over the network, so order must match everywhere
-	Classes.Sort([](const UDuckCharacterClassData& A, const UDuckCharacterClassData& B) { return A.GetFName().LexicalLess(B.GetFName()); });
+	// Match the built-in cycle (Meteor Storm, Blood Moon, Arcane Tempest).
+	// Classes are sorted after merging all fallbacks below.
+	StageThemes.Sort([](const UDuckStageThemeData& A, const UDuckStageThemeData& B)
+	{
+		if (A.Mechanic != B.Mechanic) return A.Mechanic < B.Mechanic;
+		return A.GetFName().LexicalLess(B.GetFName());
+	});
 }
 
 void UDuckContentRegistry::PopulateBuiltInFallbacks()

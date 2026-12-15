@@ -69,7 +69,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Relics")
 	TObjectPtr<UDuckRelicComponent> RelicComponent;
 
-	UPROPERTY(ReplicatedUsing = OnRep_SelectedClass, BlueprintReadOnly, Category = "Class")
+	// Built-in classes are local registry objects, so send their stable IDs.
+	UPROPERTY(ReplicatedUsing = OnRep_SelectedClass)
+	FName SelectedClassId;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Class")
 	TObjectPtr<UDuckCharacterClassData> SelectedClass;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stats")

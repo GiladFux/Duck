@@ -1,5 +1,6 @@
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckItemData.h"
+#include "Core/DuckContentRegistry.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -35,10 +36,27 @@ void UDuckInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UDuckInventoryComponent, ActiveItem);
 	DOREPLIFETIME(UDuckInventoryComponent, ActiveItemReadyTime);
-	DOREPLIFETIME(UDuckInventoryComponent, EquippedWeapon);
+	DOREPLIFETIME(UDuckInventoryComponent, EquippedWeaponId);
 	DOREPLIFETIME(UDuckInventoryComponent, WeaponUpgradeLevel);
 	DOREPLIFETIME(UDuckInventoryComponent, Gold);
 	DOREPLIFETIME(UDuckInventoryComponent, RiftShards);
+}
+
+void UDuckInventoryComponent::OnRep_EquippedWeapon()
+{
+	EquippedWeapon = nullptr;
+	if (const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(this))
+	{
+		for (UDuckItemData* Candidate : Registry->GetAllItems())
+		{
+			if (Candidate && Candidate->ItemId == EquippedWeaponId)
+			{
+				EquippedWeapon = Candidate;
+				break;
+			}
+		}
+	}
+	OnRep_InventoryData();
 }
 
 void UDuckInventoryComponent::OnRep_InventoryData()
@@ -394,6 +412,7 @@ void UDuckInventoryComponent::EquipWeaponDirect(UDuckItemData* Weapon, int32 InU
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
 	EquippedWeapon = Weapon;
+	EquippedWeaponId = Weapon ? Weapon->ItemId : NAME_None;
 	WeaponUpgradeLevel = FMath::Max(0, InUpgradeLevel);
 	ReapplyEquipmentEffects();
 	OnInventoryChanged.Broadcast();

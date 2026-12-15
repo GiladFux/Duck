@@ -1,0 +1,84 @@
+# Development improvement log
+
+## 2026-12-14 · Highlands verification
+
+**Hypothesis.** A single local command can repeat layout and visual asset checks without live editor control. Retain it if the same seeds reproduce the gameplay measurements, the staged Belfry matches Unreal, the evidence can be reviewed and known failure cases return nonzero. Preserve normal gameplay, source assets and approval settings.
+
+**Starting point.** Commit `5004c15`, Linux DuckEditor Development, UE 5.9.0 CL 61469031, Blender 4.2.23 LTS. The initial build passed in 27.89 s. The project had 456 Duck asset packages and no project automation test registrations found in Source. Unreal MCP and AllToolsets were enabled. Neither local service was listening at preflight, Blender's add-on probe failed and this session had no direct Unreal connector. The session hook reports ports and file counts. It cannot establish tool readiness.
+
+### Ranked audit
+
+| Priority and finding | Response | Expected impact | Effort | Risk |
+|---|---|---|---|---|
+| 1. Previous layout sweeps existed as handoff notes without a runnable test | Exercise the real generator, spawn, rift, loot and Embark in isolation | High | Medium | Low |
+| 2. Captures lacked matched seed and camera records. No approved reference set was identified | Capture player views with pose, class, theme, pickup and resolution | High | Medium | Low |
+| 3. Five GameplayEffect replication messages recur in one archived two-player session | Keep a failing log check now. Schedule live client/server reproduction separately | High | Low for detection, high for reproduction | Low for detection |
+| 4. A fallback can hide a broken mesh. The existing generic validation assumes centimetre FBX conventions | Compare the staged metre GLB with the component's actual mesh and its material bindings | High | Medium | Low |
+| 5. Project advice spans several files. Two Blender guides overlap and some skills target UE 5.8 | Merge enduring guidance into AGENTS and point to project-specific recipes | Medium | Low | Low |
+
+### Tool selection
+
+Used [Epic's UE 5.9 Automation Framework](https://dev.epicgames.com/documentation/en-us/unreal-engine/run-automation-tests-in-unreal-engine) and the installed headers. [Unreal MCP](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-mcp-in-unreal-editor) remains useful for interactive checks. The command-line test avoids the editor connection and plugin schema changes. [Gauntlet](https://dev.epicgames.com/documentation/en-us/unreal-engine/gauntlet-automation-framework-in-unreal-engine) is a candidate for coordinating a host and clients.
+
+Kept the existing Duck QA and asset skills and linked their repeatable step through the [runbook](README.md). The [Agent Skills specification](https://agentskills.io/specification) supports separate scripts and references. [cc-blender-skill](https://github.com/RobLe3/cc-blender-skill) targets Blender 5.x and [Superpowers](https://github.com/obra/superpowers) overlaps existing planning and review guidance. Neither was installed or benchmarked. No external model, asset service, paid workflow, dependency installation or permissions change was needed.
+
+### Changes and results
+
+- Merged relevant rules into `AGENTS.md`. Added `Source/Duck/Private/Tests/DuckHighlandsTest.cpp` behind editor and development automation guards. Added `Tools/qa/{highlands.py,belfry.py,test_highlands.py,README.md,IMPROVEMENTS.md}`. No existing runtime logic, assets or config changed.
+- Baseline on L_DuckArena at 1280×720 offscreen found 5,046 available tests and zero matching `Duck.Highlands`. The process exited 255. There is no baseline pass rate or comparable speedup. Blender imported SM_Belfry in a 0.68 s standalone check. It measured 665 × 665 × 1,350 cm, eight slots, 44,432 triangles and one UV layer. No automated comparison with the game was present.
+- The first frame at two seconds showed a banner over the arch and no clear Belfry. A separate same-model reviewer flagged both gaps. Waiting for banner expiry and adding a player-camera view of the tower resolved both in run `23fc975f416043dcafdc46950e16f7db` (34.50 s). The character partly covers the tower base and the pickup prompt overlaps the lower silhouette. The historic Autumn opening depicts a menu. Visual approval and an alternate-model comparison remain unavailable.
+- Final runs used the same engine, map, rendering mode, resolution and staged GLB. Both passed 20/20 layouts, with identical route and reward records and matching camera poses at the logged precision. Class zero, exploration and the active rift passed. Bounds matched exactly, all eight ordered slots and material bindings matched and complex collision was configured. Starter relics differed. Do not use a whole-frame pixel equality check.
+- Both final tests reported zero errors and zero warnings. There were 27 startup warnings in each process, the same category counts as baseline. The log scanner exited 1 on the archived co-op session, identifying two unsupported effects, two missing additions, one missing removal and a separate MCP error. Both fresh logs passed. The verifier replay passed 8/8 checks, including deliberately incomplete and inconsistent evidence in temporary copies.
+- Each final run required one invocation and no gameplay input. Shell approvals were handled separately. Human correction counts for earlier manual testing and model costs were unavailable. These measurements establish verification coverage only. Balance, actual road traversal, sound, multiplayer behavior and packaged performance remain untested here.
+
+Local evidence is under ignored `Saved/DuckQA/`. See `before/game.log`, `before/findings.json` and each run's `summary.json`, `report/index.json`, `opening.png` and `belfry.png`.
+
+| Final run directory | End to end | UE test | Starter relic |
+|---|---:|---:|---|
+| `85a5e342f6b54c859fc4b894f8f14ccc` | 37.25 s | 8.33 s | Volt Coil |
+| `f09434a6a3754b5fad40a544ca216f4b` | 31.11 s | 8.24 s | Glacial Heart |
+
+**Decision and rollback.** Keep the check. To roll back, remove only this change's additions and rebuild DuckEditor. The original untracked guide was copied to `Saved/DuckQA/before/AGENTS.original`. Compare against later edits before restoring any text. The other input documents remain untouched.
+
+**Next actions**
+
+1. Reproduce the archived GAS errors in a two-player listen-server check covering launch, class selection and restart. Collect separate host and client evidence.
+2. Obtain human-approved opening and Belfry frames and define tolerances for dynamic HUD and lighting. Then add an input-driven gate traversal check.
+3. Run a packaged smoke test for registry discovery, fonts, materials, meshes, audio and VFX, with a clean build and explicit performance baseline.
+
+## 2026-12-14 · Co-op replication, patrol traversal and packaged smoke
+
+**Hypothesis.** Replacing transient `UGameplayEffect` and local fallback `UObject*` pointer replication with stable effect classes (`SetByCaller`) and replicated IDs will eliminate the archived co-op GAS/NetPackageMap errors; adding `DirectoriesToAlwaysCook` entries and a reproducible packaged smoke script will verify cooked runtime discovery and establish a packaged frame-time baseline; and an input-driven patrol check will verify gate traversal and off-screen patrol arrivals across all four stage-one openings.
+
+**Changes.**
+- **Co-op replication & GAS:** Added stable `UDuckStatBonusEffect`, `UDuckTimedStatBonusEffect`, and `UDuckTimedSpeedEffect` in `Source/Duck/GAS/DuckAbilitySystemComponent.{h,cpp}` using `SetByCaller` modifier magnitudes instead of `NewObject<UGameplayEffect>(GetTransientPackage())`. Replicated `SelectedClassId` (`DuckPlayerState.{h,cpp}`) and `EquippedWeaponId` (`DuckInventoryComponent.{h,cpp}`) to resolve local C++ fallback loadouts cleanly on clients, and updated class replacement to use `SetNumericAttributeBase` so GAS aggregators do not retain stale base stats. Added `ScanPathsSynchronous` (`WITH_EDITOR`) and deterministic theme sorting in `DuckContentRegistry.cpp`.
+- **Co-op automation:** Added `Source/Duck/Private/Tests/DuckCoopTest.cpp` (`Duck.CoopQA`) and `Tools/qa/coop.py` launching a two-process listen-server + client `-game -nullrhi` session with `-ini:...bAutoStartServer=False` to avoid MCP port 8000 collisions.
+- **Gate traversal & patrols:** Added `Source/Duck/Private/Tests/DuckPatrolTest.cpp` (`Duck.Highlands.Patrol`) and `--patrols` mode in `Tools/qa/highlands.py`, driving `W` input past the spawn arch across seeds 32–35 and verifying 7 s grace, >=18 m off-screen spawn distance, approach, and distinct captures.
+- **Packaged cook & smoke:** Added `/Game/Duck/{Data,UI/Fonts,Textures/Icons,Textures/UI,Materials}` to `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini`. Added `Tools/qa/package.py` (`RunUAT BuildCookRun` with `-CookOutputDir=.../cook/Linux`, runtime `GETALL`/`AssetRegistry` verification, `menu.png`/`gameplay.png` captures, and 600-frame CSV profiling with `csv.field_size_limit` raised for UE 5.9 CSV fields > 128 KiB).
+
+**Before / after evidence.**
+
+| Check | Before | After | Evidence (`Saved/DuckQA/`) |
+|---|---|---|---|
+| Co-op listen-server + client | Failed (`2847115e703e4bc4af13428624d35622`, 115.80 s): transient `GameplayEffect` `NOT Supported`, client `PostReplicatedAdd` missing def, MCP port 8000 error, timeout at step 0/1 | Passed in 21.21 s (`478cbfcd892b449f9c231a0d18332ff8`) and 21.53 s (`4c81defcaf6f45f09815ed3149f4b38e`): 0 issues, identical host/client stats across `joined`, `PyreSeer`, `UmbraBlade`, `VerdantWarden`, `Strider`, `buff` (+22 armor, 0.75× speed), `expired`, `restarted`, and menu return | `4c81defcaf6f45f09815ed3149f4b38e/summary.json`, `{host,client}.log` |
+| Highlands opening + Belfry + verifier | Passed prior to GAS/inventory refactor (`f09434a6a3754b5fad40a544ca216f4b`, 31.11 s) | Re-verified post-refactor: passed in 32.71 s (UE test 8.37 s), 20/20 layouts, exact `665 × 665 × 1350 cm` Belfry and 8/8 ordered slots, 0 issues; `test_highlands.py` 8/8 OK (0.056 s) | `6734b634714745ecab8be976c0252857/summary.json`, `{opening,belfry}.png` |
+| Gate traversal & patrols | No automated input traversal or patrol arrival test | Passed in 79.18 s (UE test 56.23 s): `W` crossed spawn arch on seeds 32–35 (~1715–1720 cm travel), all entries >= 7.01 s, >= 2501 cm, `visible 0`, all 4 patrols approached, 4 distinct PNGs, 0 issues | `0913ccfaa7f5406aa4cf6505e5c735c4/summary.json`, `patrol-{32..35}.png` |
+| Packaged Linux cook & smoke | Failed at stage (`package-1797280022`, 1m 46s): missing `cook/Linux` IoStore manifest; first full run (`smoke-d521f081bdaa422a80f85d7d88274e34`, 135.52 s) cooked 456/456 assets with 0 runtime issues and 11.64 ms median / 16.56 ms p95 / 33.44 ms max over 600 frames, failing only on Python's 128 KiB CSV field limit | Passed `--smoke-only` (`smoke-73a1f08018bf4deb8b3ade1c5e5f043a`, 54.63 s): 456/456 cooked assets (0 unreferenced), 36/36 live `Data` catalog entries, 94/94 asset registry entries, `MainMenu -> Exploring -> Exploring`, 0 issues; 600-frame baseline 12.84 ms median, 18.67 ms p95, 33.51 ms max (sandboxed read-only `~/.config/Epic` added 8 `LogUnixPlatformFile` warnings vs 0 in unsandboxed `smoke-d521f081...`) | `package-9f65f154e3cb46d6a1ba7093f19ec3c1/smoke-73a1f08018bf4deb8b3ade1c5e5f043a/summary.json`, `{menu,gameplay}.png` |
+
+**Independent visual review (Gemini 4 Neon).**
+- `6734b634714745ecab8be976c0252857/{opening,belfry}.png`: Archway, paired lanterns, golden Heartwood, `BOSS RIFT · 282m` sightline, HUD serif fonts, and ability icons render cleanly without banner overlap; `[E] Soul Chalice` prompt still sits tightly between the hero back and ability dock. Belfry displays all 8 material slots distinctly with no missing textures or pickup overlap (only natural third-person hero occlusion at doorway center).
+- `0913ccfaa7f5406aa4cf6505e5c735c4/patrol-{32..35}.png`: All four openings show the hero past the arch on the dirt road with crisp paired lamps, Heartwood, and rift sightline (`patrol-35.png` also frames the Belfry cleanly). Enemies appear in frame with health bars on seeds 32 and 34; on seeds 33 and 35 patrols entered from behind (`forward -0.10` to `-0.35`) so none are ahead of the forward camera at 12 s.
+- `package-9f65f154e3cb46d6a1ba7093f19ec3c1/smoke-73a1f08018bf4deb8b3ade1c5e5f043a/{menu,gameplay}.png`: Packaged menu shows crisp `DUCK / SHATTERED REALMS` serif typography, gold `PLAY` marker, left vignette, archway, Heartwood, boulders, rune ring, lamps, and chest. Packaged gameplay shows crisp Aegis hero, `F_DuckSerif` HUD, `T_AbilityEmblems` icons, weapon/elixir icons, and violet `Aether Prism` beam with zero missing materials or fallback textures.
+
+**Remaining limitations.**
+- `coop.py` covers join, all five classes, embark, timed stat bonus, slow, expiry, restart, and menu return, but does not yet test relics, shrines, revives, or the three boss encounters in live multiplayer.
+- All automated runs execute with `-NoSound` and without full human-paced combat; unassisted balance from Embark through stage four and audio mixing remain unverified.
+- Human approval of visual reference frames (`opening.png`, `belfry.png`, packaged `menu.png`/`gameplay.png`) is still pending.
+
+**Decision and rollback.** Keep all changes. To roll back, revert the modified tracked files (`Config/DefaultGame.ini`, `DuckContentRegistry.cpp`, `DuckPlayerState.{h,cpp}`, `DuckAbilitySystemComponent.{h,cpp}`, `DuckInventoryComponent.{h,cpp}`), remove `DuckCoopTest.cpp`, `DuckPatrolTest.cpp`, `Tools/qa/{coop.py,package.py}` (and `--patrols` in `highlands.py`), and rebuild `DuckEditor`.
+
+**Next actions**
+
+1. Extend co-op verification to cover relic pickups, shrines, revive totems, and at least one live boss fight across listen-server + client.
+2. Perform an unassisted playtest from Embark through all three bosses with sound enabled to evaluate melee/ranged balance, patrol pressure, quake escapes, and spell audio mix.
+3. Obtain human sign-off on visual reference captures and decide whether to promote a clean packaged Linux build + tolerance checks into a repeatable release gate.

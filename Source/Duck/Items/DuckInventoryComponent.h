@@ -34,7 +34,7 @@ public:
 	double ActiveItemReadyTime = 0.0;
 
 	/** Weapon tied to the selected class */
-	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<UDuckItemData> EquippedWeapon;
 
 	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
@@ -97,6 +97,13 @@ public:
 	void ReapplyEquipmentEffects();
 
 protected:
+	// Some class weapons exist only as registry fallbacks on each machine.
+	UPROPERTY(ReplicatedUsing = OnRep_EquippedWeapon)
+	FName EquippedWeaponId;
+
+	UFUNCTION()
+	void OnRep_EquippedWeapon();
+
 	FActiveGameplayEffectHandle WeaponEffectHandle;
 	FTimerHandle FirestormTimerHandle;
 	int32 FirestormRemainingTicks = 0;

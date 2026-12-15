@@ -19,6 +19,35 @@ public:
 	UDuckTimedTagEffect() { DurationPolicy = EGameplayEffectDurationType::HasDuration; }
 };
 
+// Active effect specs replicate their definition. Keep the modifier layout
+// stable on every peer, with per-application values supplied by the server.
+UCLASS()
+class DUCK_API UDuckStatBonusEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UDuckStatBonusEffect();
+};
+
+UCLASS()
+class DUCK_API UDuckTimedStatBonusEffect : public UDuckStatBonusEffect
+{
+	GENERATED_BODY()
+
+public:
+	UDuckTimedStatBonusEffect() { DurationPolicy = EGameplayEffectDurationType::HasDuration; }
+};
+
+UCLASS()
+class DUCK_API UDuckTimedSpeedEffect : public UDuckTimedTagEffect
+{
+	GENERATED_BODY()
+
+public:
+	UDuckTimedSpeedEffect();
+};
+
 UCLASS()
 class DUCK_API UDuckAbilitySystemComponent : public UAbilitySystemComponent
 {

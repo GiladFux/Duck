@@ -26,7 +26,7 @@ ADuckPlayerState::ADuckPlayerState()
 void ADuckPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(ADuckPlayerState, SelectedClass);
+	DOREPLIFETIME(ADuckPlayerState, SelectedClassId);
 	DOREPLIFETIME(ADuckPlayerState, Kills);
 	DOREPLIFETIME(ADuckPlayerState, bIsDowned);
 }
@@ -54,6 +54,7 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	}
 
 	SelectedClass = NewClass;
+	SelectedClassId = NewClass->ClassId;
 
 	// Clear existing class abilities and grant the new class kit
 	AbilitySystemComponent->ClearAllAbilities();
@@ -71,21 +72,20 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	GrantWithTag(NewClass->UtilityAbility, DuckTags::Ability_Utility);
 	GrantWithTag(NewClass->SpecialAbility, DuckTags::Ability_Special);
 
-	// Initialize base class stats
-	AttributeSet->InitMaxHealth(NewClass->BaseMaxHealth);
+	// Replacing a class must update existing GAS aggregators. Raw Init calls
+	// leave the old base cached when gear or relic modifiers are reapplied.
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), NewClass->BaseMaxHealth);
 	AttributeSet->InitHealth(NewClass->BaseMaxHealth);
-	AttributeSet->InitMaxShield(NewClass->BaseMaxShield);
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMaxShieldAttribute(), NewClass->BaseMaxShield);
 	AttributeSet->InitShield(NewClass->BaseMaxShield * 0.5f);
 	AttributeSet->InitMaxStamina(100.f);
 	AttributeSet->InitStamina(100.f);
-	AttributeSet->InitAttackPower(NewClass->BaseAttackPower);
-	AttributeSet->InitAttackSpeed(NewClass->BaseAttackSpeed);
-	AttributeSet->InitCritChance(NewClass->BaseCritChance);
-	AttributeSet->InitArmor(NewClass->BaseArmor);
-	// Class previews can change after possession. Notify the movement component
-	// of the new speed and let GAS preserve any active speed modifiers.
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackPowerAttribute(), NewClass->BaseAttackPower);
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackSpeedAttribute(), NewClass->BaseAttackSpeed);
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), NewClass->BaseCritChance);
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetArmorAttribute(), NewClass->BaseArmor);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), NewClass->BaseMoveSpeed);
-	AttributeSet->InitBonusJumps(NewClass->BaseBonusJumps);
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetBonusJumpsAttribute(), NewClass->BaseBonusJumps);
 
 	// Equip the class weapon & a starter active item if the slot is empty
 	if (InventoryComponent)
@@ -118,6 +118,22 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 
 void ADuckPlayerState::OnRep_SelectedClass()
 {
+	if (!HasAuthority())
+	{
+		SelectedClass = nullptr;
+		if (const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(this))
+		{
+			for (UDuckCharacterClassData* Candidate : Registry->GetAllClasses())
+			{
+				if (Candidate && Candidate->ClassId == SelectedClassId)
+				{
+					SelectedClass = Candidate;
+					break;
+				}
+			}
+		}
+	}
+
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 	{
 		Char->RefreshVisualsFromClass();
