@@ -38,21 +38,13 @@ public:
 	FGameplayAttributeData MaxHealth;
 	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, MaxHealth)
 
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Shield, Category = "Attributes|Vitals")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Shield, Category = "Attributes|Vitals", meta = (DisplayName = "Barrier"))
 	FGameplayAttributeData Shield;
 	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, Shield)
 
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MaxShield, Category = "Attributes|Vitals")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MaxShield, Category = "Attributes|Vitals", meta = (DisplayName = "Max Barrier"))
 	FGameplayAttributeData MaxShield;
 	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, MaxShield)
-
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Stamina, Category = "Attributes|Vitals")
-	FGameplayAttributeData Stamina;
-	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, Stamina)
-
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MaxStamina, Category = "Attributes|Vitals")
-	FGameplayAttributeData MaxStamina;
-	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, MaxStamina)
 
 	// --- Offense ---
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_AttackPower, Category = "Attributes|Offense")
@@ -71,19 +63,11 @@ public:
 	FGameplayAttributeData CritMultiplier;
 	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, CritMultiplier)
 
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_ArmorPenetration, Category = "Attributes|Offense")
-	FGameplayAttributeData ArmorPenetration;
-	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, ArmorPenetration)
-
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_CooldownReduction, Category = "Attributes|Offense")
 	FGameplayAttributeData CooldownReduction;
 	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, CooldownReduction)
 
-	// --- Defense & Mobility ---
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Armor, Category = "Attributes|Defense")
-	FGameplayAttributeData Armor;
-	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, Armor)
-
+	// --- Mobility & Utility ---
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MoveSpeed, Category = "Attributes|Mobility")
 	FGameplayAttributeData MoveSpeed;
 	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, MoveSpeed)
@@ -114,15 +98,11 @@ protected:
 	UFUNCTION() void OnRep_MaxHealth(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_Shield(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_MaxShield(const FGameplayAttributeData& OldValue);
-	UFUNCTION() void OnRep_Stamina(const FGameplayAttributeData& OldValue);
-	UFUNCTION() void OnRep_MaxStamina(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_AttackPower(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_AttackSpeed(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_CritChance(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_CritMultiplier(const FGameplayAttributeData& OldValue);
-	UFUNCTION() void OnRep_ArmorPenetration(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_CooldownReduction(const FGameplayAttributeData& OldValue);
-	UFUNCTION() void OnRep_Armor(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_MoveSpeed(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_LifeSteal(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_GoldMultiplier(const FGameplayAttributeData& OldValue);

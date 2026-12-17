@@ -368,7 +368,7 @@ FText ADuckLootPickup::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 		return FText::FromString(FString::Printf(TEXT("[E] +%d Rift Shard"), Amount));
 	case EDuckPickupKind::ActiveItem:
 	{
-		const FString ItemName = ItemData ? ItemData->DisplayName.ToString() : TEXT("Item");
+		const FString ItemName = ItemData ? ItemData->DisplayName.ToString() : TEXT("Equipment");
 		const ADuckPlayerState* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
 		const UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
 		if (Inv && Inv->ActiveItem)

@@ -28,14 +28,14 @@ def launch(directory, port, host):
 
 def inspect(log):
     content = log.read_text(errors="replace")
-    records = re.findall(r"DuckCoop (\w+) seed=(\d+) armor=([\d.-]+) speed=([\d.-]+) power=([\d.-]+)", content)
+    records = re.findall(r"DuckCoop (\w+) seed=(\d+) max_health=([\d.-]+) speed=([\d.-]+) power=([\d.-]+)", content)
     findings = scan_log(log)
     findings["issues"].extend(line for line in content.splitlines()
                               if "LogNetPackageMap:" in line and "NOT Supported" in line
                               and "GameplayEffect /Engine/Transient." not in line)
     return {**findings, "complete": "DuckCoop PASS" in content,
-            "records": {step: [int(seed), float(armor), float(speed), float(power)]
-                        for step, seed, armor, speed, power in records}}
+            "records": {step: [int(seed), float(max_health), float(speed), float(power)]
+                        for step, seed, max_health, speed, power in records}}
 
 
 def validate(report):
@@ -46,10 +46,10 @@ def validate(report):
         stages = data["records"]
         if list(stages) != ["joined", "PyreSeer", "UmbraBlade", "VerdantWarden", "Strider", "buff", "expired", "restarted"]:
             raise ValueError(f"Incomplete {role} milestones")
-        seed, armor, speed, power = stages["expired"]
-        if not (math.isclose(stages["buff"][1], armor + 22, abs_tol=0.01)
+        seed, max_health, speed, power = stages["expired"]
+        if not (math.isclose(stages["buff"][1], max_health + 22, abs_tol=0.01)
                 and math.isclose(stages["buff"][2], speed * 0.75, abs_tol=0.01)
-                and stages["restarted"][0] != seed and stages["restarted"][1:] == [armor, speed, power]):
+                and stages["restarted"][0] != seed and stages["restarted"][1:] == [max_health, speed, power]):
             raise ValueError(f"Incorrect {role} modifiers or restart")
     if report["host"]["records"] != report["client"]["records"]:
         raise ValueError("Replicated state differs from authority")

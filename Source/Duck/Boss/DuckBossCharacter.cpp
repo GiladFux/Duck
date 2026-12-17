@@ -218,7 +218,6 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	AttributeSet->InitHealth(MaxHP);
 	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), 24.f);
 	AttributeSet->InitAttackPower(BaseAttack * (1.f + (StageIndex - 1) * 0.3f));
-	AttributeSet->InitArmor(DuckBalance::BossValue(StageIndex, TEXT("BaseArmor"), 18.f));
 	const float Speed = DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"),
 		Form == EDuckBossForm::Caldera ? 375.f : (Form == EDuckBossForm::Eclipse ? 545.f : 440.f));
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), Speed);

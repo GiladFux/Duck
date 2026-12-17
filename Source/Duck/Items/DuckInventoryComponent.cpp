@@ -12,10 +12,47 @@
 #include "AbilitySystemGlobals.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Character.h"
-#include "Engine/OverlapResult.h"
+#include "Combat/DuckProjectile.h"
+#include "Core/DuckGameState.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
+
+namespace
+{
+	// Combatants and active pylons have different collision responses. Snapshot both before applying damage.
+	TArray<AActor*> EquipmentTargets(UWorld* World, const FVector& Origin, float Radius)
+	{
+		TArray<AActor*> Targets;
+		const float RadiusSq = FMath::Square(Radius);
+		for (TActorIterator<ADuckBossPylon> It(World); It; ++It)
+		{
+			if (It->IsPylonActive() && FVector::DistSquared(Origin, It->GetActorLocation()) <= RadiusSq) Targets.Add(*It);
+		}
+		for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
+		{
+			if (!It->IsDead() && FVector::DistSquared(Origin, It->GetActorLocation()) <= RadiusSq) Targets.Add(*It);
+		}
+		return Targets;
+	}
+
+	TArray<ADuckPlayerCharacter*> ElixirRecipients(UWorld* World, const AActor* Source, float Radius)
+	{
+		TArray<ADuckPlayerCharacter*> Recipients;
+		if (!World || !Source) return Recipients;
+		for (TActorIterator<ADuckPlayerCharacter> It(World); It; ++It)
+		{
+			if (It->IsDead() || Source->GetSquaredDistanceTo(*It) > FMath::Square(Radius)) continue;
+			const auto* ASC = It->GetDuckASC();
+			const auto* Stats = ASC ? ASC->GetSet<UDuckAttributeSet>() : nullptr;
+			if (Stats && (Stats->GetHealth() < Stats->GetMaxHealth() || Stats->GetShield() < ASC->GetTemporaryShieldCap()))
+			{
+				Recipients.Add(*It);
+			}
+		}
+		return Recipients;
+	}
+}
 
 UDuckInventoryComponent::UDuckInventoryComponent()
 {
@@ -164,6 +201,12 @@ bool UDuckInventoryComponent::WouldActiveItemHaveEffect() const
 		return true;
 	}
 
+	if (ActiveItem->ItemId == TEXT("ElixirMending"))
+	{
+		return ActiveItem->ConsumableHealAmount > 0.f &&
+			!ElixirRecipients(GetWorld(), ASC->GetAvatarActor(), ActiveItem->ActiveEffectRadius).IsEmpty();
+	}
+
 	const FDuckStatBonus NoBuff;
 	return !FDuckStatBonus::StaticStruct()->CompareScriptStruct(&ActiveItem->ConsumableTempBuff, &NoBuff, PPF_None)
 		|| (ActiveItem->ConsumableHealAmount > 0.f && AS->GetHealth() < AS->GetMaxHealth())
@@ -179,169 +222,158 @@ bool UDuckInventoryComponent::UseActiveItem()
 
 	ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(ASC->GetAvatarActor());
 	UWorld* World = GetWorld();
+	if (!World || !PlayerChar || PlayerChar->IsDead()) return false;
 	const float Magnitude = ActiveItem->ActiveEffectMagnitude;
+	const FVector Origin = PlayerChar->GetActorLocation();
 
 	switch (ActiveItem->ActiveEffect)
 	{
 	case EDuckActiveItemEffect::StormcallerBolts:
 	{
-		if (PlayerChar && World)
+		auto Candidates = EquipmentTargets(World, Origin, ActiveItem->ActiveEffectRadius);
+		if (Candidates.IsEmpty()) return false;
+		Candidates.Sort([Origin](const AActor& A, const AActor& B)
 		{
-			const FVector Origin = PlayerChar->GetActorLocation();
-			const float Radius = FMath::Max(400.f, ActiveItem->ActiveEffectRadius > 0.f ? ActiveItem->ActiveEffectRadius : 1200.f);
-			const float RadiusSq = Radius * Radius;
+			return FVector::DistSquared(Origin, A.GetActorLocation()) < FVector::DistSquared(Origin, B.GetActorLocation());
+		});
+		const int32 MaxStrikes = FMath::Min(5, Candidates.Num());
+		const FLinearColor StormCol(0.28f, 0.90f, 1.0f, 1.f);
 
-			struct FTargetDist { AActor* Actor; float DistSq; };
-			TArray<FTargetDist> Candidates;
+		PlayerChar->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.40f, StormCol);
+		PlayerChar->MulticastSpawnVfx(Origin, StormCol, 30.f, 340.f, 0.38f, EDuckVfxShape::ShockwaveRing);
 
-			for (TActorIterator<ADuckBossPylon> It(World); It; ++It)
+		for (int32 i = 0; i < MaxStrikes; ++i)
+		{
+			AActor* Target = Candidates[i];
+			if (!IsValid(Target)) continue;
+			const FVector TargetLoc = Target->GetActorLocation();
+			PlayerChar->MulticastSpawnBeam(TargetLoc + FVector(0.f, 0.f, 1500.f), TargetLoc + FVector(0.f, 0.f, 40.f), StormCol, 28.f, 0.36f);
+			PlayerChar->MulticastSpawnNiagara(TargetLoc + FVector(0.f, 0.f, 40.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
+			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude / MaxStrikes, DuckTags::Damage_Lightning, 0.75f, PlayerChar, nullptr);
+
+			// Brief stagger on non-boss enemies
+			if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
 			{
-				ADuckBossPylon* Pylon = *It;
-				if (!Pylon || !Pylon->IsPylonActive()) continue;
-				const float DistSq = FVector::DistSquared(Origin, Pylon->GetActorLocation());
-				if (DistSq <= RadiusSq)
+				if (!Enemy->IsBoss() && Enemy->GetDuckASC())
 				{
-					Candidates.Add({ Pylon, DistSq });
+					Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, 0.85f, 0.1f);
 				}
 			}
-			for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
-			{
-				ADuckEnemyCharacter* Enemy = *It;
-				if (!Enemy || Enemy->IsDead()) continue;
-				const float DistSq = FVector::DistSquared(Origin, Enemy->GetActorLocation());
-				if (DistSq <= RadiusSq)
-				{
-					Candidates.Add({ Enemy, DistSq });
-				}
-			}
-
-			Candidates.Sort([](const FTargetDist& A, const FTargetDist& B) { return A.DistSq < B.DistSq; });
-			const int32 MaxStrikes = FMath::Min(5, Candidates.Num());
-			const FLinearColor StormCol(0.28f, 0.90f, 1.0f, 1.f);
-
-			PlayerChar->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.40f, StormCol);
-			PlayerChar->MulticastSpawnVfx(Origin, StormCol, 30.f, 340.f, 0.38f, EDuckVfxShape::ShockwaveRing);
-
-			for (int32 i = 0; i < MaxStrikes; ++i)
-			{
-				AActor* Target = Candidates[i].Actor;
-				if (!Target) continue;
-				const FVector TargetLoc = Target->GetActorLocation();
-				PlayerChar->MulticastSpawnBeam(TargetLoc + FVector(0.f, 0.f, 1500.f), TargetLoc + FVector(0.f, 0.f, 40.f), StormCol, 28.f, 0.36f);
-				PlayerChar->MulticastSpawnNiagara(TargetLoc + FVector(0.f, 0.f, 40.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
-				ASC->ApplyDamageToTarget(Target, 0.f, Magnitude, DuckTags::Damage_Lightning, 0.75f, PlayerChar, nullptr);
-
-				// Brief stagger on non-boss enemies
-				if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
-				{
-					if (!Enemy->IsBoss() && Enemy->GetDuckASC())
-					{
-						Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, 0.85f, 0.1f);
-					}
-				}
-			}
-
-			if (UDuckCombatJuiceComponent* Juice = PlayerChar->GetCombatJuice())
-			{
-				Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), Origin, 1.0f, 1.04f, 0.05f);
-			}
-			PlayerChar->ClientPunchCamera(FVector::DownVector, 14.f, 0.16f, -2.5f);
 		}
+
+		if (UDuckCombatJuiceComponent* Juice = PlayerChar->GetCombatJuice())
+		{
+			Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), Origin, 1.0f, 1.04f, 0.05f);
+		}
+		PlayerChar->ClientPunchCamera(FVector::DownVector, 14.f, 0.16f, -2.5f);
 		break;
 	}
 
 	case EDuckActiveItemEffect::JadeAegisMirror:
 	{
 		ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3.0f, 1.0f);
-		ASC->GrantTemporaryShield(Magnitude);
-
-		if (PlayerChar && World)
+		const float Radius = ActiveItem->ActiveEffectRadius;
+		const FLinearColor Jade(0.18f, 0.96f, 0.62f);
+		int32 Absorbed = 0;
+		for (TActorIterator<ADuckProjectile> It(World); It; ++It)
 		{
-			const FVector Origin = PlayerChar->GetActorLocation();
-			const float WaveRadius = FMath::Max(320.f, ActiveItem->ActiveEffectRadius > 0.f ? ActiveItem->ActiveEffectRadius : 520.f);
-			const FLinearColor JadeCol(0.18f, 0.96f, 0.62f, 1.f);
-
-			PlayerChar->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.38f, JadeCol);
-			PlayerChar->MulticastSpawnVfx(Origin, JadeCol, 35.f, WaveRadius, 0.44f, EDuckVfxShape::ShockwaveRing);
-			PlayerChar->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst")), 1.35f);
-
-			TArray<FOverlapResult> Overlaps;
-			FCollisionQueryParams QParams;
-			QParams.AddIgnoredActor(PlayerChar);
-			if (World->OverlapMultiByChannel(Overlaps, Origin, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(WaveRadius), QParams))
-			{
-				TSet<AActor*> HitSet;
-				for (const FOverlapResult& Res : Overlaps)
-				{
-					AActor* Target = Res.GetActor();
-					if (!Target || HitSet.Contains(Target)) continue;
-					const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-					if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-
-					HitSet.Add(Target);
-					ASC->ApplyDamageToTarget(Target, 0.f, 1.2f, DuckTags::Damage_Arcane, 0.5f, PlayerChar, nullptr);
-					if (ACharacter* TargetChar = Cast<ACharacter>(Target))
-					{
-						const FVector PushDir = (Target->GetActorLocation() - Origin).GetSafeNormal2D();
-						TargetChar->LaunchCharacter(PushDir * 820.f + FVector(0.f, 0.f, 260.f), false, false);
-					}
-				}
-			}
-			PlayerChar->ClientPunchCamera(FVector::DownVector, 15.f, 0.16f, 3.0f);
+			if (It->bFriendlyToPlayers || Cast<ADuckBossPylon>(It->GetOwner()) || FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Radius)) continue;
+			if (Absorbed < 5) PlayerChar->MulticastSpawnBeam(It->GetActorLocation(), Origin, Jade, 20.f, 0.22f);
+			++Absorbed;
+			It->Destroy();
 		}
+
+		PlayerChar->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.38f, Jade);
+		PlayerChar->MulticastSpawnVfx(Origin, Jade, 35.f, Radius, 0.44f, EDuckVfxShape::ShockwaveRing);
+		PlayerChar->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst")), 1.35f);
+		for (AActor* Target : EquipmentTargets(World, Origin, Radius))
+		{
+			if (!IsValid(Target)) continue;
+			if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target); Enemy && !Enemy->IsBoss())
+			{
+				const FVector PushDir = (Target->GetActorLocation() - Origin).GetSafeNormal2D();
+				Enemy->LaunchCharacter(PushDir * 900.f + FVector::UpVector * 280.f, true, true);
+			}
+			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude + FMath::Min(Absorbed, 5), DuckTags::Damage_Arcane, 0.5f, PlayerChar);
+		}
+		PlayerChar->ClientPunchCamera(FVector::DownVector, 15.f, 0.16f, 3.0f);
 		break;
 	}
 
 	case EDuckActiveItemEffect::GalewingSurge:
 	{
-		if (PlayerChar)
-		{
-			PlayerChar->RefillDashCharges();
-			const FVector Fwd = PlayerChar->GetActorForwardVector().GetSafeNormal2D();
-			PlayerChar->LaunchCharacter(Fwd * 950.f + FVector(0.f, 0.f, 420.f), false, true);
+		PlayerChar->RefillDashCharges();
+		const FVector Fwd = PlayerChar->GetActorForwardVector().GetSafeNormal2D();
+		PlayerChar->LaunchCharacter(Fwd * 1120.f + FVector::UpVector * 480.f, true, true);
 
-			const FLinearColor GaleCol(0.40f, 1.0f, 0.85f, 1.f);
-			PlayerChar->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, 0.34f, GaleCol);
-			PlayerChar->MulticastSpawnNiagara(PlayerChar->GetActorLocation(), Fwd.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.35f);
-			PlayerChar->MulticastSpawnVfx(PlayerChar->GetActorLocation(), GaleCol, 24.f, 260.f, 0.38f, EDuckVfxShape::ShockwaveRing);
-			PlayerChar->ClientPunchCamera(-Fwd, 12.f, 0.14f, 6.0f);
-		}
+		const FLinearColor Gale(0.40f, 1.0f, 0.85f);
+		const float Reach = ActiveItem->ActiveEffectRadius;
+		const FVector End = Origin + Fwd * Reach;
+		PlayerChar->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, 0.34f, Gale);
+		PlayerChar->MulticastSpawnNiagara(Origin, Fwd.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.35f);
+		PlayerChar->MulticastSpawnBeam(Origin, End, Gale, 55.f, 0.35f);
+		PlayerChar->ClientPunchCamera(-Fwd, 12.f, 0.14f, 6.0f);
 
-		FDuckStatBonus GaleBuff;
-		float BaseSpeed = 640.f;
-		if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
+		constexpr float Width = 230.f;
+		for (AActor* Target : EquipmentTargets(World, Origin, Reach + Width))
 		{
-			BaseSpeed = AS->GetMoveSpeed();
+			if (!IsValid(Target)) continue;
+			const FVector Offset = Target->GetActorLocation() - Origin;
+			const float Along = FVector::DotProduct(Offset, Fwd);
+			if (Along < 0.f || Along > Reach || (Offset - Along * Fwd).SizeSquared() > Width * Width) continue;
+			PlayerChar->MulticastSpawnVfx(Target->GetActorLocation(), Gale, 22.f, 210.f, 0.42f, EDuckVfxShape::PillarBeam);
+			if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target); Enemy && !Enemy->IsBoss())
+			{
+				Enemy->LaunchCharacter(Fwd * 450.f + FVector::UpVector * 720.f, true, true);
+			}
+			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude, DuckTags::Damage_Physical, 0.5f, PlayerChar);
 		}
-		GaleBuff.MoveSpeed = BaseSpeed * Magnitude;
-		GaleBuff.BonusJumps = 2.f;
-		ASC->ApplyStatBonusesEffect(GaleBuff, 1.0f, 8.0f);
 		break;
 	}
 
 	case EDuckActiveItemEffect::CinderFirestorm:
 	{
-		if (World)
+		World->GetTimerManager().ClearTimer(FirestormTimerHandle);
+		FirestormRadius = ActiveItem->ActiveEffectRadius;
+		FirestormOrigin = Origin;
+		FirestormCaster = PlayerChar;
+		const ADuckGameState* GS = World->GetGameState<ADuckGameState>();
+		FirestormStage = GS ? GS->StageIndex : 0;
+		FirestormRemainingTicks = 6;
+		TriggerFirestormPulse(Magnitude);
+		if (FirestormRemainingTicks > 0)
 		{
-			World->GetTimerManager().ClearTimer(FirestormTimerHandle);
-			FirestormRadius = FMath::Max(320.f, ActiveItem->ActiveEffectRadius > 0.f ? ActiveItem->ActiveEffectRadius : 480.f);
-			FirestormRemainingTicks = 12; // 6.0s total ticking every 0.5s
-			TriggerFirestormPulse(Magnitude);
-			if (FirestormRemainingTicks > 0)
-			{
-				const FTimerDelegate Pulse = FTimerDelegate::CreateUObject(this, &UDuckInventoryComponent::TriggerFirestormPulse, Magnitude);
-				World->GetTimerManager().SetTimer(FirestormTimerHandle, Pulse, 0.50f, true);
-			}
+			const FTimerDelegate Pulse = FTimerDelegate::CreateUObject(this, &UDuckInventoryComponent::TriggerFirestormPulse, Magnitude);
+			World->GetTimerManager().SetTimer(FirestormTimerHandle, Pulse, 0.50f, true);
 		}
 		break;
 	}
 
 	case EDuckActiveItemEffect::StandardBuff:
-	default:
+		if (ActiveItem->ItemId == TEXT("ElixirMending"))
+		{
+			const FLinearColor Mist(0.26f, 1.f, 0.72f);
+			PlayerChar->MulticastSpawnVfx(Origin, Mist, 20.f, ActiveItem->ActiveEffectRadius, 0.6f, EDuckVfxShape::ShockwaveRing);
+			for (ADuckPlayerCharacter* Ally : ElixirRecipients(World, PlayerChar, ActiveItem->ActiveEffectRadius))
+			{
+				UDuckAbilitySystemComponent* AllyASC = Ally->GetDuckASC();
+				const UDuckAttributeSet* Stats = AllyASC->GetSet<UDuckAttributeSet>();
+				const float Missing = FMath::Max(0.f, Stats->GetMaxHealth() - Stats->GetHealth());
+				AllyASC->ApplyHealToSelf(FMath::Min(Missing, ActiveItem->ConsumableHealAmount));
+				AllyASC->GrantTemporaryShield(ActiveItem->ConsumableHealAmount - Missing);
+				if (Ally != PlayerChar) PlayerChar->MulticastSpawnBeam(Origin, Ally->GetActorLocation(), Mist, 14.f, 0.42f);
+				PlayerChar->MulticastSpawnVfx(Ally->GetActorLocation(), Mist, 16.f, 115.f, 0.52f, EDuckVfxShape::PillarBeam);
+			}
+		}
+		else if (ActiveItem->ItemId == TEXT("BerserkTonic"))
+		{
+			PlayerChar->MulticastSpawnVfx(Origin, FLinearColor(1.f, 0.14f, 0.04f), 20.f, 210.f, 0.38f, EDuckVfxShape::PillarBeam);
+			PlayerChar->ClientPunchCamera(FVector::DownVector, 10.f, 0.16f, 5.f);
+		}
 		break;
 	}
 
-	if (ActiveItem->ConsumableHealAmount > 0.f)
+	if (ActiveItem->ConsumableHealAmount > 0.f && ActiveItem->ItemId != TEXT("ElixirMending"))
 	{
 		ASC->ApplyHealToSelf(ActiveItem->ConsumableHealAmount);
 	}
@@ -362,7 +394,9 @@ void UDuckInventoryComponent::TriggerFirestormPulse(float FirestormAttackMultipl
 	UDuckAbilitySystemComponent* ASC = GetOwnerASC();
 	ADuckPlayerCharacter* PlayerChar = ASC ? Cast<ADuckPlayerCharacter>(ASC->GetAvatarActor()) : nullptr;
 
-	if (!World || !ASC || !PlayerChar || PlayerChar->IsDead() || FirestormRemainingTicks <= 0)
+	const ADuckGameState* GS = World ? World->GetGameState<ADuckGameState>() : nullptr;
+	if (!World || !PlayerChar || FirestormCaster.Get() != PlayerChar || PlayerChar->IsDead() ||
+		(GS && GS->StageIndex != FirestormStage) || FirestormRemainingTicks <= 0)
 	{
 		if (World)
 		{
@@ -373,33 +407,29 @@ void UDuckInventoryComponent::TriggerFirestormPulse(float FirestormAttackMultipl
 	}
 
 	FirestormRemainingTicks--;
-	const FVector Origin = PlayerChar->GetActorLocation();
+	const FVector Origin = FirestormOrigin;
 	const FLinearColor SolarCol(1.0f, 0.42f, 0.08f, 1.f);
 
 	PlayerChar->MulticastSpawnVfx(Origin, SolarCol, 32.f, FirestormRadius, 0.42f, EDuckVfxShape::ShockwaveRing);
-	const bool bBigBurst = (FirestormRemainingTicks % 3 == 0);
+	const bool bBigBurst = FirestormRemainingTicks == 0;
 	PlayerChar->MulticastSpawnNiagara(
 		Origin + FVector(0.f, 0.f, 20.f),
 		FRotator::ZeroRotator,
 		FName(bBigBurst ? TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact") : TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact")),
-		bBigBurst ? 0.95f : 1.15f);
+		bBigBurst ? 1.55f : 0.65f);
 
-	TArray<FOverlapResult> Overlaps;
-	FCollisionQueryParams QParams;
-	QParams.AddIgnoredActor(PlayerChar);
-	if (World->OverlapMultiByChannel(Overlaps, Origin, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(FirestormRadius), QParams))
+	for (AActor* Target : EquipmentTargets(World, Origin, FirestormRadius))
 	{
-		TSet<AActor*> HitSet;
-		for (const FOverlapResult& Res : Overlaps)
+		if (!IsValid(Target)) continue;
+		if (!bBigBurst)
 		{
-			AActor* Target = Res.GetActor();
-			if (!Target || HitSet.Contains(Target)) continue;
-			const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-			if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-
-			HitSet.Add(Target);
-			ASC->ApplyDamageToTarget(Target, 0.f, FirestormAttackMultiplier, DuckTags::Damage_Fire, 0.35f, PlayerChar, nullptr);
+			if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target); Enemy && !Enemy->IsBoss())
+			{
+				const FVector Pull = (Origin - Enemy->GetActorLocation()).GetClampedToMaxSize2D(300.f);
+				Enemy->LaunchCharacter(FVector(Pull.X * 2.f, Pull.Y * 2.f, 140.f), true, true);
+			}
 		}
+		ASC->ApplyDamageToTarget(Target, 0.f, FirestormAttackMultiplier * (bBigBurst ? 3.f : 1.f), DuckTags::Damage_Fire, 0.35f, PlayerChar);
 	}
 
 	if (FirestormRemainingTicks <= 0)
@@ -458,7 +488,6 @@ void UDuckInventoryComponent::ReapplyEquipmentEffects()
 		Total.AttackSpeed += EquippedWeapon->PerUpgradeLevelBonus.AttackSpeed * Lvl;
 		Total.CritChance += EquippedWeapon->PerUpgradeLevelBonus.CritChance * Lvl;
 		Total.CritMultiplier += EquippedWeapon->PerUpgradeLevelBonus.CritMultiplier * Lvl;
-		Total.ArmorPenetration += EquippedWeapon->PerUpgradeLevelBonus.ArmorPenetration * Lvl;
 		Total.LifeSteal += EquippedWeapon->PerUpgradeLevelBonus.LifeSteal * Lvl;
 
 		WeaponEffectHandle = ASC->ApplyStatBonusesEffect(Total, 1.0f, -1.f);

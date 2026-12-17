@@ -177,7 +177,6 @@ void ADuckBossPylon::ActivatePylon(ADuckBossCharacter* InBoss, float MaxHP)
 	if (AttributeSet)
 	{
 		AttributeSet->InitMaxHealth(MaxHP);
-		AttributeSet->InitArmor(0.f);
 	}
 
 	if (AbilitySystemComponent)

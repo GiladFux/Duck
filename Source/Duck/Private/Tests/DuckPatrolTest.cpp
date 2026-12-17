@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
 #include "Enemies/DuckEnemyCharacter.h"
@@ -123,6 +124,7 @@ bool FDuckPatrolTest::RunTest(const FString& Parameters)
 				if (!Sample->Entries.Contains(*It))
 				{
 					Sample->Entries.Add(*It);
+					TestTrue(TEXT("Patrol uses the opening roster"), DuckBalance::StageEnemies(1).Contains(It->EnemyId));
 					AddInfo(FString::Printf(TEXT("Entry %d %.2f %s distance %.0f forward %.2f visible %d"),
 						Seed, Time, *It->EnemyId.ToString(), Distance, Heading | (Position - Here).GetSafeNormal2D(), bVisible));
 					TestTrue(TEXT("Seven seconds of grace"), Time >= 6.95f);

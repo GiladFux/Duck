@@ -110,3 +110,15 @@ Verification: `0` broken local markdown links across `AGENTS.md`, `GEMINI.md`, `
 1. Use `/compact` after heavy screenshot/build loops and pair `Orchestrator` (or `Hydrogen` for routine edits) with fresh per-task sessions.
 2. When modifying monolithic `Tools/blender/*.py` generators (`70–120 KB`), split frequently edited builders into per-asset modules over time if they keep triggering large diffs.
 3. Monitor actual per-session usage via `/context` and `/usage` during the next co-op or art pass.
+
+## 2026-12-17 - Gameplay stat coverage
+
+The co-op test used a removed armor attribute. Switched the same timed +22 modifier to maximum health and retained the slow, expiry, restart and replication checks. Five definitions exceeded two bonus stats across equipment, upgrades or procs. Highlands now checks the resolved registry after Embark to catch inherited asset bonuses.
+
+DuckEditor built. Highlands passed with 12 items and 14 relics (20f8d3b339fb4c7b90737f0c4b3ffa4f). Co-op passed on both peers with maximum health 167 during the buff and 145 after expiry (ce7c3c22eecc46b7aa65bfed2dc50607). Evidence is under Saved/DuckQA. Next check combat pacing in an unassisted run. To roll back alongside the gameplay changes, restore the armor probe in DuckCoopTest.cpp, coop.py and README.md together and remove the stat-count assertions in DuckHighlandsTest.cpp.
+
+2026-12-17 stage coverage. The previous patrol checks covered entry timing and distance only. Added roster checks for patrols and high-threat shrine encounters. Highlands passed across stages 1 through 4 with 16 guardians (2d80fe51736e49e3b09a3d9b62de2d22). Patrol passed with 11 entries across four layouts (46c81c25e2964006845e8ca2adcc63cd). To roll back with the roster feature, remove the guardian command and patrol roster assertion with their includes.
+
+2026-12-17 equipment coverage. Previous checks allowed a passive bonus plus a proc and did not activate equipment. Highlands now verifies mutually exclusive relic roles, checks the Coil and Lantern hit sequences, and exercises six active abilities, damage and cooldown refusal. DuckEditor built and Highlands passed (51b9601b1a73484a809fbd3fc55b0cf3). Co-op regression passed (30753dbe1e8d4d7c91e4b7cc2b513c63). Next check multi-player splash healing and counter timing manually. To roll back with the equipment changes, remove CheckDuckEquipment and the exclusive-role assertion while retaining the two-stat checks.
+
+2026-12-17 barrier coverage. The previous opening check did not measure passive loss. Highlands now samples current Barrier over one second of game time. At 220 max HP, 28.100 fell to 17.064 in 1.003s, with 0 Barrier and full HP in opening.png (66c3159d23214a5aa5eefdfd58084012). Co-op regression passed (b99d33b6822c4d6cb1c79de4ae924b49). Remove the Vitals sample if reverting decay. Future coverage can compare both peers during a grant.

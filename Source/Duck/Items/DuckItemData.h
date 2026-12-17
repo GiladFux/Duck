@@ -7,38 +7,38 @@
 
 class UDuckGameplayAbility;
 
-/** Data Asset for class weapons and Active Items (Category = Consumable: reusable, one held at a time, on a cooldown) */
+/** Data Asset for class weapons and Active Equipment (Category = Consumable: reusable, one held at a time, on a cooldown) */
 UCLASS(BlueprintType)
 class DUCK_API UDuckItemData : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	FName ItemId;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	FText DisplayName;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (MultiLine = true))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment", meta = (MultiLine = true))
 	FText Description;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	EDuckItemCategory Category = EDuckItemCategory::Material;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	EDuckRarity Rarity = EDuckRarity::Common;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	FLinearColor AccentColor = FLinearColor(0.8f, 0.85f, 0.9f, 1.f);
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	int32 MaxStack = 99;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	int32 GoldValue = 25;
 
-	// --- Equipment Stats (Weapon / Armor) ---
+	// --- Equipment Stats (Weapon / Defense) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	FDuckStatBonus EquipStatBonus;
 
@@ -50,30 +50,30 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	TSubclassOf<UDuckGameplayAbility> OverridePrimaryAbility;
 
-	// --- Active Item Effects ---
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	// --- Active Equipment Effects ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Active Equipment")
 	EDuckActiveItemEffect ActiveEffect = EDuckActiveItemEffect::StandardBuff;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Active Equipment")
 	float ActiveEffectRadius = 900.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Active Equipment")
 	float ActiveEffectMagnitude = 120.f;
 
-	/** Seconds before the active item can be used again */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
+	/** Seconds before active equipment can be used again */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Active Equipment")
 	float ActiveCooldown = 45.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Active Equipment")
 	float ConsumableHealAmount = 0.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Active Equipment", meta = (DisplayName = "Consumable Barrier Amount"))
 	float ConsumableShieldAmount = 0.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Active Equipment")
 	FDuckStatBonus ConsumableTempBuff;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Consumable")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Active Equipment")
 	float ConsumableBuffDuration = 12.f;
 
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override

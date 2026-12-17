@@ -132,7 +132,7 @@ public:
 	float StunDuration = 1.1f;
 
 	/** Shield granted to the caster */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE", meta = (DisplayName = "Barrier Amount"))
 	float ShieldAmount = 35.f;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -244,7 +244,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Supernova")
 	float AttackPowerScale = 2.8f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Supernova")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Supernova", meta = (DisplayName = "Barrier Grant"))
 	float ShieldGrant = 45.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Supernova")

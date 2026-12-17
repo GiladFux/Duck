@@ -22,8 +22,6 @@ namespace
 			{UDuckAttributeSet::GetAttackSpeedAttribute(), &FDuckStatBonus::AttackSpeed},
 			{UDuckAttributeSet::GetCritChanceAttribute(), &FDuckStatBonus::CritChance},
 			{UDuckAttributeSet::GetCritMultiplierAttribute(), &FDuckStatBonus::CritMultiplier},
-			{UDuckAttributeSet::GetArmorAttribute(), &FDuckStatBonus::Armor},
-			{UDuckAttributeSet::GetArmorPenetrationAttribute(), &FDuckStatBonus::ArmorPenetration},
 			{UDuckAttributeSet::GetMoveSpeedAttribute(), &FDuckStatBonus::MoveSpeed},
 			{UDuckAttributeSet::GetCooldownReductionAttribute(), &FDuckStatBonus::CooldownReduction},
 			{UDuckAttributeSet::GetLifeStealAttribute(), &FDuckStatBonus::LifeSteal},

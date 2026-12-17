@@ -107,7 +107,10 @@ protected:
 	FActiveGameplayEffectHandle WeaponEffectHandle;
 	FTimerHandle FirestormTimerHandle;
 	int32 FirestormRemainingTicks = 0;
-	float FirestormRadius = 480.f;
+	float FirestormRadius = 0.f;
+	FVector FirestormOrigin = FVector::ZeroVector;
+	TWeakObjectPtr<class ADuckPlayerCharacter> FirestormCaster;
+	int32 FirestormStage = 0;
 
 	void TriggerFirestormPulse(float FirestormAttackMultiplier);
 

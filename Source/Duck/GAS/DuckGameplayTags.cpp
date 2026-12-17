@@ -42,7 +42,6 @@ namespace DuckTags
 	UE_DEFINE_GAMEPLAY_TAG(Data_Heal, "Data.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Duration, "Data.Duration");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Cooldown, "Data.Cooldown");
-	UE_DEFINE_GAMEPLAY_TAG(Data_StaminaCost, "Data.StaminaCost");
 
 	UE_DEFINE_GAMEPLAY_TAG(Elite_Blazing, "Elite.Blazing");
 	UE_DEFINE_GAMEPLAY_TAG(Elite_Voltaic, "Elite.Voltaic");

@@ -43,7 +43,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
 	float BaseMaxHealth = 150.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats", meta = (DisplayName = "Base Max Barrier"))
 	float BaseMaxShield = 40.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
@@ -54,9 +54,6 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
 	float BaseCritChance = 0.12f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
-	float BaseArmor = 12.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
 	float BaseMoveSpeed = 640.f;

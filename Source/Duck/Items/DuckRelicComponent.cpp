@@ -12,7 +12,6 @@
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Boss/DuckBossPylon.h"
 #include "Net/UnrealNetwork.h"
-#include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 
 UDuckRelicComponent::UDuckRelicComponent()
@@ -186,6 +185,9 @@ void UDuckRelicComponent::ClearRelics()
 	}
 	ActivePassiveHandles.Empty();
 	ProcCooldownMap.Empty();
+	CoilAnchor.Reset();
+	LanternTarget.Reset();
+	LanternHits = 0;
 	Relics.Entries.Empty();
 	Relics.MarkArrayDirty();
 	OnRelicsChanged.Broadcast();
@@ -207,7 +209,8 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 		for (int32 ProcIdx = 0; ProcIdx < Entry.Relic->Procs.Num(); ++ProcIdx)
 		{
 			const FDuckRelicProcDefinition& Proc = Entry.Relic->Procs[ProcIdx];
-			if (Proc.ProcType == EDuckRelicProcType::None || Proc.TriggerEventTag != EventTag)
+			if (Proc.ProcType == EDuckRelicProcType::None || Proc.TriggerEventTag != EventTag ||
+				(bResolvingNova && Proc.ProcType == EDuckRelicProcType::ExplosiveNova))
 			{
 				continue;
 			}
@@ -222,7 +225,7 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			}
 
 			const float Chance = FMath::Clamp(Proc.BaseProcChance + Proc.ChancePerExtraStack * (Entry.StackCount - 1), 0.f, 1.f);
-			if (FMath::FRand() <= Chance)
+			if (Chance > 0.f && (Chance >= 1.f || FMath::FRand() < Chance))
 			{
 				ProcCooldownMap.Add(CooldownKey, Now);
 				ExecuteProc(Entry.Relic, Proc, Entry.StackCount, Payload);
@@ -245,76 +248,85 @@ void UDuckRelicComponent::ExecuteProc(
 	AActor* TargetActor = Payload ? const_cast<AActor*>(Payload->Target.Get()) : nullptr;
 	const FVector EffectOrigin = TargetActor ? TargetActor->GetActorLocation() : (Avatar ? Avatar->GetActorLocation() : FVector::ZeroVector);
 	const float Power = Proc.BaseMagnitude + Proc.MagnitudePerExtraStack * (Stacks - 1);
+	const double Now = GetWorld()->GetTimeSeconds();
 
 	switch (Proc.ProcType)
 	{
 	case EDuckRelicProcType::ChainLightning:
 	{
-		const int32 MaxBounces = FMath::Clamp(2 + Stacks, 2, 8);
-		TSet<AActor*> Visited;
-		if (TargetActor) Visited.Add(TargetActor);
-
-		FVector PrevPos = EffectOrigin + FVector(0.f, 0.f, 60.f);
-		for (int32 Bounce = 0; Bounce < MaxBounces; ++Bounce)
+		if (!OwnerChar || !TargetActor) break;
+		if (!CoilAnchor.IsValid() || CoilAnchor.Get() == TargetActor || Now > CoilExpires)
 		{
-			AActor* BestNext = nullptr;
-			float BestDistSq = Proc.Radius * Proc.Radius;
-			for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
-			{
-				ADuckEnemyCharacter* Enemy = *It;
-				if (!Enemy || Enemy->IsDead() || Visited.Contains(Enemy)) continue;
-				const float DistSq = FVector::DistSquared(PrevPos, Enemy->GetActorLocation());
-				if (DistSq < BestDistSq)
-				{
-					BestDistSq = DistSq;
-					BestNext = Enemy;
-				}
-			}
-			for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-			{
-				ADuckBossPylon* Pylon = *It;
-				if (!Pylon || !Pylon->IsPylonActive() || Visited.Contains(Pylon)) continue;
-				const float DistSq = FVector::DistSquared(PrevPos, Pylon->GetActorLocation());
-				if (DistSq < BestDistSq)
-				{
-					BestDistSq = DistSq;
-					BestNext = Pylon;
-				}
-			}
+			CoilAnchor = TargetActor;
+			CoilExpires = Now + Proc.Duration;
+			OwnerChar->MulticastSpawnVfx(EffectOrigin, Proc.VfxColor, 14.f, 80.f, 0.22f, EDuckVfxShape::ShockwaveRing);
+			break;
+		}
 
-			if (!BestNext) break;
-			Visited.Add(BestNext);
-			const FVector NextPos = BestNext->GetActorLocation() + FVector(0.f, 0.f, 60.f);
-			ASC->ApplyDamageToTarget(BestNext, 0.f, Power, DuckTags::Damage_Lightning, 0.0f, Avatar, nullptr);
-			if (OwnerChar)
+		const FVector Start = CoilAnchor->GetActorLocation();
+		CoilAnchor.Reset();
+		OwnerChar->MulticastSpawnBeam(Start, EffectOrigin, Proc.VfxColor, 28.f, 0.36f);
+
+		// Strike the entire chord once, including its endpoints and any active pylons.
+		auto Discharge = [&](AActor* Candidate)
+		{
+			if (FMath::PointDistToSegmentSquared(Candidate->GetActorLocation(), Start, EffectOrigin) <= FMath::Square(Proc.Radius))
 			{
-				OwnerChar->MulticastSpawnBeam(PrevPos, NextPos, Proc.VfxColor, 14.f, 0.22f);
+				ASC->ApplyDamageToTarget(Candidate, 0.f, Power, DuckTags::Damage_Lightning, 0.f, Avatar, nullptr);
 			}
-			PrevPos = NextPos;
+		};
+		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead()) Discharge(*It);
+		}
+		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+		{
+			if (It->IsPylonActive()) Discharge(*It);
 		}
 		break;
 	}
 
 	case EDuckRelicProcType::ExplosiveNova:
 	{
-		if (OwnerChar)
+		if (!OwnerChar || !TargetActor) break;
+		const bool bImplode = Relic->RelicId == TEXT("EmberCore");
+		if (Relic->RelicId == TEXT("SunfireLantern"))
 		{
-			OwnerChar->MulticastSpawnVfx(EffectOrigin + FVector(0.f, 0.f, 25.f), Proc.VfxColor, 20.f, Proc.Radius, 0.38f, EDuckVfxShape::ShockwaveRing);
-		}
-		TArray<FOverlapResult> Overlaps;
-		FCollisionQueryParams QParams;
-		QParams.AddIgnoredActor(Avatar);
-		if (GetWorld()->OverlapMultiByChannel(Overlaps, EffectOrigin, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Proc.Radius), QParams))
-		{
-			TSet<AActor*> HitSet;
-			for (const FOverlapResult& Res : Overlaps)
+			if (LanternTarget.Get() != TargetActor || Now > LanternExpires)
 			{
-				AActor* Candidate = Res.GetActor();
-				if (!Candidate || HitSet.Contains(Candidate)) continue;
-				const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Candidate);
-				if (!Candidate->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-				HitSet.Add(Candidate);
-				ASC->ApplyDamageToTarget(Candidate, 0.f, Power, DuckTags::Damage_Fire, 0.0f, Avatar, nullptr);
+				LanternTarget = TargetActor;
+				LanternHits = 0;
+				LanternExpires = Now + Proc.Duration;
+			}
+			if (++LanternHits < 3)
+			{
+				OwnerChar->MulticastSpawnVfx(EffectOrigin, Proc.VfxColor, 12.f, 55.f * LanternHits, 0.24f, EDuckVfxShape::ShockwaveRing);
+				break;
+			}
+			LanternTarget.Reset();
+			LanternHits = 0;
+		}
+
+		// Zero proc coefficient suppresses hits, but a lethal burst still emits OnKill.
+		TGuardValue<bool> Guard(bResolvingNova, true);
+		OwnerChar->MulticastSpawnVfx(EffectOrigin, Proc.VfxColor, bImplode ? Proc.Radius : 20.f,
+			bImplode ? 20.f : Proc.Radius, 0.38f, EDuckVfxShape::ShockwaveRing);
+		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || (bImplode && *It == TargetActor)) continue;
+			const FVector Delta = EffectOrigin - It->GetActorLocation();
+			if (Delta.SizeSquared() > FMath::Square(Proc.Radius)) continue;
+			if (bImplode && !It->IsBoss())
+			{
+				It->LaunchCharacter(Delta.GetSafeNormal2D() * FMath::Min(1350., Delta.Size2D() * 2.5) + FVector(0, 0, 230), true, true);
+			}
+			ASC->ApplyDamageToTarget(*It, 0.f, Power, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+		}
+		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
+		{
+			if (It->IsPylonActive() && FVector::DistSquared(It->GetActorLocation(), EffectOrigin) <= FMath::Square(Proc.Radius))
+			{
+				ASC->ApplyDamageToTarget(*It, 0.f, Power, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
 			}
 		}
 		break;
@@ -459,6 +471,29 @@ void UDuckRelicComponent::ExecuteProc(
 	case EDuckRelicProcType::GrantBarrier:
 	{
 		ASC->GrantTemporaryShield(Power * 22.f);
+		if (OwnerChar && Relic->RelicId == TEXT("LotusWard"))
+		{
+			const FVector Center = OwnerChar->GetActorLocation();
+			OwnerChar->MulticastSpawnVfx(Center, Proc.VfxColor, 20.f, Proc.Radius, 0.38f, EDuckVfxShape::ShockwaveRing);
+			for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+			{
+				if (*It == OwnerChar || It->IsDead() || FVector::DistSquared(Center, It->GetActorLocation()) > FMath::Square(Proc.Radius)) continue;
+				if (UDuckAbilitySystemComponent* AllyASC = It->GetDuckASC())
+				{
+					AllyASC->GrantTemporaryShield(Power * 22.f);
+					OwnerChar->MulticastSpawnBeam(Center, It->GetActorLocation(), Proc.VfxColor, 12.f, 0.32f);
+				}
+			}
+			for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead() || It->IsBoss()) continue;
+				const FVector Delta = It->GetActorLocation() - Center;
+				if (Delta.SizeSquared() <= FMath::Square(Proc.Radius))
+				{
+					It->LaunchCharacter(Delta.GetSafeNormal2D() * 1050.f + FVector(0, 0, 270), true, true);
+				}
+			}
+		}
 		if (OwnerChar)
 		{
 			OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 30.f, 140.f, 0.35f, EDuckVfxShape::SphereBurst);

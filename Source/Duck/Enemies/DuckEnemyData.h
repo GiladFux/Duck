@@ -43,9 +43,6 @@ public:
 	float BaseAttackPower = 14.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stats")
-	float BaseArmor = 5.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stats")
 	float MoveSpeed = 480.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stats")

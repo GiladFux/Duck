@@ -10,17 +10,13 @@ UDuckAttributeSet::UDuckAttributeSet()
 	InitMaxHealth(150.f);
 	InitShield(0.f);
 	InitMaxShield(50.f);
-	InitStamina(100.f);
-	InitMaxStamina(100.f);
 
 	InitAttackPower(22.f);
 	InitAttackSpeed(1.0f);
 	InitCritChance(0.10f);
 	InitCritMultiplier(1.75f);
-	InitArmorPenetration(0.f);
 	InitCooldownReduction(0.f);
 
-	InitArmor(10.f);
 	InitMoveSpeed(620.f);
 	InitLifeSteal(0.f);
 	InitGoldMultiplier(1.0f);
@@ -38,15 +34,11 @@ void UDuckAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, MaxHealth, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, Shield, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, MaxShield, COND_None, REPNOTIFY_Always);
-	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, Stamina, COND_None, REPNOTIFY_Always);
-	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, MaxStamina, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, AttackPower, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, AttackSpeed, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, CritChance, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, CritMultiplier, COND_None, REPNOTIFY_Always);
-	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, ArmorPenetration, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, CooldownReduction, COND_None, REPNOTIFY_Always);
-	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, Armor, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, MoveSpeed, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, LifeSteal, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, GoldMultiplier, COND_None, REPNOTIFY_Always);
@@ -72,10 +64,6 @@ void UDuckAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, 
 	else if (Attribute == GetShieldAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 0.f, FMath::Max(GetMaxShield(), 10000.f));
-	}
-	else if (Attribute == GetStaminaAttribute())
-	{
-		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxStamina());
 	}
 	else if (Attribute == GetCritChanceAttribute())
 	{
@@ -201,25 +189,17 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
 	}
-	else if (Data.EvaluatedData.Attribute == GetStaminaAttribute())
-	{
-		SetStamina(FMath::Clamp(GetStamina(), 0.f, GetMaxStamina()));
-	}
 }
 
 void UDuckAttributeSet::OnRep_Health(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, Health, OldValue); }
 void UDuckAttributeSet::OnRep_MaxHealth(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, MaxHealth, OldValue); }
 void UDuckAttributeSet::OnRep_Shield(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, Shield, OldValue); }
 void UDuckAttributeSet::OnRep_MaxShield(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, MaxShield, OldValue); }
-void UDuckAttributeSet::OnRep_Stamina(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, Stamina, OldValue); }
-void UDuckAttributeSet::OnRep_MaxStamina(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, MaxStamina, OldValue); }
 void UDuckAttributeSet::OnRep_AttackPower(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, AttackPower, OldValue); }
 void UDuckAttributeSet::OnRep_AttackSpeed(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, AttackSpeed, OldValue); }
 void UDuckAttributeSet::OnRep_CritChance(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, CritChance, OldValue); }
 void UDuckAttributeSet::OnRep_CritMultiplier(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, CritMultiplier, OldValue); }
-void UDuckAttributeSet::OnRep_ArmorPenetration(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, ArmorPenetration, OldValue); }
 void UDuckAttributeSet::OnRep_CooldownReduction(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, CooldownReduction, OldValue); }
-void UDuckAttributeSet::OnRep_Armor(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, Armor, OldValue); }
 void UDuckAttributeSet::OnRep_MoveSpeed(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, MoveSpeed, OldValue); }
 void UDuckAttributeSet::OnRep_LifeSteal(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, LifeSteal, OldValue); }
 void UDuckAttributeSet::OnRep_GoldMultiplier(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, GoldMultiplier, OldValue); }

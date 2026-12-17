@@ -154,7 +154,6 @@ void ADuckEnemyCharacter::InitializeEnemy(UDuckEnemyData* InData, float ThreatLe
 	AttributeSet->InitMaxHealth(FMath::RoundToFloat(InData->BaseHealth * HealthMult));
 	AttributeSet->InitHealth(AttributeSet->GetMaxHealth());
 	AttributeSet->InitAttackPower(InData->BaseAttackPower * DmgMult);
-	AttributeSet->InitArmor(InData->BaseArmor + (InAffix != EDuckEliteAffix::None ? 12.f : 0.f));
 	AttributeSet->InitMoveSpeed(InData->MoveSpeed * (InAffix == EDuckEliteAffix::Voltaic ? 1.15f : 1.0f));
 	ApplyEffectiveMoveSpeed(AttributeSet->GetMoveSpeed());
 	if (InData->BehaviorType == EDuckEnemyBehavior::Charger)

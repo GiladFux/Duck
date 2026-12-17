@@ -50,7 +50,6 @@ namespace DuckTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Heal);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Duration);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Cooldown);
-	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_StaminaCost);
 
 	// Elite Affix Tags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Elite_Blazing);

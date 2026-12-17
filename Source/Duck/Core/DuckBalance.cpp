@@ -13,6 +13,7 @@ namespace DuckBalance
 namespace
 {
 TUniquePtr<FConfigFile> EnemyConfig;
+TArray<TArray<FName>> StageRosters;
 #if WITH_EDITOR
 // PIE worlds share loaded asset pointers, including those replicated by inventory.
 // Change only the selected fields in memory, then undo them in reverse order.
@@ -33,6 +34,39 @@ TUniquePtr<FConfigFile> Read(const TCHAR* Name)
 		UE_LOG(LogTemp, Warning, TEXT("DuckBalance: cannot read %s; using game defaults."), *Path);
 	}
 	return File;
+}
+
+void LoadStageRosters(const UDuckContentRegistry& Registry)
+{
+	const auto File = Read(TEXT("Stages.ini"));
+	const TArray<TArray<FName>> Defaults = {
+		{TEXT("RiftSwarmer"), TEXT("PrismSpitter"), TEXT("EmberJackal")},
+		{TEXT("ObsidianCharger"), TEXT("StormTengu"), TEXT("MoonMoth")},
+		{TEXT("StoneSentinel"), TEXT("AshenWraith"), TEXT("HexWeaver")}
+	};
+	TSet<FName> Known;
+	for (const auto* Enemy : Registry.GetAllEnemies()) Known.Add(Enemy->EnemyId);
+	StageRosters.Reset();
+	for (int32 Index = 0; ; ++Index)
+	{
+		const FString Section = FString::Printf(TEXT("Stage.%d"), Index + 1);
+		FString Raw;
+		if (!File->GetString(*Section, TEXT("Enemies"), Raw) && Index >= Defaults.Num()) break;
+		TArray<FString> Names;
+		Raw.ParseIntoArray(Names, TEXT(","), false);
+		TArray<FName> Roster;
+		for (const FString& Name : Names)
+		{
+			const FName Id(*Name.TrimStartAndEnd());
+			if (Known.Contains(Id)) Roster.AddUnique(Id);
+		}
+		if (Names.Num() != 3 || Roster.Num() != 3)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("DuckBalance: [%s] needs three different known enemy IDs. Using default roster."), *Section);
+			Roster = Defaults[Index % Defaults.Num()];
+		}
+		StageRosters.Add(MoveTemp(Roster));
+	}
 }
 
 struct FRow
@@ -101,7 +135,9 @@ struct FRow
 	{
 		for (TFieldIterator<FFloatProperty> It(FDuckStatBonus::StaticStruct()); It; ++It)
 		{
-			Number(Prefix + TEXT(".") + It->GetName(), *It->ContainerPtrToValuePtr<float>(&Stats), -MAX_flt);
+			const FString Key = It->GetFName() == GET_MEMBER_NAME_CHECKED(FDuckStatBonus, MaxShield)
+				? FString(TEXT("MaxBarrier")) : It->GetName();
+			Number(Prefix + TEXT(".") + Key, *It->ContainerPtrToValuePtr<float>(&Stats), -MAX_flt);
 		}
 	}
 };
@@ -113,10 +149,17 @@ const TCHAR* BossSection(int32 Stage)
 }
 }
 
+TConstArrayView<FName> StageEnemies(int32 StageIndex)
+{
+	if (StageRosters.IsEmpty()) return {};
+	return StageRosters[(FMath::Max(1, StageIndex) - 1) % StageRosters.Num()];
+}
+
 void Apply(const UDuckContentRegistry& Registry)
 {
+	LoadStageRosters(Registry);
 	const auto Characters = Read(TEXT("Characters.ini"));
-	const auto Items = Read(TEXT("Items.ini"));
+	const auto Equipment = Read(TEXT("Relics.ini"));
 	EnemyConfig = Read(TEXT("Enemies.ini"));
 	for (auto* C : Registry.GetAllClasses())
 	{
@@ -125,11 +168,10 @@ void Apply(const UDuckContentRegistry& Registry)
 		Row.Text(TEXT("RoleTitle"), C->RoleTitle);
 		Row.Text(TEXT("Description"), C->Description);
 		Row.Number(TEXT("BaseMaxHealth"), C->BaseMaxHealth, 1);
-		Row.Number(TEXT("BaseMaxShield"), C->BaseMaxShield);
+		Row.Number(TEXT("BaseMaxBarrier"), C->BaseMaxShield);
 		Row.Number(TEXT("BaseAttackPower"), C->BaseAttackPower);
 		Row.Number(TEXT("BaseAttackSpeed"), C->BaseAttackSpeed, .01f);
 		Row.Number(TEXT("BaseCritChance"), C->BaseCritChance, 0, 1);
-		Row.Number(TEXT("BaseArmor"), C->BaseArmor);
 		Row.Number(TEXT("BaseMoveSpeed"), C->BaseMoveSpeed, 1);
 		Row.Number(TEXT("BaseBonusJumps"), C->BaseBonusJumps);
 		Row.Number(TEXT("CharacterScale"), C->CharacterScale, .01f);
@@ -144,7 +186,6 @@ void Apply(const UDuckContentRegistry& Registry)
 		Row.Number(TEXT("SpawnWeight"), E->SpawnWeight);
 		Row.Number(TEXT("BaseHealth"), E->BaseHealth, 1);
 		Row.Number(TEXT("BaseAttackPower"), E->BaseAttackPower);
-		Row.Number(TEXT("BaseArmor"), E->BaseArmor);
 		Row.Number(TEXT("MoveSpeed"), E->MoveSpeed);
 		Row.Number(TEXT("AttackRange"), E->AttackRange);
 		Row.Number(TEXT("AttackCooldown"), E->AttackCooldown, .01f);
@@ -155,7 +196,7 @@ void Apply(const UDuckContentRegistry& Registry)
 	}
 	for (auto* I : Registry.GetAllItems())
 	{
-		FRow Row{*Items, TEXT("Item.") + I->ItemId.ToString(), I};
+		FRow Row{*Equipment, TEXT("Equipment.") + I->ItemId.ToString(), I};
 		Row.Text(TEXT("DisplayName"), I->DisplayName);
 		Row.Text(TEXT("Description"), I->Description);
 		Row.Rarity(I->Rarity);
@@ -168,19 +209,29 @@ void Apply(const UDuckContentRegistry& Registry)
 		Row.Number(TEXT("ActiveEffectRadius"), I->ActiveEffectRadius);
 		Row.Number(TEXT("ActiveEffectMagnitude"), I->ActiveEffectMagnitude);
 		Row.Number(TEXT("ConsumableHealAmount"), I->ConsumableHealAmount);
-		Row.Number(TEXT("ConsumableShieldAmount"), I->ConsumableShieldAmount);
+		Row.Number(TEXT("ConsumableBarrierAmount"), I->ConsumableShieldAmount);
 		Row.Number(TEXT("ConsumableBuffDuration"), I->ConsumableBuffDuration, .01f);
 	}
 	for (auto* R : Registry.GetAllRelics())
 	{
-		FRow Row{*Items, TEXT("Relic.") + R->RelicId.ToString(), R};
+		FRow Row{*Equipment, TEXT("Relic.") + R->RelicId.ToString(), R};
 		Row.Text(TEXT("DisplayName"), R->DisplayName);
 		Row.Text(TEXT("Description"), R->Description);
 		Row.Rarity(R->Rarity);
-		Row.Bonus(TEXT("Passive"), R->PassiveStatBonus);
+		// Exclude the other half of legacy assets, including bonuses absent from the INI.
+		FString Mode;
+		Equipment->GetString(*Row.Section, TEXT("Mode"), Mode);
+		if (Mode == TEXT("Effect")) Row.Set(R->PassiveStatBonus, FDuckStatBonus{});
+		else Row.Bonus(TEXT("Passive"), R->PassiveStatBonus);
+		if (Mode == TEXT("Stats"))
+		{
+			Row.Set(R->Procs, TArray<FDuckRelicProcDefinition>{});
+			continue;
+		}
+		if (!Mode.IsEmpty() && Mode != TEXT("Effect")) Row.Invalid(TEXT("Mode"), Mode);
 		// Keep undo records on the array itself, never on pointers into mutable array storage.
 		auto Procs = R->Procs;
-		const FRow Effects{*Items, Row.Section};
+		const FRow Effects{*Equipment, Row.Section};
 		for (int32 Index = 0; Index < Procs.Num(); ++Index)
 		{
 			auto& P = Procs[Index];
@@ -196,7 +247,7 @@ void Apply(const UDuckContentRegistry& Registry)
 		}
 		if (!Procs.IsEmpty()) Row.Set(R->Procs, Procs);
 	}
-	UE_LOG(LogTemp, Display, TEXT("DuckBalance: loaded Config/Balance for %d characters, %d enemies, %d items, %d relics."),
+	UE_LOG(LogTemp, Display, TEXT("DuckBalance: loaded Config/Balance for %d characters, %d enemies, %d equipment entries, %d relics."),
 		Registry.GetAllClasses().Num(), Registry.GetAllEnemies().Num(), Registry.GetAllItems().Num(), Registry.GetAllRelics().Num());
 }
 
@@ -222,6 +273,7 @@ void RestoreEditorValues()
 	for (int32 i = Undo.Num() - 1; i >= 0; --i) Undo[i]();
 	Undo.Reset();
 	EnemyConfig.Reset();
+	StageRosters.Reset();
 }
 #endif
 }

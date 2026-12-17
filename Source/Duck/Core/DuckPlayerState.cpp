@@ -78,12 +78,9 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	AttributeSet->InitHealth(NewClass->BaseMaxHealth);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMaxShieldAttribute(), NewClass->BaseMaxShield);
 	AttributeSet->InitShield(NewClass->BaseMaxShield * 0.5f);
-	AttributeSet->InitMaxStamina(100.f);
-	AttributeSet->InitStamina(100.f);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackPowerAttribute(), NewClass->BaseAttackPower);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackSpeedAttribute(), NewClass->BaseAttackSpeed);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), NewClass->BaseCritChance);
-	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetArmorAttribute(), NewClass->BaseArmor);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), NewClass->BaseMoveSpeed);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetBonusJumpsAttribute(), NewClass->BaseBonusJumps);
 

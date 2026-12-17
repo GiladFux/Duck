@@ -1,5 +1,6 @@
 #include "Character/DuckCharacterBase.h"
 #include "Combat/DuckCombatJuiceComponent.h"
+#include "Core/DuckGameState.h"
 #include "Core/DuckTelemetrySubsystem.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
@@ -466,6 +467,22 @@ void ADuckCharacterBase::MulticastPlayItemReceive_Implementation(FVector PickupO
 void ADuckCharacterBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	if (HasAuthority())
+	{
+		const UDuckAttributeSet* Stats = GetDuckAttributeSet();
+		if (Stats && Stats->GetShield() > 0.f && !IsDead())
+		{
+			const ADuckGameState* State = GetWorld()->GetGameState<ADuckGameState>();
+			UDuckAbilitySystemComponent* ASC = GetDuckASC();
+			if (ASC && State && State->StagePhase != EDuckStagePhase::MainMenu)
+			{
+				// Use world time so hit-stop on this character cannot prolong the barrier.
+				const float Decay = Stats->GetMaxHealth() * 0.05f * GetWorld()->GetDeltaSeconds();
+				ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), FMath::Max(0.f, Stats->GetShield() - Decay));
+			}
+		}
+	}
 
 	GaitAnimTime += DeltaTime;
 

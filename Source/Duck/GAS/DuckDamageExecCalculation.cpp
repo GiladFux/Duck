@@ -12,18 +12,14 @@ struct FDuckDamageStatics
 	DECLARE_ATTRIBUTE_CAPTUREDEF(AttackPower);
 	DECLARE_ATTRIBUTE_CAPTUREDEF(CritChance);
 	DECLARE_ATTRIBUTE_CAPTUREDEF(CritMultiplier);
-	DECLARE_ATTRIBUTE_CAPTUREDEF(ArmorPenetration);
 	DECLARE_ATTRIBUTE_CAPTUREDEF(LifeSteal);
-	DECLARE_ATTRIBUTE_CAPTUREDEF(Armor);
 
 	FDuckDamageStatics()
 	{
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, AttackPower, Source, true);
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, CritChance, Source, true);
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, CritMultiplier, Source, true);
-		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, ArmorPenetration, Source, true);
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, LifeSteal, Source, true);
-		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, Armor, Target, false);
 	}
 };
 
@@ -38,9 +34,7 @@ UDuckDamageExecCalculation::UDuckDamageExecCalculation()
 	RelevantAttributesToCapture.Add(DuckDamageStatics().AttackPowerDef);
 	RelevantAttributesToCapture.Add(DuckDamageStatics().CritChanceDef);
 	RelevantAttributesToCapture.Add(DuckDamageStatics().CritMultiplierDef);
-	RelevantAttributesToCapture.Add(DuckDamageStatics().ArmorPenetrationDef);
 	RelevantAttributesToCapture.Add(DuckDamageStatics().LifeStealDef);
-	RelevantAttributesToCapture.Add(DuckDamageStatics().ArmorDef);
 }
 
 void UDuckDamageExecCalculation::Execute_Implementation(
@@ -75,16 +69,12 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	float AttackPower = 20.f;
 	float CritChance = 0.0f;
 	float CritMult = 1.75f;
-	float ArmorPen = 0.f;
 	float LifeSteal = 0.f;
-	float TargetArmor = 0.f;
 
 	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().AttackPowerDef, EvalParams, AttackPower);
 	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().CritChanceDef, EvalParams, CritChance);
 	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().CritMultiplierDef, EvalParams, CritMult);
-	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().ArmorPenetrationDef, EvalParams, ArmorPen);
 	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().LifeStealDef, EvalParams, LifeSteal);
-	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().ArmorDef, EvalParams, TargetArmor);
 
 	// Base damage = FlatDamage + AttackPower * DamageScale
 	const float FlatDamage = Spec.GetSetByCallerMagnitude(DuckTags::Data_Damage, false, 0.f);
@@ -154,16 +144,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 		}
 	}
 
-	// Armor mitigation (unless True damage)
-	float FinalDamage = RawDamage;
-	if (!Spec.GetDynamicAssetTags().HasTag(DuckTags::Damage_True))
-	{
-		const float EffectiveArmor = FMath::Max(0.f, TargetArmor - ArmorPen);
-		const float Mitigation = 100.f / (100.f + EffectiveArmor);
-		FinalDamage = RawDamage * Mitigation;
-	}
-
-	FinalDamage = FMath::Max(1.f, FMath::RoundToFloat(FinalDamage));
+	const float FinalDamage = FMath::Max(1.f, FMath::RoundToFloat(RawDamage));
 
 	OutExecutionOutput.AddOutputModifier(FGameplayModifierEvaluatedData(
 		UDuckAttributeSet::GetIncomingDamageAttribute(),

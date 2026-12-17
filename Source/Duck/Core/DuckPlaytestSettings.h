@@ -36,7 +36,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Enemies", meta = (EditCondition = "bOverrideEliteChance", ClampMin = 0, ClampMax = 100, Units = "Percent", DisplayName = "Elite Chance"))
 	float EliteChance = 50.f;
 
-	/** Let every ticked type spawn from the first second, even those that normally wait for a higher difficulty */
+	/** Allow selected enemies from any stage, ignoring roster and threat requirements. */
 	UPROPERTY(EditAnywhere, config, Category = "Enemies", meta = (DisplayName = "Unlock All Types At Start"))
 	bool bIgnoreUnlocks = true;
 

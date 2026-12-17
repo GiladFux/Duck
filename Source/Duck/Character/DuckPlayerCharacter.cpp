@@ -573,23 +573,9 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 		}
 	}
 
-	// Server stamina & shield passive regeneration
 	if (HasAuthority() && !IsDead())
 	{
 		UpdateFallRescue(DeltaTime);
-
-		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
-		{
-			if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
-			{
-				const float CurStam = AS->GetStamina();
-				const float MaxStam = AS->GetMaxStamina();
-				if (CurStam < MaxStam)
-				{
-					ASC->SetNumericAttributeBase(UDuckAttributeSet::GetStaminaAttribute(), FMath::Min(MaxStam, CurStam + 22.f * DeltaTime));
-				}
-			}
-		}
 	}
 }
 

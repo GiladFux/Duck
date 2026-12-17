@@ -106,9 +106,7 @@ namespace DuckHudHelpers
 		if (FMath::Abs(Bonus.CritChance) >= 0.005f)        Parts.Add(FString::Printf(TEXT("+%.0f%% CRIT"), Bonus.CritChance * 100.f));
 		if (FMath::Abs(Bonus.CritMultiplier) >= 0.01f)     Parts.Add(FString::Printf(TEXT("+%.0f%% CDMG"), Bonus.CritMultiplier * 100.f));
 		if (FMath::Abs(Bonus.MaxHealth) >= 0.5f)           Parts.Add(FString::Printf(TEXT("+%.0f HP"), Bonus.MaxHealth));
-		if (FMath::Abs(Bonus.MaxShield) >= 0.5f)           Parts.Add(FString::Printf(TEXT("+%.0f SHD"), Bonus.MaxShield));
-		if (FMath::Abs(Bonus.Armor) >= 0.5f)               Parts.Add(FString::Printf(TEXT("+%.0f ARM"), Bonus.Armor));
-		if (FMath::Abs(Bonus.ArmorPenetration) >= 0.5f)    Parts.Add(FString::Printf(TEXT("+%.0f PEN"), Bonus.ArmorPenetration));
+		if (FMath::Abs(Bonus.MaxShield) >= 0.5f)           Parts.Add(FString::Printf(TEXT("+%.0f Barrier"), Bonus.MaxShield));
 		if (FMath::Abs(Bonus.LifeSteal) >= 0.005f)         Parts.Add(FString::Printf(TEXT("+%.0f%% LIFE"), Bonus.LifeSteal * 100.f));
 		if (FMath::Abs(Bonus.MoveSpeed) >= 0.5f)           Parts.Add(FString::Printf(TEXT("+%.0f MOVE"), Bonus.MoveSpeed));
 		if (FMath::Abs(Bonus.CooldownReduction) >= 0.005f) Parts.Add(FString::Printf(TEXT("+%.0f%% CDR"), Bonus.CooldownReduction * 100.f));
@@ -122,61 +120,31 @@ namespace DuckHudHelpers
 		return Parts;
 	}
 
-	static FString GetProcFriendlyLabel(EDuckRelicProcType ProcType)
-	{
-		switch (ProcType)
-		{
-		case EDuckRelicProcType::ChainLightning: return TEXT("Chain Lightning");
-		case EDuckRelicProcType::ExplosiveNova:  return TEXT("Ember Nova");
-		case EDuckRelicProcType::VampiricHeal:   return TEXT("Crit Life Drain");
-		case EDuckRelicProcType::TempFrenzyBuff: return TEXT("Battle Frenzy");
-		case EDuckRelicProcType::HomingMissiles: return TEXT("Arcane Shards");
-		case EDuckRelicProcType::FrostZone:      return TEXT("Frost Domain");
-		case EDuckRelicProcType::GrantBarrier:   return TEXT("Aegis Barrier");
-		default:                                 return TEXT("");
-		}
-	}
-
-	static FString BuildRelicSummaryLine(const UDuckRelicData* Relic, int32 StackCount)
+	static FString BuildRelicSummaryLine(const UDuckRelicData* Relic)
 	{
 		if (!Relic) return TEXT("");
-		TArray<FString> Parts = ExtractStatChips(Relic->PassiveStatBonus, 2);
-		if (Relic->Procs.Num() > 0)
-		{
-			const FString ProcStr = GetProcFriendlyLabel(Relic->Procs[0].ProcType);
-			if (!ProcStr.IsEmpty())
-			{
-				Parts.Add(ProcStr);
-			}
-		}
-		if (StackCount > 1)
-		{
-			Parts.Insert(FString::Printf(TEXT("Stack x%d"), StackCount), 0);
-		}
-		if (Parts.Num() == 0 && !Relic->Description.IsEmpty())
-		{
-			return Relic->Description.ToString();
-		}
-		return FString::Join(Parts, TEXT("  ·  "));
+		if (!Relic->Description.IsEmpty()) return Relic->Description.ToString();
+		return FString::Join(ExtractStatChips(Relic->PassiveStatBonus, 2), TEXT("  ·  "));
 	}
 
 	static FString BuildItemSummaryLine(const UDuckItemData* Item)
 	{
 		if (!Item) return TEXT("");
 		TArray<FString> Parts;
-		if (Item->Category == EDuckItemCategory::Weapon || Item->Category == EDuckItemCategory::Armor)
+		if (Item->Category == EDuckItemCategory::Weapon || Item->Category == EDuckItemCategory::Defense)
 		{
 			Parts = ExtractStatChips(Item->EquipStatBonus, 3);
 		}
 		else if (Item->Category == EDuckItemCategory::Consumable)
 		{
+			if (!Item->Description.IsEmpty()) return Item->Description.ToString();
 			if (Item->ConsumableHealAmount >= 1.f)
 			{
 				Parts.Add(FString::Printf(TEXT("+%.0f HP"), Item->ConsumableHealAmount));
 			}
 			if (Item->ConsumableShieldAmount >= 1.f)
 			{
-				Parts.Add(FString::Printf(TEXT("+%.0f Shield"), Item->ConsumableShieldAmount));
+				Parts.Add(FString::Printf(TEXT("+%.0f Barrier"), Item->ConsumableShieldAmount));
 			}
 			TArray<FString> BuffChips = ExtractStatChips(Item->ConsumableTempBuff, 2);
 			Parts.Append(BuffChips);
@@ -193,7 +161,7 @@ namespace DuckHudHelpers
 		switch (Cat)
 		{
 		case EDuckItemCategory::Weapon:     return TEXT("WPN");
-		case EDuckItemCategory::Armor:      return TEXT("ARM");
+		case EDuckItemCategory::Defense:    return TEXT("DEF");
 		case EDuckItemCategory::Consumable: return TEXT("USE");
 		case EDuckItemCategory::Material:
 		default:                            return TEXT("MAT");
@@ -279,7 +247,7 @@ namespace DuckHudHelpers
 		// first so a derived projectile never inherits the wrong spell artwork.
 		static const TMap<const UClass*, FAbilityPresentation> Entries = {
 			{UGA_DuckMeleeCombo::StaticClass(), {0, TEXT("Three sweeping strikes")}},
-			{UGA_DuckAoEBlast::StaticClass(), {1, TEXT("Stun foes and gain a shield")}},
+			{UGA_DuckAoEBlast::StaticClass(), {1, TEXT("Stun foes and gain a barrier")}},
 			{UGA_DuckDash::StaticClass(), {2, TEXT("Evade attacks · Two charges")}},
 			{UGA_DuckLeapSlam::StaticClass(), {3, TEXT("Leap and shatter the ground")}},
 			{UGA_DuckProjectileAttack::StaticClass(), {4, TEXT("Rapid arcane bolts")}},
@@ -287,7 +255,7 @@ namespace DuckHudHelpers
 			{UGA_DuckDeployTurret::StaticClass(), {6, TEXT("Summon a crystal sentry")}},
 			{UGA_DuckFirebolt::StaticClass(), {7, TEXT("Explodes on impact")}},
 			{UGA_DuckSolarEruption::StaticClass(), {8, TEXT("Raise a pillar of fire")}},
-			{UGA_DuckSupernovaRing::StaticClass(), {9, TEXT("Firestorm, shield and haste")}},
+			{UGA_DuckSupernovaRing::StaticClass(), {9, TEXT("Firestorm, barrier and haste")}},
 			{UGA_DuckShadowFlurry::StaticClass(), {10, TEXT("Three strikes · High crit chance")}},
 			{UGA_DuckShadowFan::StaticClass(), {11, TEXT("A fan of piercing daggers")}},
 			{UGA_DuckEclipseBlink::StaticClass(), {12, TEXT("Blink and strike from shadow")}},
@@ -346,7 +314,7 @@ void ADuckHUD::EnqueueRelicReveal(const UDuckRelicData* Relic, int32 NewStackCou
 		? FString::Printf(TEXT("%s RELIC ACQUIRED  ·  x%d"), *DuckColors::GetRarityName(Relic->Rarity).ToUpper(), Banner.StackOrQty)
 		: FString::Printf(TEXT("%s RELIC ACQUIRED"), *DuckColors::GetRarityName(Relic->Rarity).ToUpper());
 	Banner.DisplayName = Relic->DisplayName.ToString();
-	Banner.SummaryLine = BuildRelicSummaryLine(Relic, Banner.StackOrQty);
+	Banner.SummaryLine = BuildRelicSummaryLine(Relic);
 	Banner.IconTex = GetIconForRelic(Relic);
 	Banner.FallbackGlyph = Relic->ShortGlyph;
 	Banner.Elapsed = 0.f;
@@ -363,7 +331,7 @@ void ADuckHUD::EnqueueItemReveal(const UDuckItemData* Item)
 	Banner.bIsRelic = false;
 	Banner.Rarity = Item->Rarity;
 	Banner.RarityColor = GetRichRarityColor(Item->Rarity);
-	Banner.CategoryLabel = TEXT("ACTIVE ITEM  ·  [Q] TO USE");
+	Banner.CategoryLabel = TEXT("EQUIPMENT  ·  [Q] TO USE");
 	Banner.DisplayName = Item->DisplayName.ToString();
 	Banner.SummaryLine = BuildItemSummaryLine(Item);
 	Banner.IconTex = GetIconForItem(Item);
@@ -759,7 +727,7 @@ const TCHAR* DuckIconPaths::ForItem(const UDuckItemData* Item)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_BerserkTonic.T_Icon_BerserkTonic");
 	}
 
-	if (Item->Category == EDuckItemCategory::Armor)
+	if (Item->Category == EDuckItemCategory::Defense)
 	{
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_AegisPlate.T_Icon_AegisPlate");
 	}
@@ -1452,7 +1420,7 @@ void ADuckHUD::DrawTopRightStageInfo()
 }
 
 // ============================================================================
-// HEALTH AND TEMPORARY SHIELD SHARE A TRACK
+// HEALTH AND TEMPORARY BARRIER SHARE A TRACK
 // ============================================================================
 
 void ADuckHUD::DrawBottomLeftVitals()
@@ -1468,7 +1436,7 @@ void ADuckHUD::DrawBottomLeftVitals()
 	const float S = GetCombatHudScale();
 	const float X = 16.f * S;
 	const float W = GetVitalsRightX() - X;
-	const float H = 100.f * S;
+	const float H = 86.f * S;
 	const float Y = Canvas->ClipY - H - 14.f * S;
 	const float Left = X + 14.f * S;
 	const float Right = X + W - 14.f * S;
@@ -1489,7 +1457,7 @@ void ADuckHUD::DrawBottomLeftVitals()
 	DrawCombatLabel(FString::Printf(TEXT("HP  %.0f / %.0f"), HP, MaxHP),
 		bLow ? SRGB(255, 152, 128, 1.f) : SRGB(170, 237, 193, 1.f),
 		Left, HeaderY, TrackW * 0.54f, 16.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	DrawCombatLabel(FString::Printf(TEXT("Shield  %.0f"), Shield), Shield > 0.f ? ShieldColor : MutedStone(),
+	DrawCombatLabel(FString::Printf(TEXT("Barrier  %.0f"), Shield), Shield > 0.f ? ShieldColor : MutedStone(),
 		Right, HeaderY, TrackW * 0.43f, 16.f * S, EDuckTextAlign::Right);
 
 	// Temporary wards can exceed MaxShield. Count only the granted amount as bonus capacity.
@@ -1516,12 +1484,7 @@ void ADuckHUD::DrawBottomLeftVitals()
 		DrawRect(BurnishedGold(), Edge - S, BarY - 4.f * S, 2.f * S, BarH + 8.f * S);
 	}
 
-	const float Stamina = FMath::Clamp(AS->GetStamina() / FMath::Max(1.f, AS->GetMaxStamina()), 0.f, 1.f);
-	const float StaminaY = Y + 58.f * S;
-	DrawRect(InkRecessed(), Left - S, StaminaY - S, TrackW + 2.f * S, 7.f * S);
-	DrawGradientRect(Left, StaminaY, TrackW * Stamina, 5.f * S, BurnishedGold(), AgedGold(0.74f));
-
-	const float InfoY = Y + 82.f * S;
+	const float InfoY = Y + 68.f * S;
 	const float StatW = TrackW * 0.31f;
 	DrawCombatLabel(FString::Printf(TEXT("Slain  %d"), PS->GetKills()), ParchmentIvory(),
 		Right, InfoY, StatW, 14.f * S, EDuckTextAlign::Right);
@@ -1620,8 +1583,8 @@ void ADuckHUD::DrawBottomCenterAbilities()
 			FDuckHudHoverTarget& Target = AddHoverTarget(
 				ItemX, ItemY, ItemSz,
 				Item->DisplayName.ToString(),
-				FString::Printf(TEXT("[Q]  ·  Active item  ·  %.0fs cooldown"), Item->ActiveCooldown),
-				Item->Description.ToString(),
+				FString::Printf(TEXT("[Q]  ·  Equipment  ·  %.0fs cooldown"), Item->ActiveCooldown),
+				BuildItemSummaryLine(Item),
 				GetRichRarityColor(Item->Rarity));
 			Target.KeyBadgeW = KeyW;
 		}
@@ -1716,7 +1679,6 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		{
 			FString Sub = FString::Printf(TEXT("[%s]"), *Slots[i].Key);
 			if (CDO->BaseCooldown >= 1.f) Sub += FString::Printf(TEXT("  ·  %.1fs cooldown"), CDO->GetEffectiveCooldown(ASC));
-			if (CDO->StaminaCost > 0.f)   Sub += FString::Printf(TEXT("  ·  %.0f stamina"), CDO->StaminaCost);
 			FDuckHudHoverTarget& Target = AddHoverTarget(X, TileY, TileSize, CDO->AbilityDisplayName.ToString(), Sub, CDO->GetFormattedDescription().ToString(), Accent);
 			Target.KeyBadgeW = KeyW;
 		}
@@ -2279,8 +2241,11 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 		RuleProgress = 1.f - 0.45f * P3 * P3;
 	}
 
-	const float FullW = 480.f;
-	const float FullH = 92.f;
+	const float FullW = FMath::Clamp(Canvas->ClipX * 0.47f, 420.f, 640.f);
+	const float TextMaxW = FullW - 148.f;
+	const auto Summary = WrapStyledText(Banner.SummaryLine, TextMaxW, EDuckTextStyle::BodyReadable, 14.f);
+	const float LineHeight = MeasureStyledText(TEXT("Ag"), EDuckTextStyle::BodyReadable, 14.f).Y + 2.f;
+	const float FullH = FMath::Max(92.f, 74.f + LineHeight * Summary.Num());
 	const float CurW = FullW * RibbonUnfurl;
 	const float CenterX = Canvas->ClipX * 0.5f;
 	const float BandX = CenterX - FullW * 0.5f;
@@ -2363,10 +2328,8 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 		}
 	}
 
-	// 5. Typography: Category (13pt), Item/Relic Name (24pt Serif Bold), 1-line Summary (14pt)
+	// 5. Typography: Category (13pt), Item/Relic Name (24pt Serif Bold), Wrapped Summary (14pt)
 	const float TextX = BandX + 120.f + TextSlideX;
-	const float TextMaxW = FullW - 148.f;
-
 	DrawFittedText(
 		Banner.CategoryLabel,
 		WithAlpha(Banner.RarityColor, MasterAlpha),
@@ -2385,12 +2348,12 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 		EDuckTextAlign::Left,
 		24.f);
 
-	if (!Banner.SummaryLine.IsEmpty())
+	for (int32 Line = 0; Line < Summary.Num(); ++Line)
 	{
 		DrawFittedText(
-			Banner.SummaryLine,
+			Summary[Line],
 			MutedStone(0.96f * MasterAlpha),
-			TextX, BandY + 65.f,
+			TextX, BandY + 65.f + LineHeight * Line,
 			TextMaxW,
 			EDuckTextStyle::BodyReadable,
 			EDuckTextAlign::Left,
@@ -2584,14 +2547,12 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	const UDuckRelicComponent* Rel = PS ? PS->GetRelicComponent() : nullptr;
 	if (!AS) return;
 
-	// Health and shield are deliberately absent: the vitals HUD stays visible below
+	// Health and barrier are deliberately absent: the vitals HUD stays visible below
 	const TArray<TPair<FString, FString>> Rows = {
 		{ TEXT("Attack Power"),       FString::Printf(TEXT("%.0f"), AS->GetAttackPower()) },
 		{ TEXT("Attack Speed"),       FString::Printf(TEXT("%.2fx"), AS->GetAttackSpeed()) },
 		{ TEXT("Crit Chance"),        FString::Printf(TEXT("%.0f%%"), AS->GetCritChance() * 100.f) },
 		{ TEXT("Crit Damage"),        FString::Printf(TEXT("%.2fx"), AS->GetCritMultiplier()) },
-		{ TEXT("Armor"),              FString::Printf(TEXT("%.0f"), AS->GetArmor()) },
-		{ TEXT("Armor Pen"),          FString::Printf(TEXT("%.0f"), AS->GetArmorPenetration()) },
 		{ TEXT("Life Steal"),         FString::Printf(TEXT("%.0f%%"), AS->GetLifeSteal() * 100.f) },
 		{ TEXT("Move Speed"),         FString::Printf(TEXT("%.0f"), AS->GetMoveSpeed()) },
 		{ TEXT("Cooldown Reduction"), FString::Printf(TEXT("%.0f%%"), AS->GetCooldownReduction() * 100.f) },
@@ -2658,7 +2619,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			DrawStyledText(StackStr, ParchmentIvory(1.f), IX + IconSz - 5.f, IY + IconSz - StackH - 2.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
 			Sub += FString::Printf(TEXT("  ·  x%d stacks"), Entry.StackCount);
 		}
-		FDuckHudHoverTarget& Target = AddHoverTarget(IX, IY, IconSz, Entry.Relic->DisplayName.ToString(), Sub, Entry.Relic->Description.ToString(), GetRichRarityColor(Entry.Relic->Rarity));
+		FDuckHudHoverTarget& Target = AddHoverTarget(IX, IY, IconSz, Entry.Relic->DisplayName.ToString(), Sub, BuildRelicSummaryLine(Entry.Relic), GetRichRarityColor(Entry.Relic->Rarity));
 		Target.Panel = FBox2D(FVector2D(X, Y), FVector2D(X + PanelW, Y + PanelH));
 		Target.StatsX = StatsX;
 	}
@@ -2698,22 +2659,7 @@ void ADuckHUD::DrawHoverTooltip()
 	const float MaxTextW = 340.f;
 	const float LineH = 20.f;
 
-	// Word-wrap the description
-	TArray<FString> Words, Lines;
-	Target->Description.ParseIntoArrayWS(Words);
-	for (const FString& Word : Words)
-	{
-		const FString Candidate = (Lines.Num() > 0) ? Lines.Last() + TEXT(" ") + Word : Word;
-		if (Lines.Num() > 0 && MeasureStyledText(Candidate, EDuckTextStyle::BodyReadable, 14.f).X <= MaxTextW)
-		{
-			Lines.Last() = Candidate;
-		}
-		else
-		{
-			Lines.Add(Word);
-		}
-	}
-
+	const auto Lines = WrapStyledText(Target->Description, MaxTextW, EDuckTextStyle::BodyReadable, 14.f);
 	const float W = MaxTextW + Pad * 2.f;
 	const float H = Pad * 2.f + 48.f + Lines.Num() * LineH;
 
@@ -2866,7 +2812,7 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 
 		// Compact Stat Readout (2 lines)
 		const float StatY = CardY + PortSz + 22.f;
-		const FString StatLine1 = FString::Printf(TEXT("HP %.0f · SHD %.0f · ARM %.0f"), C->BaseMaxHealth, C->BaseMaxShield, C->BaseArmor);
+		const FString StatLine1 = FString::Printf(TEXT("HP %.0f · Barrier %.0f"), C->BaseMaxHealth, C->BaseMaxShield);
 		const FString StatLine2 = FString::Printf(TEXT("ATK %.0f · CRT %.0f%% · SPD %.0f"), C->BaseAttackPower, C->BaseCritChance * 100.f, C->BaseMoveSpeed);
 		DrawFittedText(StatLine1, JadeVital(0.96f), CX + 12.f, StatY, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 		DrawFittedText(StatLine2, BurnishedGold(0.94f), CX + 12.f, StatY + 20.f, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
@@ -3254,8 +3200,8 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		Lettering(Value, X + ColW - 11.f, Y, ColW * 0.30f, 15.f, Gold, EDuckTextAlign::Right);
 	};
 	Stat(0, 196.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxHealth));
-	Stat(1, 196.f, TEXT("Shield"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxShield));
-	Stat(2, 196.f, TEXT("Armor"), FString::Printf(TEXT("%.0f"), Hero->BaseArmor));
+	Stat(1, 196.f, TEXT("Barrier"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxShield));
+	Stat(2, 196.f, TEXT("Atk Speed"), FString::Printf(TEXT("%.2fx"), Hero->BaseAttackSpeed));
 	Stat(0, 222.f, TEXT("Attack"), FString::Printf(TEXT("%.0f"), Hero->BaseAttackPower));
 	Stat(1, 222.f, TEXT("Crit"), FString::Printf(TEXT("%.0f%%"), Hero->BaseCritChance * 100.f));
 	Stat(2, 222.f, TEXT("Speed"), FString::Printf(TEXT("%.0f"), Hero->BaseMoveSpeed));

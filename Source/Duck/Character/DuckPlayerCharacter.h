@@ -125,7 +125,6 @@ protected:
 	float CachedBaseMoveSpeed = 640.f;
 	float SprintGraceTimer = 0.f;
 
-	float StaminaRegenTimer = 0.f;
 	bool bASCInitialized = false;
 
 	FVector BaseSocketOffset = FVector(0.f, 70.f, 80.f);

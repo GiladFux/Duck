@@ -18,7 +18,7 @@ UENUM(BlueprintType)
 enum class EDuckItemCategory : uint8
 {
 	Weapon		UMETA(DisplayName = "Weapon"),
-	Armor		UMETA(DisplayName = "Armor"),
+	Defense		UMETA(DisplayName = "Defense"),
 	Consumable	UMETA(DisplayName = "Consumable"),
 	Material	UMETA(DisplayName = "Material")
 };
@@ -41,14 +41,14 @@ enum class EDuckRelicProcType : uint8
 	TempFrenzyBuff		UMETA(DisplayName = "Temporary Frenzy Buff"),
 	HomingMissiles		UMETA(DisplayName = "Homing Arcane Shards"),
 	FrostZone			UMETA(DisplayName = "Chilling Frost Zone"),
-	GrantBarrier		UMETA(DisplayName = "Grant Shield Barrier"),
+	GrantBarrier		UMETA(DisplayName = "Grant Barrier"),
 	CustomAbility		UMETA(DisplayName = "Custom Gameplay Ability")
 };
 
 UENUM(BlueprintType)
 enum class EDuckActiveItemEffect : uint8
 {
-	StandardBuff		UMETA(DisplayName = "Standard Heal / Shield / Stat Buff"),
+	StandardBuff		UMETA(DisplayName = "Standard Heal / Barrier / Stat Buff"),
 	StormcallerBolts	UMETA(DisplayName = "Stormcaller Bell (Sky Lightning Bolts)"),
 	JadeAegisMirror		UMETA(DisplayName = "Jade Aegis Mirror (Invulnerability + Shockwave)"),
 	GalewingSurge		UMETA(DisplayName = "Galewing Talisman (Dash Reset + Wind Leap)"),
@@ -63,7 +63,7 @@ enum class EDuckEnemyBehavior : uint8
 	Charger				UMETA(DisplayName = "Charger (Telegraphed Bull Rush)"),
 	Weaver				UMETA(DisplayName = "Weaver (Support / Ground Eruption)"),
 	LanternWraith		UMETA(DisplayName = "Lantern Wraith (3-Bolt Spread + Misty Blink)"),
-	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Jade Earth-Slam + Ally Shield)"),
+	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Jade Earth-Slam + Ally Barrier)"),
 	StormTengu			UMETA(DisplayName = "Storm Tengu (Flanking Predator + Lightning Dive)"),
 	EmberJackal			UMETA(DisplayName = "Ember Jackal (Leaping Pursuer)"),
 	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Crescent Bloom)")
@@ -116,7 +116,7 @@ struct FDuckStatBonus
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
 	float MaxHealth = 0.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats", meta = (DisplayName = "Max Barrier"))
 	float MaxShield = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
@@ -130,12 +130,6 @@ struct FDuckStatBonus
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
 	float CritMultiplier = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
-	float Armor = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
-	float ArmorPenetration = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
 	float MoveSpeed = 0.f;

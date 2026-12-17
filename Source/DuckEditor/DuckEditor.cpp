@@ -184,7 +184,7 @@ private:
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.Text(LOCTEXT("OpenBalance", "Open Balance Folder"))
-				.ToolTipText(LOCTEXT("OpenBalanceTip", "Edit Characters.ini, Enemies.ini or Items.ini. Save and start Play again to apply changes."))
+				.ToolTipText(LOCTEXT("OpenBalanceTip", "Edit Characters.ini, Enemies.ini, Stages.ini or Relics.ini. Save and start Play again to apply changes."))
 				.OnClicked_Lambda([]
 				{
 					const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir() / TEXT("Balance"));

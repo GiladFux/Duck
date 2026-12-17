@@ -174,7 +174,6 @@ UGA_DuckChronoRail::UGA_DuckChronoRail()
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 3.2f;
-	StaminaCost = 15.f;
 	bScaleCooldownWithAttackSpeed = false;
 	AttackPowerScale = 2.4f;
 	ProjectileSpeed = 4200.f;
@@ -342,7 +341,6 @@ UGA_DuckDash::UGA_DuckDash()
 	AbilityInputTag = DuckTags::Ability_Utility;
 	CooldownTag = DuckTags::Cooldown_Utility;
 	BaseCooldown = 0.25f; // Anti-spam lockout; real limit is the 2-charge pool on ADuckPlayerCharacter
-	StaminaCost = 14.f;
 	AbilityAccentColor = FLinearColor(0.35f, 1.0f, 0.85f, 1.f);
 }
 
@@ -421,19 +419,18 @@ UGA_DuckAoEBlast::UGA_DuckAoEBlast()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Aegis Shockwave"));
 	AbilityHudLabel = FText::FromString(TEXT("Shock"));
-	AbilityDescription = FText::FromString(TEXT("Release a shockwave for {Damage} attack power that knocks back and stuns nearby enemies. Grants you {Shield} shield."));
+	AbilityDescription = FText::FromString(TEXT("Release a shockwave for {Damage} attack power that knocks back and stuns nearby enemies. Grants you {Barrier} barrier."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 4.5f;
-	StaminaCost = 20.f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.78f, 0.15f, 1.f);
 }
 
 void UGA_DuckAoEBlast::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
-	Args.Add(TEXT("Shield"), FMath::RoundToInt(ShieldAmount));
+	Args.Add(TEXT("Barrier"), FMath::RoundToInt(ShieldAmount));
 }
 
 void UGA_DuckAoEBlast::ActivateAbility(
@@ -523,7 +520,6 @@ UGA_DuckLeapSlam::UGA_DuckLeapSlam()
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
 	BaseCooldown = 8.5f;
-	StaminaCost = 25.f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.35f, 0.12f, 1.f);
 }
 
@@ -704,7 +700,6 @@ UGA_DuckDeployTurret::UGA_DuckDeployTurret()
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
 	BaseCooldown = 11.0f;
-	StaminaCost = 20.f;
 	AbilityAccentColor = FLinearColor(0.20f, 0.95f, 1.0f, 1.f);
 }
 
@@ -778,7 +773,6 @@ UGA_DuckSolarEruption::UGA_DuckSolarEruption()
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 5.5f;
-	StaminaCost = 18.f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.56f, 0.14f, 1.f);
 }
 
@@ -895,19 +889,18 @@ UGA_DuckSupernovaRing::UGA_DuckSupernovaRing()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Supernova Ring"));
 	AbilityHudLabel = FText::FromString(TEXT("Nova"));
-	AbilityDescription = FText::FromString(TEXT("Detonate a {Radius}m solar firestorm for {Damage} attack power with knockback, gaining +{Shield} Shield and +25% Attack & Move Speed for 5s."));
+	AbilityDescription = FText::FromString(TEXT("Detonate a {Radius}m solar firestorm for {Damage} attack power with knockback, gaining +{Barrier} Barrier and +25% Attack & Move Speed for 5s."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
 	BaseCooldown = 14.0f;
-	StaminaCost = 25.f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.68f, 0.18f, 1.f);
 }
 
 void UGA_DuckSupernovaRing::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
-	Args.Add(TEXT("Shield"), FMath::RoundToInt(ShieldGrant));
+	Args.Add(TEXT("Barrier"), FMath::RoundToInt(ShieldGrant));
 	Args.Add(TEXT("Radius"), FMath::RoundToInt(NovaRadius / 100.f));
 }
 
@@ -1125,7 +1118,6 @@ UGA_DuckShadowFan::UGA_DuckShadowFan()
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 4.5f;
-	StaminaCost = 16.f;
 	bScaleCooldownWithAttackSpeed = false;
 	AttackPowerScale = 0.78f;
 	ProjectileSpeed = 2500.f;
@@ -1150,7 +1142,6 @@ UGA_DuckEclipseBlink::UGA_DuckEclipseBlink()
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
 	BaseCooldown = 12.0f;
-	StaminaCost = 22.f;
 	AbilityAccentColor = FLinearColor(0.76f, 0.34f, 1.0f, 1.f);
 }
 
@@ -1307,7 +1298,6 @@ UGA_DuckGaleCyclone::UGA_DuckGaleCyclone()
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 6.0f;
-	StaminaCost = 18.f;
 	AbilityAccentColor = FLinearColor(0.22f, 0.94f, 0.62f, 1.f);
 }
 
@@ -1392,12 +1382,11 @@ UGA_DuckSanctuaryTotem::UGA_DuckSanctuaryTotem()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Sanctuary Spire"));
 	AbilityHudLabel = FText::FromString(TEXT("Spire"));
-	AbilityDescription = FText::FromString(TEXT("Summon an emerald Sanctuary Spire that zaps foes and pulses +12 HP and +10 Shield every 1.5s to nearby allies."));
+	AbilityDescription = FText::FromString(TEXT("Summon an emerald Sanctuary Spire that zaps foes and pulses +12 HP and +10 Barrier every 1.5s to nearby allies."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
 	BaseCooldown = 16.0f;
-	StaminaCost = 24.f;
 	AbilityAccentColor = FLinearColor(0.20f, 0.92f, 0.56f, 1.f);
 }
 

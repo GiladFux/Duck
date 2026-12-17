@@ -40,9 +40,6 @@ public:
 	float BaseCooldown = 0.5f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
-	float StaminaCost = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
 	bool bScaleCooldownWithAttackSpeed = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
@@ -55,9 +52,7 @@ public:
 	float GetEffectiveCooldown(const UAbilitySystemComponent* ASC) const;
 
 	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
-	virtual bool CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
-	virtual void ApplyCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const {}

@@ -1,5 +1,6 @@
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckPlaytestSettings.h"
@@ -37,17 +38,19 @@ namespace DuckEncounters
 		}
 	}
 
-	UDuckEnemyData* PickEnemy(const UDuckContentRegistry& Registry, float Threat, float Credits, ERole Role, FName LastId)
+	UDuckEnemyData* PickEnemy(const UDuckContentRegistry& Registry, int32 StageIndex, float Threat, float Credits, ERole Role, FName LastId)
 	{
 		// Weighted reservoir sampling keeps the data asset weights meaningful within each role.
 		UDuckEnemyData* Pick = nullptr;
 		float TotalWeight = 0.f;
 		const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
 		const bool bIgnoreUnlocks = Playtest && Playtest->bIgnoreUnlocks;
+		const auto Roster = DuckBalance::StageEnemies(StageIndex);
 		for (UDuckEnemyData* Data : Registry.GetAllEnemies())
 		{
-			if (Playtest && Data && !Playtest->AllowsEnemy(Data->DisplayName)) continue;
-			if (!Data || (Data->MinThreatLevel > Threat && !bIgnoreUnlocks) || Data->SpawnWeight <= 0.f ||
+			if (!Data || (Playtest && !Playtest->AllowsEnemy(Data->DisplayName))) continue;
+			if (!bIgnoreUnlocks && (!Roster.Contains(Data->EnemyId) || Data->MinThreatLevel > Threat)) continue;
+			if (Data->SpawnWeight <= 0.f ||
 				Data->DirectorCreditCost <= 0.f || Data->DirectorCreditCost > Credits) continue;
 
 			const float Weight = Data->SpawnWeight * (GetRole(Data->BehaviorType) == Role ? 5.f : 1.f)
@@ -273,7 +276,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 
 	const ERole Role = MembersSpawned == 0 ? ERole::Vanguard :
 		(MembersSpawned % 2 == 1 ? ERole::Support : ERole::Flank);
-	UDuckEnemyData* Pick = PickEnemy(*Registry, ThreatLevel, DirectorCredits, Role, LastEnemyId);
+	UDuckEnemyData* Pick = PickEnemy(*Registry, GS->StageIndex, ThreatLevel, DirectorCredits, Role, LastEnemyId);
 	if (!Pick)
 	{
 		PackTarget.Reset();
@@ -365,6 +368,8 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 	using namespace DuckEncounters;
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> Result;
 	if (!GetOwner() || !GetOwner()->HasAuthority() || bIsPaused) return Result;
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS) return Result;
 	const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
 	TActorIterator<ADuckWorldBuilder> Land(GetWorld());
 	if (!Registry || !Land) return Result;
@@ -379,7 +384,7 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 	FName Previous;
 	for (int32 i = 0; i < ShrinePackSize; ++i)
 	{
-		UDuckEnemyData* Pick = PickEnemy(*Registry, ThreatLevel + 0.6f, MAX_flt,
+		UDuckEnemyData* Pick = PickEnemy(*Registry, GS->StageIndex, ThreatLevel + 0.6f, MAX_flt,
 			i % 2 == 0 ? ERole::Vanguard : ERole::Support, Previous);
 		if (!Pick) break;
 		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel + 1.5f, bForceElites && i < 2);

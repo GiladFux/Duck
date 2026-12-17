@@ -65,21 +65,6 @@ bool UDuckGameplayAbility::CheckCooldown(const FGameplayAbilitySpecHandle Handle
 	return Super::CheckCooldown(Handle, ActorInfo, OptionalRelevantTags);
 }
 
-bool UDuckGameplayAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const
-{
-	if (StaminaCost > 0.f && ActorInfo && ActorInfo->AbilitySystemComponent.IsValid())
-	{
-		if (const UDuckAttributeSet* AS = ActorInfo->AbilitySystemComponent->GetSet<UDuckAttributeSet>())
-		{
-			if (AS->GetStamina() < StaminaCost)
-			{
-				return false;
-			}
-		}
-	}
-	return Super::CheckCost(Handle, ActorInfo, OptionalRelevantTags);
-}
-
 void UDuckGameplayAbility::ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const
 {
 	if (!CooldownTag.IsValid() || BaseCooldown <= 0.f || !ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid())
@@ -97,25 +82,6 @@ void UDuckGameplayAbility::ApplyCooldown(const FGameplayAbilitySpecHandle Handle
 	Spec.SetDuration(GetEffectiveCooldown(ASC), true);
 	Spec.DynamicGrantedTags.AddTag(CooldownTag);
 	ASC->ApplyGameplayEffectSpecToSelf(Spec);
-}
-
-void UDuckGameplayAbility::ApplyCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const
-{
-	if (StaminaCost <= 0.f || !ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid())
-	{
-		return;
-	}
-
-	UAbilitySystemComponent* ASC = ActorInfo->AbilitySystemComponent.Get();
-	if (!ASC->GetOwner() || !ASC->GetOwner()->HasAuthority())
-	{
-		return;
-	}
-
-	if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
-	{
-		ASC->SetNumericAttributeBase(UDuckAttributeSet::GetStaminaAttribute(), FMath::Max(0.f, AS->GetStamina() - StaminaCost));
-	}
 }
 
 UDuckAbilitySystemComponent* UDuckGameplayAbility::GetDuckASC() const

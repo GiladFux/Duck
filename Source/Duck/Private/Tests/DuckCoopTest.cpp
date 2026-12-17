@@ -65,8 +65,8 @@ namespace DuckCoopQA
 			const bool bChilled = ASC->HasMatchingGameplayTag(DuckTags::State_Chilled);
 			auto Record = [&](const TCHAR* Phase)
 			{
-				UE_LOG(LogTemp, Display, TEXT("DuckCoop %s seed=%d armor=%.3f speed=%.3f power=%.3f"),
-					Phase, Seed, Stats->GetArmor(), Stats->GetMoveSpeed(), Stats->GetAttackPower());
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop %s seed=%d max_health=%.3f speed=%.3f power=%.3f"),
+					Phase, Seed, Stats->GetMaxHealth(), Stats->GetMoveSpeed(), Stats->GetAttackPower());
 			};
 
 			// Visit both asset-backed and local fallback loadouts before Embark.
@@ -101,7 +101,7 @@ namespace DuckCoopQA
 				if (bHost)
 				{
 					FDuckStatBonus Bonus;
-					Bonus.Armor = 11.f;
+					Bonus.MaxHealth = 11.f;
 					ASC->ApplyStatBonusesEffect(Bonus, 2.f, 2.5f);
 					ASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f, 0.75f);
 				}

@@ -91,6 +91,13 @@ protected:
 	TWeakObjectPtr<UDuckAbilitySystemComponent> BoundASC;
 	TMap<TObjectPtr<UDuckRelicData>, FActiveGameplayEffectHandle> ActivePassiveHandles;
 	TMap<FName, double> ProcCooldownMap;
+	// Per-wielder combos are evaluated on the server, without timers on the victims.
+	TWeakObjectPtr<AActor> CoilAnchor;
+	double CoilExpires = 0.;
+	TWeakObjectPtr<AActor> LanternTarget;
+	double LanternExpires = 0.;
+	int32 LanternHits = 0;
+	bool bResolvingNova = false;
 
 	void HandleCombatEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
 	void ExecuteProc(const UDuckRelicData* Relic, const FDuckRelicProcDefinition& Proc, int32 Stacks, const FGameplayEventData* Payload);
