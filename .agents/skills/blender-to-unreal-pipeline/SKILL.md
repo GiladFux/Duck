@@ -19,7 +19,7 @@ description: >-
 ## 2. Mandatory Unreal Export Standards
 Every mesh exported to `AssetsStaging/Meshes/` MUST obey:
 1. **Scale**: Author in **meters** (e.g., Hero Duck ~1.4m tall, Boss ~3.5m tall). glTF `.glb` converts cleanly to Unreal centimeters (`1m = 100 UU`).
-2. **Orientation**: **+X forward**, **Z-up** (matching Unreal `ACharacter` / `StaticMesh` forward direction).
+2. **Orientation**: **+X forward**, **Z-up** (matching Unreal `ACharacter` / `StaticMesh` forward direction). Note: glTF/GLB import maps Blender **+Y** to Unreal **-Y**—verify asymmetric sides and Highlands path alignment accordingly.
 3. **Pivot**: Apply all transforms (`location=True, rotation=True, scale=True`) and shift vertices so the mesh's lowest point sits at **`Z = 0`**, centered at `X = 0, Y = 0`.
 4. **Stylized Silhouette**: Flat-shaded faceted low-poly with `Bevel` modifiers (`segments=1`) on hard edges so silhouettes catch rim light cleanly. Keep props under 500 tris, characters under 1,500 tris.
 5. **UVs & Materials**: Always run `bpy.ops.uv.smart_project(...)` so lightmaps and stylized shaders work cleanly, and assign semantic material slots (`M_FeatherYellow`, `M_BeakOrange`, `M_BossCore`, etc.).

@@ -15,7 +15,7 @@ if name == "SessionStart":
                                               ("Audio", "*.wav", "sounds"),
                                               ("Textures/Icons", "*.png", "icons")]]
     result["additionalContext"] = ("Duck staging: " + ", ".join(counts) +
-        ". Read AGENTS.md, GEMINI.md and HANDOFF.md. Verify Unreal via MCP and Blender via stdio before use.")
+        ". Follow AGENTS.md; read HANDOFF.md only when needed. Verify Unreal via MCP and Blender via stdio before use.")
 elif name == "PreToolUse":
     command = event["tool_input"]["command"].replace(chr(92), "/")
     patterns = runpy.run_path(str(root / ".agents/scripts/safety_guard.py"))["DANGEROUS_PATTERNS"]

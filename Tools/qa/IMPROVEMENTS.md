@@ -82,3 +82,31 @@ Local evidence is under ignored `Saved/DuckQA/`. See `before/game.log`, `before/
 1. Extend co-op verification to cover relic pickups, shrines, revive totems, and at least one live boss fight across listen-server + client.
 2. Perform an unassisted playtest from Embark through all three bosses with sound enabled to evaluate melee/ranged balance, patrol pressure, quake escapes, and spell audio mix.
 3. Obtain human sign-off on visual reference captures and decide whether to promote a clean packaged Linux build + tolerance checks into a repeatable release gate.
+
+## 2026-12-17 · Context & token efficiency optimization
+
+**Hypothesis.** Consolidating duplicated always-on rules (`AGENTS.md` + `GEMINI.md`), removing unconditional upfront reads of `HANDOFF.md`/`AI_WORKFLOW.md`, removing the redundant FBX/UE 5.8 `blender-unreal-pipeline` skill, and converting the eight 27–35 KB `ue-*` `SKILL.md` files into progressive-disclosure indexes backed by `references/full-guide.md` will sharply reduce per-turn and per-task token usage without removing any gameplay code, assets, or technical reference content.
+
+**Changes.**
+- **Always-on rules & hooks:** Consolidated canonical project rules and added a `Context & Token Efficiency` section in `AGENTS.md` (read-on-demand docs, bounded line-range reads for 70–120 KB `Tools/blender/*.py` scripts, filtered build/test logs, exclude binary/generated dirs, progressive skill loading). Slimmed `GEMINI.md` from `5,037 B` to a `600 B` pointer to `AGENTS.md`. Updated `Tools/duck_hooks.py` to stop forcing unconditional reads of `GEMINI.md` and `HANDOFF.md`.
+- **Handoff split:** Moved static subsystem, controls, Highland/Sanctum, boss, enemy, and asset-rebuild tables verbatim into `Docs/ARCHITECTURE_NOTES.md` (`12,693 B`) and reduced `HANDOFF.md` to a `2,218 B` live checkpoint + open priorities.
+- **Skills cleanup:** Removed `.agents/skills/blender-unreal-pipeline/` (18 tracked files, ~204 KB; generic FBX/cm/UE 5.8 pack contradicting Duck's metre GLB pipeline) and folded the GLB Y-axis note into `.agents/skills/blender-to-unreal-pipeline/SKILL.md`. Refactored all eight `ue-*` skills (`ue-ai-navigation`, `ue-animation-system`, `ue-cpp-foundations`, `ue-gameplay-abilities`, `ue-networking-replication`, `ue-niagara-effects`, `ue-testing-debugging`, `ue-ui-umg-slate`) by moving each full body into `references/full-guide.md`, trimming frontmatter descriptions, and replacing `SKILL.md` with a `1.3–1.7 KB` index listing exact line ranges.
+
+**Before / after evidence.**
+
+| Metric | Before | After | Savings |
+|---|---|---|---|
+| Always-on every-turn prompt (`AGENTS.md` + `GEMINI.md` + skill frontmatter) | `17,743 B` (~4,436 tok/turn) | `8,693 B` (~2,173 tok/turn) | `-9,050 B` (**-51.0%**) |
+| Skill frontmatter catalog (injected every turn) | `8,259 B` (14 skills) | `2,710 B` (13 skills) | `-5,549 B` (**-67.2%**) |
+| Mandatory Turn-1 doc reads (`AGENTS.md` directive) | `30,155 B` (`GEMINI`+`HANDOFF`+`AI_WORKFLOW`) | `0 B` (on-demand; `HANDOFF.md` now `2,218 B`) | `-30,155 B` (**-100% forced**, `-89.0%` when `HANDOFF.md` is read) |
+| Total `SKILL.md` payload (all skills) | `264,226 B` (~66,057 tok) | `25,477 B` (~6,369 tok) | `-238,749 B` (**-90.4%**) |
+| Average `ue-*` `SKILL.md` size (8 skills) | `29,320 B` (~7,330 tok) | `1,491 B` (~373 tok) | `-27,829 B` (**-94.9%**) |
+
+Verification: `0` broken local markdown links across `AGENTS.md`, `GEMINI.md`, `HANDOFF.md`, and `Docs/ARCHITECTURE_NOTES.md`; `.agents/scripts/session_context.py` and `Tools/duck_hooks.py` executed and validated cleanly; no files under `Source/Duck` or `Content/Duck` were modified.
+
+**Decision and rollback.** Keep all changes. Everything is tracked in Git—to roll back, run `git checkout -- AGENTS.md GEMINI.md HANDOFF.md Tools/duck_hooks.py .agents/skills` and remove `Docs/ARCHITECTURE_NOTES.md` plus the new `.agents/skills/ue-*/references/full-guide.md` files.
+
+**Next actions.**
+1. Use `/compact` after heavy screenshot/build loops and pair `Orchestrator` (or `Hydrogen` for routine edits) with fresh per-task sessions.
+2. When modifying monolithic `Tools/blender/*.py` generators (`70–120 KB`), split frequently edited builders into per-asset modules over time if they keep triggering large diffs.
+3. Monitor actual per-session usage via `/context` and `/usage` during the next co-op or art pass.
