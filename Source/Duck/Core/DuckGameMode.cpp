@@ -130,6 +130,10 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 	{
 		StageThemeComponent->SetActiveTheme(nullptr);
 	}
+	if (GS)
+	{
+		GS->OnRep_StageLighting();
+	}
 
 	if (WorldBuilder && (bGenerateFreshWorld || !bHasFreshMenuWorld))
 	{
@@ -239,6 +243,7 @@ void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
 		GS->ActiveThemeDesc = Theme->Description.ToString();
 		GS->ActiveThemeColor = Theme->AccentColor;
 	}
+	GS->OnRep_StageLighting();
 
 	GS->SetStageBanner(
 		TEXT("THE GILDED HIGHLANDS — STAGE I"),
@@ -338,6 +343,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 			GS->ActiveThemeDesc,
 			5.0f);
 	}
+	GS->OnRep_StageLighting();
 
 	if (WorldBuilder)
 	{
@@ -363,6 +369,7 @@ void ADuckGameMode::ActivateBossPortal()
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
 
 	GS->StagePhase = EDuckStagePhase::PortalCountdown;
+	GS->OnRep_StageLighting();
 	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex),
 		ADuckBossCharacter::GetStageBossHint(GS->StageIndex), 2.5f);
 
@@ -389,6 +396,7 @@ void ADuckGameMode::TeleportPartyToBossArena()
 	}
 
 	GS->StagePhase = EDuckStagePhase::BossFight;
+	GS->OnRep_StageLighting();
 	const FVector ArenaCenter = WorldBuilder->BossArenaCenter;
 
 	int32 PlayerIdx = 0;
@@ -441,6 +449,7 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	if (!GS || !Reg) return;
 
 	GS->StagePhase = EDuckStagePhase::StageCleared;
+	GS->OnRep_StageLighting();
 	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex) + TEXT(" VANQUISHED"),
 		FString::Printf(TEXT("Claim loot · Enter Rift to Stage %d"), GS->StageIndex + 1), 6.0f);
 
@@ -545,6 +554,7 @@ void ADuckGameMode::CheckTeamWipe()
 	if (TotalPlayers > 0 && LivingPlayers == 0)
 	{
 		GS->StagePhase = EDuckStagePhase::TeamWipe;
+		GS->OnRep_StageLighting();
 		GS->SetStageBanner(TEXT("FALLEN"), TEXT("Press [F6] to Rise Again"), 30.f);
 		if (ThreatDirector) ThreatDirector->SetDirectorPaused(true);
 	}

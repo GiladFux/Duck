@@ -1,5 +1,6 @@
 #include "Core/DuckGameState.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckMusicSubsystem.h"
 #include "Stage/DuckStageThemeComponent.h"
 #include "Net/UnrealNetwork.h"
 
@@ -34,8 +35,12 @@ void ADuckGameState::OnRep_StageLighting()
 	// for the local lighting, including when joining a run already in progress.
 	const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
 	const bool bInRun = StagePhase != EDuckStagePhase::MainMenu;
+	const bool bInBossArena = (StagePhase == EDuckStagePhase::BossFight || StagePhase == EDuckStagePhase::StageCleared);
 	UDuckStageThemeComponent::ApplyAtmosphereVisuals(GetWorld(),
-		bInRun && Registry ? Registry->GetThemeForStage(StageIndex) : nullptr);
+		bInRun && Registry ? Registry->GetThemeForStage(StageIndex) : nullptr,
+		bInBossArena,
+		StageIndex);
+	UDuckMusicSubsystem::SyncForPhase(GetWorld(), StagePhase, StageIndex);
 }
 
 void ADuckGameState::SetStageBanner(const FString& Title, const FString& Subtitle, float Duration)

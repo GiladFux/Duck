@@ -2,6 +2,7 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckMusicSubsystem.h"
 #include "Core/DuckContentRegistry.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Character/DuckCharacterClassData.h"
@@ -128,6 +129,10 @@ void ADuckPlayerController::BeginPlay()
 	if (IsLocalController())
 	{
 		LoadOptions();
+		if (ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr)
+		{
+			UDuckMusicSubsystem::SyncForPhase(GetWorld(), GS->StagePhase, GS->StageIndex);
+		}
 		BuildDefaultEnhancedInput();
 		if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{

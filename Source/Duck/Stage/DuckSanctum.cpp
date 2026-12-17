@@ -1,5 +1,8 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 
 void ADuckWorldBuilder::BuildSanctumPerimeter()
 {
@@ -17,61 +20,177 @@ void ADuckWorldBuilder::BuildSanctumPerimeter()
 			FloorCenter + Offset, WallScale, FRotator(0.f, FMath::RadiansToDegrees(Angle), 0.f));
 	}
 
-	constexpr const TCHAR* Arch = TEXT("/Game/Duck/Meshes/SM_AbbeyGate.SM_AbbeyGate");
-	constexpr const TCHAR* Tower = TEXT("/Game/Duck/Meshes/SM_Belfry.SM_Belfry");
+	constexpr const TCHAR* ColossusPillar = TEXT("/Game/Duck/Meshes/SM_SanctumColossusPillar.SM_SanctumColossusPillar");
+	constexpr const TCHAR* Chandelier = TEXT("/Game/Duck/Meshes/SM_SanctumChandelier.SM_SanctumChandelier");
+	constexpr const TCHAR* BrazierTower = TEXT("/Game/Duck/Meshes/SM_SanctumBrazierTower.SM_SanctumBrazierTower");
+	constexpr const TCHAR* GnarledRoot = TEXT("/Game/Duck/Meshes/SM_SanctumGnarledRoot.SM_SanctumGnarledRoot");
+	constexpr const TCHAR* EclipseMonolith = TEXT("/Game/Duck/Meshes/SM_SanctumEclipseMonolith.SM_SanctumEclipseMonolith");
 	constexpr const TCHAR* Monument = TEXT("/Game/Duck/Meshes/SM_EldenMonument.SM_EldenMonument");
-	constexpr const TCHAR* Pillar = TEXT("/Game/Duck/Meshes/SM_RuinPillar.SM_RuinPillar");
+	constexpr const TCHAR* PillarFallback = TEXT("/Game/Duck/Meshes/SM_RuinPillar.SM_RuinPillar");
 
-	// All four meshes pivot at their feet. Sink the foundations below the sea
-	// (Z -520) and keep the skyline out of combat traces and arena shadows.
 	int32 PieceIndex = 0;
-	auto Place = [&](const TCHAR* Mesh, FVector Offset, FVector Scale, float Yaw, float Roll = 0.f)
+	auto Place = [&](const TCHAR* Mesh, FVector Offset, FVector Scale, float Yaw, float Roll = 0.f, float Pitch = 0.f)
 	{
 		if (UStaticMeshComponent* Piece = AddStylizedProp(
 			*FString::Printf(TEXT("SanctumVista_%d"), PieceIndex++), FloorCenter + Offset, Scale,
-			FRotator(0.f, Yaw, Roll), Mesh, Pillar, FLinearColor(.18f, .17f, .21f), false))
+			FRotator(Pitch, Yaw, Roll), Mesh, PillarFallback, FLinearColor(.12f, .11f, .16f), false))
 		{
 			Piece->SetCastShadow(false);
 		}
 	};
 
-	// East apse. The 11.26 m arch spans local Y. Its open central bay frames
-	// the boss and the exit on Y=0, with the keystone 23 m above the floor.
-	Place(Arch, FVector(8450, 0, -600), FVector(3.65, 4.2, 4.34), 180.f);
-	for (float Side : {-1.f, 1.f})
+	int32 LightIndex = 0;
+	auto AddSanctumLight = [&](FVector Offset, FLinearColor Color, float Intensity, float Radius)
 	{
-		// Turn the tower doors and the smaller pointed bays toward the nave.
-		// The outer piers follow the curve back toward the two cloisters.
-		Place(Tower, FVector(8300, Side * 2750, -630), FVector(2.35, 2.35, 3.3), 180.f + Side * 18.f);
-		Place(Arch, FVector(7640, Side * 4140, -600), FVector(2.2, 2.22, 2.65), 180.f + Side * 25.f);
-		Place(Monument, FVector(7400, Side * 2460, -570), FVector(2.7, 2.7, 3.15), 180.f + Side * 18.f);
+		if (UPointLightComponent* Light = NewObject<UPointLightComponent>(
+			this, *FString::Printf(TEXT("SanctumLight_%d"), LightIndex++)))
+		{
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetLightColor(Color);
+			Light->SetIntensity(Intensity);
+			Light->SetAttenuationRadius(Radius);
+			Light->SetCastShadows(false);
+			Light->bUseInverseSquaredFalloff = false;
+			Light->LightFalloffExponent = 2.6f;
+			Light->SetNetAddressable();
+			Light->RegisterComponent();
+			Light->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
+			Light->SetWorldLocation(FloorCenter + Offset);
+		}
+	};
+
+	// =========================================================================
+	// 1. COLOSSAL SHATTERED OBSIDIAN COLONNADE (Farum Azula / Mohgwyn Amphitheater)
+	// 16 towering ruined pillars ringing the outer rim (28-42 m tall), framing
+	// an open grand Eastern Apse behind the Boss and open Western Entrance.
+	// =========================================================================
+	constexpr int32 ColonnadeCount = 16;
+	for (int32 I = 0; I < ColonnadeCount; ++I)
+	{
+		const float Deg = I * (360.f / ColonnadeCount);
+		// Leave the dead-center East Apse (0 deg) and West Entrance (180 deg) open
+		if (I == 0 || I == ColonnadeCount / 2)
+		{
+			continue;
+		}
+		const float Rad = FMath::DegreesToRadians(Deg);
+		const bool bNearApse = (Deg < 55.f || Deg > 305.f);
+		const float Radius = bNearApse ? 6850.f : 7250.f;
+		const float HeightScale = bNearApse ? 2.15f : (1.55f + 0.45f * FMath::Abs(FMath::Sin(I * 1.7f)));
+		const float WidthScale = bNearApse ? 1.55f : 1.32f;
+		const float TiltRoll = (I % 3 == 0) ? ((I % 2 == 0) ? 4.5f : -5.5f) : 0.f;
+		const float BaseZ = -580.f - (I % 4 == 2 ? 220.f : 0.f);
+
+		Place(ColossusPillar,
+			FVector(FMath::Cos(Rad) * Radius, FMath::Sin(Rad) * Radius, BaseZ),
+			FVector(WidthScale, WidthScale, HeightScale),
+			Deg + 180.f + (I * 37.f),
+			TiltRoll);
 	}
 
-	// Cliff gardens beyond the flooded returns. These are scenery only,
-	// with no collision near the floor, cover or player cameras.
-	constexpr const TCHAR* Maple = TEXT("/Game/Duck/Meshes/SM_AmberMaple.SM_AmberMaple");
-	constexpr const TCHAR* Crag = TEXT("/Game/Duck/Meshes/SM_IslandRock.SM_IslandRock");
+	// Twin colossal gateway towers tightly framing the Eastern Apse & Boss silhouette
 	for (float Side : {-1.f, 1.f})
 	{
-		const FVector Bank(Side * 3760., Side * 7230., -670.);
-		Place(Crag, Bank, FVector(9., 9., 5.5), Side * 25.f);
-		Place(Crag, Bank + FVector(840., 0., 0.), FVector(7., 6., 4.5), Side * 67.f);
-		Place(Maple, Bank + FVector(40., 0., 730.), FVector(2.85), 80.f * Side);
-		Place(Maple, Bank + FVector(800., 40., 625.), FVector(1.65), -28.f * Side);
+		Place(ColossusPillar, FVector(7300.f, Side * 1580.f, -560.f), FVector(1.75f, 1.75f, 2.38f), 180.f + Side * 28.f);
+		Place(Monument, FVector(6550.f, Side * 2420.f, -480.f), FVector(2.55f, 2.55f, 2.95f), 180.f + Side * 22.f);
 	}
 
-	// One return still stands. Across the nave its counterpart has slipped
-	// into the sea, leaving only the crown and a leaning shaft above the rim.
-	Place(Arch, FVector(6490, -5900, -840), FVector(2.1, 2.22, 2.45), 133.f);
-	Place(Arch, FVector(6490, 5900, -1430), FVector(2.1, 2.22, 2.45), 227.f, -12.f);
-	Place(Pillar, FVector(5480, 6820, -650), FVector(3.8, 3.8, 4.4), 227.f, -9.f);
+	// =========================================================================
+	// 2. FLOATING CELESTIAL ECLIPSE MONOLITH (Suspended behind Eastern Apse)
+	// Frames the Boss directly down the East-West arrival sightline!
+	// =========================================================================
+	Place(EclipseMonolith, FVector(8350.f, 0.f, 1180.f), FVector(2.35f, 2.35f, 2.45f), 180.f);
+	AddSanctumLight(FVector(7800.f, 0.f, 2450.f), FLinearColor(1.0f, 0.68f, 0.28f), 26.f, 7200.f);
+	AddSanctumLight(FVector(6600.f, 0.f, 1100.f), FLinearColor(0.32f, 0.72f, 1.0f), 10.f, 4200.f);
 
-	// Long gaps expose the water and sky. The west end has lost its vault
-	// entirely, leaving the way back toward the highlands open between jambs.
-	Place(Arch, FVector(-2390, -8150, -720), FVector(1.95, 2.1, 2.1), 90.f);
-	Place(Pillar, FVector(-4280, -8150, -650), FVector(3.8, 3.8, 4.25), 90.f, 8.f);
-	Place(Pillar, FVector(-1470, 7950, -600), FVector(3.8, 3.8, 5.4), -90.f);
-	Place(Pillar, FVector(-3260, 7950, -840), FVector(3.8, 3.8, 5.4), -90.f, 13.f);
-	Place(Arch, FVector(-7870, -3180, -1090), FVector(2.1, 2.22, 2.45), 22.f, 6.f);
-	Place(Pillar, FVector(-8260, 2280, -620), FVector(4.6, 4.6, 5.4), -16.f);
+	// =========================================================================
+	// 3. COLOSSAL HANGING GILDED CHANDELIERS (Overhead Cathedral Verticality)
+	// Suspended high around the Sanctum rim & flanking the Eastern Boss Throne
+	// so warm gold firelight blooms overhead and reflects on the wet obsidian floor!
+	// =========================================================================
+	struct FChandelierSpec { FVector Offset; float Scale; float Yaw; bool bWithLight; };
+	const FChandelierSpec Chandeliers[] = {
+		// Hero pair framing the Eastern Boss Throne
+		{ FVector(4350.f, -1950.f, 1480.f), 1.48f,  15.f, true  },
+		{ FVector(4350.f,  1950.f, 1480.f), 1.48f, -15.f, true  },
+		// Mid-arena elevated flanks above the broken cloisters
+		{ FVector(1100.f, -3850.f, 1780.f), 1.35f,  42.f, true  },
+		{ FVector(1100.f,  3850.f, 1780.f), 1.35f, -42.f, true  },
+		{ FVector(-2250.f, -3450.f, 1680.f), 1.25f, 70.f, false },
+		{ FVector(-2250.f,  3450.f, 1680.f), 1.25f, -70.f, false },
+		// Distant dramatic overhead sentinel pair beyond the Eastern Apse
+		{ FVector(6500.f, -3350.f, 2050.f), 1.65f,  25.f, false },
+		{ FVector(6500.f,  3350.f, 2050.f), 1.65f, -25.f, false },
+	};
+	for (const FChandelierSpec& C : Chandeliers)
+	{
+		Place(Chandelier, C.Offset, FVector(C.Scale), C.Yaw);
+		if (C.bWithLight)
+		{
+			AddSanctumLight(C.Offset + FVector(0.f, 0.f, 380.f), FLinearColor(1.0f, 0.62f, 0.22f), 11.f, 3200.f);
+		}
+	}
+
+	// =========================================================================
+	// 4. GRAND PROCESSIONAL FIRE BRAZIERS (Mohgwyn Colonnade Arrival)
+	// Flanking the player's entrance aisle & Eastern Apse, casting warm firelight
+	// onto the rain-slick wet obsidian flagstones without blocking combat lanes.
+	// =========================================================================
+	const float ProcessionalXs[] = { -3550.f, -2450.f, 4450.f };
+	for (float X : ProcessionalXs)
+	{
+		const float YDist = (X > 0.f) ? 1050.f : 860.f;
+		const float Scale = (X > 0.f) ? 1.18f : 0.96f;
+		for (float Side : {-1.f, 1.f})
+		{
+			const FVector Loc(X, Side * YDist, -8.f);
+			Place(BrazierTower, Loc, FVector(Scale), Side * 90.f);
+			AddSanctumLight(Loc + FVector(0.f, 0.f, 440.f * Scale), FLinearColor(1.0f, 0.48f, 0.14f), 9.5f, 2200.f);
+		}
+	}
+
+	// =========================================================================
+	// 5. PETRIFIED ANCIENT GNARLED ROOTS (Deeproot Horizon Vibe)
+	// Replaces the sunny Highlands maple trees with dramatic fossilized roots
+	// clawing out of the abyssal chasm around the Sanctum perimeter.
+	// =========================================================================
+	for (float Side : {-1.f, 1.f})
+	{
+		const FVector OuterBank(3250.f, Side * 7450.f, -520.f);
+		Place(GnarledRoot, OuterBank + FVector(-400.f, -Side * 500.f, 260.f), FVector(2.35f, 2.35f, 2.55f), Side * -112.f, Side * 8.f);
+
+		const FVector EastRoot(7200.f, Side * 4750.f, -480.f);
+		Place(GnarledRoot, EastRoot + FVector(-300.f, -Side * 450.f, 220.f), FVector(2.6f, 2.6f, 2.8f), Side * -142.f, Side * -6.f);
+
+		const FVector WestRoot(-4650.f, Side * 6450.f, -520.f);
+		Place(GnarledRoot, WestRoot + FVector(300.f, -Side * 400.f, 240.f), FVector(2.1f, 2.1f, 2.3f), Side * -48.f);
+	}
+
+	// =========================================================================
+	// 6. AMBIENT SANCTUM DRIFTING EMBERS / GOLDEN MOTES
+	// =========================================================================
+	if (UNiagaraSystem* MotesSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_WorldGoldenMotes.NS_WorldGoldenMotes")))
+	{
+		const FVector MoteSpots[] = {
+			FVector(0.f, 0.f, 450.f),
+			FVector(3600.f, 0.f, 650.f),
+			FVector(-1800.f, -1400.f, 420.f),
+			FVector(-1800.f,  1400.f, 420.f),
+		};
+		for (int32 M = 0; M < UE_ARRAY_COUNT(MoteSpots); ++M)
+		{
+			if (UNiagaraComponent* NC = NewObject<UNiagaraComponent>(
+				this, *FString::Printf(TEXT("SanctumMotes_%d"), M)))
+			{
+				NC->SetAsset(MotesSys);
+				NC->SetAutoActivate(true);
+				NC->SetNetAddressable();
+				NC->RegisterComponent();
+				NC->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
+				NC->SetWorldLocation(FloorCenter + MoteSpots[M]);
+				NC->SetWorldScale3D(FVector(2.2f));
+				NC->Activate(true);
+			}
+		}
+	}
 }

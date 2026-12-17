@@ -12,6 +12,10 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
 
 UDuckStageThemeComponent::UDuckStageThemeComponent()
@@ -23,27 +27,144 @@ void UDuckStageThemeComponent::SetActiveTheme(UDuckStageThemeData* NewTheme)
 {
 	ActiveTheme = NewTheme;
 	EventTimer = 0.0f;
-	ApplyAtmosphereVisuals(GetWorld(), ActiveTheme);
+	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+	const bool bBossArena = GS && (GS->StagePhase == EDuckStagePhase::BossFight || GS->StagePhase == EDuckStagePhase::StageCleared);
+	ApplyAtmosphereVisuals(GetWorld(), ActiveTheme, bBossArena, GS ? GS->StageIndex : 1);
 }
 
-void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuckStageThemeData* Theme)
+void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuckStageThemeData* Theme, bool bBossArena, int32 StageIndex)
 {
 	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
 
-	// Returning to the live menu clears the previous stage's weather. In play,
-	// keep a cool haze behind the warm foreground, including during Meteor Storm.
-	const FLinearColor SunColor = Theme
+	// Default Highlands daylight baseline (exact L_DuckArena authored defaults).
+	FRotator SunRot(-19.f, -42.f, 0.f);
+	float SunIntensity = 9.5f;
+	FLinearColor SunColor = Theme
 		? FMath::Lerp(FLinearColor(1.f, 0.81f, 0.59f), Theme->SunTintColor, 0.58f)
 		: FLinearColor(FColor(255, 220, 165));
-	const FLinearColor FogColor = Theme
+
+	FLinearColor Rayleigh(0.055f, 0.26f, 0.88f, 1.f);
+	float MieScale = 0.0045f;
+	FLinearColor SkyLum(0.55f, 0.74f, 0.96f, 1.f);
+
+	float SkyLightIntensity = 1.65f;
+	FLinearColor SkyLightColor(FColor(196, 218, 255));
+
+	float FogDensity = 0.0042f;
+	float FogFalloff = 0.14f;
+	float FogStart = 1800.f;
+	float FogMaxOpacity = 0.72f;
+	FLinearColor FogColor = Theme
 		? FMath::Lerp(FLinearColor(0.46f, 0.56f, 0.69f), Theme->FogTintColor, 0.42f)
 		: FLinearColor(0.37f, 0.46f, 0.58f);
+	FLinearColor FogDirColor(0.65f, 0.55f, 0.42f);
+
+	float BloomIntensity = 0.52f;
+	float VignetteIntensity = 0.28f;
+	float ExposureBias = 0.12f;
+
+	if (bBossArena)
+	{
+		// Dramatic Elden-style Boss Sanctum atmosphere tailored per rotating boss:
+		//   Stage 1 (Prism Warden):       Farum Azula golden-amber thunder-storm twilight
+		//   Stage 2 (Veil of Eclipse):    Mohgwyn / Abyssal cosmic obsidian-violet night
+		//   Stage 3 (Caldera King):       Volcanic ash & molten ember colonnade
+		const int32 BossForm = ((StageIndex > 0 ? StageIndex : 1) - 1) % 3;
+		if (BossForm == 0)
+		{
+			// Low backlit golden storm sun behind the Eastern Apse monolith
+			SunRot = FRotator(-11.f, -156.f, 0.f);
+			SunIntensity = 4.6f;
+			SunColor = FLinearColor(1.0f, 0.72f, 0.34f);
+			Rayleigh = FLinearColor(0.28f, 0.16f, 0.06f, 1.f);
+			MieScale = 0.042f;
+			SkyLum = FLinearColor(0.18f, 0.13f, 0.085f, 1.f);
+			SkyLightIntensity = 0.68f;
+			SkyLightColor = FLinearColor(0.42f, 0.48f, 0.66f);
+			FogDensity = 0.0125f;
+			FogFalloff = 0.055f;
+			FogStart = 750.f;
+			FogMaxOpacity = 0.86f;
+			FogColor = FLinearColor(0.24f, 0.17f, 0.10f);
+			FogDirColor = FLinearColor(1.0f, 0.65f, 0.26f);
+			BloomIntensity = 0.88f;
+			VignetteIntensity = 0.48f;
+			ExposureBias = -0.18f;
+		}
+		else if (BossForm == 1)
+		{
+			// Cosmic obsidian-violet eclipse twilight
+			SunRot = FRotator(-12.f, -152.f, 0.f);
+			SunIntensity = 3.8f;
+			SunColor = FLinearColor(0.76f, 0.56f, 1.0f);
+			Rayleigh = FLinearColor(0.12f, 0.04f, 0.36f, 1.f);
+			MieScale = 0.048f;
+			SkyLum = FLinearColor(0.14f, 0.07f, 0.24f, 1.f);
+			SkyLightIntensity = 0.62f;
+			SkyLightColor = FLinearColor(0.46f, 0.34f, 0.78f);
+			FogDensity = 0.014f;
+			FogFalloff = 0.055f;
+			FogStart = 700.f;
+			FogMaxOpacity = 0.88f;
+			FogColor = FLinearColor(0.20f, 0.09f, 0.32f);
+			FogDirColor = FLinearColor(0.74f, 0.36f, 1.0f);
+			BloomIntensity = 0.95f;
+			VignetteIntensity = 0.50f;
+			ExposureBias = -0.15f;
+		}
+		else
+		{
+			// Volcanic ember & crimson-ash storm
+			SunRot = FRotator(-10.f, -158.f, 0.f);
+			SunIntensity = 5.0f;
+			SunColor = FLinearColor(1.0f, 0.44f, 0.16f);
+			Rayleigh = FLinearColor(0.34f, 0.07f, 0.03f, 1.f);
+			MieScale = 0.052f;
+			SkyLum = FLinearColor(0.24f, 0.08f, 0.05f, 1.f);
+			SkyLightIntensity = 0.65f;
+			SkyLightColor = FLinearColor(0.62f, 0.32f, 0.24f);
+			FogDensity = 0.0145f;
+			FogFalloff = 0.055f;
+			FogStart = 700.f;
+			FogMaxOpacity = 0.88f;
+			FogColor = FLinearColor(0.32f, 0.10f, 0.05f);
+			FogDirColor = FLinearColor(1.0f, 0.40f, 0.12f);
+			BloomIntensity = 0.95f;
+			VignetteIntensity = 0.50f;
+			ExposureBias = -0.18f;
+		}
+	}
 
 	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 	{
 		if (UDirectionalLightComponent* DLC = Cast<UDirectionalLightComponent>((*It)->GetLightComponent()))
 		{
-			if (DLC->IsUsedAsAtmosphereSunLight()) DLC->SetLightColor(SunColor);
+			if (DLC->IsUsedAsAtmosphereSunLight())
+			{
+				(*It)->SetActorRotation(SunRot);
+				DLC->SetUseTemperature(!bBossArena);
+				DLC->SetIntensity(SunIntensity);
+				DLC->SetLightColor(SunColor);
+			}
+		}
+	}
+
+	for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
+	{
+		if (USkyAtmosphereComponent* SkyComp = (*It)->GetComponent())
+		{
+			SkyComp->SetRayleighScattering(Rayleigh);
+			SkyComp->SetMieScatteringScale(MieScale);
+			SkyComp->SetSkyLuminanceFactor(SkyLum);
+		}
+	}
+
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		if (USkyLightComponent* SkyLightComp = (*It)->GetLightComponent())
+		{
+			SkyLightComp->SetIntensity(SkyLightIntensity);
+			SkyLightComp->SetLightColor(SkyLightColor);
 		}
 	}
 
@@ -51,7 +172,25 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 	{
 		if (UExponentialHeightFogComponent* FogComp = (*It)->GetComponent())
 		{
+			FogComp->SetFogDensity(FogDensity);
+			FogComp->SetFogHeightFalloff(FogFalloff);
+			FogComp->SetStartDistance(FogStart);
+			FogComp->SetFogMaxOpacity(FogMaxOpacity);
 			FogComp->SetFogInscatteringColor(FogColor);
+			FogComp->SetDirectionalInscatteringColor(FogDirColor);
+		}
+	}
+
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		if ((*It)->bUnbound)
+		{
+			(*It)->Settings.bOverride_BloomIntensity = true;
+			(*It)->Settings.BloomIntensity = BloomIntensity;
+			(*It)->Settings.bOverride_VignetteIntensity = true;
+			(*It)->Settings.VignetteIntensity = VignetteIntensity;
+			(*It)->Settings.bOverride_AutoExposureBias = true;
+			(*It)->Settings.AutoExposureBias = ExposureBias;
 		}
 	}
 }

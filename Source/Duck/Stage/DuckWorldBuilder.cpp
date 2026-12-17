@@ -671,14 +671,15 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 
 	// Two broken cloisters flank the dueling circle. The east-west axis stays
 	// clear for the party entrance, boss, and exit. All cover blocks spell traces.
-	constexpr const TCHAR* Tower = TEXT("/Game/Duck/Meshes/SM_Belfry.SM_Belfry");
+	constexpr const TCHAR* SanctumColossus = TEXT("/Game/Duck/Meshes/SM_SanctumColossusPillar.SM_SanctumColossusPillar");
+	constexpr const TCHAR* SanctumBrazier = TEXT("/Game/Duck/Meshes/SM_SanctumBrazierTower.SM_SanctumBrazierTower");
 	constexpr const TCHAR* Monument = TEXT("/Game/Duck/Meshes/SM_EldenMonument.SM_EldenMonument");
 	const FVector FloorCenter(BossArenaCenter.X, BossArenaCenter.Y, BossFloorTopZ);
 	int32 RuinIndex = 0;
 	auto Ruin = [&](const TCHAR* Mesh, FVector Offset, FVector Scale, float Yaw = 0.f)
 	{
 		AddStylizedProp(*FString::Printf(TEXT("Sanctum_%d"), RuinIndex++), FloorCenter + Offset, Scale,
-			FRotator(0.f, Yaw, 0.f), Mesh, MeshPillar, FLinearColor(.18f, .17f, .21f));
+			FRotator(0.f, Yaw, 0.f), Mesh, MeshPillar, FLinearColor(.12f, .11f, .16f));
 	};
 	for (float Side : {-1.f, 1.f})
 	{
@@ -692,17 +693,17 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 			Ruin(MeshPier, FVector(I * 530.f, Y, -10.f), FVector(1.f, Width, (Height + 10.f) / 101.f));
 		}
 		Ruin(MeshRuinsArch, FVector(0.f, Side * 4090.f, -6.f), FVector(1.15f), 90.f);
-		Ruin(Tower, FVector(Side * 1960.f, Side * 4310.f, -12.f), FVector(1.16f), Side * 36.f);
+		Ruin(SanctumColossus, FVector(Side * 1960.f, Side * 4310.f, -12.f), FVector(0.85f, 0.85f, 0.92f), Side * 36.f);
 		Ruin(Monument, FVector(-Side * 1930.f, Side * 4310.f, -7.f), FVector(1.24f), -Side * 58.f);
 		// Off-axis cover leaves clear approaches to the three pylons. The
 		// shorter corner stones give another way to avoid ground quakes.
 		for (float End : {-1.f, 1.f})
 		{
-			Ruin(MeshPillar, FVector(End * 1280.f, Side * 1680.f, -8.f),
-				FVector(1.9f, 1.9f, Side == End ? 1.84f : 1.13f), End * 17.f);
+			Ruin(SanctumColossus, FVector(End * 1280.f, Side * 1680.f, -8.f),
+				FVector(0.36f, 0.36f, Side == End ? 0.44f : 0.28f), End * 17.f);
 			Ruin(MeshPier, FVector(End * 2110.f, Side * 2020.f, -7.f), FVector(.93f, .94f, 1.12f), Side * 24.f);
 			Ruin(MeshRuinsArch, FVector(End * 3420.f, Side * 1770.f, -12.f), FVector(.93f), -End * Side * 32.f);
-			Ruin(MeshBrazier, FVector(End * 2990.f, Side * 1320.f, -8.f), FVector(.82f));
+			Ruin(SanctumBrazier, FVector(End * 2990.f, Side * 1320.f, -8.f), FVector(.78f));
 			Ruin(MeshRock, FVector(End * 4020.f, Side * 2710.f, -40.f), FVector(3.6f, 3.2f, 4.8f), End * 45.f);
 			Ruin(MeshRock, FVector(End * 4390.f, Side * 2450.f, -30.f), FVector(2.4f, 2.6f, 2.2f), Side * 64.f);
 		}
