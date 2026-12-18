@@ -14,6 +14,7 @@ namespace
 {
 TUniquePtr<FConfigFile> EnemyConfig;
 TArray<TArray<FName>> StageRosters;
+float EquipmentFraction = 0.08f;
 #if WITH_EDITOR
 // PIE worlds share loaded asset pointers, including those replicated by inventory.
 // Change only the selected fields in memory, then undo them in reverse order.
@@ -36,9 +37,8 @@ TUniquePtr<FConfigFile> Read(const TCHAR* Name)
 	return File;
 }
 
-void LoadStageRosters(const UDuckContentRegistry& Registry)
+void LoadStageRosters(const UDuckContentRegistry& Registry, const FConfigFile& File)
 {
-	const auto File = Read(TEXT("Stages.ini"));
 	const TArray<TArray<FName>> Defaults = {
 		{TEXT("RiftSwarmer"), TEXT("PrismSpitter"), TEXT("EmberJackal")},
 		{TEXT("ObsidianCharger"), TEXT("StormTengu"), TEXT("MoonMoth")},
@@ -51,7 +51,7 @@ void LoadStageRosters(const UDuckContentRegistry& Registry)
 	{
 		const FString Section = FString::Printf(TEXT("Stage.%d"), Index + 1);
 		FString Raw;
-		if (!File->GetString(*Section, TEXT("Enemies"), Raw) && Index >= Defaults.Num()) break;
+		if (!File.GetString(*Section, TEXT("Enemies"), Raw) && Index >= Defaults.Num()) break;
 		TArray<FString> Names;
 		Raw.ParseIntoArray(Names, TEXT(","), false);
 		TArray<FName> Roster;
@@ -155,9 +155,17 @@ TConstArrayView<FName> StageEnemies(int32 StageIndex)
 	return StageRosters[(FMath::Max(1, StageIndex) - 1) % StageRosters.Num()];
 }
 
+float EquipmentChestFraction()
+{
+	return EquipmentFraction;
+}
+
 void Apply(const UDuckContentRegistry& Registry)
 {
-	LoadStageRosters(Registry);
+	const auto Stages = Read(TEXT("Stages.ini"));
+	LoadStageRosters(Registry, *Stages);
+	EquipmentFraction = 0.08f;
+	FRow{*Stages, TEXT("Rewards")}.Number(TEXT("EquipmentChestFraction"), EquipmentFraction, 0.f, 1.f);
 	const auto Characters = Read(TEXT("Characters.ini"));
 	const auto Equipment = Read(TEXT("Relics.ini"));
 	EnemyConfig = Read(TEXT("Enemies.ini"));

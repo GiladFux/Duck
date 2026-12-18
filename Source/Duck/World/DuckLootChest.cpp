@@ -61,6 +61,7 @@ void ADuckLootChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckLootChest, GoldCost);
 	DOREPLIFETIME(ADuckLootChest, bGuaranteedRareOrBetter);
+	DOREPLIFETIME_CONDITION(ADuckLootChest, bEquipmentChest, COND_InitialOnly);
 	DOREPLIFETIME(ADuckLootChest, bIsOpened);
 }
 
@@ -70,13 +71,17 @@ void ADuckLootChest::BeginPlay()
 
 	const FLinearColor TrimColor = bGuaranteedRareOrBetter
 		? FLinearColor(0.86f, 0.36f, 1.0f, 1.f)
-		: FLinearColor(1.0f, 0.80f, 0.22f, 1.f);
+		: bEquipmentChest ? FLinearColor(0.03f, 0.95f, 1.f) : FLinearColor(1.0f, 0.80f, 0.22f, 1.f);
 
 	BaseMeshScale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
 
 	// Prefer split hinged SM_LootChest_Base + SM_LootChest_Lid (fallback cleanly to SM_LootChest)
-	UStaticMesh* SplitBase = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest_Base.SM_LootChest_Base"));
-	UStaticMesh* SplitLid = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest_Lid.SM_LootChest_Lid"));
+	UStaticMesh* SplitBase = LoadObject<UStaticMesh>(nullptr, bEquipmentChest
+		? TEXT("/Game/Duck/Meshes/SM_EquipmentChest_Base.SM_EquipmentChest_Base")
+		: TEXT("/Game/Duck/Meshes/SM_LootChest_Base.SM_LootChest_Base"));
+	UStaticMesh* SplitLid = LoadObject<UStaticMesh>(nullptr, bEquipmentChest
+		? TEXT("/Game/Duck/Meshes/SM_EquipmentChest_Lid.SM_EquipmentChest_Lid")
+		: TEXT("/Game/Duck/Meshes/SM_LootChest_Lid.SM_LootChest_Lid"));
 
 	if (SplitBase && SplitLid)
 	{
@@ -244,68 +249,52 @@ bool ADuckLootChest::CanInteract_Implementation(ADuckPlayerCharacter* Interactor
 
 FText ADuckLootChest::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return FText::FromString(FString::Printf(TEXT("[E] %s · %d Gold"),
-		bGuaranteedRareOrBetter ? TEXT("Rift Vault") : TEXT("Chest"),
+	return FText::FromString(FString::Printf(TEXT("[E] %s \u00b7 %d Gold"),
+		bGuaranteedRareOrBetter ? TEXT("Rift Vault") : bEquipmentChest ? TEXT("Equipment Chest") : TEXT("Relic Chest"),
 		GoldCost));
 }
 
 void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
-	if (!HasAuthority() || bIsOpened || !Interactor) return;
+	if (!HasAuthority() || !CanInteract_Implementation(Interactor)) return;
 
 	ADuckPlayerState* PS = Interactor->GetPlayerState<ADuckPlayerState>();
-	if (!PS || !PS->GetInventoryComponent()) return;
+	UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
+	UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
+	if (!Inv || !Registry || Inv->Gold < GoldCost) return;
 
-	if (!PS->GetInventoryComponent()->SpendGold(GoldCost))
+	// Never charge for an empty chest or substitute a reward from the other pool.
+	const bool bEquipment = bEquipmentChest && !bGuaranteedRareOrBetter;
+	UDuckItemData* Equipment = bEquipment ? Registry->GetRandomActiveItem(Inv->ActiveItem) : nullptr;
+	UDuckRelicData* Relic = bEquipment ? nullptr : Registry->GetRandomRelic(bGuaranteedRareOrBetter);
+	if (!Equipment && !Relic) return;
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
+	ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params);
+	if (!Pickup) return;
+	if (!Inv->SpendGold(GoldCost))
 	{
+		Pickup->Destroy();
 		return;
 	}
 
 	bIsOpened = true;
 	OnRep_Opened();
+	const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	if (Equipment) Pickup->InitAsActiveItem(Equipment);
+	else Pickup->InitAsRelic(Relic);
+	Pickup->SetLaunchVelocity(TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f));
 
-	if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
+	if (bGuaranteedRareOrBetter)
 	{
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
-		const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-		const FVector ParabolicLaunch = TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f);
-
-		// 72% chance for a stackable passive Relic, 28% chance for an Active Item (never the one already held)
-		if (FMath::FRand() < 0.72f || bGuaranteedRareOrBetter)
+		if (ADuckLootPickup* Shard = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc + FVector(30.f, 0.f, 10.f), FRotator::ZeroRotator, Params))
 		{
-			if (UDuckRelicData* Relic = Reg->GetRandomRelic(bGuaranteedRareOrBetter))
-			{
-				if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params))
-				{
-					Pickup->InitAsRelic(Relic);
-					Pickup->SetLaunchVelocity(ParabolicLaunch);
-				}
-			}
-		}
-		else
-		{
-			if (UDuckItemData* Item = Reg->GetRandomActiveItem(PS->GetInventoryComponent()->ActiveItem))
-			{
-				if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params))
-				{
-					Pickup->InitAsActiveItem(Item);
-					Pickup->SetLaunchVelocity(ParabolicLaunch);
-				}
-			}
-		}
-
-		// Bonus Rift Shard from Rare Vaults
-		if (bGuaranteedRareOrBetter)
-		{
-			if (ADuckLootPickup* Shard = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc + FVector(30.f, 0.f, 10.f), FRotator::ZeroRotator, Params))
-			{
-				Shard->InitAsRiftShard(1);
-				Shard->SetLaunchVelocity(TowardPlayer * 180.f + FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), 470.f));
-			}
+			Shard->InitAsRiftShard(1);
+			Shard->SetLaunchVelocity(TowardPlayer * 180.f + FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), 470.f));
 		}
 	}
-
-	Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 65.f), FLinearColor(1.f, 0.85f, 0.25f, 1.f), 20.f, 190.f, 0.35f, EDuckVfxShape::ShockwaveRing);
+	const FLinearColor Burst = bEquipment ? FLinearColor(0.03f, 0.95f, 1.f) : FLinearColor(1.f, 0.85f, 0.25f);
+	Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 65.f), Burst, 20.f, 190.f, 0.35f, EDuckVfxShape::ShockwaveRing);
 }

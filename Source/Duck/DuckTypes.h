@@ -42,7 +42,16 @@ enum class EDuckRelicProcType : uint8
 	HomingMissiles		UMETA(DisplayName = "Homing Arcane Shards"),
 	FrostZone			UMETA(DisplayName = "Chilling Frost Zone"),
 	GrantBarrier		UMETA(DisplayName = "Grant Barrier"),
-	CustomAbility		UMETA(DisplayName = "Custom Gameplay Ability")
+	CustomAbility		UMETA(DisplayName = "Custom Gameplay Ability"),
+	Undertow,
+	DistantBounty,
+	BorrowedTime,
+	AirRebound,
+	WindSweep,
+	LastGleam,
+	QuickStep,
+	ReelIn,
+	ThornReturn
 };
 
 UENUM(BlueprintType)

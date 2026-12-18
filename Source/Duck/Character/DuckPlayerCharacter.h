@@ -80,6 +80,7 @@ public:
 
 	bool ConsumeDashCharge();
 	void RefillDashCharges();
+	void AdvanceDashRecharge(float Seconds);
 	void BeginPhaseDash(const FVector& Direction, float Speed, float Duration);
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")

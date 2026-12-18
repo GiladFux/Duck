@@ -1,5 +1,8 @@
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
+#include "Items/DuckInventoryComponent.h"
+#include "Core/DuckPlayerState.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayAbility.h"
 #include "GAS/DuckAttributeSet.h"
@@ -224,6 +227,51 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 				}
 			}
 
+			// Check eligibility before spending a cooldown.
+			if (Proc.ProcType == EDuckRelicProcType::LastGleam)
+			{
+				const auto* Stats = BoundASC->GetSet<UDuckAttributeSet>();
+				if (!Stats || Stats->GetHealth() <= 0.f || Stats->GetHealth() > Stats->GetMaxHealth() * 0.25f) continue;
+			}
+			if (Proc.ProcType == EDuckRelicProcType::ThornReturn)
+			{
+				const auto* Attacker = Payload ? Cast<ADuckEnemyCharacter>(Payload->Instigator.Get()) : nullptr;
+				if (!IsValid(Attacker) || Attacker->IsDead() || Payload->EventMagnitude <= 0.f) continue;
+			}
+			if (Proc.ProcType == EDuckRelicProcType::QuickStep || Proc.ProcType == EDuckRelicProcType::ReelIn)
+			{
+				const auto* Player = Cast<ADuckPlayerCharacter>(BoundASC->GetAvatarActor());
+				const auto* Enemy = Payload ? Cast<ADuckEnemyCharacter>(Payload->Target.Get()) : nullptr;
+				if (!Player || Player->IsDead() || !IsValid(Enemy)) continue;
+				const double RangeSq = FVector::DistSquared(Player->GetActorLocation(), Enemy->GetActorLocation());
+				if (Proc.ProcType == EDuckRelicProcType::QuickStep)
+				{
+					if (RangeSq > FMath::Square(Proc.Radius) || Player->GetDashCharges() >= Player->GetMaxDashCharges()) continue;
+				}
+				else if (RangeSq < FMath::Square(Proc.Radius) || Enemy->IsBoss() || Enemy->IsDead() ||
+					!Enemy->GetDuckAttributeSet() || Enemy->GetDuckAttributeSet()->GetHealth() <= 0.f) continue;
+			}
+			if (Proc.ProcType == EDuckRelicProcType::AirRebound)
+			{
+				const auto* Player = Cast<ADuckPlayerCharacter>(BoundASC->GetAvatarActor());
+				if (!Player || Player->IsDead() || !Player->GetCharacterMovement()->IsFalling() ||
+					Player->GetVelocity().Z >= 0.f) continue;
+			}
+			if (Proc.ProcType == EDuckRelicProcType::BorrowedTime || Proc.ProcType == EDuckRelicProcType::DistantBounty)
+			{
+				const auto* Player = Cast<ADuckPlayerCharacter>(BoundASC->GetAvatarActor());
+				const auto* PS = Cast<ADuckPlayerState>(GetOwner());
+				const AActor* Target = Payload ? Payload->Target.Get() : nullptr;
+				if (!Player || Player->IsDead() || !PS || !PS->GetInventoryComponent() || !Target) continue;
+				const double RangeSq = FVector::DistSquared(Player->GetActorLocation(), Target->GetActorLocation());
+				if (Proc.ProcType == EDuckRelicProcType::DistantBounty)
+				{
+					if (!Target->IsA<ADuckEnemyCharacter>() || RangeSq < FMath::Square(Proc.Radius)) continue;
+				}
+				else if (RangeSq > FMath::Square(Proc.Radius) ||
+					PS->GetInventoryComponent()->GetActiveItemCooldownRemaining() <= 0.f) continue;
+			}
+
 			const float Chance = FMath::Clamp(Proc.BaseProcChance + Proc.ChancePerExtraStack * (Entry.StackCount - 1), 0.f, 1.f);
 			if (Chance > 0.f && (Chance >= 1.f || FMath::FRand() < Chance))
 			{
@@ -252,6 +300,90 @@ void UDuckRelicComponent::ExecuteProc(
 
 	switch (Proc.ProcType)
 	{
+	case EDuckRelicProcType::WindSweep:
+	{
+		if (!OwnerChar || OwnerChar->IsDead()) break;
+		const FVector Origin = OwnerChar->GetActorLocation();
+		for (TActorIterator<ADuckProjectile> It(GetWorld()); It; ++It)
+		{
+			if (It->bFriendlyToPlayers || Cast<ADuckBossPylon>(It->GetOwner()) ||
+				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Power)) continue;
+			It->Destroy();
+		}
+		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 12.f, Power, 0.24f, EDuckVfxShape::ShockwaveRing);
+		break;
+	}
+	case EDuckRelicProcType::LastGleam:
+	{
+		if (!OwnerChar || OwnerChar->IsDead()) break;
+		ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, Power, 1.f);
+		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 35.f, 120.f, Power, EDuckVfxShape::PillarBeam);
+		break;
+	}
+	case EDuckRelicProcType::QuickStep:
+	{
+		auto* Player = CastChecked<ADuckPlayerCharacter>(Avatar);
+		Player->AdvanceDashRecharge(Power);
+		Player->MulticastSpawnBeam(EffectOrigin, Player->GetActorLocation(), Proc.VfxColor, 12.f, 0.2f);
+		break;
+	}
+	case EDuckRelicProcType::ReelIn:
+	{
+		const FVector Origin = OwnerChar->GetActorLocation();
+		CastChecked<ADuckEnemyCharacter>(TargetActor)->LaunchCharacter(
+			(Origin - EffectOrigin).GetSafeNormal2D() * Power + FVector(0, 0, 250), true, true);
+		OwnerChar->MulticastSpawnBeam(Origin, EffectOrigin, Proc.VfxColor, 18.f, 0.36f);
+		break;
+	}
+	case EDuckRelicProcType::ThornReturn:
+	{
+		if (!OwnerChar || OwnerChar->IsDead() || !Payload) break;
+		AActor* Attacker = const_cast<AActor*>(Payload->Instigator.Get());
+		OwnerChar->MulticastSpawnBeam(OwnerChar->GetActorLocation(), Attacker->GetActorLocation(), Proc.VfxColor, 14.f, 0.22f);
+		ASC->ApplyDamageToTarget(Attacker, Payload->EventMagnitude * Power, 0.f, DuckTags::Damage_Arcane, 0.f, Avatar, nullptr);
+		break;
+	}
+	case EDuckRelicProcType::Undertow:
+	{
+		if (!OwnerChar || OwnerChar->IsDead()) break;
+		const FVector Origin = OwnerChar->GetActorLocation();
+		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 15.f, Proc.Radius, 0.36f, EDuckVfxShape::ShockwaveRing);
+		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || It->IsBoss() || !It->GetDuckASC() ||
+				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Proc.Radius)) continue;
+			It->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, Power, 0.1f);
+			OwnerChar->MulticastSpawnVfx(It->GetActorLocation(), Proc.VfxColor, 10.f, 95.f, 0.35f, EDuckVfxShape::PillarBeam);
+		}
+		break;
+	}
+	case EDuckRelicProcType::DistantBounty:
+	case EDuckRelicProcType::BorrowedTime:
+	{
+		auto* PS = Cast<ADuckPlayerState>(GetOwner());
+		auto* Inv = PS ? PS->GetInventoryComponent() : nullptr;
+		if (!Inv || !OwnerChar) break;
+		if (Proc.ProcType == EDuckRelicProcType::DistantBounty)
+		{
+			Inv->AddGold(FMath::RoundToInt(Power));
+		}
+		else
+		{
+			// Preserve ongoing equipment effects even when the refund finishes the cooldown.
+			Inv->ActiveItemReadyTime -= FMath::Min(Power, Inv->GetActiveItemCooldownRemaining());
+			Inv->OnInventoryChanged.Broadcast();
+		}
+		OwnerChar->MulticastSpawnBeam(EffectOrigin, OwnerChar->GetActorLocation(), Proc.VfxColor, 9.f, 0.28f);
+		break;
+	}
+	case EDuckRelicProcType::AirRebound:
+	{
+		if (!OwnerChar) break;
+		OwnerChar->LaunchCharacter(FVector::UpVector * Power, false, true);
+		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation() - FVector::UpVector * 75.f,
+			Proc.VfxColor, 20.f, 180.f, 0.3f, EDuckVfxShape::ShockwaveRing);
+		break;
+	}
 	case EDuckRelicProcType::ChainLightning:
 	{
 		if (!OwnerChar || !TargetActor) break;

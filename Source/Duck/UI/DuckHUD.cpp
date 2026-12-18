@@ -741,6 +741,24 @@ const TCHAR* DuckIconPaths::ForItem(const UDuckItemData* Item)
 const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 {
 	if (!Relic) return nullptr;
+	if (Relic->RelicId == TEXT("RiptideComb"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_RiptideComb.T_Icon_RiptideComb");
+	if (Relic->RelicId == TEXT("TollkeepersCoin"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_TollkeepersCoin.T_Icon_TollkeepersCoin");
+	if (Relic->RelicId == TEXT("HourglassPearl"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_HourglassPearl.T_Icon_HourglassPearl");
+	if (Relic->RelicId == TEXT("KingsKite"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_KingsKite.T_Icon_KingsKite");
+	if (Relic->RelicId == TEXT("GaleFan"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_GaleFan.T_Icon_GaleFan");
+	if (Relic->RelicId == TEXT("GlassCrown"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_GlassCrown.T_Icon_GlassCrown");
+	if (Relic->RelicId == TEXT("SpringDrum"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_SpringDrum.T_Icon_SpringDrum");
+	if (Relic->RelicId == TEXT("AnchorBell"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_AnchorBell.T_Icon_AnchorBell");
+	if (Relic->RelicId == TEXT("BriarMirror"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_BriarMirror.T_Icon_BriarMirror");
 
 	const FString IdLower = Relic->RelicId.ToString().ToLower();
 	const FString NameLower = Relic->DisplayName.ToString().ToLower();

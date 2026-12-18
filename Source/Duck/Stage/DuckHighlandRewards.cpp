@@ -1,4 +1,5 @@
 #include "Stage/DuckWorldBuilder.h"
+#include "Core/DuckBalance.h"
 #include "Stage/DuckHighlandPaths.h"
 #include "Boss/DuckBossPortal.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -96,6 +97,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 
 	enum class EReward { Starter, Chest, Vault, Shrine };
 	TArray<FVector2D> Chests;
+	TArray<FTransform> RegularChests;
 	TArray<FVector2D> Shrines;
 	int32 Vaults = 0;
 	FActorSpawnParameters Params;
@@ -129,6 +131,11 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			DynamicStageActors.Add(Shrine);
 			Shrines.Add(XY);
 		}
+		else if (Kind != EReward::Vault)
+		{
+			RegularChests.Emplace(Facing, Ground);
+			Chests.Add(XY);
+		}
 		else
 		{
 			// BeginPlay reads rarity to set the beam and chest scale.
@@ -136,13 +143,12 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			ADuckLootChest* Chest = World->SpawnActorDeferred<ADuckLootChest>(
 				ADuckLootChest::StaticClass(), Pose, nullptr, nullptr, Params.SpawnCollisionHandlingOverride);
 			if (!Chest) return false;
-			const bool bVault = Kind == EReward::Vault;
-			Chest->bGuaranteedRareOrBetter = bVault;
-			Chest->GoldCost = BaseCost + (bVault ? 20 : 0);
+			Chest->bGuaranteedRareOrBetter = true;
+			Chest->GoldCost = BaseCost + 20;
 			Chest->FinishSpawning(Pose);
 			DynamicStageActors.Add(Chest);
 			Chests.Add(XY);
-			if (bVault) ++Vaults;
+			++Vaults;
 		}
 		return true;
 	};
@@ -198,7 +204,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	{
 		for (const auto& Road : DuckStageLandmarks::Roads)
 		{
-			if (Chests.Num() >= ChestTarget && Shrines.Num() >= ShrineTarget) return;
+			if (Chests.Num() >= ChestTarget && Shrines.Num() >= ShrineTarget) break;
 			const FVector2D Stop = Road.At(Fraction);
 			const FVector2D Across = Road.Direction(Fraction).GetRotated(90.);
 			const EReward Kind = Vaults < VaultTarget ? EReward::Vault :
@@ -220,6 +226,25 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		if (Chests.Num() < ChestTarget)
 		{
 			TryPlace(Vaults < VaultTarget ? EReward::Vault : EReward::Chest, XY, FVector2D::ZeroVector);
+		}
+	}
+
+	// Randomly round the fractional chest, then sample ordinary sites without replacement.
+	// A separate stream keeps the layout and shrine rolls independent of the reward split.
+	FRandomStream Rewards(Stream.GetCurrentSeed() ^ 0x45717569);
+	const float Expected = Chests.Num() * DuckBalance::EquipmentChestFraction();
+	const int32 EquipmentCount = FMath::Min(RegularChests.Num(), FMath::FloorToInt(Expected + Rewards.FRand()));
+	for (int32 Index = 0; Index < RegularChests.Num(); ++Index)
+	{
+		if (Index < EquipmentCount) RegularChests.Swap(Index, Rewards.RandRange(Index, RegularChests.Num() - 1));
+		const FTransform& Pose = RegularChests[Index];
+		if (ADuckLootChest* Chest = World->SpawnActorDeferred<ADuckLootChest>(
+			ADuckLootChest::StaticClass(), Pose, nullptr, nullptr, Params.SpawnCollisionHandlingOverride))
+		{
+			Chest->bEquipmentChest = Index < EquipmentCount;
+			Chest->GoldCost = BaseCost;
+			Chest->FinishSpawning(Pose);
+			DynamicStageActors.Add(Chest);
 		}
 	}
 }

@@ -3,6 +3,10 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/DuckBossPortal.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Camera/CameraActor.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Combat/DuckProjectile.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Core/DuckBalance.h"
 #include "Enemies/DuckEnemyCharacter.h"
@@ -65,7 +69,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	TArray<ADuckEnemyCharacter*> Targets;
-	for (float Distance : {200.f, 400.f, 600.f})
+	for (float Distance : {200.f, 400.f, 600.f, 1500.f})
 	{
 		const FVector Point = PC->GetPawn()->GetActorLocation() + PC->GetPawn()->GetActorForwardVector() * Distance;
 		auto* Target = World->SpawnActor<ADuckEnemyCharacter>(Point, FRotator::ZeroRotator, Params);
@@ -73,10 +77,10 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Target->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
 		Targets.Add(Target);
 	}
-	auto Hit = [&](int32 Index)
+	auto Hit = [&](int32 Index, FGameplayTag Tag = DuckTags::Event_Combat_OnHit)
 	{
 		FGameplayEventData Event;
-		Event.EventTag = DuckTags::Event_Combat_OnHit;
+		Event.EventTag = Tag;
 		Event.Instigator = PC->GetPawn();
 		Event.Target = Targets[Index];
 		ASC->HandleGameplayEvent(Event.EventTag, &Event);
@@ -93,6 +97,137 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Test.TestEqual(TEXT("Incomplete combo deals no bonus damage"), Health(), Before);
 		Hit(bCoil ? 2 : 1);
 		Test.TestTrue(Relic->RelicId.ToString() + TEXT(" damages middle target"), Health() < Before);
+		Relics->ClearRelics();
+	}
+	int32 Tested = 0;
+	for (auto* Relic : Registry->GetAllRelics())
+	{
+		if (Relic->Procs.IsEmpty()) continue;
+		const auto Type = Relic->Procs[0].ProcType;
+		if (Type != EDuckRelicProcType::Undertow && Type != EDuckRelicProcType::DistantBounty &&
+			Type != EDuckRelicProcType::BorrowedTime && Type != EDuckRelicProcType::AirRebound) continue;
+		Test.TestTrue(Relic->RelicId.ToString() + TEXT(" has a replicated asset"), Relic->IsAsset());
+		Relics->AddRelic(Relic, 2);
+		if (Type == EDuckRelicProcType::DistantBounty)
+		{
+			const int32 Gold = Inv->Gold;
+			Hit(0, DuckTags::Event_Combat_OnKill);
+			Test.TestEqual(TEXT("No close bounty"), Inv->Gold, Gold);
+			Hit(3, DuckTags::Event_Combat_OnKill);
+			Test.TestEqual(TEXT("Distant bounty with two coins"), Inv->Gold, Gold + 6);
+		}
+		else if (Type == EDuckRelicProcType::BorrowedTime)
+		{
+			Inv->ActiveItemReadyTime = World->GetTimeSeconds() + 10.;
+			Hit(3, DuckTags::Event_Combat_OnCrit);
+			Test.TestEqual(TEXT("No distant refund"), Inv->GetActiveItemCooldownRemaining(), 10.f);
+			Hit(0, DuckTags::Event_Combat_OnCrit);
+			Hit(0, DuckTags::Event_Combat_OnCrit);
+			Test.TestEqual(TEXT("One refund with two pearls"), Inv->GetActiveItemCooldownRemaining(), 7.f);
+		}
+		else if (Type == EDuckRelicProcType::Undertow)
+		{
+			Hit(0, DuckTags::Event_Combat_OnDodge);
+			Test.TestTrue(TEXT("Comb stuns near targets"), Targets[0]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Stunned));
+			Test.TestFalse(TEXT("Comb excludes distant targets"), Targets[3]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Stunned));
+		}
+		else
+		{
+			auto* Movement = PC->GetCharacter()->GetCharacterMovement();
+			Movement->SetMovementMode(MOVE_Falling);
+			Movement->Velocity.Z = -100.;
+			Hit(0);
+			Test.TestTrue(TEXT("Kite rebounds on descending hit"), Movement->HandlePendingLaunch() && Movement->Velocity.Z > 0.);
+		}
+		Relics->ClearRelics();
+		++Tested;
+	}
+	Test.TestEqual(TEXT("New relic effects exercised"), Tested, 4);
+	auto* Hero = Cast<ADuckPlayerCharacter>(PC->GetPawn());
+	if (!Test.TestNotNull(TEXT("Relic test hero"), Hero)) return;
+	auto Damaged = [&]()
+	{
+		FGameplayEventData Event;
+		Event.EventTag = DuckTags::Event_Combat_OnDamaged;
+		Event.Instigator = Targets[1];
+		Event.Target = Hero;
+		Event.EventMagnitude = 20.f;
+		ASC->HandleGameplayEvent(Event.EventTag, &Event);
+	};
+	for (FName Id : {FName("GaleFan"), FName("GlassCrown"), FName("SpringDrum"), FName("AnchorBell"), FName("BriarMirror")})
+	{
+		const auto& All = Registry->GetAllRelics();
+		const auto* Entry = All.FindByPredicate([Id](const UDuckRelicData* Data) { return Data && Data->RelicId == Id; });
+		if (!Test.TestTrue(Id.ToString() + TEXT(" has a replicated asset"), Entry && (*Entry)->IsAsset())) continue;
+		Relics->AddRelic(*Entry, 2);
+		if (Id == TEXT("GaleFan"))
+		{
+			auto Shot = [&](float Height, bool bFriendly)
+			{
+				auto* Bolt = World->SpawnActor<ADuckProjectile>(Hero->GetActorLocation() + FVector::UpVector * Height, FRotator::ZeroRotator, Params);
+				if (Bolt) Bolt->bFriendlyToPlayers = bFriendly;
+				return Bolt;
+			};
+			auto* NearBolt = Shot(450.f, false);
+			auto* FarBolt = Shot(550.f, false);
+			auto* AllyBolt = Shot(300.f, true);
+			Test.TestTrue(TEXT("Fan test bolts spawned"), IsValid(NearBolt) && IsValid(FarBolt) && IsValid(AllyBolt));
+			Hit(0, DuckTags::Event_Combat_OnDodge);
+			Test.TestFalse(TEXT("Second fan reaches 4.5 m"), IsValid(NearBolt));
+			Test.TestTrue(TEXT("Fan spares distant and friendly shots"), IsValid(FarBolt) && IsValid(AllyBolt));
+			for (auto* Bolt : {NearBolt, FarBolt, AllyBolt}) if (IsValid(Bolt)) Bolt->Destroy();
+		}
+		else if (Id == TEXT("GlassCrown"))
+		{
+			const auto* Stats = PS->GetDuckAttributeSet();
+			const float SavedHealth = Stats->GetHealth();
+			const FGameplayTag Tag = DuckTags::State_Invulnerable;
+			ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(Tag));
+			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Stats->GetMaxHealth());
+			Damaged();
+			Test.TestFalse(TEXT("Crown waits at full HP"), ASC->HasMatchingGameplayTag(Tag));
+			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Stats->GetMaxHealth() * 0.25f);
+			Damaged();
+			float Remaining = 0.f, Duration = 0.f;
+			Test.TestTrue(TEXT("Two crowns protect for 2s at quarter HP"),
+				ASC->GetCooldownRemainingForTag(Tag, Remaining, Duration) && FMath::IsNearlyEqual(Duration, 2.f));
+			ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(Tag));
+			Damaged();
+			Test.TestFalse(TEXT("Crown cooldown outlasts protection"), ASC->HasMatchingGameplayTag(Tag));
+			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), SavedHealth);
+		}
+		else if (Id == TEXT("SpringDrum"))
+		{
+			Hero->RefillDashCharges();
+			Hero->ConsumeDashCharge();
+			const float Before = Hero->GetDashRechargeRemaining();
+			Hit(3, DuckTags::Event_Combat_OnKill);
+			Test.TestEqual(TEXT("Distant kill leaves dash timer alone"), Hero->GetDashRechargeRemaining(), Before);
+			Hit(0, DuckTags::Event_Combat_OnKill);
+			Test.TestTrue(TEXT("Two drums refund 1.2s on close kill"),
+				FMath::IsNearlyEqual(Hero->GetDashRechargeRemaining(), FMath::Max(0.f, Before - 1.2f)));
+			Hero->RefillDashCharges();
+		}
+		else if (Id == TEXT("AnchorBell"))
+		{
+			Hit(0, DuckTags::Event_Combat_OnCrit);
+			auto* Move = Targets[3]->GetCharacterMovement();
+			const FVector TowardHero = (Hero->GetActorLocation() - Targets[3]->GetActorLocation()).GetSafeNormal2D();
+			Hit(3, DuckTags::Event_Combat_OnCrit);
+			Test.TestTrue(TEXT("Distant crit reels target toward two bells"),
+				Move->HandlePendingLaunch() && FMath::IsNearlyEqual(FVector::DotProduct(Move->Velocity, TowardHero), 1500., 0.1));
+			Hit(3, DuckTags::Event_Combat_OnCrit);
+			Test.TestFalse(TEXT("Bell cooldown blocks repeat pull"), Move->HandlePendingLaunch());
+		}
+		else if (Id == TEXT("BriarMirror"))
+		{
+			const float Before = Health();
+			Damaged();
+			const float After = Health();
+			Test.TestTrue(TEXT("Two mirrors reflect at least 225% to attacker"), Before - After >= 45.f);
+			Damaged();
+			Test.TestEqual(TEXT("Mirror cooldown blocks repeat reflection"), Health(), After);
+		}
 		Relics->ClearRelics();
 	}
 	int32 Activated = 0;
@@ -191,12 +326,22 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		CheckGround(TEXT(" spawn"), Journey.Start, Builder->StageSpawnCenter, 115.);
 		CheckGround(TEXT(" portal"), Journey.Rift, Portal->GetActorLocation(), 0.);
 
-		int32 Chests = 0, Vaults = 0, Shrines = 0;
+		int32 Chests = 0, Vaults = 0, Shrines = 0, Equipment = 0;
 		for (TActorIterator<ADuckLootChest> It(World); It; ++It)
 		{
 			++Chests;
 			if (It->bGuaranteedRareOrBetter) ++Vaults;
+			if (It->bEquipmentChest)
+			{
+				++Equipment;
+				TestFalse(TEXT("Vault excluded from equipment pool"), It->bGuaranteedRareOrBetter);
+				TestEqual(TEXT("Equipment chest base"), GetNameSafe(It->BaseMesh->GetStaticMesh()), FString(TEXT("SM_EquipmentChest_Base")));
+				TestEqual(TEXT("Equipment chest lid"), GetNameSafe(It->LidMesh->GetStaticMesh()), FString(TEXT("SM_EquipmentChest_Lid")));
+			}
 		}
+		AddInfo(FString::Printf(TEXT("Equipment chests %d of %d"), Equipment, Chests));
+		const float Expected = FMath::Min(float(Chests - Vaults), Chests * DuckBalance::EquipmentChestFraction());
+		TestTrue(TEXT("Equipment share rounded to whole chests"), Equipment == FMath::FloorToInt(Expected) || Equipment == FMath::CeilToInt(Expected));
 		for (TActorIterator<ADuckRiskShrine> It(World); It; ++It) ++Shrines;
 		AddInfo(FString::Printf(TEXT("%s encoded %d route %d->%d chests %d vaults %d shrines %d"),
 			*Label, Builder->StageLayoutSeed, Journey.Start, Journey.Rift, Chests, Vaults, Shrines));
@@ -334,6 +479,29 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	QueueCapture(TEXT("belfry"));
+	// Inspect a real generated equipment chest from its front, before opening it.
+	const FString ChestShot = Output / TEXT("equipment-chest.png");
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Stage]()
+	{
+		if (!Stage.IsValid()) return true;
+		UWorld* Game = Stage->GetWorld();
+		for (TActorIterator<ADuckLootChest> It(Game); It; ++It)
+		{
+			if (!It->bEquipmentChest) continue;
+			const FVector Focus = It->GetActorLocation() + FVector(0,0,55);
+			const FVector Eye = Focus + It->GetActorRotation().RotateVector(FVector(155,85,60));
+			if (auto* View = Game->SpawnActor<ACameraActor>(Eye, (Focus - Eye).Rotation()))
+				Game->GetFirstPlayerController()->SetViewTarget(View);
+			break;
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([ChestShot]()
+	{
+		FScreenshotRequest::RequestScreenshot(ChestShot, false, false);
+	}, 0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([ChestShot](){ return IFileManager::Get().FileSize(*ChestShot) > 0; },
+		[this](){ AddError(TEXT("Missing equipment chest capture")); return true; }, 10.f));
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Stage, Layout]()
 	{
 		ADuckGameMode* GameMode = Stage.IsValid() ? Stage->GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr;
@@ -341,6 +509,36 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		{
 			AddError(TEXT("Missing encounter director or layout"));
 			return;
+		}
+		UWorld* Game = Stage->GetWorld();
+		auto* PC = Game->GetFirstPlayerController();
+		auto* Hero = Cast<ADuckPlayerCharacter>(PC->GetPawn());
+		PC->SetViewTarget(Hero);
+		auto* Inv = PC->GetPlayerState<ADuckPlayerState>()->GetInventoryComponent();
+		TSet<ADuckLootPickup*> Seen;
+		for (TActorIterator<ADuckLootPickup> It(Game); It; ++It) Seen.Add(*It);
+		for (TActorIterator<ADuckLootChest> Chest(Game); Chest; ++Chest)
+		{
+			Inv->AddGold(Chest->GoldCost);
+			const int32 Before = Inv->Gold;
+			Chest->Interact_Implementation(Hero);
+			Chest->Interact_Implementation(Hero);
+			TestEqual(TEXT("One payment per chest"), Inv->Gold, Before - Chest->GoldCost);
+			int32 Drops = 0, Shards = 0;
+			for (TActorIterator<ADuckLootPickup> It(Game); It; ++It)
+			{
+				if (Seen.Contains(*It)) continue;
+				Seen.Add(*It);
+				if (It->PickupKind == EDuckPickupKind::RiftShard) { ++Shards; continue; }
+				++Drops;
+				if (Chest->bEquipmentChest)
+					TestTrue(TEXT("Equipment only, excluding held gear"), It->ItemData && It->ItemData != Inv->ActiveItem && !It->RelicData);
+				else
+					TestTrue(TEXT("Relic only, respecting vault rarity"), It->RelicData && !It->ItemData &&
+						(!Chest->bGuaranteedRareOrBetter || It->RelicData->Rarity >= EDuckRarity::Rare));
+			}
+			TestEqual(TEXT("One main reward"), Drops, 1);
+			TestEqual(TEXT("Vault shard"), Shards, Chest->bGuaranteedRareOrBetter ? 1 : 0);
 		}
 		for (int32 Index = 1; Index <= 4; ++Index)
 		{

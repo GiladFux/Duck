@@ -40,6 +40,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
 	bool bGuaranteedRareOrBetter = false;
 
+	// Assigned by the server before FinishSpawning. Vaults always give relics.
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Chest")
+	bool bEquipmentChest = false;
+
 	UPROPERTY(ReplicatedUsing = OnRep_Opened, BlueprintReadOnly, Category = "Chest")
 	bool bIsOpened = false;
 

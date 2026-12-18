@@ -541,6 +541,67 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relics.Add(Chalice);
 	}
 
+	auto AddEventRelic = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, EDuckRarity Rarity,
+		const TCHAR* Description, FLinearColor Color, FGameplayTag Event, EDuckRelicProcType Type,
+		float Magnitude, float PerStack, float Radius, float Cooldown)
+	{
+		if (HasRelicId(Id)) return;
+		auto* Relic = NewObject<UDuckRelicData>(this, FName(*(TEXT("Relic_") + Id.ToString())));
+		Relic->RelicId = Id;
+		Relic->DisplayName = FText::FromString(Name);
+		Relic->ShortGlyph = Glyph;
+		Relic->Description = FText::FromString(Description);
+		Relic->Rarity = Rarity;
+		Relic->AccentColor = Color;
+		auto& Proc = Relic->Procs.AddDefaulted_GetRef();
+		Proc.TriggerEventTag = Event;
+		Proc.ProcType = Type;
+		Proc.BaseProcChance = 1.f;
+		Proc.ChancePerExtraStack = 0.f;
+		Proc.BaseMagnitude = Magnitude;
+		Proc.MagnitudePerExtraStack = PerStack;
+		Proc.Radius = Radius;
+		Proc.InternalCooldown = Cooldown;
+		Proc.VfxColor = Color;
+		Relics.Add(Relic);
+	};
+	AddEventRelic(TEXT("RiptideComb"), TEXT("Riptide Comb"), TEXT("RC"), EDuckRarity::Uncommon,
+		TEXT("Dashing stuns non-boss enemies within 4.5 m of takeoff for 1s (+0.35s per extra stack). Recharges in 4s."),
+		FLinearColor(0.04f, 0.92f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::Undertow,
+		1.f, 0.35f, 450.f, 4.f);
+	AddEventRelic(TEXT("TollkeepersCoin"), TEXT("Tollkeeper's Coin"), TEXT("TC"), EDuckRarity::Common,
+		TEXT("Earn 4 gold (+2 per extra stack) for each enemy killed at least 12 m away."),
+		FLinearColor(1.f, 0.55f, 0.06f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::DistantBounty,
+		4.f, 2.f, 1200.f, 0.f);
+	AddEventRelic(TEXT("HourglassPearl"), TEXT("Hourglass Pearl"), TEXT("HP"), EDuckRarity::Epic,
+		TEXT("Critical hits within 4 m cut your equipment cooldown by 2s (+1s per extra stack). Recharges in 2s."),
+		FLinearColor(0.63f, 0.28f, 1.f), DuckTags::Event_Combat_OnCrit, EDuckRelicProcType::BorrowedTime,
+		2.f, 1.f, 400.f, 2.f);
+	AddEventRelic(TEXT("KingsKite"), TEXT("King's Kite"), TEXT("KK"), EDuckRarity::Rare,
+		TEXT("Hit a foe while falling to spring back into the air. Extra stacks increase launch speed. Recharges in 3s."),
+		FLinearColor(1.f, 0.08f, 0.13f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::AirRebound,
+		580.f, 70.f, 0.f, 3.f);
+	AddEventRelic(TEXT("GaleFan"), TEXT("Gale Fan"), TEXT("GF"), EDuckRarity::Uncommon,
+		TEXT("Dash to erase hostile shots within 4 m (+1 m per extra stack). Does not affect pylon shots."),
+		FLinearColor(0.03f, 0.95f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::WindSweep,
+		400.f, 100.f, 0.f, 0.f);
+	AddEventRelic(TEXT("GlassCrown"), TEXT("Glass Crown"), TEXT("GC"), EDuckRarity::Epic,
+		TEXT("Survive a hit at or below 25% HP to become invulnerable for 1.5s (+0.5s per extra stack). Recharges in 24s."),
+		FLinearColor(0.65f, 0.22f, 1.f), DuckTags::Event_Combat_OnDamaged, EDuckRelicProcType::LastGleam,
+		1.5f, 0.5f, 0.f, 24.f);
+	AddEventRelic(TEXT("SpringDrum"), TEXT("Spring Drum"), TEXT("SD"), EDuckRarity::Common,
+		TEXT("Kills within 5 m cut your next dash recharge by 0.8s (+0.4s per extra stack)."),
+		FLinearColor(1.f, 0.12f, 0.04f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::QuickStep,
+		0.8f, 0.4f, 500.f, 0.f);
+	AddEventRelic(TEXT("AnchorBell"), TEXT("Anchor Bell"), TEXT("AB"), EDuckRarity::Rare,
+		TEXT("Critical hits from at least 8 m away pull a non-boss enemy toward you. Extra stacks strengthen the pull. Recharges in 4s."),
+		FLinearColor(0.08f, 0.48f, 1.f), DuckTags::Event_Combat_OnCrit, EDuckRelicProcType::ReelIn,
+		1250.f, 250.f, 800.f, 4.f);
+	AddEventRelic(TEXT("BriarMirror"), TEXT("Briar Mirror"), TEXT("BM"), EDuckRarity::Rare,
+		TEXT("Return 150% of incoming damage (+75% per extra stack) to the attacking enemy. Recharges in 1s."),
+		FLinearColor(0.18f, 1.f, 0.28f), DuckTags::Event_Combat_OnDamaged, EDuckRelicProcType::ThornReturn,
+		1.5f, 0.75f, 0.f, 1.f);
+
 	// --- 3. PICKABLE CLASSES (All 5 Champions merged by ClassId, deterministically sorted 0..4!) ---
 	if (!HasClassId(TEXT("Aegis")))
 	{

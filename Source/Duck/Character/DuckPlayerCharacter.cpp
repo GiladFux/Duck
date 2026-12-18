@@ -194,6 +194,18 @@ void ADuckPlayerCharacter::RefillDashCharges()
 	DashRechargeTimer = 0.f;
 }
 
+void ADuckPlayerCharacter::AdvanceDashRecharge(float Seconds)
+{
+	if (DashCharges >= MaxDashCharges || Seconds <= 0.f) return;
+	if (DashRechargeTimer <= 0.f) DashRechargeTimer = GetDashRechargeDuration();
+	DashRechargeTimer = FMath::Max(0.f, DashRechargeTimer - Seconds);
+	if (DashRechargeTimer <= 0.f && HasAuthority())
+	{
+		++DashCharges;
+		DashRechargeTimer = DashCharges < MaxDashCharges ? GetDashRechargeDuration() : 0.f;
+	}
+}
+
 static const FName PhaseDashSourceName(TEXT("Duck.PhaseDash"));
 
 void ADuckPlayerCharacter::BeginPhaseDash(const FVector& Direction, float Speed, float Duration)
@@ -492,21 +504,9 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 	}
 
 	// 2-charge Dash recharge (server-authoritative, predicted smoothly on local client)
-	if ((HasAuthority() || IsLocallyControlled()) && DashCharges < MaxDashCharges)
+	if (HasAuthority() || IsLocallyControlled())
 	{
-		if (DashRechargeTimer <= 0.f)
-		{
-			DashRechargeTimer = GetDashRechargeDuration();
-		}
-		DashRechargeTimer = FMath::Max(0.f, DashRechargeTimer - DeltaTime);
-		if (DashRechargeTimer <= 0.f)
-		{
-			if (HasAuthority())
-			{
-				DashCharges = FMath::Min(MaxDashCharges, DashCharges + 1);
-				DashRechargeTimer = (DashCharges < MaxDashCharges) ? GetDashRechargeDuration() : 0.f;
-			}
-		}
+		AdvanceDashRecharge(DeltaTime);
 	}
 
 	// Smooth camera punch spring, trauma micro-shake, FOV punch, and downed framing pull-back
