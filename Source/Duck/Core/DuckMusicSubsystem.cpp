@@ -2,7 +2,97 @@
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
+#include "UObject/ObjectKey.h"
+
+namespace
+{
+	constexpr float DuckMusicMuteThreshold = 0.001f;
+	constexpr double DuckSfxRapidWindowSeconds = 0.25;
+	constexpr float DuckSfxOverlapAttenuation = 0.65f;
+	constexpr float DuckSfxOverlapFloor = 0.12f;
+
+	float GGlobalMusicVolumeMultiplier = 0.85f;
+	float GGlobalSfxVolume = 1.0f;
+
+	struct FDuckSfxThrottleState
+	{
+		double LastPlayTime = -10.0;
+		int32 RapidOverlapCount = 0;
+	};
+
+	TMap<FObjectKey, FDuckSfxThrottleState>& GetSfxThrottleMap()
+	{
+		static TMap<FObjectKey, FDuckSfxThrottleState> ThrottleMap;
+		return ThrottleMap;
+	}
+
+	float ComputeThrottledSfxVolume(USoundBase* Sound, float BaseVolume, float MinIntervalSeconds)
+	{
+		if (!Sound || BaseVolume <= 0.0f || GGlobalSfxVolume <= DuckMusicMuteThreshold)
+		{
+			return 0.0f;
+		}
+
+		const double Now = FPlatformTime::Seconds();
+		TMap<FObjectKey, FDuckSfxThrottleState>& ThrottleMap = GetSfxThrottleMap();
+
+		// Periodically prune stale entries so the map stays small across long sessions/PIE restarts
+		if (ThrottleMap.Num() > 128)
+		{
+			for (auto It = ThrottleMap.CreateIterator(); It; ++It)
+			{
+				if ((Now - It.Value().LastPlayTime) > 5.0)
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+
+		const FObjectKey Key(Sound);
+		FDuckSfxThrottleState& State = ThrottleMap.FindOrAdd(Key);
+		const double Elapsed = Now - State.LastPlayTime;
+
+		if (MinIntervalSeconds > 0.0f && Elapsed < static_cast<double>(MinIntervalSeconds))
+		{
+			return 0.0f;
+		}
+
+		if (Elapsed < DuckSfxRapidWindowSeconds)
+		{
+			State.RapidOverlapCount = FMath::Min(State.RapidOverlapCount + 1, 8);
+		}
+		else
+		{
+			State.RapidOverlapCount = 0;
+		}
+		State.LastPlayTime = Now;
+
+		const float OverlapScale = (State.RapidOverlapCount > 0)
+			? FMath::Max(DuckSfxOverlapFloor, FMath::Pow(DuckSfxOverlapAttenuation, static_cast<float>(State.RapidOverlapCount)))
+			: 1.0f;
+
+		const float FinalVolume = BaseVolume * GGlobalSfxVolume * OverlapScale;
+		return (FinalVolume > DuckMusicMuteThreshold) ? FinalVolume : 0.0f;
+	}
+
+	UWorld* ResolveAudioWorld(const UObject* WorldContextObject)
+	{
+		if (!WorldContextObject || !GEngine)
+		{
+			return nullptr;
+		}
+		UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull);
+		if (!World || World->GetNetMode() == NM_DedicatedServer || !World->GetAudioDevice())
+		{
+			return nullptr;
+		}
+		return World;
+	}
+}
 
 namespace DuckMusicPaths
 {
@@ -39,6 +129,13 @@ bool UDuckMusicSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	return World->GetNetMode() != NM_DedicatedServer;
 }
 
+void UDuckMusicSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	MusicVolumeMultiplier = GGlobalMusicVolumeMultiplier;
+	bMusicMutedPaused = false;
+}
+
 void UDuckMusicSubsystem::Deinitialize()
 {
 	StopAllMusic();
@@ -55,6 +152,66 @@ void UDuckMusicSubsystem::SyncForPhase(UWorld* World, EDuckStagePhase Phase, int
 	{
 		Sub->UpdateMusicForPhase(Phase, StageIndex);
 	}
+}
+
+void UDuckMusicSubsystem::SyncMusicVolume(UWorld* World, float NewMultiplier)
+{
+	GGlobalMusicVolumeMultiplier = FMath::Clamp(NewMultiplier, 0.0f, 1.5f);
+	if (!World || !World->IsGameWorld() || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (UDuckMusicSubsystem* Sub = World->GetSubsystem<UDuckMusicSubsystem>())
+	{
+		Sub->SetMusicVolumeMultiplier(GGlobalMusicVolumeMultiplier);
+	}
+}
+
+void UDuckMusicSubsystem::SetGlobalSfxVolume(float NewVolume)
+{
+	GGlobalSfxVolume = FMath::Clamp(NewVolume, 0.0f, 1.5f);
+}
+
+float UDuckMusicSubsystem::GetGlobalSfxVolume()
+{
+	return GGlobalSfxVolume;
+}
+
+void UDuckMusicSubsystem::PlayScaledSfx2D(const UObject* WorldContextObject, USoundBase* Sound, float BaseVolume, float Pitch, float MinIntervalSeconds)
+{
+	if (!Sound || !ResolveAudioWorld(WorldContextObject))
+	{
+		return;
+	}
+
+	const float FinalVolume = ComputeThrottledSfxVolume(Sound, BaseVolume, MinIntervalSeconds);
+	if (FinalVolume <= 0.0f)
+	{
+		return;
+	}
+
+	UGameplayStatics::PlaySound2D(WorldContextObject, Sound, FinalVolume, Pitch);
+}
+
+void UDuckMusicSubsystem::PlayScaledSfxAtLocation(const UObject* WorldContextObject, USoundBase* Sound, const FVector& Location, float BaseVolume, float Pitch, float MinIntervalSeconds)
+{
+	PlayScaledSfxAtLocationAttenuated(WorldContextObject, Sound, Location, nullptr, BaseVolume, Pitch, MinIntervalSeconds);
+}
+
+void UDuckMusicSubsystem::PlayScaledSfxAtLocationAttenuated(const UObject* WorldContextObject, USoundBase* Sound, const FVector& Location, USoundAttenuation* AttenuationSettings, float BaseVolume, float Pitch, float MinIntervalSeconds)
+{
+	if (!Sound || !ResolveAudioWorld(WorldContextObject))
+	{
+		return;
+	}
+
+	const float FinalVolume = ComputeThrottledSfxVolume(Sound, BaseVolume, MinIntervalSeconds);
+	if (FinalVolume <= 0.0f)
+	{
+		return;
+	}
+
+	UGameplayStatics::PlaySoundAtLocation(WorldContextObject, Sound, Location, FRotator::ZeroRotator, FinalVolume, Pitch, 0.f, AttenuationSettings);
 }
 
 void UDuckMusicSubsystem::UpdateMusicForPhase(EDuckStagePhase Phase, int32 StageIndex)
@@ -79,7 +236,7 @@ void UDuckMusicSubsystem::UpdateMusicForPhase(EDuckStagePhase Phase, int32 Stage
 
 	case EDuckStagePhase::PortalCountdown:
 		// Dip exploration track smoothly during the 2s boss-rift countdown so Boss BGM drops in cleanly
-		if (CurrentMusicComp && CurrentMusicComp->IsPlaying())
+		if (CurrentMusicComp && (CurrentMusicComp->IsPlaying() || bMusicMutedPaused))
 		{
 			AdjustCurrentVolume(0.14f, 1.65f);
 		}
@@ -95,7 +252,7 @@ void UDuckMusicSubsystem::UpdateMusicForPhase(EDuckStagePhase Phase, int32 Stage
 
 	case EDuckStagePhase::StageCleared:
 		// Keep boss track playing softly while looting & heading to the next stage rift
-		if (CurrentMusicComp && CurrentMusicComp->IsPlaying())
+		if (CurrentMusicComp && (CurrentMusicComp->IsPlaying() || bMusicMutedPaused))
 		{
 			AdjustCurrentVolume(0.16f, 1.8f);
 		}
@@ -106,7 +263,7 @@ void UDuckMusicSubsystem::UpdateMusicForPhase(EDuckStagePhase Phase, int32 Stage
 		break;
 
 	case EDuckStagePhase::TeamWipe:
-		if (CurrentMusicComp && CurrentMusicComp->IsPlaying())
+		if (CurrentMusicComp && (CurrentMusicComp->IsPlaying() || bMusicMutedPaused))
 		{
 			AdjustCurrentVolume(0.10f, 2.0f);
 		}
@@ -117,25 +274,88 @@ void UDuckMusicSubsystem::UpdateMusicForPhase(EDuckStagePhase Phase, int32 Stage
 void UDuckMusicSubsystem::SetMusicVolumeMultiplier(float NewMultiplier)
 {
 	MusicVolumeMultiplier = FMath::Clamp(NewMultiplier, 0.0f, 1.5f);
-	if (CurrentMusicComp && CurrentMusicComp->IsPlaying())
+	GGlobalMusicVolumeMultiplier = MusicVolumeMultiplier;
+
+	if (MusicVolumeMultiplier <= DuckMusicMuteThreshold)
 	{
-		CurrentMusicComp->AdjustVolume(0.25f, FMath::Max(0.001f, CurrentBaseVolume * MusicVolumeMultiplier));
+		if (FadingOutComp)
+		{
+			FadingOutComp->Stop();
+			FadingOutComp = nullptr;
+		}
+		if (CurrentMusicComp)
+		{
+			CurrentMusicComp->AdjustVolume(0.08f, 0.0f);
+			CurrentMusicComp->SetPaused(true);
+			bMusicMutedPaused = true;
+		}
+		return;
+	}
+
+	const float TargetVol = FMath::Max(0.001f, CurrentBaseVolume * MusicVolumeMultiplier);
+	if (CurrentMusicComp)
+	{
+		if (bMusicMutedPaused || CurrentMusicComp->bIsPaused)
+		{
+			CurrentMusicComp->SetPaused(false);
+			bMusicMutedPaused = false;
+			if (!CurrentMusicComp->IsPlaying())
+			{
+				CurrentMusicComp->Play();
+			}
+			CurrentMusicComp->AdjustVolume(0.25f, TargetVol);
+		}
+		else if (CurrentMusicComp->IsPlaying())
+		{
+			CurrentMusicComp->AdjustVolume(0.25f, TargetVol);
+		}
+		else if (!CurrentTrackPath.IsEmpty())
+		{
+			CurrentMusicComp->FadeIn(0.25f, TargetVol);
+		}
 	}
 }
 
 bool UDuckMusicSubsystem::IsMusicPlaying() const
 {
-	return CurrentMusicComp != nullptr && CurrentMusicComp->IsPlaying();
+	return CurrentMusicComp != nullptr
+		&& CurrentMusicComp->IsPlaying()
+		&& !CurrentMusicComp->bIsPaused
+		&& !bMusicMutedPaused;
 }
 
 void UDuckMusicSubsystem::CrossfadeToTrack(const FString& AssetPath, const FString& TrackName, float TargetVolume, float FadeSeconds)
 {
 	CurrentBaseVolume = TargetVolume;
-	const float EffectiveVol = FMath::Max(0.001f, TargetVolume * MusicVolumeMultiplier);
+	const bool bMuted = (MusicVolumeMultiplier <= DuckMusicMuteThreshold);
+	const float EffectiveVol = bMuted ? 0.0f : FMath::Max(0.001f, TargetVolume * MusicVolumeMultiplier);
 
-	if (CurrentTrackPath == AssetPath && CurrentMusicComp && CurrentMusicComp->IsPlaying())
+	if (CurrentTrackPath == AssetPath && CurrentMusicComp)
 	{
-		CurrentMusicComp->AdjustVolume(FadeSeconds, EffectiveVol);
+		if (bMuted)
+		{
+			CurrentMusicComp->AdjustVolume(0.08f, 0.0f);
+			CurrentMusicComp->SetPaused(true);
+			bMusicMutedPaused = true;
+		}
+		else
+		{
+			if (bMusicMutedPaused || CurrentMusicComp->bIsPaused)
+			{
+				CurrentMusicComp->SetPaused(false);
+				bMusicMutedPaused = false;
+				if (!CurrentMusicComp->IsPlaying())
+				{
+					CurrentMusicComp->Play();
+				}
+			}
+			else if (!CurrentMusicComp->IsPlaying())
+			{
+				CurrentMusicComp->FadeIn(FadeSeconds, EffectiveVol);
+				return;
+			}
+			CurrentMusicComp->AdjustVolume(FadeSeconds, EffectiveVol);
+		}
 		return;
 	}
 
@@ -157,8 +377,15 @@ void UDuckMusicSubsystem::CrossfadeToTrack(const FString& AssetPath, const FStri
 
 	if (CurrentMusicComp)
 	{
-		FadingOutComp = CurrentMusicComp;
-		FadingOutComp->FadeOut(FadeSeconds, 0.0f);
+		if (bMuted)
+		{
+			CurrentMusicComp->Stop();
+		}
+		else
+		{
+			FadingOutComp = CurrentMusicComp;
+			FadingOutComp->FadeOut(FadeSeconds, 0.0f);
+		}
 		CurrentMusicComp = nullptr;
 	}
 
@@ -177,7 +404,18 @@ void UDuckMusicSubsystem::CrossfadeToTrack(const FString& AssetPath, const FStri
 		NewComp->bIsUISound = true;
 		NewComp->bAllowSpatialization = false;
 		NewComp->bAutoDestroy = false;
-		NewComp->FadeIn(FadeSeconds, EffectiveVol);
+		if (bMuted)
+		{
+			NewComp->Play();
+			NewComp->AdjustVolume(0.0f, 0.0f);
+			NewComp->SetPaused(true);
+			bMusicMutedPaused = true;
+		}
+		else
+		{
+			bMusicMutedPaused = false;
+			NewComp->FadeIn(FadeSeconds, EffectiveVol);
+		}
 		CurrentMusicComp = NewComp;
 		CurrentTrackPath = AssetPath;
 		CurrentTrackName = TrackName;
@@ -187,7 +425,20 @@ void UDuckMusicSubsystem::CrossfadeToTrack(const FString& AssetPath, const FStri
 void UDuckMusicSubsystem::AdjustCurrentVolume(float TargetVolume, float FadeSeconds)
 {
 	CurrentBaseVolume = TargetVolume;
-	if (CurrentMusicComp && CurrentMusicComp->IsPlaying())
+	if (!CurrentMusicComp)
+	{
+		return;
+	}
+
+	if (MusicVolumeMultiplier <= DuckMusicMuteThreshold)
+	{
+		CurrentMusicComp->AdjustVolume(0.08f, 0.0f);
+		CurrentMusicComp->SetPaused(true);
+		bMusicMutedPaused = true;
+		return;
+	}
+
+	if (CurrentMusicComp->IsPlaying())
 	{
 		CurrentMusicComp->AdjustVolume(FadeSeconds, FMath::Max(0.001f, TargetVolume * MusicVolumeMultiplier));
 	}
@@ -207,4 +458,5 @@ void UDuckMusicSubsystem::StopAllMusic()
 	}
 	CurrentTrackPath.Empty();
 	CurrentTrackName.Empty();
+	bMusicMutedPaused = false;
 }

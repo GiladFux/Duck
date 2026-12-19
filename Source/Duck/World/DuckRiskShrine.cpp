@@ -164,9 +164,9 @@ void ADuckRiskShrine::Tick(float DeltaTime)
 					}
 				}
 			}
-			if (ADuckLootPickup* Shard = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 50.f, 120.f), FRotator::ZeroRotator, Params))
+			if (ADuckLootPickup* BonusGold = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 50.f, 120.f), FRotator::ZeroRotator, Params))
 			{
-				Shard->InitAsRiftShard(2);
+				BonusGold->InitAsGold(60);
 			}
 		}
 	}

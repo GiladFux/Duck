@@ -132,7 +132,14 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	// Direct responsive steering (works seamlessly even without a prebaked NavMesh!)
 	FVector DesiredMove = FVector::ZeroVector;
-	if (Data->BehaviorType == EDuckEnemyBehavior::EmberJackal)
+	if (Data->BehaviorType == EDuckEnemyBehavior::RiftBorer)
+	{
+		// Give the next tunnel a readable approach, even after a point-blank hit.
+		const float Advance = Dist > Data->AttackRange * .68f ? 1.f : (Dist < 480.f ? -.65f : .1f);
+		const FVector Flank = FVector::CrossProduct(FVector::UpVector, Dir2D);
+		DesiredMove = (Dir2D * Advance + Flank * StrafeDir * (Advance < .5f ? .75f : .22f)).GetSafeNormal();
+	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::EmberJackal)
 	{
 		// Circle on the outside of the pack, then cut in when the pounce is ready.
 		const float Lateral = Dist > 1250.f ? .32f : .78f;

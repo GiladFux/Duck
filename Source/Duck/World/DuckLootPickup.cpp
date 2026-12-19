@@ -89,13 +89,6 @@ void ADuckLootPickup::InitAsGold(int32 InGold)
 	RefreshVisuals();
 }
 
-void ADuckLootPickup::InitAsRiftShard(int32 InShards)
-{
-	PickupKind = EDuckPickupKind::RiftShard;
-	Amount = FMath::Max(1, InShards);
-	RefreshVisuals();
-}
-
 void ADuckLootPickup::InitAsActiveItem(UDuckItemData* InItem)
 {
 	PickupKind = EDuckPickupKind::ActiveItem;
@@ -185,19 +178,6 @@ void ADuckLootPickup::RefreshVisuals()
 		Color = FLinearColor(1.0f, 0.82f, 0.12f, 1.f);
 		if (CoreMesh) CoreMesh->SetRelativeScale3D(FVector(0.20f, 0.20f, 0.12f));
 		bShowBeam = false;
-		bShowPedestal = false;
-		break;
-	case EDuckPickupKind::RiftShard:
-		Color = FLinearColor(0.85f, 0.28f, 1.0f, 1.f);
-		if (CoreMesh)
-		{
-			if (UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")))
-			{
-				CoreMesh->SetStaticMesh(Cone);
-			}
-			CoreMesh->SetRelativeScale3D(FVector(0.22f, 0.22f, 0.42f));
-		}
-		bShowBeam = true;
 		bShowPedestal = false;
 		break;
 	case EDuckPickupKind::ActiveItem:
@@ -329,31 +309,44 @@ void ADuckLootPickup::Tick(float DeltaTime)
 		SetActorLocation(NextLoc);
 	}
 
-	// Auto-magnetize Gold & RiftShards toward nearby living players
-	if ((PickupKind == EDuckPickupKind::Gold || PickupKind == EDuckPickupKind::RiftShard) && BobTime > 0.35f)
+	// Auto-collect Gold from any distance: brief pop-up, then fast accelerating homing to nearest living player
+	if (PickupKind == EDuckPickupKind::Gold && BobTime > 0.20f)
 	{
+		ADuckPlayerCharacter* NearestPlayer = nullptr;
+		float BestDistSq = TNumericLimits<float>::Max();
 		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 		{
 			ADuckPlayerCharacter* Player = *It;
 			if (!Player || Player->IsDead()) continue;
-
-			const float Dist = FVector::Dist(GetActorLocation(), Player->GetActorLocation());
-			if (Dist < 420.f)
+			const float DistSq = FVector::DistSquared(GetActorLocation(), Player->GetActorLocation());
+			if (DistSq < BestDistSq)
 			{
-				const FVector Dir = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal();
-				SetActorLocation(GetActorLocation() + Dir * 920.f * DeltaTime);
+				BestDistSq = DistSq;
+				NearestPlayer = Player;
 			}
-			if (Dist < 95.f)
+		}
+
+		if (NearestPlayer)
+		{
+			bSettled = true;
+			const FVector TargetLoc = NearestPlayer->GetActorLocation() + FVector(0.f, 0.f, 40.f);
+			const float Dist = FVector::Dist(GetActorLocation(), TargetLoc);
+			const float Speed = FMath::Clamp(FMath::Max(1400.f + (BobTime - 0.20f) * 2000.f, Dist * 2.4f), 1400.f, 6500.f);
+			const float Step = Speed * DeltaTime;
+			if (Dist <= FMath::Max(115.f, Step) || BobTime >= 1.5f)
 			{
-				Interact_Implementation(Player);
+				Interact_Implementation(NearestPlayer);
 				return;
 			}
+			const FVector Dir = (TargetLoc - GetActorLocation()) / Dist;
+			SetActorLocation(GetActorLocation() + Dir * Step);
 		}
 	}
 }
 
 bool ADuckLootPickup::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
 {
+	if (PickupKind == EDuckPickupKind::Gold) return false;
 	const AGameStateBase* GS = GetWorld()->GetGameState();
 	return Interactor && !Interactor->IsDead() && (!GS || GS->GetServerWorldTimeSeconds() >= InteractableTime);
 }
@@ -363,9 +356,7 @@ FText ADuckLootPickup::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 	switch (PickupKind)
 	{
 	case EDuckPickupKind::Gold:
-		return FText::FromString(FString::Printf(TEXT("[E] +%d Gold"), Amount));
-	case EDuckPickupKind::RiftShard:
-		return FText::FromString(FString::Printf(TEXT("[E] +%d Rift Shard"), Amount));
+		return FText::GetEmpty();
 	case EDuckPickupKind::ActiveItem:
 	{
 		const FString ItemName = ItemData ? ItemData->DisplayName.ToString() : TEXT("Equipment");
@@ -400,10 +391,6 @@ void ADuckLootPickup::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 	{
 	case EDuckPickupKind::Gold:
 		if (PS->GetInventoryComponent()) PS->GetInventoryComponent()->AddGold(Amount);
-		break;
-	case EDuckPickupKind::RiftShard:
-		if (PS->GetInventoryComponent()) PS->GetInventoryComponent()->AddRiftShards(Amount);
-		BurstColor = FLinearColor(0.85f, 0.3f, 1.f, 1.f);
 		break;
 	case EDuckPickupKind::ActiveItem:
 		if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())

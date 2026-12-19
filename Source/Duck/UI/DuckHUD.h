@@ -77,6 +77,9 @@ struct FDuckHudHoverTarget
 
 	/** Ability dock: width of the key badge on the icon's top border (0 = not in the dock) */
 	float KeyBadgeW = 0.f;
+
+	/** True for tiles inside the Tab Inventory Dashboard (inspected in the panel's integrated footer instead of a floating tooltip). */
+	bool bInInventoryPanel = false;
 };
 
 UCLASS()
@@ -265,6 +268,7 @@ protected:
 	void DrawInventoryDashboard(ADuckPlayerState* PS);
 	/** The returned reference is only valid until the next call */
 	FDuckHudHoverTarget& AddHoverTarget(float X, float Y, float Size, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
+	FDuckHudHoverTarget& AddHoverTargetRect(float X, float Y, float W, float H, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
 	void DrawHoverTooltip();
 	void DrawClassSelectionModal(ADuckPlayerState* PS);
 

@@ -4,6 +4,7 @@
 #include "Boss/DuckBossPortal.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
+#include "World/DuckCraftingStation.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckRiskShrine.h"
 
@@ -247,4 +248,207 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			DynamicStageActors.Add(Chest);
 		}
 	}
+
+	// Place 2 Rift Forges (1 UpgradeWeapon Forge, 1 ForgeRandomRelic Rift Anvil) on
+	// safe plaza/road verges after chests & shrines so RNG streams and counts never shift.
+	TArray<TPair<FVector2D, FVector2D>> RoadSegments;
+	for (const FRoad& Road : Roads)
+	{
+		for (int32 Step = 0; Step < 24; ++Step)
+		{
+			RoadSegments.Emplace(Road.At(Step / 24.), Road.At((Step + 1) / 24.));
+		}
+	}
+	auto IsOnRoad = [&](const FVector2D& XY, double Radius)
+	{
+		const double RadiusSq = Radius * Radius;
+		for (const auto& Segment : RoadSegments)
+		{
+			const FVector2D Delta = Segment.Value - Segment.Key;
+			const FVector2D Offset = XY - Segment.Key;
+			const double T = FMath::Clamp((Offset | Delta) / Delta.SizeSquared(), 0., 1.);
+			if ((Offset - T * Delta).SizeSquared() < RadiusSq) return true;
+		}
+		return false;
+	};
+
+	TArray<TPair<FVector2D, FVector2D>> WatchtowerDoorways;
+	if (WatchtowersISM)
+	{
+		for (int32 Index = 0; Index < WatchtowersISM->GetInstanceCount(); ++Index)
+		{
+			FTransform Transform;
+			if (WatchtowersISM->GetInstanceTransform(Index, Transform, true))
+			{
+				const FVector2D TowerXY(Transform.GetLocation());
+				const FVector2D TowerFwd = FVector2D(Transform.GetRotation().GetForwardVector()).GetSafeNormal();
+				WatchtowerDoorways.Emplace(TowerXY, TowerFwd);
+			}
+		}
+	}
+
+	auto IsBlockingSightline = [&](const FVector2D& XY)
+	{
+		// Keep the opening welcome-arch sightline completely clear.
+		const FVector2D FromSpawn = XY - Spawn;
+		const double SpawnAlong = FromSpawn | Forward;
+		if (SpawnAlong > -300. && SpawnAlong < 4500. && FMath::Abs(FromSpawn ^ Forward) < 1100.)
+		{
+			return true;
+		}
+		// Keep every Belfry doorway & inspection corridor clear.
+		for (const auto& Door : WatchtowerDoorways)
+		{
+			const FVector2D FromTower = XY - Door.Key;
+			const double TowerAlong = FromTower | Door.Value;
+			if (TowerAlong > -200. && TowerAlong < 2500. && FMath::Abs(FromTower ^ Door.Value) < 850.)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	TArray<FVector2D> Forges;
+	auto TryPlaceForge = [&](EDuckStationAction Action, const FVector2D& XY, const FVector2D& FaceTowards) -> bool
+	{
+		if (XY.Size() > 16200. || FVector2D::Distance(Spawn, XY) < 2000. || FVector2D::Distance(Portal, XY) < 1400.)
+		{
+			return false;
+		}
+		if (IsOnRoad(XY, 430.) || IsBlockingSightline(XY))
+		{
+			return false;
+		}
+		for (const FVector2D& Chest : Chests)
+		{
+			if (FVector2D::Distance(Chest, XY) < 700.) return false;
+		}
+		for (const FVector2D& Shrine : Shrines)
+		{
+			if (FVector2D::Distance(Shrine, XY) < 800.) return false;
+		}
+		for (const FVector2D& OtherForge : Forges)
+		{
+			if (FVector2D::Distance(OtherForge, XY) < 2400.) return false;
+		}
+
+		FVector Normal;
+		const float Z = SampleGroundZWithNormal(XY, -500.f, Normal);
+		const FVector Ground(XY, Z);
+		if (Z < -180.f || Normal.Z < 0.84f || !IsClearOfFoliage(Ground, 220.f) || !IsSafeStandingSpot(Ground))
+		{
+			return false;
+		}
+
+		const FRotator Facing = FVector(FaceTowards - XY, 0.).Rotation();
+		const FTransform Pose(Facing, Ground);
+		ADuckCraftingStation* Forge = World->SpawnActorDeferred<ADuckCraftingStation>(
+			ADuckCraftingStation::StaticClass(), Pose, nullptr, nullptr, Params.SpawnCollisionHandlingOverride);
+		if (!Forge) return false;
+		Forge->StationAction = Action;
+		Forge->FinishSpawning(Pose);
+		DynamicStageActors.Add(Forge);
+		Forges.Add(XY);
+		return true;
+	};
+
+	struct FPlazaCandidate
+	{
+		int32 Index;
+		FVector2D Center;
+		FVector2D Inward;
+		double DistFromSpawn;
+		bool bOnRoute;
+		bool bIsTower;
+	};
+	TArray<FPlazaCandidate> Plazas;
+	for (int32 I = 0; I < NumClearings; ++I)
+	{
+		if (I == Start || I == Rift) continue;
+		const FVector2D Center = Clearings[I];
+		const FVector2D Inward = (I == 1) ? FVector2D(1., 0.) : (Clearings[1] - Center).GetSafeNormal();
+		const bool bOnRoute = LitRoute.ContainsByPredicate([I](const FRoad* Road) { return Road->A == I || Road->B == I; });
+		const bool bIsTower = WatchtowerDoorways.ContainsByPredicate([&](const TPair<FVector2D, FVector2D>& Door)
+		{
+			return FVector2D::Distance(Door.Key, Center) < 1500.;
+		});
+		Plazas.Add(FPlazaCandidate{I, Center, Inward, FVector2D::Distance(Spawn, Center), bOnRoute, bIsTower});
+	}
+
+	auto PlaceOnPlazaVerge = [&](const FPlazaCandidate& Plaza, EDuckStationAction Action) -> bool
+	{
+		for (double Radius : {740., 940., 1140., 600.})
+		{
+			for (double Angle : {90., -90., 62., -62., 118., -118., 38., -38., 145., -145.})
+			{
+				const FVector2D XY = Plaza.Center + Plaza.Inward.GetRotated(Angle) * Radius;
+				if (TryPlaceForge(Action, XY, Plaza.Center)) return true;
+			}
+		}
+		return false;
+	};
+
+	auto PlaceForgeWithFallbacks = [&](EDuckStationAction Action, int32& InOutUsedClearing, bool bPreferOnRoute)
+	{
+		Plazas.StableSort([&](const FPlazaCandidate& A, const FPlazaCandidate& B)
+		{
+			const bool bAUsed = (A.Index == InOutUsedClearing);
+			const bool bBUsed = (B.Index == InOutUsedClearing);
+			if (bAUsed != bBUsed) return !bAUsed;
+			if (A.bIsTower != B.bIsTower) return !A.bIsTower;
+			if (A.bOnRoute != B.bOnRoute) return bPreferOnRoute ? A.bOnRoute : !A.bOnRoute;
+			return A.DistFromSpawn < B.DistFromSpawn;
+		});
+
+		for (const FPlazaCandidate& Plaza : Plazas)
+		{
+			if (PlaceOnPlazaVerge(Plaza, Action))
+			{
+				InOutUsedClearing = Plaza.Index;
+				return;
+			}
+		}
+
+		// Fallback 1: road verges (lit route first for UpgradeWeapon, all roads otherwise)
+		if (bPreferOnRoute)
+		{
+			for (const FRoad* Road : LitRoute)
+			{
+				for (double Fraction : {0.46, 0.64, 0.30, 0.78})
+				{
+					const FVector2D Stop = Road->At(Fraction);
+					const FVector2D Across = Road->Direction(Fraction).GetRotated(90.);
+					for (double Offset : {580., -580., 840., -840.})
+					{
+						if (TryPlaceForge(Action, Stop + Across * Offset, Stop)) return;
+					}
+				}
+			}
+		}
+		for (double Fraction : {0.50, 0.34, 0.68})
+		{
+			for (const FRoad& Road : Roads)
+			{
+				const FVector2D Stop = Road.At(Fraction);
+				const FVector2D Across = Road.Direction(Fraction).GetRotated(90.);
+				for (double Offset : {580., -580., 840., -840.})
+				{
+					if (TryPlaceForge(Action, Stop + Across * Offset, Stop)) return;
+				}
+			}
+		}
+
+		// Fallback 2: golden-angle hill sweep with all safety & sightline checks intact
+		for (int32 Step = 0; Step < 240; ++Step)
+		{
+			const double Radius = 3400. + (Step % 8) * 1450.;
+			const FVector2D XY = Forward.GetRotated(Step * 137.508) * Radius;
+			if (TryPlaceForge(Action, XY, FVector2D::ZeroVector)) return;
+		}
+	};
+
+	int32 FirstForgeClearing = INDEX_NONE;
+	PlaceForgeWithFallbacks(EDuckStationAction::UpgradeWeapon, FirstForgeClearing, true);
+	PlaceForgeWithFallbacks(EDuckStationAction::ForgeRandomRelic, FirstForgeClearing, false);
 }

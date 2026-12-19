@@ -1,7 +1,7 @@
 #include "Combat/DuckCombatJuiceComponent.h"
+#include "Core/DuckMusicSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
-#include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundAttenuation.h"
 
@@ -131,7 +131,7 @@ void UDuckCombatJuiceComponent::PlayWorldSfx(UWorld* World, const FString& Asset
 		Falloff->Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::Linear;
 	}
 	const float Pitch = FMath::Clamp(BasePitch + FMath::FRandRange(-PitchJitter, PitchJitter), 0.4f, 2.0f);
-	UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, FRotator::ZeroRotator, Volume, Pitch, 0.f, Falloff);
+	UDuckMusicSubsystem::PlayScaledSfxAtLocationAttenuated(World, Sound, Location, Falloff, Volume, Pitch);
 }
 
 void UDuckCombatJuiceComponent::PlayStylizedSfxByPath(
@@ -150,6 +150,6 @@ void UDuckCombatJuiceComponent::PlayStylizedSfxByPath(
 	if (USoundBase* Sound = ResolveCachedSound(AssetPath))
 	{
 		const float FinalPitch = FMath::Clamp(BasePitch + FMath::FRandRange(-PitchJitter, PitchJitter), 0.5f, 2.0f);
-		UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, VolumeMultiplier, FinalPitch);
+		UDuckMusicSubsystem::PlayScaledSfxAtLocation(World, Sound, Location, VolumeMultiplier, FinalPitch);
 	}
 }

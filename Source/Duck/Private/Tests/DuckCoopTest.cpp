@@ -97,6 +97,14 @@ namespace DuckCoopQA
 				break;
 			case EStep::Embark:
 				if (GS->StagePhase != EDuckStagePhase::Exploring || ClassId != TEXT("Strider")) break;
+				if (bHost)
+				{
+					const auto* Host = World->GetFirstPlayerController()->GetPlayerState<ADuckPlayerState>();
+					if (!Host || !Host->GetSelectedClass() || Host->GetSelectedClass()->ClassId != TEXT("Aegis"))
+					{
+						UE_LOG(LogTemp, Error, TEXT("DuckCoop Embark overwrote host class"));
+					}
+				}
 				InitialSeed = Seed;
 				if (bHost)
 				{

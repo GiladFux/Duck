@@ -41,7 +41,7 @@ TUniquePtr<FConfigFile> Read(const TCHAR* Name)
 void LoadStageRosters(const UDuckContentRegistry& Registry, const FConfigFile& File)
 {
 	const TArray<TArray<FName>> Defaults = {
-		{TEXT("RiftSwarmer"), TEXT("PrismSpitter"), TEXT("EmberJackal")},
+		{TEXT("RiftSwarmer"), TEXT("PrismSpitter"), TEXT("EmberJackal"), TEXT("RiftBorer")},
 		{TEXT("ObsidianCharger"), TEXT("StormTengu"), TEXT("MoonMoth")},
 		{TEXT("StoneSentinel"), TEXT("AshenWraith"), TEXT("HexWeaver")}
 	};
@@ -61,9 +61,9 @@ void LoadStageRosters(const UDuckContentRegistry& Registry, const FConfigFile& F
 			const FName Id(*Name.TrimStartAndEnd());
 			if (Known.Contains(Id)) Roster.AddUnique(Id);
 		}
-		if (Names.Num() != 3 || Roster.Num() != 3)
+		if (Names.Num() < 3 || Roster.Num() != Names.Num())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("DuckBalance: [%s] needs three different known enemy IDs. Using default roster."), *Section);
+			UE_LOG(LogTemp, Warning, TEXT("DuckBalance: [%s] needs at least three distinct known enemy IDs. Using default roster."), *Section);
 			Roster = Defaults[Index % Defaults.Num()];
 		}
 		StageRosters.Add(MoveTemp(Roster));
@@ -318,7 +318,6 @@ void Apply(const UDuckContentRegistry& Registry)
 		Row.Number(TEXT("AttackCooldown"), E->AttackCooldown, .01f);
 		Row.Integer(TEXT("GoldReward"), E->GoldReward);
 		Row.Number(TEXT("RelicDropChance"), E->RelicDropChance, 0, 1);
-		Row.Number(TEXT("ShardDropChance"), E->ShardDropChance, 0, 1);
 		Row.Number(TEXT("Scale"), E->Scale, .01f);
 	}
 	for (auto* I : Registry.GetAllItems())

@@ -859,7 +859,6 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Charger->AttackRange = 850.f;
 		Charger->AttackCooldown = 3.1f;
 		Charger->GoldReward = 28;
-		Charger->ShardDropChance = 0.28f;
 		Charger->RelicDropChance = 0.14f;
 		Charger->PrimaryColor = FLinearColor(0.22f, 0.18f, 0.28f, 1.f);
 		Charger->AccentColor = FLinearColor(1.0f, 0.22f, 0.12f, 1.f);
@@ -882,7 +881,6 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Weaver->AttackRange = 1450.f;
 		Weaver->AttackCooldown = 2.6f;
 		Weaver->GoldReward = 32;
-		Weaver->ShardDropChance = 0.32f;
 		Weaver->RelicDropChance = 0.18f;
 		Weaver->PrimaryColor = FLinearColor(0.42f, 0.14f, 0.62f, 1.f);
 		Weaver->AccentColor = FLinearColor(0.92f, 0.35f, 1.0f, 1.f);
@@ -906,7 +904,6 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Wraith->AttackRange = 1250.f;
 		Wraith->AttackCooldown = 2.15f;
 		Wraith->GoldReward = 20;
-		Wraith->ShardDropChance = 0.20f;
 		Wraith->RelicDropChance = 0.11f;
 		Wraith->PrimaryColor = FLinearColor(0.24f, 0.18f, 0.16f, 1.f);
 		Wraith->AccentColor = FLinearColor(1.0f, 0.72f, 0.18f, 1.f);
@@ -929,7 +926,6 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Sentinel->AttackRange = 360.f;
 		Sentinel->AttackCooldown = 2.45f;
 		Sentinel->GoldReward = 30;
-		Sentinel->ShardDropChance = 0.30f;
 		Sentinel->RelicDropChance = 0.16f;
 		Sentinel->PrimaryColor = FLinearColor(0.32f, 0.30f, 0.28f, 1.f);
 		Sentinel->AccentColor = FLinearColor(0.18f, 0.96f, 0.58f, 1.f);
@@ -952,7 +948,6 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Tengu->AttackRange = 760.f;
 		Tengu->AttackCooldown = 3.0f;
 		Tengu->GoldReward = 24;
-		Tengu->ShardDropChance = 0.24f;
 		Tengu->RelicDropChance = 0.13f;
 		Tengu->PrimaryColor = FLinearColor(0.16f, 0.22f, 0.36f, 1.f);
 		Tengu->AccentColor = FLinearColor(0.25f, 0.88f, 1.0f, 1.f);
@@ -996,10 +991,30 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Moth->AttackCooldown = 3.85f;
 		Moth->GoldReward = 21;
 		Moth->RelicDropChance = .12f;
-		Moth->ShardDropChance = .22f;
 		Moth->PrimaryColor = FLinearColor(.085f, .072f, .24f);
 		Moth->AccentColor = FLinearColor(.45f, .81f, 1.f);
 		Enemies.Add(Moth);
+	}
+
+	if (!HasEnemyId(TEXT("RiftBorer")))
+	{
+		UDuckEnemyData* Borer = NewObject<UDuckEnemyData>(this, TEXT("Enemy_RiftBorer"));
+		Borer->EnemyId = TEXT("RiftBorer");
+		Borer->DisplayName = FText::FromString(TEXT("Rift Borer"));
+		Borer->BehaviorType = EDuckEnemyBehavior::RiftBorer;
+		Borer->MinThreatLevel = 1.35f;
+		Borer->DirectorCreditCost = 21.f;
+		Borer->SpawnWeight = .85f;
+		Borer->BaseHealth = 125.f;
+		Borer->BaseAttackPower = 17.f;
+		Borer->MoveSpeed = 395.f;
+		Borer->AttackRange = 1450.f;
+		Borer->AttackCooldown = 6.4f;
+		Borer->GoldReward = 24;
+		Borer->RelicDropChance = 0.f;
+		Borer->PrimaryColor = FLinearColor(.055f, .046f, .095f);
+		Borer->AccentColor = FLinearColor(1.f, .29f, .024f);
+		Enemies.Add(Borer);
 	}
 
 	// --- 5. STAGE THEMES ---

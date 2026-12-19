@@ -17,6 +17,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -24,6 +26,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
+#include "GameFramework/GameStateBase.h"
 
 namespace DuckEnemyPartMounts
 {
@@ -48,6 +51,8 @@ namespace DuckEnemyTuning
 	constexpr float SpitterHover = 165.f;
 	constexpr float TenguHover = 180.f;
 
+	constexpr float BurrowDuration = 1.35f;
+	constexpr float BurrowRadius = 255.f;
 	constexpr float SentinelRadius = 520.f;
 	constexpr float SentinelWindup = 0.85f;
 	constexpr float JackalRadius = 195.f;
@@ -103,6 +108,8 @@ void ADuckEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ADuckEnemyCharacter, EnemyId);
 	DOREPLIFETIME(ADuckEnemyCharacter, EliteAffix);
 	DOREPLIFETIME(ADuckEnemyCharacter, DisplayTitle);
+	DOREPLIFETIME(ADuckEnemyCharacter, BurrowGoal);
+	DOREPLIFETIME(ADuckEnemyCharacter, BurrowEndTime);
 }
 
 void ADuckEnemyCharacter::BeginPlay()
@@ -211,6 +218,12 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 
 	switch (EnemyData->BehaviorType)
 	{
+	case EDuckEnemyBehavior::RiftBorer:
+		EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemyBorer.SM_EnemyBorer");
+		AuraPath = TEXT("/Game/Duck/VFX/NS_EnemyAura_Cinder.NS_EnemyAura_Cinder");
+		LocomotionGait = EDuckLocomotionGait::PredatorStalk;
+		CrownBaseZ = 184.f;
+		break;
 	case EDuckEnemyBehavior::Swarmer:
 		EnemyMeshPath = TEXT("/Game/Duck/Meshes/SM_EnemySwarmer.SM_EnemySwarmer");
 		AuraPath = TEXT("/Game/Duck/VFX/NS_EnemyAura_Cinder.NS_EnemyAura_Cinder");
@@ -269,6 +282,10 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 	// Mount creature-specific articulated limbs/wings/halos/gyro-rings/lanterns/shields
 	switch (EnemyData->BehaviorType)
 	{
+	case EDuckEnemyBehavior::RiftBorer:
+		SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Borer_ClawL.SM_Borer_ClawL"), FVector(30,-46,72), FRotator::ZeroRotator, 1.f);
+		SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_Borer_ClawR.SM_Borer_ClawR"), FVector(30,46,72), FRotator::ZeroRotator, 1.f);
+		break;
 	case EDuckEnemyBehavior::Swarmer:
 		SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Swarmer_ClawL.SM_Swarmer_ClawL"), DuckEnemyPartMounts::SwarmerClawLOffset, FRotator::ZeroRotator, 1.0f);
 		SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_Swarmer_ClawR.SM_Swarmer_ClawR"), DuckEnemyPartMounts::SwarmerClawROffset, FRotator::ZeroRotator, 1.0f);
@@ -397,6 +414,23 @@ void ADuckEnemyCharacter::UpdateOrnaments(float DeltaTime)
 
 void ADuckEnemyCharacter::GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const
 {
+	if (EnemyData && EnemyData->BehaviorType == EDuckEnemyBehavior::RiftBorer)
+	{
+		OutRotOffset.Pitch += 7.f;
+		const float Phase = FMath::Clamp(AnimElapsed / FMath::Max(.01f, AnimDuration), 0.f, 1.f);
+		if (ActiveAnimAction == EDuckAnimAction::EnemyTelegraph)
+		{
+			const float Dig = FMath::SmoothStep(.42f, 1.f, Phase);
+			OutLocOffset.Z -= 155.f * Dig;
+			OutRotOffset.Pitch -= 48.f * Dig;
+		}
+		else if (ActiveAnimAction == EDuckAnimAction::EnemyRecover)
+		{
+			const float Rise = FMath::Clamp(Phase * 3.f, 0.f, 1.f);
+			OutLocOffset.Z += 82.f * FMath::Sin(PI * Rise) - 75.f * FMath::Square(1.f - Rise);
+			OutRotOffset.Pitch += 42.f * (1.f - Rise);
+		}
+	}
 	// A short settle on arrival and a small turn while watching the player.
 	const float Entry = FMath::Clamp(SpawnSettleTime / .48f, 0.f, 1.f);
 	const bool bHover = LocomotionGait == EDuckLocomotionGait::MothFlutter ||
@@ -414,7 +448,7 @@ void ADuckEnemyCharacter::GetAdditionalRigAnimOffset(float DeltaTime, FVector& O
 
 bool ADuckEnemyCharacter::IsAttackCommitted() const
 {
-	return WindupTime > 0.f || RecoveryTime > 0.f || bPouncing || bChargingNow || bRushing || bSentinelSlamming || bTenguDiving;
+	return IsBurrowed() || WindupTime > 0.f || RecoveryTime > 0.f || bPouncing || bChargingNow || bRushing || bSentinelSlamming || bTenguDiving;
 }
 
 void ADuckEnemyCharacter::Tick(float DeltaTime)
@@ -428,6 +462,12 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		{
 			AmbientAuraComp->Deactivate();
 		}
+		return;
+	}
+
+	if (IsBurrowed())
+	{
+		TickBurrow(DeltaTime);
 		return;
 	}
 
@@ -620,6 +660,7 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 	StrikePoint = Target->GetActorLocation();
 	switch (EnemyData->BehaviorType)
 	{
+	case EDuckEnemyBehavior::RiftBorer: WindupTime = .40f; break;
 	case EDuckEnemyBehavior::Swarmer: WindupTime = .40f; break;
 	case EDuckEnemyBehavior::Spitter: WindupTime = .45f; break;
 	case EDuckEnemyBehavior::LanternWraith: WindupTime = .56f; break;
@@ -808,6 +849,192 @@ void ADuckEnemyCharacter::EndRush(bool bBlocked)
 		FName(TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust")), bBlocked ? 3.f : 2.f);
 }
 
+namespace DuckEnemyTuning
+{
+	double ServerNow(UWorld* World)
+	{
+		const AGameStateBase* State = World->GetGameState();
+		return State ? State->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
+	}
+
+	bool ProbeSoil(UWorld* World, const FVector& Point, FHitResult& Hit)
+	{
+		return World->LineTraceSingleByObjectType(Hit, Point + FVector::UpVector * 100.f,
+			Point - FVector::UpVector * 380.f, FCollisionObjectQueryParams(ECC_WorldStatic)) && !Hit.bStartPenetrating;
+	}
+}
+
+void ADuckEnemyCharacter::BeginBurrow(const FVector& TargetLocation)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	FHitResult Soil;
+	if (!Movement->IsMovingOnGround() || !DuckEnemyTuning::ProbeSoil(GetWorld(), TargetLocation, Soil) ||
+		!Movement->IsWalkable(Soil)) return;
+
+	const FVector Entry = Movement->GetActorFeetLocation();
+	const FVector Goal = Soil.ImpactPoint;
+	// Reject gaps and cliffs. The wake needs a continuous strip of land.
+	const int32 Steps = FMath::CeilToInt(FVector::Dist2D(Entry, Goal) / 115.);
+	for (int32 I = 1; I < Steps; ++I)
+	{
+		const FVector Sample = FMath::Lerp(Entry, Goal, float(I) / Steps);
+		if (!DuckEnemyTuning::ProbeSoil(GetWorld(), Sample, Soil) ||
+			FMath::Abs(Soil.ImpactPoint.Z - Sample.Z) > 120.) return;
+	}
+
+	Movement->StopMovementImmediately();
+	Movement->DisableMovement();
+	AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_Invulnerable);
+	BurrowGoal = Goal;
+	BurrowEndTime = DuckEnemyTuning::ServerNow(GetWorld()) + DuckEnemyTuning::BurrowDuration;
+	OnRep_Burrow();
+	ForceNetUpdate();
+	MulticastWorldSfx(DuckEnemyTuning::StoneImpactSfx, Entry, .52f, .65f);
+	MulticastSpawnNiagara(Entry, GetActorRotation(), TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust"), 2.1f);
+}
+
+void ADuckEnemyCharacter::OnRep_Burrow()
+{
+	// Hiding a collisionless actor can drop its network relevancy. Hide just its rig.
+	StylizedRigRoot->SetHiddenInGame(IsBurrowed(), true);
+	if (!IsDead()) SetActorEnableCollision(!IsBurrowed());
+	if (BurrowWarning.IsValid()) BurrowWarning->Destroy();
+	if (BurrowRocks) BurrowRocks->ClearInstances();
+	BurrowSoil.Reset();
+	if (!IsBurrowed() || GetNetMode() == NM_DedicatedServer) return;
+
+	// Sample the path once. Chunks lift in sequence and fall back into the trench.
+	if (!BurrowRocks)
+	{
+		BurrowRocks = NewObject<UInstancedStaticMeshComponent>(this);
+		BurrowRocks->SetupAttachment(GetRootComponent());
+		BurrowRocks->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BurrowRocks->SetCanEverAffectNavigation(false);
+		BurrowRocks->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_IslandRock.SM_IslandRock")));
+		BurrowRocks->RegisterComponent();
+	}
+	const FVector Entry = GetCharacterMovement()->GetActorFeetLocation();
+	const int32 Count = FMath::Clamp(FMath::CeilToInt(FVector::Dist2D(Entry, BurrowGoal) / 42.), 6, 36);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FHitResult Soil;
+		const FVector Point = FMath::Lerp(Entry, BurrowGoal, float(I) / Count);
+		if (!DuckEnemyTuning::ProbeSoil(GetWorld(), Point, Soil)) continue;
+		BurrowSoil.Add(Soil.ImpactPoint);
+		BurrowRocks->AddInstance(FTransform(Soil.ImpactPoint - FVector::UpVector * 80.f), true);
+	}
+
+	TrailDelay = 0.f;
+	const float Remaining = FMath::Clamp(float(BurrowEndTime - DuckEnemyTuning::ServerNow(GetWorld())), .05f, DuckEnemyTuning::BurrowDuration);
+	BurrowWarning = ADuckVfxBurst::SpawnBurst(GetWorld(), BurrowGoal, FLinearColor(1.f,.26f,.035f),
+		DuckEnemyTuning::BurrowRadius, DuckEnemyTuning::BurrowRadius, Remaining, EDuckVfxShape::GroundWarning);
+	if (BurrowWarning.IsValid()) BurrowWarning->SetOwner(this);
+}
+
+void ADuckEnemyCharacter::TickBurrow(float DeltaTime)
+{
+	const float Remaining = float(BurrowEndTime - DuckEnemyTuning::ServerNow(GetWorld()));
+	if (HasAuthority())
+	{
+		const bool bInterrupted = AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned);
+		if (bInterrupted || Remaining <= 0.f)
+		{
+			FinishBurrow(!bInterrupted);
+			return;
+		}
+	}
+
+	// Local ground pulses follow the replicated destination without per-frame RPCs.
+	if (BurrowRocks && BurrowRocks->GetStaticMesh())
+	{
+		const FBoxSphereBounds Bounds = BurrowRocks->GetStaticMesh()->GetBounds();
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, GetActorForwardVector());
+		const float Progress = 1.f - Remaining / DuckEnemyTuning::BurrowDuration;
+		for (int32 I = 0; I < BurrowSoil.Num(); ++I)
+		{
+			const float Age = FMath::Clamp((Progress - .76f * I / BurrowSoil.Num()) / .24f, 0.f, 1.f);
+			const float Arc = 4.f * Age * (1.f - Age);
+			const float Sign = I % 2 ? -1.f : 1.f;
+			const FVector Center = BurrowSoil[I] + Side * Sign * (8.f + Age * 58.f)
+				+ FVector::UpVector * (Arc * (64.f + 9.f * (I % 4)) - 32.f);
+			const float Scale = (16.f + 4.f * (I % 3)) / FMath::Max(1., Bounds.BoxExtent.GetMax());
+			FTransform Chunk(FRotator(Age * 160.f, I * 73.f, Sign * Age * 90.f), Center, FVector(Scale));
+			Chunk.AddToTranslation(-Chunk.TransformVector(Bounds.Origin));
+			BurrowRocks->UpdateInstanceTransform(I, Chunk, true, I == BurrowSoil.Num() - 1, true);
+		}
+	}
+	TrailDelay -= DeltaTime;
+	if (GetNetMode() == NM_DedicatedServer || TrailDelay > 0.f || Remaining <= 0.f) return;
+	TrailDelay = .095f;
+	const float Alpha = FMath::Clamp(1.f - Remaining / DuckEnemyTuning::BurrowDuration, 0.f, 1.f);
+	const FVector Entry = GetCharacterMovement()->GetActorFeetLocation();
+	const FVector Wake = FMath::Lerp(Entry, BurrowGoal, FMath::SmoothStep(0.f, .94f, Alpha));
+	FHitResult Soil;
+	if (!DuckEnemyTuning::ProbeSoil(GetWorld(), Wake, Soil)) return;
+	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust"),
+		Soil.ImpactPoint, GetActorRotation(), FVector(1.45f + Alpha));
+	ADuckVfxBurst::SpawnBurst(GetWorld(), Soil.ImpactPoint, FLinearColor(1.f,.48f,.08f),
+		14.f, 45.f + 42.f * Alpha, .24f, EDuckVfxShape::ShockwaveRing);
+}
+
+bool ADuckEnemyCharacter::FindBurrowExit(FVector& OutCenter) const
+{
+	// A player may still be standing on the mark. Surface beside them instead.
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const FCollisionShape Body = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), HalfHeight);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(BorerExit), false, this);
+	for (int32 I = 0; I <= 8; ++I)
+	{
+		const FVector Offset = I == 0 ? FVector::ZeroVector :
+			-GetActorForwardVector().RotateAngleAxis((I - 1) * 45.f, FVector::UpVector) * 132.f;
+		FHitResult Soil;
+		if (!DuckEnemyTuning::ProbeSoil(GetWorld(), BurrowGoal + Offset, Soil) ||
+			!GetCharacterMovement()->IsWalkable(Soil) || FMath::Abs(Soil.ImpactPoint.Z - BurrowGoal.Z) > 80.) continue;
+		const FVector Center = Soil.ImpactPoint + FVector::UpVector * (HalfHeight + 20.f);
+		if (!GetWorld()->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn, Body, Params) &&
+			!GetWorld()->LineTraceTestByObjectType(BurrowGoal + FVector::UpVector * 58.f, Center, FCollisionObjectQueryParams(ECC_WorldStatic)))
+		{
+			OutCenter = Center;
+			return true;
+		}
+	}
+	return false;
+}
+
+void ADuckEnemyCharacter::FinishBurrow(bool bErupt)
+{
+	BurrowEndTime = 0.;
+	AbilitySystemComponent->RemoveLooseGameplayTag(DuckTags::State_Invulnerable);
+	FVector Exit;
+	if (bErupt && FindBurrowExit(Exit))
+	{
+		SetActorLocation(Exit, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	OnRep_Burrow();
+	ForceNetUpdate();
+	if (IsDead()) return;
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	RecoveryTime = 1.1f;
+	MulticastPlayAnimAction(EDuckAnimAction::EnemyRecover, RecoveryTime, EnemyData->AccentColor);
+	if (!bErupt) return;
+
+	// Even when the exit is crowded, the damage always matches the original warning.
+	const FVector Contact = BurrowGoal + FVector::UpVector * 6.f;
+	MulticastSpawnVfx(Contact, EnemyData->AccentColor, 32.f, DuckEnemyTuning::BurrowRadius, .38f, EDuckVfxShape::ImpactWave);
+	MulticastSpawnNiagara(Contact, GetActorRotation(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), .68f);
+	MulticastWorldSfx(DuckEnemyTuning::StoneImpactSfx, Contact, .88f, .86f);
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		ADuckPlayerCharacter* Player = *It;
+		const FVector Offset = Player->GetCharacterMovement()->GetActorFeetLocation() - BurrowGoal;
+		if (Player->IsDead() || Offset.Size2D() > DuckEnemyTuning::BurrowRadius || FMath::Abs(Offset.Z) > 85.) continue;
+		if (GetWorld()->LineTraceTestByObjectType(Contact + FVector::UpVector * 52.f,
+			Player->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		AbilitySystemComponent->ApplyDamageToTarget(Player, 0.f, 1.25f, DuckTags::Damage_Physical, 0.f, this, nullptr);
+	}
+}
+
 void ADuckEnemyCharacter::BeginPounce()
 {
 	constexpr float Flight = .59f;
@@ -888,6 +1115,9 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 
 	switch (EnemyData->BehaviorType)
 	{
+	case EDuckEnemyBehavior::RiftBorer:
+		BeginBurrow(Target->GetActorLocation());
+		break;
 	case EDuckEnemyBehavior::EmberJackal:
 		BeginPounce();
 		break;
@@ -1180,6 +1410,8 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_Dead);
 	}
 
+	if (IsBurrowed()) FinishBurrow(false);
+
 	// Whatever it was still casting dies with it. Hidden zones have already gone off and only wait to be removed.
 	for (TActorIterator<ADuckHazardZone> It(GetWorld()); It; ++It)
 	{
@@ -1207,7 +1439,7 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		}
 	}
 
-	// Spawn Gold + chance for Rift Shards / Relics
+	// Spawn auto-collected Gold + chance for Relics
 	if (EnemyData && !bIsBoss)
 	{
 		FActorSpawnParameters Params;
@@ -1218,14 +1450,6 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		if (ADuckLootPickup* GoldDrop = GetWorld()->SpawnActor<ADuckLootPickup>(DropLoc, FRotator::ZeroRotator, Params))
 		{
 			GoldDrop->InitAsGold(EnemyData->GoldReward * (bIsElite ? 3 : 1));
-		}
-
-		if (FMath::FRand() < (EnemyData->ShardDropChance * (bIsElite ? 2.5f : 1.0f)))
-		{
-			if (ADuckLootPickup* ShardDrop = GetWorld()->SpawnActor<ADuckLootPickup>(DropLoc + FVector(25.f, 0.f, 15.f), FRotator::ZeroRotator, Params))
-			{
-				ShardDrop->InitAsRiftShard(1);
-			}
 		}
 
 		if (FMath::FRand() < (EnemyData->RelicDropChance * (bIsElite ? 3.5f : 1.0f)))

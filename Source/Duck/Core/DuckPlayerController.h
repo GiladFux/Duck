@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
+#include "InputCoreTypes.h"
 #include "GameplayTagContainer.h"
 #include "DuckTypes.h"
 #include "DuckPlayerController.generated.h"
@@ -13,6 +14,26 @@ class UInputMappingContext;
 class UInputAction;
 class UDuckRelicData;
 class UDuckItemData;
+
+UENUM(BlueprintType)
+enum class EDuckBindableAction : uint8
+{
+	MoveForward,
+	MoveBackward,
+	MoveLeft,
+	MoveRight,
+	Jump,
+	Sprint,
+	Dash,
+	Primary,
+	Secondary,
+	Special,
+	ActiveItem,
+	Interact,
+	Inventory,
+	ClassMenu,
+	MAX UMETA(Hidden)
+};
 
 UCLASS()
 class DUCK_API ADuckPlayerController : public APlayerController
@@ -59,6 +80,22 @@ public:
 	float OptionMasterVolume = 1.0f;
 
 	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	float OptionMusicVolume = 0.85f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	float OptionSfxVolume = 1.0f;
+
+	/** 0 = General & Audio, 1 = Controls & Keybinds */
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	int32 ActiveOptionsTab = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "UI|Options")
+	bool bAwaitingRebind = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "UI|Options")
+	EDuckBindableAction PendingRebindAction = EDuckBindableAction::Jump;
+
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
 	bool OptionShowDamageNumbers = true;
 
 	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
@@ -101,6 +138,21 @@ public:
 	void QuitToDesktop();
 
 	void ApplyMasterVolumeOption();
+	void ApplyAudioOptions();
+	static float GetGlobalSfxVolume();
+
+	bool CanSoloPause() const;
+	bool IsSoloPaused() const;
+
+	FKey GetBoundKey(EDuckBindableAction Action) const;
+	FString GetBoundKeyLabel(EDuckBindableAction Action) const;
+	static FString GetBindableActionDisplayName(EDuckBindableAction Action);
+	static FString GetGamepadBindLabel(EDuckBindableAction Action);
+
+	void BeginRebind(EDuckBindableAction Action);
+	void CancelRebind();
+	void ResetKeybindsToDefault();
+	void RebuildInputMappings();
 
 	UFUNCTION(Server, Reliable)
 	void ServerInteract();
@@ -156,6 +208,15 @@ protected:
 	/** The click that closed a menu must not also attack */
 	bool bIgnorePrimaryUntilReleased = false;
 
+	/** True when this controller initiated a single-player Options pause */
+	bool bSoloPauseActive = false;
+
+	/** Frame counter when BeginRebind() was invoked, preventing same-frame capture */
+	uint64 RebindStartFrame = 0;
+
+	/** Rebindable keyboard/mouse mappings (persisted under [Duck.Keybinds] in GameUserSettings.ini) */
+	TMap<EDuckBindableAction, FKey> CustomKeybinds;
+
 	UPROPERTY() TObjectPtr<UInputMappingContext> DefaultIMC;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Move;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Look;
@@ -177,6 +238,10 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_DebugBoss;
 	UPROPERTY() TObjectPtr<UInputAction> IA_DebugRestart;
 	UPROPERTY() TObjectPtr<UInputAction> IA_DebugLoot;
+
+	void InitDefaultKeybinds();
+	bool HandleKeyRebindCapture();
+	void ClearSoloPause();
 
 	void BuildDefaultEnhancedInput();
 	void ApplyMenuInputMode(bool bMenuActive);

@@ -43,20 +43,11 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
 	int32 Gold = 60;
 
-	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
-	int32 RiftShards = 1;
-
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void AddGold(int32 Amount);
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool SpendGold(int32 Amount);
-
-	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void AddRiftShards(int32 Amount);
-
-	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	bool SpendRiftShards(int32 Amount);
 
 	/** Puts Item in the active slot and returns the item it replaced (null if the slot was empty) */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
@@ -77,7 +68,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ResetActiveItemCooldown();
 
-	/** Resets gold, shards, weapon upgrade level, and active item for a fresh run */
+	/** Resets gold, weapon upgrade level, and active item for a fresh run */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ResetForNewRun();
 
@@ -91,7 +82,7 @@ public:
 	int32 GetWeaponUpgradeGoldCost() const { return 45 + WeaponUpgradeLevel * 35; }
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	int32 GetWeaponUpgradeShardCost() const { return 1 + (WeaponUpgradeLevel / 2); }
+	bool CanAffordWeaponUpgrade() const { return (EquippedWeapon != nullptr || !EquippedWeaponId.IsNone()) && Gold >= GetWeaponUpgradeGoldCost(); }
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ReapplyEquipmentEffects();

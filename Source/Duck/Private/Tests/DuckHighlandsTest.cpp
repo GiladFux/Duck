@@ -882,12 +882,11 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 			Chest->Interact_Implementation(Hero);
 			Chest->Interact_Implementation(Hero);
 			TestEqual(TEXT("One payment per chest"), Inv->Gold, Before - Chest->GoldCost);
-			int32 Drops = 0, Shards = 0;
+			int32 Drops = 0;
 			for (TActorIterator<ADuckLootPickup> It(Game); It; ++It)
 			{
 				if (Seen.Contains(*It)) continue;
 				Seen.Add(*It);
-				if (It->PickupKind == EDuckPickupKind::RiftShard) { ++Shards; continue; }
 				++Drops;
 				if (Chest->bEquipmentChest)
 					TestTrue(TEXT("Equipment only, excluding held gear"), It->ItemData && It->ItemData != Inv->ActiveItem && !It->RelicData);
@@ -896,13 +895,14 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 						(!Chest->bGuaranteedRareOrBetter || It->RelicData->Rarity >= EDuckRarity::Rare));
 			}
 			TestEqual(TEXT("One main reward"), Drops, 1);
-			TestEqual(TEXT("Vault shard"), Shards, Chest->bGuaranteedRareOrBetter ? 1 : 0);
 		}
 		for (int32 Index = 1; Index <= 4; ++Index)
 		{
 			if (Index > 1) GameMode->StartStage(Index);
 			const auto Roster = DuckBalance::StageEnemies(Index);
-			TestEqual(TEXT("Three enemy types per stage"), Roster.Num(), 3);
+			const bool bHighlands = Index == 1 || Index == 4;
+			TestEqual(TEXT("Stage roster size"), Roster.Num(), bHighlands ? 4 : 3);
+			TestEqual(TEXT("Borer joins the Highlands rotation"), Roster.Contains(FName(TEXT("RiftBorer"))), bHighlands);
 			// High threat would unlock every type without the roster filter.
 			const auto Pack = GameMode->ThreatDirector->SpawnAmbushPack(Layout->StageSpawnCenter, 10.f);
 			TestFalse(TEXT("Shrine summoned guardians"), Pack.IsEmpty());

@@ -37,10 +37,278 @@
 #include "InputAction.h"
 #include "InputModifiers.h"
 
+namespace
+{
+	const TCHAR* DuckOptionsSection = TEXT("Duck.Options");
+	const TCHAR* DuckKeybindsSection = TEXT("Duck.Keybinds");
+
+	FKey GetDefaultBindKey(EDuckBindableAction Action)
+	{
+		switch (Action)
+		{
+		case EDuckBindableAction::MoveForward:  return EKeys::W;
+		case EDuckBindableAction::MoveBackward: return EKeys::S;
+		case EDuckBindableAction::MoveLeft:     return EKeys::A;
+		case EDuckBindableAction::MoveRight:    return EKeys::D;
+		case EDuckBindableAction::Jump:         return EKeys::SpaceBar;
+		case EDuckBindableAction::Sprint:       return EKeys::LeftControl;
+		case EDuckBindableAction::Dash:         return EKeys::LeftShift;
+		case EDuckBindableAction::Primary:      return EKeys::LeftMouseButton;
+		case EDuckBindableAction::Secondary:    return EKeys::RightMouseButton;
+		case EDuckBindableAction::Special:      return EKeys::R;
+		case EDuckBindableAction::ActiveItem:   return EKeys::Q;
+		case EDuckBindableAction::Interact:     return EKeys::E;
+		case EDuckBindableAction::Inventory:    return EKeys::Tab;
+		case EDuckBindableAction::ClassMenu:    return EKeys::C;
+		default:                                return EKeys::Invalid;
+		}
+	}
+
+	const TCHAR* GetKeybindConfigName(EDuckBindableAction Action)
+	{
+		switch (Action)
+		{
+		case EDuckBindableAction::MoveForward:  return TEXT("MoveForward");
+		case EDuckBindableAction::MoveBackward: return TEXT("MoveBackward");
+		case EDuckBindableAction::MoveLeft:     return TEXT("MoveLeft");
+		case EDuckBindableAction::MoveRight:    return TEXT("MoveRight");
+		case EDuckBindableAction::Jump:         return TEXT("Jump");
+		case EDuckBindableAction::Sprint:       return TEXT("Sprint");
+		case EDuckBindableAction::Dash:         return TEXT("Dash");
+		case EDuckBindableAction::Primary:      return TEXT("Primary");
+		case EDuckBindableAction::Secondary:    return TEXT("Secondary");
+		case EDuckBindableAction::Special:      return TEXT("Special");
+		case EDuckBindableAction::ActiveItem:   return TEXT("ActiveItem");
+		case EDuckBindableAction::Interact:     return TEXT("Interact");
+		case EDuckBindableAction::Inventory:    return TEXT("Inventory");
+		case EDuckBindableAction::ClassMenu:    return TEXT("ClassMenu");
+		default:                                return TEXT("");
+		}
+	}
+
+	bool IsValidRebindableKey(const FKey& Key)
+	{
+		if (!Key.IsValid() || Key == EKeys::AnyKey || Key == EKeys::Escape || Key == EKeys::Pause)
+		{
+			return false;
+		}
+		if (Key == EKeys::MouseX || Key == EKeys::MouseY || Key == EKeys::Mouse2D || Key == EKeys::MouseWheelAxis)
+		{
+			return false;
+		}
+		if (Key.IsGamepadKey() || Key.IsTouch() || Key.IsGesture() || Key.IsAnalog() || Key.IsDeprecated() || Key.IsVirtual())
+		{
+			return false;
+		}
+		const FName Category = Key.GetMenuCategory();
+		return Category == EKeys::NAME_KeyboardCategory || Category == EKeys::NAME_MouseCategory;
+	}
+
+	const TArray<FKey>& GetRebindableCandidateKeys()
+	{
+		static TArray<FKey> Candidates;
+		if (Candidates.IsEmpty())
+		{
+			TArray<FKey> AllKeys;
+			EKeys::GetAllKeys(AllKeys);
+			Candidates.Reserve(AllKeys.Num());
+			for (const FKey& Key : AllKeys)
+			{
+				if (IsValidRebindableKey(Key))
+				{
+					Candidates.Add(Key);
+				}
+			}
+		}
+		return Candidates;
+	}
+}
+
 ADuckPlayerController::ADuckPlayerController()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
+	bShouldPerformFullTickWhenPaused = true;
 	bShowMouseCursor = true;
+	InitDefaultKeybinds();
+}
+
+void ADuckPlayerController::InitDefaultKeybinds()
+{
+	CustomKeybinds.Reset();
+	for (uint8 Idx = 0; Idx < static_cast<uint8>(EDuckBindableAction::MAX); ++Idx)
+	{
+		const EDuckBindableAction Action = static_cast<EDuckBindableAction>(Idx);
+		CustomKeybinds.Add(Action, GetDefaultBindKey(Action));
+	}
+}
+
+FKey ADuckPlayerController::GetBoundKey(EDuckBindableAction Action) const
+{
+	if (const FKey* Found = CustomKeybinds.Find(Action))
+	{
+		if (Found->IsValid())
+		{
+			return *Found;
+		}
+	}
+	return GetDefaultBindKey(Action);
+}
+
+FString ADuckPlayerController::GetBoundKeyLabel(EDuckBindableAction Action) const
+{
+	const FKey Key = GetBoundKey(Action);
+	if (!Key.IsValid())
+	{
+		return TEXT("---");
+	}
+
+	if (Key == EKeys::LeftMouseButton)    return TEXT("LMB");
+	if (Key == EKeys::RightMouseButton)   return TEXT("RMB");
+	if (Key == EKeys::MiddleMouseButton)  return TEXT("MMB");
+	if (Key == EKeys::ThumbMouseButton)   return TEXT("MB4");
+	if (Key == EKeys::ThumbMouseButton2)  return TEXT("MB5");
+	if (Key == EKeys::MouseScrollUp)      return TEXT("MWU");
+	if (Key == EKeys::MouseScrollDown)    return TEXT("MWD");
+	if (Key == EKeys::LeftShift)          return TEXT("SHIFT");
+	if (Key == EKeys::RightShift)         return TEXT("RSHIFT");
+	if (Key == EKeys::LeftControl)        return TEXT("CTRL");
+	if (Key == EKeys::RightControl)       return TEXT("RCTRL");
+	if (Key == EKeys::LeftAlt)            return TEXT("ALT");
+	if (Key == EKeys::RightAlt)           return TEXT("RALT");
+	if (Key == EKeys::SpaceBar)           return TEXT("SPACE");
+	if (Key == EKeys::Tab)                return TEXT("TAB");
+	if (Key == EKeys::Escape)             return TEXT("ESC");
+	if (Key == EKeys::Enter)              return TEXT("ENTER");
+	if (Key == EKeys::BackSpace)          return TEXT("BKSP");
+	if (Key == EKeys::CapsLock)           return TEXT("CAPS");
+	if (Key == EKeys::Delete)             return TEXT("DEL");
+	if (Key == EKeys::Insert)             return TEXT("INS");
+	if (Key == EKeys::Up)                 return TEXT("UP");
+	if (Key == EKeys::Down)               return TEXT("DOWN");
+	if (Key == EKeys::Left)               return TEXT("LEFT");
+	if (Key == EKeys::Right)              return TEXT("RIGHT");
+	if (Key == EKeys::Tilde)              return TEXT("~");
+
+	return Key.GetDisplayName(false).ToString().ToUpper();
+}
+
+FString ADuckPlayerController::GetBindableActionDisplayName(EDuckBindableAction Action)
+{
+	switch (Action)
+	{
+	case EDuckBindableAction::MoveForward:  return TEXT("Move Forward");
+	case EDuckBindableAction::MoveBackward: return TEXT("Move Backward");
+	case EDuckBindableAction::MoveLeft:     return TEXT("Move Left");
+	case EDuckBindableAction::MoveRight:    return TEXT("Move Right");
+	case EDuckBindableAction::Jump:         return TEXT("Jump");
+	case EDuckBindableAction::Sprint:       return TEXT("Sprint");
+	case EDuckBindableAction::Dash:         return TEXT("Dash / Utility");
+	case EDuckBindableAction::Primary:      return TEXT("Primary Attack");
+	case EDuckBindableAction::Secondary:    return TEXT("Secondary Skill");
+	case EDuckBindableAction::Special:      return TEXT("Special Ability");
+	case EDuckBindableAction::ActiveItem:   return TEXT("Active Item");
+	case EDuckBindableAction::Interact:     return TEXT("Interact");
+	case EDuckBindableAction::Inventory:    return TEXT("Inventory");
+	case EDuckBindableAction::ClassMenu:    return TEXT("Class Menu");
+	default:                                return TEXT("Unknown");
+	}
+}
+
+FString ADuckPlayerController::GetGamepadBindLabel(EDuckBindableAction Action)
+{
+	switch (Action)
+	{
+	case EDuckBindableAction::MoveForward:  return TEXT("L-Stick Up");
+	case EDuckBindableAction::MoveBackward: return TEXT("L-Stick Down");
+	case EDuckBindableAction::MoveLeft:     return TEXT("L-Stick Left");
+	case EDuckBindableAction::MoveRight:    return TEXT("L-Stick Right");
+	case EDuckBindableAction::Jump:         return TEXT("A / Cross");
+	case EDuckBindableAction::Sprint:       return TEXT("L3");
+	case EDuckBindableAction::Dash:         return TEXT("B / LB");
+	case EDuckBindableAction::Primary:      return TEXT("RT");
+	case EDuckBindableAction::Secondary:    return TEXT("LT");
+	case EDuckBindableAction::Special:      return TEXT("RB");
+	case EDuckBindableAction::ActiveItem:   return TEXT("Y / D-Up");
+	case EDuckBindableAction::Interact:     return TEXT("X / Square");
+	case EDuckBindableAction::Inventory:    return TEXT("View");
+	case EDuckBindableAction::ClassMenu:    return TEXT("D-Left");
+	default:                                return TEXT("---");
+	}
+}
+
+void ADuckPlayerController::BeginRebind(EDuckBindableAction Action)
+{
+	if (Action == EDuckBindableAction::MAX)
+	{
+		return;
+	}
+	PendingRebindAction = Action;
+	bAwaitingRebind = true;
+	RebindStartFrame = GFrameCounter;
+}
+
+void ADuckPlayerController::CancelRebind()
+{
+	bAwaitingRebind = false;
+}
+
+void ADuckPlayerController::ResetKeybindsToDefault()
+{
+	CancelRebind();
+	InitDefaultKeybinds();
+	RebuildInputMappings();
+	SaveOptions();
+}
+
+bool ADuckPlayerController::HandleKeyRebindCapture()
+{
+	if (!bAwaitingRebind)
+	{
+		return false;
+	}
+
+	// Ignore the frame BeginRebind() was invoked so the UI click/press isn't captured immediately
+	if (GFrameCounter == RebindStartFrame)
+	{
+		return true;
+	}
+
+	if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right))
+	{
+		CancelRebind();
+		return true;
+	}
+
+	for (const FKey& Key : GetRebindableCandidateKeys())
+	{
+		if (WasInputKeyJustPressed(Key))
+		{
+			const FKey PreviousKey = GetBoundKey(PendingRebindAction);
+			for (uint8 Idx = 0; Idx < static_cast<uint8>(EDuckBindableAction::MAX); ++Idx)
+			{
+				const EDuckBindableAction OtherAction = static_cast<EDuckBindableAction>(Idx);
+				if (OtherAction != PendingRebindAction && GetBoundKey(OtherAction) == Key)
+				{
+					CustomKeybinds.Add(OtherAction, PreviousKey);
+					break;
+				}
+			}
+
+			CustomKeybinds.Add(PendingRebindAction, Key);
+			bAwaitingRebind = false;
+			RebuildInputMappings();
+			SaveOptions();
+
+			if (USoundBase* ClickSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
+			{
+				UDuckMusicSubsystem::PlayScaledSfx2D(this, ClickSfx, 0.45f, 1.12f);
+			}
+			return true;
+		}
+	}
+
+	return true;
 }
 
 void ADuckPlayerController::BuildDefaultEnhancedInput()
@@ -77,18 +345,30 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	IA_DebugRestart = MakeAction(TEXT("IA_DuckDebugRestart"), EInputActionValueType::Boolean);
 	IA_DebugLoot = MakeAction(TEXT("IA_DuckDebugLoot"), EInputActionValueType::Boolean);
 
-	// WASD -> 2D Axis (X = Right, Y = Forward)
+	RebuildInputMappings();
+}
+
+void ADuckPlayerController::RebuildInputMappings()
+{
+	if (!DefaultIMC)
 	{
-		FEnhancedActionKeyMapping& MapW = DefaultIMC->MapKey(IA_Move, EKeys::W);
+		return;
+	}
+
+	DefaultIMC->UnmapAll();
+
+	// Custom Keyboard/Mouse WASD -> 2D Axis (X = Right, Y = Forward)
+	{
+		FEnhancedActionKeyMapping& MapW = DefaultIMC->MapKey(IA_Move, GetBoundKey(EDuckBindableAction::MoveForward));
 		MapW.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(this));
 
-		FEnhancedActionKeyMapping& MapS = DefaultIMC->MapKey(IA_Move, EKeys::S);
+		FEnhancedActionKeyMapping& MapS = DefaultIMC->MapKey(IA_Move, GetBoundKey(EDuckBindableAction::MoveBackward));
 		MapS.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(this));
 		MapS.Modifiers.Add(NewObject<UInputModifierNegate>(this));
 
-		DefaultIMC->MapKey(IA_Move, EKeys::D);
+		DefaultIMC->MapKey(IA_Move, GetBoundKey(EDuckBindableAction::MoveRight));
 
-		FEnhancedActionKeyMapping& MapA = DefaultIMC->MapKey(IA_Move, EKeys::A);
+		FEnhancedActionKeyMapping& MapA = DefaultIMC->MapKey(IA_Move, GetBoundKey(EDuckBindableAction::MoveLeft));
 		MapA.Modifiers.Add(NewObject<UInputModifierNegate>(this));
 	}
 
@@ -102,16 +382,19 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 		MapLook.Modifiers.Add(NegY);
 	}
 
-	DefaultIMC->MapKey(IA_Jump, EKeys::SpaceBar);
-	DefaultIMC->MapKey(IA_Sprint, EKeys::LeftControl);
-	DefaultIMC->MapKey(IA_Primary, EKeys::LeftMouseButton);
-	DefaultIMC->MapKey(IA_Secondary, EKeys::RightMouseButton);
-	DefaultIMC->MapKey(IA_Utility, EKeys::LeftShift);
-	DefaultIMC->MapKey(IA_Special, EKeys::R);
-	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Q);
-	DefaultIMC->MapKey(IA_Interact, EKeys::E);
-	DefaultIMC->MapKey(IA_HoldInventory, EKeys::Tab);
-	DefaultIMC->MapKey(IA_ToggleClassMenu, EKeys::C);
+	// Custom Keyboard/Mouse Actions
+	DefaultIMC->MapKey(IA_Jump, GetBoundKey(EDuckBindableAction::Jump));
+	DefaultIMC->MapKey(IA_Sprint, GetBoundKey(EDuckBindableAction::Sprint));
+	DefaultIMC->MapKey(IA_Primary, GetBoundKey(EDuckBindableAction::Primary));
+	DefaultIMC->MapKey(IA_Secondary, GetBoundKey(EDuckBindableAction::Secondary));
+	DefaultIMC->MapKey(IA_Utility, GetBoundKey(EDuckBindableAction::Dash));
+	DefaultIMC->MapKey(IA_Special, GetBoundKey(EDuckBindableAction::Special));
+	DefaultIMC->MapKey(IA_ActiveItem, GetBoundKey(EDuckBindableAction::ActiveItem));
+	DefaultIMC->MapKey(IA_Interact, GetBoundKey(EDuckBindableAction::Interact));
+	DefaultIMC->MapKey(IA_HoldInventory, GetBoundKey(EDuckBindableAction::Inventory));
+	DefaultIMC->MapKey(IA_ToggleClassMenu, GetBoundKey(EDuckBindableAction::ClassMenu));
+
+	// Fixed Class Slots & Debug Keys
 	DefaultIMC->MapKey(IA_Slot1, EKeys::One);
 	DefaultIMC->MapKey(IA_Slot2, EKeys::Two);
 	DefaultIMC->MapKey(IA_Slot3, EKeys::Three);
@@ -120,6 +403,66 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	DefaultIMC->MapKey(IA_DebugBoss, EKeys::F8);
 	DefaultIMC->MapKey(IA_DebugRestart, EKeys::F6);
 	DefaultIMC->MapKey(IA_DebugLoot, EKeys::F7);
+
+	// Gamepad Movement (Left Stick 2D with radial deadzone)
+	{
+		FEnhancedActionKeyMapping& MapPadMove = DefaultIMC->MapKey(IA_Move, EKeys::Gamepad_Left2D);
+		UInputModifierDeadZone* MoveDeadZone = NewObject<UInputModifierDeadZone>(this);
+		MoveDeadZone->LowerThreshold = 0.18f;
+		MoveDeadZone->UpperThreshold = 1.0f;
+		MoveDeadZone->Type = EDeadZoneType::Radial;
+		MapPadMove.Modifiers.Add(MoveDeadZone);
+	}
+
+	// Gamepad Look (Right Stick 2D: radial deadzone, invert Y to match pitch convention, delta-time scaled)
+	{
+		FEnhancedActionKeyMapping& MapPadLook = DefaultIMC->MapKey(IA_Look, EKeys::Gamepad_Right2D);
+		UInputModifierDeadZone* LookDeadZone = NewObject<UInputModifierDeadZone>(this);
+		LookDeadZone->LowerThreshold = 0.18f;
+		LookDeadZone->UpperThreshold = 1.0f;
+		LookDeadZone->Type = EDeadZoneType::Radial;
+		MapPadLook.Modifiers.Add(LookDeadZone);
+
+		UInputModifierNegate* PadNegY = NewObject<UInputModifierNegate>(this);
+		PadNegY->bX = false;
+		PadNegY->bY = true;
+		PadNegY->bZ = false;
+		MapPadLook.Modifiers.Add(PadNegY);
+
+		UInputModifierScalar* PadLookScale = NewObject<UInputModifierScalar>(this);
+		PadLookScale->Scalar = FVector(95.f, 70.f, 1.f);
+		MapPadLook.Modifiers.Add(PadLookScale);
+
+		MapPadLook.Modifiers.Add(NewObject<UInputModifierScaleByDeltaTime>(this));
+	}
+
+	// Gamepad Action Bindings
+	DefaultIMC->MapKey(IA_Jump, EKeys::Gamepad_FaceButton_Bottom);
+	DefaultIMC->MapKey(IA_Sprint, EKeys::Gamepad_LeftThumbstick);
+	DefaultIMC->MapKey(IA_Utility, EKeys::Gamepad_FaceButton_Right);
+	DefaultIMC->MapKey(IA_Utility, EKeys::Gamepad_LeftShoulder);
+	DefaultIMC->MapKey(IA_Primary, EKeys::Gamepad_RightTrigger);
+	DefaultIMC->MapKey(IA_Secondary, EKeys::Gamepad_LeftTrigger);
+	DefaultIMC->MapKey(IA_Special, EKeys::Gamepad_RightShoulder);
+	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Gamepad_DPad_Up);
+	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Gamepad_FaceButton_Top);
+	DefaultIMC->MapKey(IA_Interact, EKeys::Gamepad_FaceButton_Left);
+	DefaultIMC->MapKey(IA_HoldInventory, EKeys::Gamepad_Special_Left);
+	DefaultIMC->MapKey(IA_ToggleClassMenu, EKeys::Gamepad_DPad_Left);
+
+	if (IsLocalController())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+		{
+			if (Sub->HasMappingContext(DefaultIMC))
+			{
+				FModifyContextOptions ModifyOptions;
+				ModifyOptions.bIgnoreAllPressedKeysUntilRelease = true;
+				ModifyOptions.bForceImmediately = true;
+				Sub->RequestRebuildControlMappings(ModifyOptions, EInputMappingRebuildType::RebuildWithFlush);
+			}
+		}
+	}
 }
 
 void ADuckPlayerController::BeginPlay()
@@ -136,7 +479,10 @@ void ADuckPlayerController::BeginPlay()
 		BuildDefaultEnhancedInput();
 		if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
-			Sub->AddMappingContext(DefaultIMC, 0);
+			if (!Sub->HasMappingContext(DefaultIMC))
+			{
+				Sub->AddMappingContext(DefaultIMC, 0);
+			}
 		}
 
 		const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
@@ -153,6 +499,9 @@ void ADuckPlayerController::BeginPlay()
 
 void ADuckPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CancelRebind();
+	ClearSoloPause();
+
 	// The editor may share its audio device with the game, so do not leave it turned down
 	if (GIsEditor && IsLocalController() && GetWorld())
 	{
@@ -173,12 +522,22 @@ void ADuckPlayerController::Tick(float DeltaTime)
 		return;
 	}
 
-	if (bIgnorePrimaryUntilReleased && !IsInputKeyDown(EKeys::LeftMouseButton))
+	if (bSoloPauseActive && !CanSoloPause())
+	{
+		ClearSoloPause();
+	}
+
+	if (bIgnorePrimaryUntilReleased
+		&& !IsInputKeyDown(EKeys::LeftMouseButton)
+		&& !IsInputKeyDown(GetBoundKey(EDuckBindableAction::Primary)))
 	{
 		bIgnorePrimaryUntilReleased = false;
 	}
 
-	HandleMenuKeyboardNavigation();
+	if (!HandleKeyRebindCapture())
+	{
+		HandleMenuKeyboardNavigation();
+	}
 
 	if (ActiveMenuScreen != EDuckMenuScreen::None)
 	{
@@ -274,6 +633,12 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 	if (bShowcase)
 	{
 		ADuckPlayerCharacter* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
+		// The menu places the party at a common mark. Isolate this view, including late joins.
+		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			if (*It == Hero) HiddenActors.RemoveSwap(Hero);
+			else HiddenActors.AddUnique(*It);
+		}
 		const FVector HeroLoc = Hero ? Hero->GetActorLocation() : SpawnLoc;
 		const float Scale = Hero ? Hero->GetActorScale3D().Z : 1.f;
 		ShowcaseTime = FMath::Min(1.05f, ShowcaseTime + DeltaTime);
@@ -406,19 +771,26 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 
 	if (ActiveMenuScreen == EDuckMenuScreen::MainMenu)
 	{
-		if (WasInputKeyJustPressed(EKeys::Up) || WasInputKeyJustPressed(EKeys::W))
+		if (WasInputKeyJustPressed(EKeys::Up) || WasInputKeyJustPressed(EKeys::W)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Up) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Up))
 		{
 			HoveredMainMenuIndex = (HoveredMainMenuIndex + 2) % 3;
 		}
-		else if (WasInputKeyJustPressed(EKeys::Down) || WasInputKeyJustPressed(EKeys::S))
+		else if (WasInputKeyJustPressed(EKeys::Down) || WasInputKeyJustPressed(EKeys::S)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Down))
 		{
 			HoveredMainMenuIndex = (HoveredMainMenuIndex + 1) % 3;
 		}
-		else if (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar))
+		else if (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
 		{
 			if (HoveredMainMenuIndex == 0) OpenCharacterSelect();
 			else if (HoveredMainMenuIndex == 1) OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
 			else QuitToDesktop();
+		}
+		else if (WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
+		{
+			OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
 		}
 	}
 	else if (ActiveMenuScreen == EDuckMenuScreen::CharacterSelect)
@@ -426,11 +798,15 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 		UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 		const int32 NumClasses = Reg ? FMath::Max(1, Reg->GetAllClasses().Num()) : 5;
 
-		if (WasInputKeyJustPressed(EKeys::Left) || WasInputKeyJustPressed(EKeys::A))
+		if (WasInputKeyJustPressed(EKeys::Left) || WasInputKeyJustPressed(EKeys::A)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Left)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder))
 		{
 			PreviewMenuClass((SelectedMenuClassIndex + NumClasses - 1) % NumClasses);
 		}
-		else if (WasInputKeyJustPressed(EKeys::Right) || WasInputKeyJustPressed(EKeys::D))
+		else if (WasInputKeyJustPressed(EKeys::Right) || WasInputKeyJustPressed(EKeys::D)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Right)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder))
 		{
 			PreviewMenuClass((SelectedMenuClassIndex + 1) % NumClasses);
 		}
@@ -439,18 +815,31 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 		else if (WasInputKeyJustPressed(EKeys::Three)) PreviewMenuClass(2);
 		else if (WasInputKeyJustPressed(EKeys::Four))  PreviewMenuClass(3);
 		else if (WasInputKeyJustPressed(EKeys::Five))  PreviewMenuClass(4);
-		else if (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar))
+		else if (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
 		{
 			EmbarkSelectedClass();
 		}
-		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace))
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right))
 		{
 			OpenMainMenu();
 		}
 	}
 	else if (ActiveMenuScreen == EDuckMenuScreen::Options)
 	{
-		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace) || WasInputKeyJustPressed(EKeys::P))
+		if (WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder))
+		{
+			ActiveOptionsTab = 0;
+		}
+		else if (WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder))
+		{
+			ActiveOptionsTab = 1;
+		}
+		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace)
+			|| WasInputKeyJustPressed(EKeys::P)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
 		{
 			if (OptionsReturnScreen == EDuckMenuScreen::MainMenu)
 			{
@@ -464,8 +853,9 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 	}
 	else
 	{
-		// Gameplay: Esc or P opens Options pause overlay
-		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P))
+		// Gameplay: Esc, P, or Start opens Options pause overlay
+		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
 		{
 			if (bShowClassSelectOverlay)
 			{
@@ -476,11 +866,19 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 				OpenOptionsFromMenu(EDuckMenuScreen::None);
 			}
 		}
+		else if (bShowClassSelectOverlay && WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right))
+		{
+			bShowClassSelectOverlay = false;
+		}
 	}
 }
 
 void ADuckPlayerController::LeaveShowcase()
 {
+	HiddenActors.RemoveAllSwap([](const TObjectPtr<AActor>& Actor)
+	{
+		return Actor && Actor->IsA<ADuckPlayerCharacter>();
+	});
 	if (ShowcaseFill) ShowcaseFill->SetVisibility(false);
 	if (ShowcaseHiddenFlowers.IsValid())
 	{
@@ -493,8 +891,45 @@ void ADuckPlayerController::LeaveShowcase()
 	}
 }
 
+bool ADuckPlayerController::CanSoloPause() const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	if (World->GetNetMode() == NM_Standalone)
+	{
+		return true;
+	}
+	if (World->GetNetMode() == NM_ListenServer)
+	{
+		const AGameStateBase* GS = World->GetGameState();
+		return !GS || GS->PlayerArray.Num() <= 1;
+	}
+	return false;
+}
+
+bool ADuckPlayerController::IsSoloPaused() const
+{
+	const UWorld* World = GetWorld();
+	return bSoloPauseActive && World && World->IsPaused();
+}
+
+void ADuckPlayerController::ClearSoloPause()
+{
+	const bool bWasPaused = bSoloPauseActive;
+	bSoloPauseActive = false;
+	if (bWasPaused || (GetWorld() && GetWorld()->IsPaused() && CanSoloPause()))
+	{
+		SetPause(false);
+	}
+}
+
 void ADuckPlayerController::OpenMainMenu()
 {
+	CancelRebind();
+	ClearSoloPause();
 	LeaveShowcase();
 	ActiveMenuScreen = EDuckMenuScreen::MainMenu;
 	OptionsReturnScreen = EDuckMenuScreen::MainMenu;
@@ -509,6 +944,8 @@ void ADuckPlayerController::OpenMainMenu()
 
 void ADuckPlayerController::OpenCharacterSelect()
 {
+	CancelRebind();
+	ClearSoloPause();
 	ActiveMenuScreen = EDuckMenuScreen::CharacterSelect;
 	// Some seeds place tall blooms between the portrait lens and the champion.
 	// Only this local view hides them. The generated landscape is unchanged.
@@ -532,13 +969,24 @@ void ADuckPlayerController::OpenCharacterSelect()
 
 void ADuckPlayerController::OpenOptionsFromMenu(EDuckMenuScreen ReturnTo)
 {
+	CancelRebind();
 	OptionsReturnScreen = ReturnTo;
 	ActiveMenuScreen = EDuckMenuScreen::Options;
 	ApplyMenuInputMode(true);
+
+	if (ReturnTo == EDuckMenuScreen::None && CanSoloPause())
+	{
+		if (SetPause(true))
+		{
+			bSoloPauseActive = true;
+		}
+	}
 }
 
 void ADuckPlayerController::CloseMenusToGameplay()
 {
+	CancelRebind();
+	ClearSoloPause();
 	LeaveShowcase();
 	for (const auto& Beam : MenuHiddenBeams)
 	{
@@ -547,7 +995,7 @@ void ADuckPlayerController::CloseMenusToGameplay()
 	MenuHiddenBeams.Reset();
 	bMenuCamInitialized = false;
 	ActiveMenuScreen = EDuckMenuScreen::None;
-	bIgnorePrimaryUntilReleased = IsInputKeyDown(EKeys::LeftMouseButton);
+	bIgnorePrimaryUntilReleased = IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(GetBoundKey(EDuckBindableAction::Primary));
 	ApplyMenuInputMode(false);
 
 	if (APawn* MyPawn = GetPawn())
@@ -574,15 +1022,17 @@ void ADuckPlayerController::PreviewMenuClass(int32 ClassIndex)
 
 	if (USoundBase* ClickSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
 	{
-		UGameplayStatics::PlaySound2D(this, ClickSfx, 0.50f * OptionMasterVolume, 0.96f + SelectedMenuClassIndex * 0.04f);
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, ClickSfx, 0.50f, 0.96f + SelectedMenuClassIndex * 0.04f);
 	}
 }
 
 void ADuckPlayerController::EmbarkSelectedClass()
 {
+	CancelRebind();
+	ClearSoloPause();
 	if (USoundBase* EmbarkSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_ShrineActivate.SFX_ShrineActivate")))
 	{
-		UGameplayStatics::PlaySound2D(this, EmbarkSfx, 0.80f * OptionMasterVolume, 1.05f);
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, EmbarkSfx, 0.80f, 1.05f);
 	}
 	ServerStartSinglePlayerRun(SelectedMenuClassIndex);
 }
@@ -594,7 +1044,17 @@ void ADuckPlayerController::QuitToDesktop()
 
 void ADuckPlayerController::ApplyMasterVolumeOption()
 {
+	ApplyAudioOptions();
+}
+
+void ADuckPlayerController::ApplyAudioOptions()
+{
 	OptionMasterVolume = FMath::Clamp(OptionMasterVolume, 0.f, 1.f);
+	OptionMusicVolume = FMath::Clamp(OptionMusicVolume, 0.f, 1.f);
+	OptionSfxVolume = FMath::Clamp(OptionSfxVolume, 0.f, 1.f);
+
+	UDuckMusicSubsystem::SyncMusicVolume(GetWorld(), OptionMusicVolume);
+	UDuckMusicSubsystem::SetGlobalSfxVolume(OptionSfxVolume);
 
 #if WITH_EDITOR
 	// Keep the editor's own game-sound mute. Read by name, because game code cannot link against UnrealEd.
@@ -614,7 +1074,10 @@ void ADuckPlayerController::ApplyMasterVolumeOption()
 	}
 }
 
-static const TCHAR* DuckOptionsSection = TEXT("Duck.Options");
+float ADuckPlayerController::GetGlobalSfxVolume()
+{
+	return UDuckMusicSubsystem::GetGlobalSfxVolume();
+}
 
 void ADuckPlayerController::LoadOptions()
 {
@@ -622,6 +1085,8 @@ void ADuckPlayerController::LoadOptions()
 	GConfig->GetFloat(DuckOptionsSection, TEXT("MouseSensitivity"), OptionMouseSensitivity, GGameUserSettingsIni);
 	GConfig->GetFloat(DuckOptionsSection, TEXT("FieldOfView"), OptionFieldOfView, GGameUserSettingsIni);
 	GConfig->GetFloat(DuckOptionsSection, TEXT("MasterVolume"), OptionMasterVolume, GGameUserSettingsIni);
+	GConfig->GetFloat(DuckOptionsSection, TEXT("MusicVolume"), OptionMusicVolume, GGameUserSettingsIni);
+	GConfig->GetFloat(DuckOptionsSection, TEXT("SfxVolume"), OptionSfxVolume, GGameUserSettingsIni);
 	GConfig->GetBool(DuckOptionsSection, TEXT("DamageNumbers"), OptionShowDamageNumbers, GGameUserSettingsIni);
 	GConfig->GetBool(DuckOptionsSection, TEXT("CameraShake"), OptionCameraShake, GGameUserSettingsIni);
 	GConfig->GetBool(DuckOptionsSection, TEXT("MotionBlur"), OptionMotionBlur, GGameUserSettingsIni);
@@ -629,7 +1094,30 @@ void ADuckPlayerController::LoadOptions()
 
 	OptionMouseSensitivity = FMath::Clamp(OptionMouseSensitivity, 0.2f, 1.6f);
 	OptionFieldOfView = FMath::Clamp(OptionFieldOfView, 75.f, 110.f);
-	ApplyMasterVolumeOption();
+	OptionMasterVolume = FMath::Clamp(OptionMasterVolume, 0.f, 1.f);
+	OptionMusicVolume = FMath::Clamp(OptionMusicVolume, 0.f, 1.f);
+	OptionSfxVolume = FMath::Clamp(OptionSfxVolume, 0.f, 1.f);
+	ApplyAudioOptions();
+
+	InitDefaultKeybinds();
+	for (uint8 Idx = 0; Idx < static_cast<uint8>(EDuckBindableAction::MAX); ++Idx)
+	{
+		const EDuckBindableAction Action = static_cast<EDuckBindableAction>(Idx);
+		FString KeyNameStr;
+		if (GConfig->GetString(DuckKeybindsSection, GetKeybindConfigName(Action), KeyNameStr, GGameUserSettingsIni) && !KeyNameStr.IsEmpty())
+		{
+			const FKey LoadedKey(*KeyNameStr);
+			if (IsValidRebindableKey(LoadedKey))
+			{
+				CustomKeybinds.Add(Action, LoadedKey);
+			}
+		}
+	}
+
+	if (DefaultIMC)
+	{
+		RebuildInputMappings();
+	}
 }
 
 void ADuckPlayerController::SaveOptions() const
@@ -637,10 +1125,23 @@ void ADuckPlayerController::SaveOptions() const
 	GConfig->SetFloat(DuckOptionsSection, TEXT("MouseSensitivity"), OptionMouseSensitivity, GGameUserSettingsIni);
 	GConfig->SetFloat(DuckOptionsSection, TEXT("FieldOfView"), OptionFieldOfView, GGameUserSettingsIni);
 	GConfig->SetFloat(DuckOptionsSection, TEXT("MasterVolume"), OptionMasterVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(DuckOptionsSection, TEXT("MusicVolume"), OptionMusicVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(DuckOptionsSection, TEXT("SfxVolume"), OptionSfxVolume, GGameUserSettingsIni);
 	GConfig->SetBool(DuckOptionsSection, TEXT("DamageNumbers"), OptionShowDamageNumbers, GGameUserSettingsIni);
 	GConfig->SetBool(DuckOptionsSection, TEXT("CameraShake"), OptionCameraShake, GGameUserSettingsIni);
 	GConfig->SetBool(DuckOptionsSection, TEXT("MotionBlur"), OptionMotionBlur, GGameUserSettingsIni);
 	GConfig->SetBool(DuckOptionsSection, TEXT("InvertLook"), OptionInvertLook, GGameUserSettingsIni);
+
+	for (uint8 Idx = 0; Idx < static_cast<uint8>(EDuckBindableAction::MAX); ++Idx)
+	{
+		const EDuckBindableAction Action = static_cast<EDuckBindableAction>(Idx);
+		const FKey BoundKey = GetBoundKey(Action);
+		if (BoundKey.IsValid())
+		{
+			GConfig->SetString(DuckKeybindsSection, GetKeybindConfigName(Action), *BoundKey.GetFName().ToString(), GGameUserSettingsIni);
+		}
+	}
+
 	if (UGameUserSettings* User = !GIsEditor && GEngine ? GEngine->GetGameUserSettings() : nullptr)
 	{
 		// Writes the file's version too. Without it the engine wipes the file on the next launch.
@@ -959,12 +1460,16 @@ void ADuckPlayerController::ServerStartSinglePlayerRun_Implementation(int32 Clas
 {
 	if (ADuckGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr)
 	{
-		GM->StartSinglePlayerRun(ClassIndex);
+		if (ADuckPlayerState* Initiator = GetPlayerState<ADuckPlayerState>())
+		{
+			GM->StartPartyRun(ClassIndex, Initiator);
+		}
 	}
 }
 
 void ADuckPlayerController::ServerReturnToMainMenu_Implementation()
 {
+	ClearSoloPause();
 	if (ADuckGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr)
 	{
 		GM->ReturnToMainMenu();
@@ -1054,7 +1559,6 @@ void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 	if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
 	{
 		Inv->AddGold(120);
-		Inv->AddRiftShards(2);
 
 		if (UDuckItemData* TestItem = Reg->GetRandomActiveItem(Inv->ActiveItem))
 		{
@@ -1075,7 +1579,7 @@ void ADuckPlayerController::ClientNotifyRelicAcquired_Implementation(UDuckRelicD
 
 	if (USoundBase* PickupSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
 	{
-		UGameplayStatics::PlaySound2D(this, PickupSfx, 0.85f, GetLootRarityPitch(Relic->Rarity));
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, PickupSfx, 0.85f, GetLootRarityPitch(Relic->Rarity));
 	}
 }
 
@@ -1090,7 +1594,7 @@ void ADuckPlayerController::ClientNotifyItemAcquired_Implementation(UDuckItemDat
 
 	if (USoundBase* PickupSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
 	{
-		UGameplayStatics::PlaySound2D(this, PickupSfx, 0.80f, GetLootRarityPitch(Item->Rarity));
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, PickupSfx, 0.80f, GetLootRarityPitch(Item->Rarity));
 	}
 }
 
@@ -1098,6 +1602,6 @@ void ADuckPlayerController::ClientNotifyItemRefused_Implementation()
 {
 	if (USoundBase* Sfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_JumpPop.SFX_JumpPop")))
 	{
-		UGameplayStatics::PlaySound2D(this, Sfx, 0.35f, 0.6f);
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, Sfx, 0.35f, 0.6f);
 	}
 }

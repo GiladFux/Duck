@@ -77,7 +77,6 @@ void UDuckInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(UDuckInventoryComponent, EquippedWeaponId);
 	DOREPLIFETIME(UDuckInventoryComponent, WeaponUpgradeLevel);
 	DOREPLIFETIME(UDuckInventoryComponent, Gold);
-	DOREPLIFETIME(UDuckInventoryComponent, RiftShards);
 }
 
 void UDuckInventoryComponent::OnRep_EquippedWeapon()
@@ -132,21 +131,6 @@ bool UDuckInventoryComponent::SpendGold(int32 Amount)
 	return true;
 }
 
-void UDuckInventoryComponent::AddRiftShards(int32 Amount)
-{
-	if (!GetOwner() || !GetOwner()->HasAuthority() || Amount <= 0) return;
-	RiftShards += Amount;
-	OnInventoryChanged.Broadcast();
-}
-
-bool UDuckInventoryComponent::SpendRiftShards(int32 Amount)
-{
-	if (!GetOwner() || !GetOwner()->HasAuthority() || Amount < 0 || RiftShards < Amount) return false;
-	RiftShards -= Amount;
-	OnInventoryChanged.Broadcast();
-	return true;
-}
-
 double UDuckInventoryComponent::GetServerTime() const
 {
 	const AGameStateBase* GS = GetWorld() ? GetWorld()->GetGameState() : nullptr;
@@ -174,9 +158,9 @@ void UDuckInventoryComponent::ResetForNewRun()
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
 	Gold = 60;
-	RiftShards = 1;
 	WeaponUpgradeLevel = 0;
 	ActiveItem = nullptr;
+	ReapplyEquipmentEffects();
 	ResetActiveItemCooldown();
 }
 
@@ -454,14 +438,12 @@ bool UDuckInventoryComponent::UpgradeEquippedWeapon()
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !EquippedWeapon) return false;
 
 	const int32 GoldCost = GetWeaponUpgradeGoldCost();
-	const int32 ShardCost = GetWeaponUpgradeShardCost();
-	if (Gold < GoldCost || RiftShards < ShardCost)
+	if (Gold < GoldCost)
 	{
 		return false;
 	}
 
 	Gold -= GoldCost;
-	RiftShards -= ShardCost;
 	WeaponUpgradeLevel++;
 	ReapplyEquipmentEffects();
 	OnInventoryChanged.Broadcast();
@@ -487,11 +469,18 @@ void UDuckInventoryComponent::ReapplyEquipmentEffects()
 	{
 		FDuckStatBonus Total = EquippedWeapon->EquipStatBonus;
 		const float Lvl = static_cast<float>(WeaponUpgradeLevel);
-		Total.AttackPower += EquippedWeapon->PerUpgradeLevelBonus.AttackPower * Lvl;
-		Total.AttackSpeed += EquippedWeapon->PerUpgradeLevelBonus.AttackSpeed * Lvl;
-		Total.CritChance += EquippedWeapon->PerUpgradeLevelBonus.CritChance * Lvl;
-		Total.CritMultiplier += EquippedWeapon->PerUpgradeLevelBonus.CritMultiplier * Lvl;
-		Total.LifeSteal += EquippedWeapon->PerUpgradeLevelBonus.LifeSteal * Lvl;
+		const FDuckStatBonus& PerLvl = EquippedWeapon->PerUpgradeLevelBonus;
+		Total.MaxHealth += PerLvl.MaxHealth * Lvl;
+		Total.MaxShield += PerLvl.MaxShield * Lvl;
+		Total.AttackPower += PerLvl.AttackPower * Lvl;
+		Total.AttackSpeed += PerLvl.AttackSpeed * Lvl;
+		Total.CritChance += PerLvl.CritChance * Lvl;
+		Total.CritMultiplier += PerLvl.CritMultiplier * Lvl;
+		Total.MoveSpeed += PerLvl.MoveSpeed * Lvl;
+		Total.CooldownReduction += PerLvl.CooldownReduction * Lvl;
+		Total.LifeSteal += PerLvl.LifeSteal * Lvl;
+		Total.GoldMultiplier += PerLvl.GoldMultiplier * Lvl;
+		Total.BonusJumps += PerLvl.BonusJumps * Lvl;
 
 		WeaponEffectHandle = ASC->ApplyStatBonusesEffect(Total, 1.0f, -1.f);
 	}

@@ -8,6 +8,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Net/UnrealNetwork.h"
 
 ADuckCraftingStation::ADuckCraftingStation()
 {
@@ -24,11 +25,14 @@ ADuckCraftingStation::ADuckCraftingStation()
 	AnvilBaseMesh->SetupAttachment(InteractSphere);
 	AnvilBaseMesh->SetRelativeLocation(FVector(0.f, 0.f, 45.f));
 	AnvilBaseMesh->SetRelativeScale3D(FVector(1.2f, 1.2f, 0.8f));
+	AnvilBaseMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 	CrystalCoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrystalCoreMesh"));
 	CrystalCoreMesh->SetupAttachment(InteractSphere);
 	CrystalCoreMesh->SetRelativeLocation(FVector(0.f, 0.f, 130.f));
 	CrystalCoreMesh->SetRelativeScale3D(FVector(0.45f, 0.45f, 0.85f));
+	CrystalCoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CrystalCoreMesh->SetCastShadow(false);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (CylMesh.Succeeded()) AnvilBaseMesh->SetStaticMesh(CylMesh.Object);
@@ -36,13 +40,76 @@ ADuckCraftingStation::ADuckCraftingStation()
 	if (ConeMesh.Succeeded()) CrystalCoreMesh->SetStaticMesh(ConeMesh.Object);
 }
 
+void ADuckCraftingStation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ADuckCraftingStation, StationAction);
+}
+
+FLinearColor ADuckCraftingStation::GetActionGlowColor(EDuckStationAction Action)
+{
+	switch (Action)
+	{
+	case EDuckStationAction::CraftHealthPotion:
+		return FLinearColor(0.2f, 0.95f, 0.45f, 1.f);
+	case EDuckStationAction::ForgeRandomRelic:
+		return FLinearColor(0.75f, 0.30f, 1.0f, 1.f);
+	case EDuckStationAction::UpgradeWeapon:
+	default:
+		return FLinearColor(1.0f, 0.55f, 0.12f, 1.f);
+	}
+}
+
+void ADuckCraftingStation::SetStationAction(EDuckStationAction NewAction)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	StationAction = NewAction;
+	UpdateStationVisuals();
+}
+
+void ADuckCraftingStation::OnRep_StationAction()
+{
+	UpdateStationVisuals();
+}
+
+void ADuckCraftingStation::UpdateStationVisuals()
+{
+	if (!CrystalCoreMesh)
+	{
+		return;
+	}
+
+	if (!CrystalCoreMID)
+	{
+		UMaterialInterface* EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
+		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (EmissiveMat)
+		{
+			CrystalCoreMID = UMaterialInstanceDynamic::Create(EmissiveMat, this);
+			if (CrystalCoreMID)
+			{
+				CrystalCoreMesh->SetMaterial(0, CrystalCoreMID);
+			}
+		}
+	}
+
+	if (CrystalCoreMID)
+	{
+		const FLinearColor GlowColor = GetActionGlowColor(StationAction);
+		CrystalCoreMID->SetVectorParameterValue(TEXT("Color"), GlowColor * 2.f);
+		CrystalCoreMID->SetVectorParameterValue(TEXT("BaseColor"), GlowColor);
+		CrystalCoreMID->SetVectorParameterValue(TEXT("EmissiveColor"), GlowColor * 4.2f);
+		CrystalCoreMID->SetScalarParameterValue(TEXT("PulseSpeed"), 2.4f);
+	}
+}
+
 void ADuckCraftingStation::BeginPlay()
 {
 	Super::BeginPlay();
-
-	FLinearColor GlowColor = FLinearColor(1.0f, 0.55f, 0.12f, 1.f);
-	if (StationAction == EDuckStationAction::CraftHealthPotion) GlowColor = FLinearColor(0.2f, 0.95f, 0.45f, 1.f);
-	else if (StationAction == EDuckStationAction::ForgeRandomRelic) GlowColor = FLinearColor(0.75f, 0.30f, 1.0f, 1.f);
 
 	// Swap primitive cylinder to imported Blender SM_CraftingStation (preserving multi-material slots)
 	bool bUsingCustomMesh = false;
@@ -77,23 +144,7 @@ void ADuckCraftingStation::BeginPlay()
 		}
 	}
 
-	if (CrystalCoreMesh)
-	{
-		UMaterialInterface* EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
-		if (!EmissiveMat) EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-		if (EmissiveMat)
-		{
-			if (UMaterialInstanceDynamic* CoreMID = UMaterialInstanceDynamic::Create(EmissiveMat, this))
-			{
-				CoreMID->SetVectorParameterValue(TEXT("Color"), GlowColor * 2.f);
-				CoreMID->SetVectorParameterValue(TEXT("BaseColor"), GlowColor);
-				CoreMID->SetVectorParameterValue(TEXT("EmissiveColor"), GlowColor * 4.2f);
-				CoreMID->SetScalarParameterValue(TEXT("PulseSpeed"), 2.4f);
-				CrystalCoreMesh->SetMaterial(0, CoreMID);
-			}
-		}
-	}
+	UpdateStationVisuals();
 }
 
 bool ADuckCraftingStation::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
@@ -105,8 +156,8 @@ int32 ADuckCraftingStation::GetInteractCost_Implementation() const
 {
 	switch (StationAction)
 	{
-	case EDuckStationAction::CraftHealthPotion: return 30;
-	case EDuckStationAction::ForgeRandomRelic:  return 65;
+	case EDuckStationAction::CraftHealthPotion: return PotionCraftGoldCost;
+	case EDuckStationAction::ForgeRandomRelic:  return RelicForgeGoldCost;
 	case EDuckStationAction::UpgradeWeapon:
 	default: return 45;
 	}
@@ -120,26 +171,50 @@ FText ADuckCraftingStation::GetInteractPrompt_Implementation(ADuckPlayerCharacte
 	if (StationAction == EDuckStationAction::UpgradeWeapon)
 	{
 		const int32 GoldCost = Inv ? Inv->GetWeaponUpgradeGoldCost() : 45;
-		const int32 ShardCost = Inv ? Inv->GetWeaponUpgradeShardCost() : 1;
-		return FText::FromString(FString::Printf(TEXT("[E] Upgrade Weapon (+1) — %d Gold, %d Shard"), GoldCost, ShardCost));
+		const int32 NextLevel = Inv ? (Inv->WeaponUpgradeLevel + 1) : 1;
+		if (!Inv || Inv->Gold >= GoldCost)
+		{
+			return FText::FromString(FString::Printf(
+				TEXT("[E] Rift Forge \u00b7 Upgrade Weapon (+%d) \u00b7 %d Gold"),
+				NextLevel, GoldCost));
+		}
+		return FText::FromString(FString::Printf(
+			TEXT("[E] Rift Forge (+%d) \u00b7 Need %d Gold (Have %d)"),
+			NextLevel, GoldCost, Inv->Gold));
 	}
 	if (StationAction == EDuckStationAction::CraftHealthPotion)
 	{
-		return FText::FromString(TEXT("[E] Brew Elixir of Mending — 30 Gold"));
+		if (!Inv || Inv->Gold >= PotionCraftGoldCost)
+		{
+			return FText::FromString(FString::Printf(
+				TEXT("[E] Brew Elixir of Mending \u00b7 %d Gold"), PotionCraftGoldCost));
+		}
+		return FText::FromString(FString::Printf(
+			TEXT("[E] Brew Elixir \u00b7 Need %d Gold (Have %d)"), PotionCraftGoldCost, Inv->Gold));
 	}
-	return FText::FromString(TEXT("[E] Forge Rift Relic — 65 Gold, 1 Shard"));
+
+	if (!Inv || Inv->Gold >= RelicForgeGoldCost)
+	{
+		return FText::FromString(FString::Printf(
+			TEXT("[E] Rift Anvil \u00b7 Forge Rare+ Relic \u00b7 %d Gold"),
+			RelicForgeGoldCost));
+	}
+	return FText::FromString(FString::Printf(
+		TEXT("[E] Rift Anvil \u00b7 Need %d Gold (Have %d)"),
+		RelicForgeGoldCost, Inv->Gold));
 }
 
 void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
-	if (!HasAuthority() || !Interactor) return;
+	if (!HasAuthority() || !CanInteract_Implementation(Interactor)) return;
 
 	ADuckPlayerState* PS = Interactor->GetPlayerState<ADuckPlayerState>();
 	UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
 	if (!Inv) return;
 
 	bool bSuccess = false;
-	FLinearColor VfxColor = FLinearColor(1.f, 0.65f, 0.15f, 1.f);
+	const FLinearColor VfxColor = GetActionGlowColor(StationAction);
+	const FVector ForgeOrigin = GetActorLocation() + FVector(0.f, 0.f, 110.f);
 
 	if (StationAction == EDuckStationAction::UpgradeWeapon)
 	{
@@ -147,34 +222,34 @@ void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interac
 	}
 	else if (StationAction == EDuckStationAction::CraftHealthPotion)
 	{
-		if (Inv->SpendGold(30))
+		UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+		UDuckItemData* Potion = Reg ? Reg->GetHealthPotionItem() : nullptr;
+		if (Potion && Inv->SpendGold(PotionCraftGoldCost))
 		{
-			if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
-			{
-				Inv->SetActiveItem(Reg->GetHealthPotionItem());
-				bSuccess = true;
-				VfxColor = FLinearColor(0.25f, 1.0f, 0.45f, 1.f);
-			}
+			Inv->SetActiveItem(Potion);
+			bSuccess = true;
 		}
 	}
 	else if (StationAction == EDuckStationAction::ForgeRandomRelic)
 	{
-		if (Inv->Gold >= 65 && Inv->RiftShards >= 1)
+		UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+		UDuckRelicData* Relic = Reg ? Reg->GetRandomRelic(true) : nullptr;
+		if (Relic && Inv->Gold >= RelicForgeGoldCost)
 		{
-			Inv->SpendGold(65);
-			Inv->SpendRiftShards(1);
-			if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 0.f, 120.f), FRotator::ZeroRotator, Params))
 			{
-				if (UDuckRelicData* Relic = Reg->GetRandomRelic(true))
+				if (Inv->SpendGold(RelicForgeGoldCost))
 				{
-					FActorSpawnParameters Params;
-					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-					if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 0.f, 120.f), FRotator::ZeroRotator, Params))
-					{
-						Pickup->InitAsRelic(Relic);
-					}
+					Pickup->InitAsRelic(Relic);
+					const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+					Pickup->SetLaunchVelocity(TowardPlayer * 220.f + FVector(0.f, 0.f, 420.f));
 					bSuccess = true;
-					VfxColor = FLinearColor(0.75f, 0.30f, 1.0f, 1.f);
+				}
+				else
+				{
+					Pickup->Destroy();
 				}
 			}
 		}
@@ -182,6 +257,37 @@ void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interac
 
 	if (bSuccess)
 	{
-		Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 100.f), VfxColor, 20.f, 220.f, 0.4f, EDuckVfxShape::ShockwaveRing);
+		Interactor->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.28f, VfxColor);
+		Interactor->MulticastSpawnVfx(ForgeOrigin, VfxColor, 22.f, 250.f, 0.44f, EDuckVfxShape::ShockwaveRing);
+		Interactor->MulticastSpawnNiagara(ForgeOrigin + FVector(0.f, 0.f, 15.f), FRotator::ZeroRotator,
+			FName(TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive")), 1.15f);
+
+		if (StationAction == EDuckStationAction::UpgradeWeapon)
+		{
+			Interactor->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact")), ForgeOrigin, 0.88f, 1.12f);
+			Interactor->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")), ForgeOrigin, 0.82f, 1.06f);
+			Interactor->ClientPunchCamera(FVector::DownVector, 7.f, 0.12f, 1.8f);
+		}
+		else if (StationAction == EDuckStationAction::ForgeRandomRelic)
+		{
+			Interactor->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast")), ForgeOrigin, 0.92f, 1.0f);
+			Interactor->ClientPunchCamera(FVector::DownVector, 6.f, 0.12f, 1.5f);
+		}
+		else
+		{
+			Interactor->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")), ForgeOrigin, 0.85f, 1.0f);
+		}
+	}
+	else if (UWorld* World = GetWorld())
+	{
+		const double Now = World->GetTimeSeconds();
+		if (Now - LastRefuseFeedbackTime >= 0.45)
+		{
+			LastRefuseFeedbackTime = Now;
+			Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 165.f),
+				FLinearColor(0.85f, 0.22f, 0.18f, 1.f), 14.f, 75.f, 0.24f, EDuckVfxShape::ShockwaveRing);
+			Interactor->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam")),
+				ForgeOrigin, 0.45f, 0.68f);
+		}
 	}
 }

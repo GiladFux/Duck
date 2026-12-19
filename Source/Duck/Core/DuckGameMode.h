@@ -7,6 +7,7 @@
 class UDuckThreatDirectorComponent;
 class UDuckStageThemeComponent;
 class ADuckWorldBuilder;
+class ADuckPlayerState;
 class ADuckEnemyCharacter;
 class ADuckBossCharacter;
 
@@ -33,6 +34,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void StartSinglePlayerRun(int32 ClassIndex);
+
+	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator);
 
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void ReturnToMainMenu();

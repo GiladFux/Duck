@@ -25,6 +25,37 @@
 
 #include "Stage/DuckHighlandPaths.h"
 
+namespace
+{
+	ADuckCraftingStation* SpawnSanctumForge(ADuckWorldBuilder* Builder)
+	{
+		UWorld* World = Builder ? Builder->GetWorld() : nullptr;
+		if (!World || !Builder->HasAuthority()) return nullptr;
+
+		// Offset safely to the southern flank of the Eastern Exit Apse so it never
+		// blocks the central boss lane or NextStagePortal (+3600, 0), while staying
+		// lit by the eastern chandelier and processional braziers.
+		const float BossFloorTopZ = Builder->BossArenaCenter.Z - 140.f;
+		const FVector2D ForgeXY(Builder->BossArenaCenter.X + 3750.f, Builder->BossArenaCenter.Y - 820.f);
+		const float ForgeZ = Builder->SampleGroundZ(ForgeXY, BossFloorTopZ);
+		const FVector2D FaceTarget(Builder->BossArenaCenter.X + 3150.f, Builder->BossArenaCenter.Y);
+		const FRotator Facing = FVector(FaceTarget - ForgeXY, 0.).Rotation();
+		const FTransform Pose(Facing, FVector(ForgeXY.X, ForgeXY.Y, ForgeZ));
+
+		ADuckCraftingStation* Forge = World->SpawnActorDeferred<ADuckCraftingStation>(
+			ADuckCraftingStation::StaticClass(),
+			Pose,
+			nullptr,
+			nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Forge) return nullptr;
+
+		Forge->StationAction = EDuckStationAction::UpgradeWeapon;
+		Forge->FinishSpawning(Pose);
+		return Forge;
+	}
+}
+
 ADuckWorldBuilder::ADuckWorldBuilder()
 {
 	bReplicates = true;
@@ -790,6 +821,9 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 				BossPylons.Add(Pylon);
 			}
 		}
+
+		// Sanctum Upgrade Forge beside the eastern exit apse so players can spend boss Gold before advancing
+		SpawnSanctumForge(this);
 
 		// Avoid redundant double GenerateStageLayout when ADuckGameMode::BeginPlay handles StartStage(1)
 		if (StageLayoutSeed == 0 && (!GetWorld() || !GetWorld()->GetAuthGameMode<ADuckGameMode>()))
@@ -1572,15 +1606,37 @@ void ADuckWorldBuilder::GenerateStageLayout(int32 StageIndex, int32 NewSeed)
 		return;
 	}
 
-	// Ensure no level-placed Forge Anvils survive
+	// Clean stale Highland Forges before rebuilding stage interactables;
+	// preserve the single Sanctum Boss Arena Forge (cleaning any duplicates).
+	bool bHasSanctumForge = false;
 	TArray<ADuckCraftingStation*> StationsToDestroy;
 	for (TActorIterator<ADuckCraftingStation> It(GetWorld()); It; ++It)
 	{
-		if (*It) StationsToDestroy.Add(*It);
+		ADuckCraftingStation* Station = *It;
+		if (!Station) continue;
+		if (IsNearBossArena(Station->GetActorLocation()))
+		{
+			if (!bHasSanctumForge)
+			{
+				bHasSanctumForge = true;
+			}
+			else
+			{
+				StationsToDestroy.Add(Station);
+			}
+		}
+		else
+		{
+			StationsToDestroy.Add(Station);
+		}
 	}
 	for (ADuckCraftingStation* Station : StationsToDestroy)
 	{
 		Station->Destroy();
+	}
+	if (!bHasSanctumForge)
+	{
+		SpawnSanctumForge(this);
 	}
 
 	// Orient cleanly through the welcoming Spawn Sanctuary Archway toward the Great-Tree & interior vista
@@ -1626,7 +1682,7 @@ void ADuckWorldBuilder::GenerateStageLayout(int32 StageIndex, int32 NewSeed)
 	}
 
 	// =========================================================================
-	// 4. RANDOMIZED INTERACTABLES (16-20 Chests, 5-6 Risk Shrines, 1 Starter Free Relic)
+	// 4. RANDOMIZED INTERACTABLES (16-20 Chests, 5-6 Risk Shrines, 2 Rift Forges, 1 Starter Free Relic)
 	// =========================================================================
 	for (const TWeakObjectPtr<AActor>& WeakActor : DynamicStageActors)
 	{

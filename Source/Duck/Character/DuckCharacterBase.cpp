@@ -950,6 +950,20 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		RigRot += ExtraRot;
 	}
 
+	// The grip is the third spine point of the imported right wing, in local cm.
+	// Keep the handle on the same bracer in selection and in play. Apply authored
+	// strike and recoil translations afterwards so they still have their full reach.
+	auto BracerGrip = [&]()
+	{
+		return PartR2Loc + PartR2Rot.RotateVector(FVector(-14.f, 21.f, -5.f));
+	};
+	if (LocomotionGait == EDuckLocomotionGait::HeroBiped && bHasCustomWeapon && bHasPartR2)
+	{
+		PartR2Rot.Yaw = -78.f;
+		PartR2Rot.Roll = -4.f - 2.f * FMath::Sin(IdleBreathPhase);
+		WepLoc = BracerGrip();
+	}
+
 	// Layered procedural combat & world action curves
 	if (ActiveAnimAction != EDuckAnimAction::None)
 	{
@@ -1432,9 +1446,8 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		}
 		PartL2Rot.Roll -= Spread;
 		// Track the bracer on the articulated wing throughout the entrance.
-		// Its third spine point is (-14, 21, -5) in the imported wing's local cm.
 		PartR2Rot = FRotator(0.f, -78.f, -4.f - Lift - 2.f * FMath::Sin(IdleBreathPhase));
-		WepLoc = PartR2Loc + PartR2Rot.RotateVector(FVector(-14.f, 21.f, -5.f));
+		WepLoc = BracerGrip();
 	}
 
 	if (StylizedRigRoot)
@@ -1460,8 +1473,6 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			const FQuat AimedQuat = RigRot.Quaternion().Inverse() * AimQuat * WepQuat;
 			WepQuat = FQuat::Slerp(WepQuat, AimedQuat, GunAimAlpha);
 
-			// The right wing rests swept back and outward; negative yaw swings it forward to the grip
-			PartR2Rot.Yaw -= 35.f * GunAimAlpha;
 		}
 		WeaponPivot->SetRelativeLocation(WepLoc);
 		WeaponPivot->SetRelativeRotation(WepQuat);

@@ -80,7 +80,8 @@ enum class EDuckEnemyBehavior : uint8
 	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Jade Earth-Slam + Ally Barrier)"),
 	StormTengu			UMETA(DisplayName = "Storm Tengu (Flanking Predator + Lightning Dive)"),
 	EmberJackal			UMETA(DisplayName = "Ember Jackal (Leaping Pursuer)"),
-	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Crescent Bloom)")
+	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Crescent Bloom)"),
+	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrowing Ambusher)")
 };
 
 UENUM(BlueprintType)

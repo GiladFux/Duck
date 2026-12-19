@@ -57,9 +57,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")
 	float RelicDropChance = 0.08f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")
-	float ShardDropChance = 0.14f;
-
 	// --- Visuals ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
 	FLinearColor PrimaryColor = FLinearColor(0.85f, 0.22f, 0.28f, 1.f);

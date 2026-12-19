@@ -297,14 +297,6 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 	else Pickup->InitAsRelic(Relic);
 	Pickup->SetLaunchVelocity(TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f));
 
-	if (bGuaranteedRareOrBetter)
-	{
-		if (ADuckLootPickup* Shard = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc + FVector(30.f, 0.f, 10.f), FRotator::ZeroRotator, Params))
-		{
-			Shard->InitAsRiftShard(1);
-			Shard->SetLaunchVelocity(TowardPlayer * 180.f + FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), 470.f));
-		}
-	}
 	const FLinearColor Burst = bEquipment ? FLinearColor(0.03f, 0.95f, 1.f) : FLinearColor(1.f, 0.85f, 0.25f);
 	Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 65.f), Burst, 20.f, 190.f, 0.35f, EDuckVfxShape::ShockwaveRing);
 }

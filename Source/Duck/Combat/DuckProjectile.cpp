@@ -276,7 +276,7 @@ void ADuckProjectile::Tick(float DeltaTime)
 		{
 			if (const ADuckEnemyCharacter* E = Cast<ADuckEnemyCharacter>(HomingTarget.Get()))
 			{
-				if (E->IsDead()) HomingTarget.Reset();
+				if (E->IsDead() || E->IsBurrowed()) HomingTarget.Reset();
 			}
 			else if (const ADuckBossPylon* P = Cast<ADuckBossPylon>(HomingTarget.Get()))
 			{
@@ -309,7 +309,7 @@ void ADuckProjectile::Tick(float DeltaTime)
 				for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 				{
 					ADuckEnemyCharacter* Enemy = *It;
-					if (!Enemy || Enemy->IsDead() || AlreadyHitActors.Contains(Enemy)) continue;
+					if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed() || AlreadyHitActors.Contains(Enemy)) continue;
 					const FVector Delta = Enemy->GetActorLocation() - Loc;
 					const float Dist = Delta.Size();
 					if (Dist < BestScore && FVector::DotProduct(Delta / FMath::Max(1.f, Dist), Fwd) > 0.35f)

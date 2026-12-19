@@ -31,6 +31,7 @@ namespace DuckEncounters
 		case EDuckEnemyBehavior::MoonMoth:
 			return ERole::Support;
 		case EDuckEnemyBehavior::StormTengu:
+		case EDuckEnemyBehavior::RiftBorer:
 		case EDuckEnemyBehavior::EmberJackal:
 			return ERole::Flank;
 		default:

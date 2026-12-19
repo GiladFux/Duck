@@ -145,6 +145,7 @@ def run(patrols=False):
             dict(result, status="INCOMPLETE", test=expected, build="PASS"), indent=2) + "\n")
         try:
             execute([HOST.editor, PROJECT, "/Game/Duck/Maps/L_DuckArena",
+                     # The interactive editor owns the MCP listener during QA.
                      "-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False",
                      "-game", "-RenderOffscreen", "-unattended", "-NoSound", "-NoSplash", "-NoPause",
                      "-windowed", "-ResX=1280", "-ResY=720", f"-ExecCmds=Automation RunTests {expected};Quit",

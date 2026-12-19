@@ -132,10 +132,10 @@ def palette():
     surface('WetSlate',flags,615,(.35,.57,.88),.63,-.31)
     surface('Jet',rock,345,(.16,.28,.44),.72,-.21)
     surface('Cliff',rock,925,(.48,.74,.91))
-    surface('RidgeNear',rock,1800,(.44,.79,1.16))
-    surface('RidgeFar',rock,2600,(.91,1.53,2.13),.5)
-    surface('Snow',rock,1700,(2.62,4.6,7.1),.38)
-    surface('RidgePine',rock,600,(.135,.28,.32))
+    surface('RidgeNear',rock,1800,(.38,.62,.86),.38,.12)
+    surface('RidgeFar',rock,2600,(.72,1.08,1.58),.28,.18)
+    surface('Snow',rock,1700,(2.1,3.2,4.6),.22,.15)
+    surface('RidgePine',rock,600,(.11,.23,.24),.25,.14)
     for name,h,travel,shade,sun in [
         ('Amber',820,11,(.35,.044,.005),(.95,.225,.018)),
         ('Russet',820,9,(.135,.008,.002),(.55,.054,.004)),

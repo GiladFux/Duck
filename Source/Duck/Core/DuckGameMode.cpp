@@ -180,6 +180,11 @@ void ADuckGameMode::PositionPlayersForMenuShowcase()
 
 void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
 {
+	StartPartyRun(ClassIndex, nullptr);
+}
+
+void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
+{
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
@@ -221,9 +226,11 @@ void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
 		{
 			Inv->ResetForNewRun();
 		}
-		if (ChosenClass)
+		// Embark supplies the caller's choice. Other players keep their previewed kits.
+		UDuckCharacterClassData* PartyClass = Initiator && PS != Initiator ? PS->GetSelectedClass() : ChosenClass;
+		if (PartyClass)
 		{
-			PS->SelectCharacterClass(ChosenClass);
+			PS->SelectCharacterClass(PartyClass);
 		}
 	}
 
@@ -454,7 +461,7 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex) + TEXT(" VANQUISHED"),
 		FString::Printf(TEXT("Claim loot · Enter Rift to Stage %d"), GS->StageIndex + 1), 6.0f);
 
-	// Spawn Boss Loot Fountain (2 Rare/Epic Relics + 3 Rift Shards + Gold)
+	// Spawn Boss Loot Fountain (2 Rare/Epic Relics + Gold)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
@@ -468,13 +475,9 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 			}
 		}
 	}
-	if (ADuckLootPickup* Shards = GetWorld()->SpawnActor<ADuckLootPickup>(BossDeathLocation + FVector(0.f, 95.f, 60.f), FRotator::ZeroRotator, Params))
-	{
-		Shards->InitAsRiftShard(2 + GS->StageIndex);
-	}
 	if (ADuckLootPickup* Gold = GetWorld()->SpawnActor<ADuckLootPickup>(BossDeathLocation + FVector(0.f, -95.f, 60.f), FRotator::ZeroRotator, Params))
 	{
-		Gold->InitAsGold(100 + GS->StageIndex * 50);
+		Gold->InitAsGold(130 + GS->StageIndex * 60);
 	}
 
 	if (WorldBuilder && WorldBuilder->NextStagePortal)

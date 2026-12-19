@@ -20,7 +20,6 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/OverlapResult.h"
 #include "Net/UnrealNetwork.h"
 
@@ -294,45 +293,54 @@ void ADuckPlayerCharacter::InitAbilityActorInfoFromPlayerState()
 void ADuckPlayerCharacter::RefreshVisualsFromClass()
 {
 	LocomotionGait = EDuckLocomotionGait::HeroBiped;
-	TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_DuckHero.SM_DuckHero"), 1.0f);
+	const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
+	const UDuckCharacterClassData* ClassData = PS ? PS->GetSelectedClass() : nullptr;
+	const FString ClassId = ClassData ? ClassData->ClassId.ToString() : FString();
+	const bool bHasPortrait = ClassData && TryApplyCustomMesh(
+		FString::Printf(TEXT("/Game/Duck/Meshes/SM_DuckHero_%s.SM_DuckHero_%s"), *ClassId, *ClassId), 1.f);
+	if (!bHasPortrait)
+	{
+		TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_DuckHero.SM_DuckHero"), 1.f);
+	}
 	SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_DuckHero_FootL.SM_DuckHero_FootL"), DuckHeroPartMounts::FootLOffset, FRotator::ZeroRotator, 1.0f);
 	SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_DuckHero_FootR.SM_DuckHero_FootR"), DuckHeroPartMounts::FootROffset, FRotator::ZeroRotator, 1.0f);
 	SetArticulatedPartMesh(AnimPartL2, TEXT("/Game/Duck/Meshes/SM_DuckHero_WingL.SM_DuckHero_WingL"), DuckHeroPartMounts::WingLOffset, FRotator::ZeroRotator, 1.0f);
 	SetArticulatedPartMesh(AnimPartR2, TEXT("/Game/Duck/Meshes/SM_DuckHero_WingR.SM_DuckHero_WingR"), DuckHeroPartMounts::WingROffset, FRotator::ZeroRotator, 1.0f);
 
-	if (const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>())
+	if (bHasPortrait)
 	{
-		if (const UDuckCharacterClassData* ClassData = PS->GetSelectedClass())
+		// Share the body's material instances so animated parts match its finish and hit flashes.
+		auto ShareMaterial = [&](FName BodySlot, FName LimbSlot)
 		{
-			SetStylizedColors(ClassData->PrimaryColor, ClassData->AccentColor);
-			// The articulated hero has its own material slots. Tint only the enamel
-			// and headband so the portrait palette carries through to the playable rig.
-			// Aegis keeps the original navy enamel and cyan band.
-			const FLinearColor Dye = ClassData->PrimaryColor * ClassData->PrimaryColor;
-			auto TintSlot = [](UStaticMeshComponent* Part, FName Slot, const FLinearColor& Color)
+			const int32 Index = CustomStylizedMesh->GetMaterialIndex(BodySlot);
+			if (Index == INDEX_NONE) return;
+			UMaterialInterface* Material = CustomStylizedMesh->GetMaterial(Index);
+			if (!Material) return;
+			for (UStaticMeshComponent* Limb : {AnimPartL1.Get(), AnimPartR1.Get(), AnimPartL2.Get(), AnimPartR2.Get()})
 			{
-				const int32 Index = Part ? Part->GetMaterialIndex(Slot) : INDEX_NONE;
-				if (Index == INDEX_NONE) return;
-				if (auto* MID = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Index)))
-				{
-					MID->SetVectorParameterValue(TEXT("BaseColor"), Color);
-					MID->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 0.12f);
-				}
-			};
-			if (ClassData->ClassId != TEXT("Aegis"))
-			{
-				for (UStaticMeshComponent* Part : {CustomStylizedMesh.Get(), AnimPartL1.Get(), AnimPartR1.Get(), AnimPartL2.Get(), AnimPartR2.Get()})
-				{
-					TintSlot(Part, TEXT("M_HeroArmor"), Dye * 0.32f);
-				}
-				TintSlot(CustomStylizedMesh, TEXT("M_HeroBand"), Dye);
+				const int32 Slot = Limb ? Limb->GetMaterialIndex(LimbSlot) : INDEX_NONE;
+				if (Slot != INDEX_NONE) Limb->SetMaterial(Slot, Material);
 			}
-			SetActorScale3D(FVector(ClassData->CharacterScale));
-			RefreshEquippedWeaponVisual();
-			return;
-		}
+		};
+		const FString Prefix = TEXT("M_") + ClassId;
+		ShareMaterial(FName(*(Prefix + TEXT("Plate"))), TEXT("M_HeroArmor"));
+		ShareMaterial(FName(*(Prefix + TEXT("Trim"))), TEXT("M_HeroGold"));
+		const FName Down(*(Prefix + TEXT("Down")));
+		ShareMaterial(Down, TEXT("M_FeatherYellow"));
+		ShareMaterial(Down, TEXT("M_FeatherCream"));
+		ShareMaterial(TEXT("M_PortraitBill"), TEXT("M_BeakOrange"));
+		ShareMaterial(TEXT("M_PortraitLeather"), TEXT("M_HeroLeather"));
+		RebuildCustomMeshMIDs();
 	}
-	SetStylizedColors(FLinearColor(0.18f, 0.78f, 1.0f, 1.f), FLinearColor(1.0f, 0.85f, 0.25f, 1.f));
+	if (ClassData)
+	{
+		SetStylizedColors(ClassData->PrimaryColor, ClassData->AccentColor);
+		SetActorScale3D(FVector(ClassData->CharacterScale));
+	}
+	else
+	{
+		SetStylizedColors(FLinearColor(0.18f, 0.78f, 1.0f, 1.f), FLinearColor(1.0f, 0.85f, 0.25f, 1.f));
+	}
 	RefreshEquippedWeaponVisual();
 }
 

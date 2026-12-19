@@ -89,7 +89,7 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 			}
 			for (TActorIterator<ADuckEnemyCharacter> It(Avatar->GetWorld()); It; ++It)
 			{
-				if (*It && !(*It)->IsDead()) EvaluateCandidate(*It);
+				if (*It && !(*It)->IsDead() && !It->IsBurrowed()) EvaluateCandidate(*It);
 			}
 		}
 

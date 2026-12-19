@@ -57,6 +57,7 @@ public:
 	void PerformPrimaryEnemyAction(AActor* Target);
 
 	bool IsAttackCommitted() const;
+	bool IsBurrowed() const { return BurrowEndTime > 0.; }
 
 	/** Called by AI when a LanternWraith's target closes within 420 uu to execute a Misty Blink escape */
 	bool TryWraithMistyBlink(AActor* ThreatTarget);
@@ -94,6 +95,26 @@ protected:
 	void TickRush(float DeltaTime);
 	void EndRush(bool bBlocked);
 	void HitPlayersInRush();
+
+	// While submerged the capsule stays at the entry until a safe exit is found.
+	UPROPERTY(Replicated)
+	FVector BurrowGoal = FVector::ZeroVector;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Burrow)
+	double BurrowEndTime = 0.;
+
+	UFUNCTION()
+	void OnRep_Burrow();
+
+	TWeakObjectPtr<class ADuckVfxBurst> BurrowWarning;
+	UPROPERTY(Transient)
+	TObjectPtr<class UInstancedStaticMeshComponent> BurrowRocks;
+	TArray<FVector> BurrowSoil;
+	float TrailDelay = 0.f;
+	void BeginBurrow(const FVector& TargetLocation);
+	void TickBurrow(float DeltaTime);
+	void FinishBurrow(bool bErupt);
+	bool FindBurrowExit(FVector& OutCenter) const;
 
 	// Hovering
 	float HoverProbeIn = 0.f;

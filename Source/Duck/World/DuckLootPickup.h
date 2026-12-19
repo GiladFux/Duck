@@ -14,7 +14,6 @@ UENUM(BlueprintType)
 enum class EDuckPickupKind : uint8
 {
 	Gold,
-	RiftShard,
 	ActiveItem,
 	Relic
 };
@@ -60,7 +59,6 @@ public:
 	double InteractableTime = 0.0;
 
 	void InitAsGold(int32 InGold);
-	void InitAsRiftShard(int32 InShards = 1);
 	void InitAsActiveItem(UDuckItemData* InItem);
 	void InitAsRelic(UDuckRelicData* InRelic);
 	void SetLaunchVelocity(const FVector& InVelocity);
