@@ -625,6 +625,7 @@ FVector ADuckPlayerCharacter::GetFallRescueLocation() const
 
 void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
 {
+	const float ImpactSpeed = FMath::Max(0.f, static_cast<float>(-GetVelocity().Z));
 	Super::Landed(Hit);
 	AirJumpsUsed = 0;
 	TimeSinceGrounded = 0.f;
@@ -641,6 +642,18 @@ void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
 	PunchCamera(FVector::DownVector, 7.f, 0.10f, 0.f);
 
 	OnPlayerLanded.Broadcast(Hit);
+	if (HasAuthority() && !IsDead())
+	{
+		if (auto* ASC = GetDuckASC())
+		{
+			FGameplayEventData Event;
+			Event.EventTag = DuckTags::Event_Combat_OnLand;
+			Event.Instigator = this;
+			Event.Target = this;
+			Event.EventMagnitude = ImpactSpeed;
+			ASC->HandleGameplayEvent(Event.EventTag, &Event);
+		}
+	}
 
 	// Execute buffered jump immediately upon touching down
 	if (JumpBufferRemaining > 0.f && !IsDead())

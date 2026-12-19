@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 STAGE = HERE.parents[1] / 'AssetsStaging'
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
-import loot_items, loot_trinkets, loot_curios, loot_keepsakes, loot_heirlooms
+import loot_items, loot_trinkets, loot_curios, loot_keepsakes, loot_heirlooms, loot_treasures, loot_trio
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -119,14 +119,16 @@ def gem(color,center,radii):
 
 from types import SimpleNamespace
 api=SimpleNamespace(**{key:globals()[key] for key in ('start','lathe','plate','box','rod','ring','gem','loft')})
-modules = (loot_items,loot_trinkets,loot_curios,loot_keepsakes,loot_heirlooms)
-if '--keepsakes' in sys.argv:
-    modules = (loot_keepsakes,)
-elif '--heirlooms' in sys.argv:
-    modules = (loot_heirlooms,)
+modules = (loot_items,loot_trinkets,loot_curios,loot_keepsakes,loot_heirlooms,loot_treasures,loot_trio)
+expected = 41
+for option, subset, count in [('--keepsakes', loot_keepsakes, 4), ('--heirlooms', loot_heirlooms, 5),
+                              ('--treasures', loot_treasures, 5), ('--trio', loot_trio, 3)]:
+    if option in sys.argv:
+        modules, expected = (subset,), count
+        break
 for module in modules:
     module.build(api)
-assert len(parts)==(4 if '--keepsakes' in sys.argv else 5 if '--heirlooms' in sys.argv else 33)
+assert len(parts) == expected
 for group in parts.values():
     for obj in group:
         obj.hide_render=True

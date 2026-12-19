@@ -27,6 +27,7 @@ namespace
 			{UDuckAttributeSet::GetLifeStealAttribute(), &FDuckStatBonus::LifeSteal},
 			{UDuckAttributeSet::GetGoldMultiplierAttribute(), &FDuckStatBonus::GoldMultiplier},
 			{UDuckAttributeSet::GetBonusJumpsAttribute(), &FDuckStatBonus::BonusJumps},
+			{UDuckAttributeSet::GetDamageBonusAttribute(), &FDuckStatBonus::DamageBonus},
 		};
 		return Bindings;
 	}
@@ -180,7 +181,7 @@ void UDuckAbilitySystemComponent::ApplyHealToSelf(float HealAmount)
 float UDuckAbilitySystemComponent::GetTemporaryShieldCap() const
 {
 	const UDuckAttributeSet* AS = GetSet<UDuckAttributeSet>();
-	return AS ? FMath::Max(AS->GetMaxHealth() * 0.75f, AS->GetMaxShield()) : 0.f;
+	return AS ? AS->GetMaxHealth() : 0.f;
 }
 
 void UDuckAbilitySystemComponent::GrantTemporaryShield(float ShieldAmount)

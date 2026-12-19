@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
 #include "AbilitySystemInterface.h"
+#include "Core/DuckProgression.h"
 #include "DuckPlayerState.generated.h"
 
 class UDuckAbilitySystemComponent;
@@ -20,6 +21,7 @@ public:
 	ADuckPlayerState();
 
 	virtual void BeginPlay() override;
+	virtual void PostInitializeComponents() override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
@@ -50,6 +52,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	int32 GetKills() const { return Kills; }
 
+	UFUNCTION(BlueprintPure, Category = "Progression")
+	int32 GetRunLevel() const { return RunLevel; }
+
+	UFUNCTION(BlueprintPure, Category = "Progression")
+	int32 GetRunXP() const { return RunXP; }
+
+	UFUNCTION(BlueprintPure, Category = "Progression")
+	int32 GetXPToNextLevel() const { return XPToNextLevel; }
+
+	UFUNCTION(BlueprintPure, Category = "Progression")
+	float GetHealthRegenPerSecond() const { return HealthRegenPerSecond; }
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Progression")
+	void AddRunXP(int32 Amount);
+
+	void ShareKillXP(bool bBoss, bool bElite);
+	void MatchPartyProgress();
+
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	void SetIsDowned(bool bDowned) { bIsDowned = bDowned; }
 
@@ -57,6 +77,22 @@ public:
 	bool IsDowned() const { return bIsDowned; }
 
 protected:
+	FDuckProgression Progression;
+	void ApplyLevelStats();
+	void RegenerateHealth();
+
+	UPROPERTY(Replicated)
+	int32 RunLevel = 1;
+
+	UPROPERTY(Replicated)
+	int32 RunXP = 0;
+
+	UPROPERTY(Replicated)
+	int32 XPToNextLevel = 50;
+
+	UPROPERTY(Replicated)
+	float HealthRegenPerSecond = 1.f;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UDuckAbilitySystemComponent> AbilitySystemComponent;
 

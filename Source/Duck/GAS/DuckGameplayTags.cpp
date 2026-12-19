@@ -28,6 +28,7 @@ namespace DuckTags
 	UE_DEFINE_GAMEPLAY_TAG(Damage_Arcane, "Damage.Arcane");
 	UE_DEFINE_GAMEPLAY_TAG(Damage_True, "Damage.True");
 	UE_DEFINE_GAMEPLAY_TAG(Damage_Critical, "Damage.Critical");
+	UE_DEFINE_GAMEPLAY_TAG(Damage_HeavyHit, "Damage.HeavyHit");
 
 	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnHit, "Event.Combat.OnHit");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnCrit, "Event.Combat.OnCrit");
@@ -35,6 +36,9 @@ namespace DuckTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnKill, "Event.Combat.OnKill");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnDodge, "Event.Combat.OnDodge");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnAbilityUsed, "Event.Combat.OnAbilityUsed");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnLand, "Event.Combat.OnLand");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnChestOpened, "Event.Combat.OnChestOpened");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnBarrierBreak, "Event.Combat.OnBarrierBreak");
 
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage, "Data.Damage");
 	UE_DEFINE_GAMEPLAY_TAG(Data_DamageScale, "Data.DamageScale");

@@ -24,6 +24,7 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
 	mutable FDuckOnOutOfHealth OnOutOfHealth;
@@ -50,6 +51,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_AttackPower, Category = "Attributes|Offense")
 	FGameplayAttributeData AttackPower;
 	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, AttackPower)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_DamageBonus, Category = "Attributes|Offense")
+	FGameplayAttributeData DamageBonus;
+	DUCK_ATTRIBUTE_ACCESSORS(UDuckAttributeSet, DamageBonus)
 
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_AttackSpeed, Category = "Attributes|Offense")
 	FGameplayAttributeData AttackSpeed;
@@ -99,6 +104,7 @@ protected:
 	UFUNCTION() void OnRep_Shield(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_MaxShield(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_AttackPower(const FGameplayAttributeData& OldValue);
+	UFUNCTION() void OnRep_DamageBonus(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_AttackSpeed(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_CritChance(const FGameplayAttributeData& OldValue);
 	UFUNCTION() void OnRep_CritMultiplier(const FGameplayAttributeData& OldValue);

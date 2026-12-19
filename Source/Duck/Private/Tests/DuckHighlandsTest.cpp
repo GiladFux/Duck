@@ -1,10 +1,13 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Boss/DuckBossPortal.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraActor.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "Character/DuckCharacterClassData.h"
 #include "Combat/DuckProjectile.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -57,6 +60,28 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 	auto* Relics = PS->GetRelicComponent();
 	Mode.ThreatDirector->ClearAllNonBossEnemies();
 	Relics->ClearRelics();
+	const auto* StatsBefore = PS->GetDuckAttributeSet();
+	const float BaseHP = StatsBefore->GetMaxHealth();
+	const float SavedBarrierAmount = StatsBefore->GetShield();
+	Test.TestEqual(TEXT("Barrier cap matches max HP"), ASC->GetTemporaryShieldCap(), BaseHP);
+	const auto* Sigil = Registry->GetAllRelics().FindByPredicate([](const UDuckRelicData* Data)
+	{
+		return Data && Data->RelicId == TEXT("BastionSigil");
+	});
+	if (Test.TestTrue(TEXT("Bastion Sigil is available"), Sigil != nullptr))
+	{
+		Relics->AddRelic(*Sigil, 1);
+		Test.TestEqual(TEXT("Sigil adds 35 max HP"), StatsBefore->GetMaxHealth(), BaseHP + 35.f);
+		Test.TestEqual(TEXT("Sigil grants no current Barrier"), StatsBefore->GetShield(), SavedBarrierAmount);
+		ASC->GrantTemporaryShield(BaseHP * 3.f);
+		Test.TestEqual(TEXT("Barrier stops at boosted HP"), StatsBefore->GetShield(), BaseHP + 35.f);
+		Relics->AddRelic(*Sigil, 1);
+		Test.TestEqual(TEXT("Stacking keeps current Barrier"), StatsBefore->GetShield(), BaseHP + 35.f);
+		Test.TestEqual(TEXT("Two sigils add 70 capacity"), ASC->GetTemporaryShieldCap(), BaseHP + 70.f);
+		Relics->ClearRelics();
+		Test.TestEqual(TEXT("Removing sigils trims excess Barrier"), StatsBefore->GetShield(), BaseHP);
+		ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), SavedBarrierAmount);
+	}
 	Inv->ResetActiveItemCooldown();
 	for (auto* Gear : Registry->GetAllItems())
 	{
@@ -134,10 +159,20 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		else
 		{
 			auto* Movement = PC->GetCharacter()->GetCharacterMovement();
+			const auto Chance = UDuckAttributeSet::GetCritChanceAttribute();
+			const float SavedChance = ASC->GetNumericAttributeBase(Chance);
+			ASC->SetNumericAttributeBase(Chance, -1.f);
 			Movement->SetMovementMode(MOVE_Falling);
+			const float Before = Health();
+			Movement->Velocity.Z = 100.;
+			Hit(1);
+			Test.TestEqual(TEXT("Kite ignores ascending hits"), Health(), Before);
 			Movement->Velocity.Z = -100.;
-			Hit(0);
+			Hit(1);
 			Test.TestTrue(TEXT("Kite rebounds on descending hit"), Movement->HandlePendingLaunch() && Movement->Velocity.Z > 0.);
+			Test.TestEqual(TEXT("Two kites deal 360% AP on descent"), Before - Health(),
+				FMath::RoundToFloat(StatsBefore->GetAttackPower() * 3.6f));
+			ASC->SetNumericAttributeBase(Chance, SavedChance);
 		}
 		Relics->ClearRelics();
 		++Tested;
@@ -154,7 +189,9 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Event.EventMagnitude = 20.f;
 		ASC->HandleGameplayEvent(Event.EventTag, &Event);
 	};
-	for (FName Id : {FName("GaleFan"), FName("GlassCrown"), FName("SpringDrum"), FName("AnchorBell"), FName("BriarMirror")})
+	for (FName Id : {FName("GaleFan"), FName("GlassCrown"), FName("SpringDrum"), FName("AnchorBell"), FName("BriarMirror"),
+		FName("MeteorBoot"), FName("HoneyKey"), FName("FoxMask"), FName("ShardUrchin"), FName("LuckyAbacus"),
+		FName("SoulChalice"), FName("LotusWard")})
 	{
 		const auto& All = Registry->GetAllRelics();
 		const auto* Entry = All.FindByPredicate([Id](const UDuckRelicData* Data) { return Data && Data->RelicId == Id; });
@@ -228,7 +265,318 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Damaged();
 			Test.TestEqual(TEXT("Mirror cooldown blocks repeat reflection"), Health(), After);
 		}
+		else if (Id == TEXT("MeteorBoot"))
+		{
+			auto Land = [&](float Speed)
+			{
+				FGameplayEventData Event;
+				Event.EventTag = DuckTags::Event_Combat_OnLand;
+				Event.Instigator = Hero;
+				Event.Target = Hero;
+				Event.EventMagnitude = Speed;
+				ASC->HandleGameplayEvent(Event.EventTag, &Event);
+			};
+			auto* NearMove = Targets[0]->GetCharacterMovement();
+			auto* FarMove = Targets[2]->GetCharacterMovement();
+			// Discard any pending launches from earlier combo tests.
+			NearMove->HandlePendingLaunch();
+			FarMove->HandlePendingLaunch();
+			Land(599.f);
+			Test.TestFalse(TEXT("Soft landing does not launch"), NearMove->HandlePendingLaunch());
+			Land(600.f);
+			Test.TestTrue(TEXT("Two boots launch at threshold"), NearMove->HandlePendingLaunch() &&
+				FMath::IsNearlyEqual(NearMove->Velocity.Z, 750., 0.1));
+			Test.TestFalse(TEXT("Boots spare targets at six metres"), FarMove->HandlePendingLaunch());
+			Land(900.f);
+			Test.TestFalse(TEXT("Boot cooldown blocks repeat launch"), NearMove->HandlePendingLaunch());
+		}
+		else if (Id == TEXT("HoneyKey"))
+		{
+			const auto* Stats = PS->GetDuckAttributeSet();
+			const float SavedHealth = Stats->GetHealth();
+			auto* Chest = World->SpawnActor<ADuckLootChest>(Hero->GetActorLocation() + FVector(0, 1000, 0), FRotator::ZeroRotator, Params);
+			if (Test.TestNotNull(TEXT("Honey Key test chest"), Chest))
+			{
+				ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Stats->GetMaxHealth() * 0.5f);
+				Inv->AddGold(Chest->GoldCost);
+				Chest->Interact_Implementation(Hero);
+				Test.TestTrue(TEXT("Two keys heal 35% of missing HP"), FMath::IsNearlyEqual(Stats->GetHealth(), Stats->GetMaxHealth() * 0.675f, 0.01f));
+				const float After = Stats->GetHealth();
+				Chest->Interact_Implementation(Hero);
+				Test.TestEqual(TEXT("Opened chest cannot heal twice"), Stats->GetHealth(), After);
+				ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), SavedHealth);
+				Chest->Destroy();
+			}
+		}
+		else if (Id == TEXT("FoxMask"))
+		{
+			if (Test.TestEqual(TEXT("Fox Mask has one effect"), (*Entry)->Procs.Num(), 1))
+			{
+				const auto& Mask = (*Entry)->Procs[0];
+				Test.TestEqual(TEXT("One mask recharges in two seconds"), Mask.GetCooldown(1), 2.f);
+				Test.TestTrue(TEXT("Two masks recharge in 1.95 seconds"), FMath::IsNearlyEqual(Mask.GetCooldown(2), 1.95f));
+				Test.TestTrue(TEXT("Mask cooldown cannot turn negative"), Mask.GetCooldown(50) >= 0.f);
+			}
+			const FRotator SavedRotation = Targets[1]->GetActorRotation();
+			const auto TowardHero = (Hero->GetActorLocation() - Targets[1]->GetActorLocation()).GetSafeNormal2D();
+			Targets[1]->SetActorRotation(TowardHero.Rotation());
+			const float Before = Health();
+			Hit(1);
+			Test.TestEqual(TEXT("Front hit gives no mask bonus"), Health(), Before);
+			Targets[1]->SetActorRotation((-TowardHero).Rotation());
+			Hit(1);
+			const float After = Health();
+			Test.TestTrue(TEXT("Two masks strike from behind for at least 180% AP"),
+				Before - After >= FMath::RoundToFloat(PS->GetDuckAttributeSet()->GetAttackPower() * 1.8f));
+			Hit(1);
+			Test.TestEqual(TEXT("Mask cooldown blocks repeat backstab"), Health(), After);
+			Targets[1]->SetActorRotation(SavedRotation);
+		}
+		else if (Id == TEXT("ShardUrchin"))
+		{
+			const auto* Stats = PS->GetDuckAttributeSet();
+			const float SavedBarrier = Stats->GetShield();
+			const float Before = Health();
+			const float FarHealth = Targets[3]->GetDuckAttributeSet()->GetHealth();
+			auto DamageBarrier = [&]()
+			{
+				Targets[1]->GetDuckASC()->ApplyDamageToTarget(Hero, 10.f, 0.f, DuckTags::Damage_Physical);
+			};
+			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 20.f);
+			DamageBarrier();
+			Test.TestEqual(TEXT("Partial barrier loss does not burst"), Health(), Before);
+			DamageBarrier();
+			Test.TestEqual(TEXT("Enemy hit broke the barrier"), Stats->GetShield(), 0.f);
+			const float After = Health();
+			Test.TestTrue(TEXT("Two urchins burst for at least 270% AP"), Before - After >= FMath::RoundToFloat(Stats->GetAttackPower() * 2.7f));
+			Test.TestEqual(TEXT("Urchin excludes distant enemies"), Targets[3]->GetDuckAttributeSet()->GetHealth(), FarHealth);
+			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 10.f);
+			DamageBarrier();
+			Test.TestEqual(TEXT("Urchin cooldown blocks second break"), Health(), After);
+			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), SavedBarrier);
+		}
+		else if (Id == TEXT("LuckyAbacus"))
+		{
+			const int32 Before = Inv->Gold;
+			Hit(0, DuckTags::Event_Combat_OnKill);
+			Hit(1, DuckTags::Event_Combat_OnKill);
+			Damaged();
+			Hit(0, DuckTags::Event_Combat_OnKill);
+			Hit(1, DuckTags::Event_Combat_OnKill);
+			Test.TestEqual(TEXT("Damage resets kill streak"), Inv->Gold, Before);
+			Hit(2, DuckTags::Event_Combat_OnKill);
+			Test.TestEqual(TEXT("Two abacuses pay on third kill"), Inv->Gold, Before + 12);
+			Hit(3, DuckTags::Event_Combat_OnKill);
+			Test.TestEqual(TEXT("Payout resets kill streak"), Inv->Gold, Before + 12);
+		}
+		else if (Id == TEXT("SoulChalice"))
+		{
+			const auto HP = UDuckAttributeSet::GetHealthAttribute();
+			const float SavedHP = ASC->GetNumericAttributeBase(HP);
+			ASC->SetNumericAttributeBase(HP, 40.f);
+			Hit(0, DuckTags::Event_Combat_OnKill);
+			Test.TestTrue(TEXT("Two chalices heal 18 + 8.4 HP"), FMath::IsNearlyEqual(StatsBefore->GetHealth(), 66.4f, 0.001f));
+			Hit(1, DuckTags::Event_Combat_OnKill);
+			Test.TestTrue(TEXT("Chalice cooldown blocks an immediate second heal"), FMath::IsNearlyEqual(StatsBefore->GetHealth(), 66.4f, 0.001f));
+			if (Test.TestEqual(TEXT("Chalice has one effect"), (*Entry)->Procs.Num(), 1))
+			{
+				const auto& Heal = (*Entry)->Procs[0];
+				Test.TestEqual(TEXT("Chalice cooldown in seconds"), Heal.InternalCooldown, 0.6f);
+				Test.TestEqual(TEXT("Chalice ally range in cm"), Heal.Radius, 1600.f);
+			}
+			ASC->SetNumericAttributeBase(HP, SavedHP);
+		}
+		else if (Id == TEXT("LotusWard"))
+		{
+			const auto Barrier = UDuckAttributeSet::GetShieldAttribute();
+			const float SavedBarrier = ASC->GetNumericAttributeBase(Barrier);
+			ASC->SetNumericAttributeBase(Barrier, 0.f);
+			Damaged();
+			Test.TestTrue(TEXT("Two wards grant 44 + 24.2 Barrier"), FMath::IsNearlyEqual(StatsBefore->GetShield(), 68.2f, 0.001f));
+			ASC->SetNumericAttributeBase(Barrier, SavedBarrier);
+		}
 		Relics->ClearRelics();
+	}
+	FConfigFile RelicSettings;
+	const FString RelicPath = FPaths::ProjectConfigDir() / TEXT("Balance/Relics.ini");
+	FString RelicText;
+	Test.TestTrue(TEXT("Read relic tuning"), FFileHelper::LoadFileToString(RelicText, *RelicPath));
+	RelicSettings.ProcessInputFileContents(RelicText, RelicPath);
+	auto CommonPercent = [&](FName Id, const TCHAR* Key)
+	{
+		float Percent = 0.f;
+		const FString Section = TEXT("Relic.") + Id.ToString();
+		Test.TestTrue(Section + TEXT(" has a positive bonus"), RelicSettings.GetFloat(*Section, Key, Percent) && Percent > 0.f);
+		return Percent;
+	};
+	auto CommonRelic = [&](FName Id) -> UDuckRelicData*
+	{
+		const auto* Entry = Registry->GetAllRelics().FindByPredicate([Id](const UDuckRelicData* Data) { return Data && Data->RelicId == Id; });
+		if (!Test.TestTrue(Id.ToString() + TEXT(" has a common relic asset"), Entry && (*Entry)->IsAsset() &&
+			(*Entry)->Rarity == EDuckRarity::Common && (*Entry)->Procs.IsEmpty())) return nullptr;
+		return *Entry;
+	};
+	for (FName Id : {FName("SwiftSpool"), FName("HawksEye")})
+	{
+		auto* Relic = CommonRelic(Id);
+		if (!Relic) continue;
+		auto Value = [&]() { return Id == TEXT("SwiftSpool") ? StatsBefore->GetAttackSpeed() : StatsBefore->GetCritChance(); };
+		const float Bonus = CommonPercent(Id, Id == TEXT("SwiftSpool") ? TEXT("AttackSpeedPercent") : TEXT("CritChancePercent")) / 100.f;
+		const float Before = Value();
+		for (int32 Count = 1; Count <= 2; ++Count)
+		{
+			Relics->AddRelic(Relic, 1);
+			Test.TestTrue(FString::Printf(TEXT("%s adds its configured bonus at %d copies"), *Id.ToString(), Count),
+				FMath::IsNearlyEqual(Value(), Before + Bonus * Count, 0.0001f));
+		}
+		Relics->ClearRelics();
+		Test.TestTrue(Id.ToString() + TEXT(" removal restores the base stat"), FMath::IsNearlyEqual(Value(), Before, 0.0001f));
+	}
+	const auto* Seal = Registry->GetAllRelics().FindByPredicate([](const UDuckRelicData* Data)
+	{
+		return Data && Data->RelicId == TEXT("ExecutionerSeal");
+	});
+	if (Test.TestTrue(TEXT("Executioner's Seal asset is available"), Seal && (*Seal)->IsAsset()))
+	{
+		const auto Chance = UDuckAttributeSet::GetCritChanceAttribute();
+		const float SavedChance = ASC->GetNumericAttributeBase(Chance);
+		ASC->SetNumericAttributeBase(Chance, -1.f);
+		auto* Victim = Targets[0];
+		auto* EnemyASC = Victim->GetDuckASC();
+		const auto HP = UDuckAttributeSet::GetHealthAttribute();
+		const auto MaxHP = UDuckAttributeSet::GetMaxHealthAttribute();
+		const float SavedMax = EnemyASC->GetNumericAttributeBase(MaxHP);
+		const float SavedHP = EnemyASC->GetNumericAttributeBase(HP);
+		EnemyASC->SetNumericAttributeBase(MaxHP, 1000.f);
+		auto CheckDamage = [&](float StartHP, float ExpectedDamage, const TCHAR* Label)
+		{
+			EnemyASC->SetNumericAttributeBase(HP, StartHP);
+			ASC->ApplyDamageToTarget(Victim, 100.f, 0.f, DuckTags::Damage_Physical);
+			Test.TestEqual(Label, StartHP - Victim->GetDuckAttributeSet()->GetHealth(), ExpectedDamage);
+		};
+		CheckDamage(349.f, 100.f, TEXT("No Seal gives no finisher"));
+		Relics->AddRelic(*Seal, 1);
+		CheckDamage(350.f, 100.f, TEXT("One Seal excludes exactly 35%"));
+		CheckDamage(349.f, 140.f, TEXT("One Seal adds 40% below 35%"));
+		Relics->AddRelic(*Seal, 1);
+		CheckDamage(360.f, 100.f, TEXT("Two Seals exclude exactly 36%"));
+		CheckDamage(359.f, 160.f, TEXT("Two Seals add 60% below 36%"));
+		Relics->AddRelic(*Seal, 1);
+		CheckDamage(370.f, 100.f, TEXT("Three Seals exclude exactly 37%"));
+		CheckDamage(369.f, 180.f, TEXT("Three Seals add 80% below 37%"));
+		Relics->ClearRelics();
+		if (auto* Knuckle = CommonRelic(TEXT("IronKnuckle")))
+		{
+			const float AttackPower = StatsBefore->GetAttackPower();
+			const float Percent = CommonPercent(Knuckle->RelicId, TEXT("OutgoingDamagePercent"));
+			Relics->AddRelic(Knuckle, 1);
+			Test.TestTrue(TEXT("One knuckle preserves fractional bonuses"), FMath::IsNearlyEqual(StatsBefore->GetDamageBonus(), Percent / 100.f));
+			CheckDamage(900.f, FMath::RoundToFloat(100.f + Percent), TEXT("One knuckle boosts outgoing damage"));
+			Relics->AddRelic(Knuckle, 1);
+			CheckDamage(900.f, FMath::RoundToFloat(100.f + Percent * 2.f), TEXT("Two knuckles double the damage bonus"));
+			EnemyASC->SetNumericAttributeBase(HP, 900.f);
+			ASC->ApplyDamageToTarget(Victim, 0.f, 2.f, DuckTags::Damage_Physical);
+			Test.TestEqual(TEXT("Knuckles also amplify AP-scaled hits"), 900.f - Victim->GetDuckAttributeSet()->GetHealth(),
+				FMath::RoundToFloat(AttackPower * 2.f * (1.f + Percent * 2.f / 100.f)));
+			Test.TestEqual(TEXT("Knuckles leave Attack Power unchanged"), StatsBefore->GetAttackPower(), AttackPower);
+			Relics->ClearRelics();
+			CheckDamage(900.f, 100.f, TEXT("Removing knuckles restores outgoing damage"));
+		}
+		EnemyASC->SetNumericAttributeBase(MaxHP, SavedMax);
+		EnemyASC->SetNumericAttributeBase(HP, SavedHP);
+		ASC->SetNumericAttributeBase(Chance, SavedChance);
+	}
+	// Use the real damage calculation so crit scaling, rounding and killing blows are tested together.
+	const auto* Fang = Registry->GetAllRelics().FindByPredicate([](const UDuckRelicData* Data)
+	{
+		return Data && Data->RelicId == TEXT("CrimsonFang");
+	});
+	if (Test.TestTrue(TEXT("Crimson Fang asset is available"), Fang && (*Fang)->IsAsset()))
+	{
+		PS->ResetRunStats();
+		const auto* Stats = PS->GetDuckAttributeSet();
+		const auto* Class = PS->GetSelectedClass();
+		if (!Test.TestNotNull(TEXT("Progression test class"), Class)) return;
+		const float InitialMaxHP = Stats->GetMaxHealth();
+		const float InitialPower = Stats->GetAttackPower();
+		Test.TestEqual(TEXT("New run starts at level one"), PS->GetRunLevel(), 1);
+		Test.TestEqual(TEXT("New run has no XP"), PS->GetRunXP(), 0);
+		Test.TestEqual(TEXT("First level requires 50 XP"), PS->GetXPToNextLevel(), 50);
+		Test.TestEqual(TEXT("Base health regen"), PS->GetHealthRegenPerSecond(), 1.f);
+		const auto Chance = UDuckAttributeSet::GetCritChanceAttribute();
+		const auto Multiplier = UDuckAttributeSet::GetCritMultiplierAttribute();
+		const auto HP = UDuckAttributeSet::GetHealthAttribute();
+		const float SavedChance = ASC->GetNumericAttributeBase(Chance);
+		const float SavedMultiplier = ASC->GetNumericAttributeBase(Multiplier);
+		const float SavedHP = Stats->GetHealth();
+		const float CritBefore = Stats->GetCritChance();
+		const float StealBefore = Stats->GetLifeSteal();
+		Relics->AddRelic(*Fang, 1);
+		Test.TestTrue(TEXT("Fang adds six points of crit"), FMath::IsNearlyEqual(Stats->GetCritChance(), CritBefore + 0.06f));
+		Test.TestEqual(TEXT("Fang gives no passive lifesteal"), Stats->GetLifeSteal(), StealBefore);
+		ASC->SetNumericAttributeBase(Multiplier, 2.f);
+		ASC->SetNumericAttributeBase(HP, 40.f);
+		auto Strike = [&](float Scale, bool bCrit, bool bLethal, float ExpectedHeal, const TCHAR* Label)
+		{
+			auto* Victim = World->SpawnActor<ADuckEnemyCharacter>(Hero->GetActorLocation() + FVector(0, 900, 0), FRotator::ZeroRotator, Params);
+			if (!Test.TestNotNull(TEXT("Fang target"), Victim)) return;
+			Victim->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
+			if (bLethal) Victim->GetDuckASC()->SetNumericAttributeBase(HP, 1.f);
+			// Offset passive crit bonuses so the noncrit cases are deterministic.
+			ASC->SetNumericAttributeBase(Chance, bCrit ? 1.f : -1.f);
+			Test.TestEqual(TEXT("Forced crit chance"), Stats->GetCritChance(), bCrit ? 1.f : 0.f);
+			const float Before = Stats->GetHealth();
+			ASC->ApplyDamageToTarget(Victim, 0.f, Scale, DuckTags::Damage_Physical);
+			Test.TestEqual(TEXT("Fang test killing blow"), Victim->IsDead(), bLethal);
+			Test.TestTrue(Label, FMath::IsNearlyEqual(Stats->GetHealth() - Before, ExpectedHeal, 0.001f));
+			if (!bLethal) Victim->Destroy();
+		};
+		Strike(4.f, false, false, 0.f, TEXT("A heavy nonlethal hit does not heal"));
+		Test.TestEqual(TEXT("Nonlethal hits and despawns give no XP"), PS->GetRunXP(), 0);
+		Strike(2.999f, false, true, 0.f, TEXT("Rounding cannot qualify a sub-300% kill"));
+		Test.TestEqual(TEXT("Standard enemy awards 10 XP"), PS->GetRunXP(), 10);
+		if (auto* Knuckle = CommonRelic(TEXT("IronKnuckle")))
+		{
+			Relics->AddRelic(Knuckle, 1);
+			Strike(2.99f, false, true, 0.f, TEXT("Iron Knuckle cannot qualify a 299% attack for Fang"));
+		}
+		Relics->ClearRelics();
+		Relics->AddRelic(*Fang, 1);
+		if (Seal && *Seal)
+		{
+			Relics->AddRelic(*Seal, 1);
+			Strike(2.99f, false, true, 0.f, TEXT("Executioner's Seal cannot qualify a 299% attack for Fang"));
+		}
+		Strike(1.49f, true, true, 0.f, TEXT("A 298% crit kill does not heal"));
+		Test.TestEqual(TEXT("Four kills are short of level two"), PS->GetRunXP(), 40);
+		const float FangHeal = 6.f + Stats->GetMaxHealth() * 0.006f;
+		Strike(1.5f, true, true, FangHeal, TEXT("A doubled 150% kill heals 6 plus 0.6% of max HP"));
+		Test.TestEqual(TEXT("Fifth kill grants a level"), PS->GetRunLevel(), 2);
+		Test.TestEqual(TEXT("Exact threshold consumes earned XP"), PS->GetRunXP(), 0);
+		Test.TestEqual(TEXT("Next threshold increases"), PS->GetXPToNextLevel(), 75);
+		Test.TestTrue(TEXT("Level adds 15% of class HP"), FMath::IsNearlyEqual(Stats->GetMaxHealth(), InitialMaxHP + Class->BaseMaxHealth * 0.15f, 0.01f));
+		Test.TestTrue(TEXT("Level adds 10% of class power, excluding weapon"), FMath::IsNearlyEqual(Stats->GetAttackPower(), InitialPower + Class->BaseAttackPower * 0.1f, 0.01f));
+		Test.TestEqual(TEXT("Level increases regen"), PS->GetHealthRegenPerSecond(), 1.5f);
+		PS->AddRunXP(75 + 100 + 7);
+		Test.TestEqual(TEXT("One XP grant can cross two thresholds"), PS->GetRunLevel(), 4);
+		Test.TestEqual(TEXT("Extra XP carries over"), PS->GetRunXP(), 7);
+		Test.TestEqual(TEXT("Regen stacks with each level"), PS->GetHealthRegenPerSecond(), 2.5f);
+		PS->ResetRunStats();
+		Test.TestEqual(TEXT("Reset removes levels"), PS->GetRunLevel(), 1);
+		Test.TestEqual(TEXT("Reset removes partial XP"), PS->GetRunXP(), 0);
+		Test.TestEqual(TEXT("Reset restores original power"), Stats->GetAttackPower(), InitialPower);
+		Test.TestEqual(TEXT("Reset restores original HP cap"), Stats->GetMaxHealth(), InitialMaxHP);
+		Relics->ClearRelics();
+		Relics->AddRelic(*Fang, 1);
+		Strike(3.f, false, true, FangHeal, TEXT("A 300% noncrit kill gives the same heal"));
+		ASC->SetNumericAttributeBase(Chance, SavedChance);
+		Relics->AddRelic(*Fang, 1);
+		Test.TestTrue(TEXT("Two fangs add twelve points of crit"), FMath::IsNearlyEqual(Stats->GetCritChance(), CritBefore + 0.12f));
+		Strike(3.5f, false, true, 2.f * FangHeal, TEXT("Two fangs double both parts of the heal"));
+		Relics->ClearRelics();
+		ASC->SetNumericAttributeBase(Chance, SavedChance);
+		ASC->SetNumericAttributeBase(Multiplier, SavedMultiplier);
+		ASC->SetNumericAttributeBase(HP, SavedHP);
 	}
 	int32 Activated = 0;
 	for (auto* Gear : Registry->GetAllItems())
@@ -376,7 +724,17 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		TSet<FName> Stats;
 		CollectStats(Stats, Relic->PassiveStatBonus);
 		const bool bEffect = !Relic->Procs.IsEmpty() || Relic->RelicId == TEXT("ExecutionerSeal");
-		TestTrue(Relic->RelicId.ToString() + TEXT(" has either stats or an effect"), Stats.IsEmpty() == bEffect);
+		if (Relic->RelicId == TEXT("CrimsonFang"))
+		{
+			TestTrue(TEXT("Crimson Fang grants only crit chance and one kill heal"),
+				Stats.Num() == 1 && FMath::IsNearlyEqual(Relic->PassiveStatBonus.CritChance, 0.06f) &&
+				Relic->Procs.Num() == 1 && Relic->Procs[0].TriggerEventTag == DuckTags::Event_Combat_OnKill &&
+				Relic->Procs[0].ProcType == EDuckRelicProcType::VampiricHeal);
+		}
+		else
+		{
+			TestTrue(Relic->RelicId.ToString() + TEXT(" has either stats or an effect"), Stats.IsEmpty() == bEffect);
+		}
 		for (const auto& Proc : Relic->Procs) CollectStats(Stats, Proc.TempBuffStats);
 		TestTrue(Relic->RelicId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
 	}

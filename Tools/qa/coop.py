@@ -1,20 +1,19 @@
 """Run two local DuckEditor -game processes after building the Development editor."""
 import json
 import math
-import os
-from pathlib import Path
 import re
 import socket
 import subprocess
 import time
 import uuid
 
-from highlands import PROJECT, ROOT, scan_log
+from duck_platform import HOST
+from highlands import PROJECT, ROOT, scan_log, unreal_env
 
 
 def launch(directory, port, host):
     role = "host" if host else "client"
-    editor = Path(os.environ.get("UE_ROOT", Path.home() / "UnrealEngine/5.9.0")) / "Engine/Binaries/Linux/UnrealEditor"
+    editor = HOST.editor
     url = "/Game/Duck/Maps/L_DuckArena?listen" if host else f"127.0.0.1:{port}"
     args = [editor, PROJECT, url, "-game", "-nullrhi", "-nosound", "-unattended", "-nosplash",
             "-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False",
@@ -23,7 +22,7 @@ def launch(directory, port, host):
     if host:
         args.extend([f"-port={port}", "-DuckCoopHost"])
     with (directory / f"{role}.console.log").open("w") as console:
-        return subprocess.Popen(args, cwd=ROOT, stdout=console, stderr=subprocess.STDOUT)
+        return subprocess.Popen(args, cwd=ROOT, env=unreal_env(directory), stdout=console, stderr=subprocess.STDOUT)
 
 
 def inspect(log):
@@ -59,13 +58,13 @@ def main():
     directory = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     directory.mkdir(parents=True)
     print(f"Evidence in {directory}", flush=True)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    report = {"status": "FAIL", "port": port, "exit_codes": {}}
+    report = {"status": "FAIL", "exit_codes": {}}
     processes = {}
     start = time.monotonic()
     try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = report["port"] = probe.getsockname()[1]
         try:
             processes["host"] = launch(directory, port, True)
             log = directory / "host.log"

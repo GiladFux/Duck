@@ -1,9 +1,8 @@
-"""Cook and stage Duck Linux Development, then profile a real packaged Embark."""
+"""Cook and stage Duck Development, then profile a real packaged Embark."""
 import argparse
 import csv
 import json
 import math
-import os
 from pathlib import Path
 import re
 import statistics
@@ -13,6 +12,7 @@ import sys
 import time
 import uuid
 
+from duck_platform import HOST
 from highlands import PROJECT, ROOT, execute, scan_log
 
 
@@ -24,15 +24,15 @@ HUD = {"SerifFont": "F_DuckSerif", "SansFont": "F_DuckSans", "AbilityEmblems": "
 
 
 def package(folder):
-    engine = Path(os.environ.get("UE_ROOT", Path.home() / "UnrealEngine/5.9.0")) / "Engine"
+    engine = HOST.engine
     version = json.loads((engine / "Build/Build.version").read_text())
     if (version["MajorVersion"], version["MinorVersion"]) != (5, 9):
         raise ValueError("Expected UE 5.9 in UE_ROOT")
-    # In 5.9 the cooker uses this path verbatim, but staging appends Linux unless already present.
-    execute([engine / "Build/BatchFiles/RunUAT.sh", "BuildCookRun", f"-project={PROJECT}",
-             "-nop4", "-unattended", "-platform=Linux", "-clientconfig=Development",
+    # The cooker uses this path verbatim, but staging appends the platform folder.
+    execute([HOST.uat, "BuildCookRun", f"-project={PROJECT}",
+             "-nop4", "-unattended", f"-platform={HOST.target}", "-clientconfig=Development",
              "-build", "-cook", "-stage", "-pak", "-package", "-nodebuginfo",
-             f"-CookOutputDir={folder / 'cook/Linux'}", f"-StagingDirectory={folder / 'stage'}"],
+             f"-CookOutputDir={folder / 'cook' / HOST.stage}", f"-StagingDirectory={folder / 'stage'}"],
             folder / "uat.log", 5400)
 
 
@@ -46,7 +46,7 @@ def cook_coverage(cook):
 
 
 def launch(folder, output):
-    exe = folder / "stage/Linux/Duck/Binaries/Linux/Duck"
+    exe = folder / HOST.game
     if not exe.is_file() or not any((exe.parents[2] / "Content/Paks").glob("*.pak")):
         raise ValueError(f"Missing staged Development game or package at {exe}")
     # UE 5.9 CSV frame commands execute through the local player. No fixed time step.
@@ -131,7 +131,7 @@ def verify(output, result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--smoke-only", type=Path, help="Use an existing run folder containing stage/Linux")
+    parser.add_argument("--smoke-only", type=Path, help=f"Use an existing run folder containing stage/{HOST.stage}")
     args = parser.parse_args()
     folder = args.smoke_only.resolve() if args.smoke_only else ROOT / "Saved/DuckQA" / ("package-" + uuid.uuid4().hex)
     if not args.smoke_only:
@@ -146,8 +146,9 @@ def main():
     try:
         if not args.smoke_only:
             package(folder)
-        if (folder / "cook/Linux").is_dir():
-            result["cook"] = cook_coverage(folder / "cook/Linux")
+        cook = folder / "cook" / HOST.stage
+        if not args.smoke_only or cook.is_dir():
+            result["cook"] = cook_coverage(cook)
         launch(folder, output)
         verify(output, result)
         result["status"] = "PASS"

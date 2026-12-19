@@ -34,6 +34,7 @@ namespace DuckTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Arcane);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_True);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Critical);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_HeavyHit);
 
 	// Combat Events (for Roguelike Relics & Mechanics)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnHit);
@@ -42,6 +43,9 @@ namespace DuckTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnKill);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnDodge);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnAbilityUsed);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnLand);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnChestOpened);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnBarrierBreak);
 
 	// SetByCaller Data Keys
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage);

@@ -51,7 +51,12 @@ enum class EDuckRelicProcType : uint8
 	LastGleam,
 	QuickStep,
 	ReelIn,
-	ThornReturn
+	ThornReturn,
+	ImpactLaunch,
+	HoneyHeal,
+	RearStrike,
+	ShardBurst,
+	CleanStreak
 };
 
 UENUM(BlueprintType)
@@ -154,6 +159,9 @@ struct FDuckStatBonus
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
 	float BonusJumps = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float DamageBonus = 0.f;
 };
 
 USTRUCT(BlueprintType)

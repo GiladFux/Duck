@@ -103,6 +103,7 @@ namespace DuckHudHelpers
 		TArray<FString> Parts;
 		if (FMath::Abs(Bonus.AttackPower) >= 0.5f)         Parts.Add(FString::Printf(TEXT("+%.0f ATK"), Bonus.AttackPower));
 		if (FMath::Abs(Bonus.AttackSpeed) >= 0.01f)        Parts.Add(FString::Printf(TEXT("+%.0f%% SPD"), Bonus.AttackSpeed * 100.f));
+		if (FMath::Abs(Bonus.DamageBonus) >= 0.005f)       Parts.Add(FString::Printf(TEXT("+%s%% DMG"), *FText::AsNumber(Bonus.DamageBonus * 100.f).ToString()));
 		if (FMath::Abs(Bonus.CritChance) >= 0.005f)        Parts.Add(FString::Printf(TEXT("+%.0f%% CRIT"), Bonus.CritChance * 100.f));
 		if (FMath::Abs(Bonus.CritMultiplier) >= 0.01f)     Parts.Add(FString::Printf(TEXT("+%.0f%% CDMG"), Bonus.CritMultiplier * 100.f));
 		if (FMath::Abs(Bonus.MaxHealth) >= 0.5f)           Parts.Add(FString::Printf(TEXT("+%.0f HP"), Bonus.MaxHealth));
@@ -741,6 +742,12 @@ const TCHAR* DuckIconPaths::ForItem(const UDuckItemData* Item)
 const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 {
 	if (!Relic) return nullptr;
+	if (Relic->RelicId == TEXT("IronKnuckle"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_IronKnuckle.T_Icon_IronKnuckle");
+	if (Relic->RelicId == TEXT("SwiftSpool"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_SwiftSpool.T_Icon_SwiftSpool");
+	if (Relic->RelicId == TEXT("HawksEye"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_HawksEye.T_Icon_HawksEye");
 	if (Relic->RelicId == TEXT("RiptideComb"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_RiptideComb.T_Icon_RiptideComb");
 	if (Relic->RelicId == TEXT("TollkeepersCoin"))
@@ -759,6 +766,16 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_AnchorBell.T_Icon_AnchorBell");
 	if (Relic->RelicId == TEXT("BriarMirror"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_BriarMirror.T_Icon_BriarMirror");
+	if (Relic->RelicId == TEXT("MeteorBoot"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_MeteorBoot.T_Icon_MeteorBoot");
+	if (Relic->RelicId == TEXT("HoneyKey"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_HoneyKey.T_Icon_HoneyKey");
+	if (Relic->RelicId == TEXT("FoxMask"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_FoxMask.T_Icon_FoxMask");
+	if (Relic->RelicId == TEXT("ShardUrchin"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ShardUrchin.T_Icon_ShardUrchin");
+	if (Relic->RelicId == TEXT("LuckyAbacus"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_LuckyAbacus.T_Icon_LuckyAbacus");
 
 	const FString IdLower = Relic->RelicId.ToString().ToLower();
 	const FString NameLower = Relic->DisplayName.ToString().ToLower();
@@ -1454,7 +1471,7 @@ void ADuckHUD::DrawBottomLeftVitals()
 	const float S = GetCombatHudScale();
 	const float X = 16.f * S;
 	const float W = GetVitalsRightX() - X;
-	const float H = 86.f * S;
+	const float H = 112.f * S;
 	const float Y = Canvas->ClipY - H - 14.f * S;
 	const float Left = X + 14.f * S;
 	const float Right = X + W - 14.f * S;
@@ -1502,7 +1519,24 @@ void ADuckHUD::DrawBottomLeftVitals()
 		DrawRect(BurnishedGold(), Edge - S, BarY - 4.f * S, 2.f * S, BarH + 8.f * S);
 	}
 
-	const float InfoY = Y + 68.f * S;
+	const int32 XP = PS->GetRunXP();
+	const int32 RequiredXP = PS->GetXPToNextLevel();
+	const float Progress = FMath::Clamp(float(XP) / FMath::Max(1, RequiredXP), 0.f, 1.f);
+	const float XPY = Y + 69.f * S;
+	DrawCombatLabel(FString::Printf(TEXT("Lv. %d"), PS->GetRunLevel()), BurnishedGold(),
+		Left, XPY, TrackW * 0.19f, 14.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	DrawCombatLabel(FString::Printf(TEXT("%d / %d XP"), XP, RequiredXP), ParchmentIvory(),
+		Right, XPY, TrackW * 0.38f, 13.f * S, EDuckTextAlign::Right);
+	const float XPLeft = Left + TrackW * 0.22f;
+	const float XPWidth = TrackW * 0.37f;
+	DrawRect(AgedGold(0.55f), XPLeft - S, XPY - 4.f * S, XPWidth + 2.f * S, 8.f * S);
+	DrawRect(InkRecessed(), XPLeft, XPY - 3.f * S, XPWidth, 6.f * S);
+	if (Progress > 0.f)
+	{
+		DrawGradientRect(XPLeft, XPY - 3.f * S, XPWidth * Progress, 6.f * S, BurnishedGold(), AgedGold());
+	}
+
+	const float InfoY = Y + 94.f * S;
 	const float StatW = TrackW * 0.31f;
 	DrawCombatLabel(FString::Printf(TEXT("Slain  %d"), PS->GetKills()), ParchmentIvory(),
 		Right, InfoY, StatW, 14.f * S, EDuckTextAlign::Right);
@@ -2565,13 +2599,25 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	const UDuckRelicComponent* Rel = PS ? PS->GetRelicComponent() : nullptr;
 	if (!AS) return;
 
+	// Show the contribution separately. Attack Power itself stays unchanged for damage thresholds.
+	FNumberFormattingOptions PowerFormat;
+	PowerFormat.SetUseGrouping(false).SetMaximumFractionalDigits(4);
+	const float Power = AS->GetAttackPower();
+	FString PowerText = FText::AsNumber(Power, &PowerFormat).ToString();
+	if (AS->GetDamageBonus() > 0.f)
+	{
+		PowerText += TEXT(" +") + FText::AsNumber(Power * AS->GetDamageBonus(), &PowerFormat).ToString();
+	}
+
 	// Health and barrier are deliberately absent: the vitals HUD stays visible below
 	const TArray<TPair<FString, FString>> Rows = {
-		{ TEXT("Attack Power"),       FString::Printf(TEXT("%.0f"), AS->GetAttackPower()) },
+		{ TEXT("Attack Power"),       PowerText },
+		{ TEXT("Damage Bonus"),       FText::AsNumber(AS->GetDamageBonus() * 100.f).ToString() + TEXT("%") },
 		{ TEXT("Attack Speed"),       FString::Printf(TEXT("%.2fx"), AS->GetAttackSpeed()) },
 		{ TEXT("Crit Chance"),        FString::Printf(TEXT("%.0f%%"), AS->GetCritChance() * 100.f) },
 		{ TEXT("Crit Damage"),        FString::Printf(TEXT("%.2fx"), AS->GetCritMultiplier()) },
 		{ TEXT("Life Steal"),         FString::Printf(TEXT("%.0f%%"), AS->GetLifeSteal() * 100.f) },
+		{ TEXT("Health Regen"),       FText::AsNumber(PS->GetHealthRegenPerSecond()).ToString() + TEXT(" HP/s") },
 		{ TEXT("Move Speed"),         FString::Printf(TEXT("%.0f"), AS->GetMoveSpeed()) },
 		{ TEXT("Cooldown Reduction"), FString::Printf(TEXT("%.0f%%"), AS->GetCooldownReduction() * 100.f) },
 		{ TEXT("Bonus Jumps"),        FString::Printf(TEXT("%.0f"), AS->GetBonusJumps()) }
@@ -2580,7 +2626,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	const float Pad = 18.f;
 	const float HeaderH = 34.f;
 	const float RowH = 22.f;
-	const float StatsW = 220.f;
+	const float StatsW = 264.f;
 	const float ColGap = 36.f;
 	const float BodyH = Rows.Num() * RowH;
 
@@ -2644,11 +2690,14 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 
 	// --- Stats: plain numbers ---
 	DrawStyledText(TEXT("STATS"), AgedGold(1.f), StatsX, Y + Pad - 4.f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Left, 17.f);
+	DrawStyledText(FString::Printf(TEXT("Lv. %d"), PS->GetRunLevel()), BurnishedGold(), StatsX + StatsW, Y + Pad - 4.f,
+		EDuckTextStyle::SectionHeader, EDuckTextAlign::Right, 17.f);
 	for (int32 i = 0; i < Rows.Num(); ++i)
 	{
-		const float RY = BodyY + i * RowH;
-		DrawStyledText(Rows[i].Key, MutedStone(1.f), StatsX, RY, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-		DrawStyledText(Rows[i].Value, ParchmentIvory(1.f), StatsX + StatsW, RY, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
+		const float RY = BodyY + (i + 0.5f) * RowH;
+		const float KeyW = FMath::Min(StatsW * 0.7f, float(MeasureStyledText(Rows[i].Key, EDuckTextStyle::BadgeCompact, 13.f / CachedUiScale).X));
+		DrawCombatLabel(Rows[i].Key, MutedStone(1.f), StatsX, RY, KeyW, 13.f, EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
+		DrawCombatLabel(Rows[i].Value, ParchmentIvory(1.f), StatsX + StatsW, RY, StatsW - KeyW - 10.f, 13.f, EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 	}
 }
 

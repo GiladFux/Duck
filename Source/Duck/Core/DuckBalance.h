@@ -6,6 +6,25 @@ class UDuckContentRegistry;
 
 namespace DuckBalance
 {
+	// Rules that do not belong to a generic stat or triggered effect.
+	struct FRelicRules
+	{
+		float SealBonusPercent = 40.f;
+		float SealBonusPerExtraStack = 20.f;
+		float SealThresholdPercent = 35.f;
+		float SealThresholdPerExtraStack = 1.f;
+		float FangAttackPowerPercent = 300.f;
+		float ChaliceAllyHealPercent = 75.f;
+		float CrownThresholdPercent = 25.f;
+		float BootMinLandingSpeed = 600.f;
+		float KiteLaunchSpeed = 580.f;
+		int32 LanternHits = 3;
+		int32 AbacusKills = 3;
+		int32 QuiverBolts = 2;
+		int32 QuiverBoltsPerExtraStack = 1;
+		int32 QuiverMaxBolts = 5;
+	};
+	const FRelicRules& RelicRules();
 	void Apply(const UDuckContentRegistry& Registry);
 	TConstArrayView<FName> StageEnemies(int32 StageIndex);
 	float EquipmentChestFraction();

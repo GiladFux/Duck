@@ -83,6 +83,35 @@ Local evidence is under ignored `Saved/DuckQA/`. See `before/game.log`, `before/
 2. Perform an unassisted playtest from Embark through all three bosses with sound enabled to evaluate melee/ranged balance, patrol pressure, quake escapes, and spell audio mix.
 3. Obtain human sign-off on visual reference captures and decide whether to promote a clean packaged Linux build + tolerance checks into a repeatable release gate.
 
+## 2026-12-15 - Session guidance and Windows QA
+
+**Hypothesis.** Loading the project workflow at session start and resolving tools by host should let the same Highlands criteria run on Windows. Keep the Linux command paths, UE 5.9 check, asset comparison, layout tests and capture gates intact.
+
+**Ranked bottlenecks** (impact, effort, risk)
+
+1. Linux-only QA commands prevented Windows builds (high, low, low).
+2. Windows build cache permissions and temporary paths stalled UBT (high, medium, low).
+3. Editor startup and external telemetry approval blocked gameplay evidence (high, medium, medium).
+4. Session instructions omitted the workflow and its review loop (medium, low, low).
+5. No live Unreal MCP or second-model visual reviewer in this session (medium, medium, medium).
+
+**Changes.** Updated Tools/duck_hooks.py and Tools/qa/README.md. Shared host defaults in duck_platform.py across highlands.py, coop.py and package.py. Kept UE_ROOT and BLENDER_BIN overrides. Added test_workflow.py. Independent worker review flagged missing cook coverage, now required for fresh packages. Smoke-only runs can use a staged folder without cook metadata. Highlands writes an incomplete checkpoint before launching the editor.
+
+**Evidence.** Run directories below are relative to Saved/DuckQA and ignored by Git.
+
+- Before, 40a3311e6442461883d74a933864b37d/summary.json failed on the Linux Build.version path. No Blender or gameplay evidence.
+- After, 5ad5f3842d3b4b63a54c333b6992e95d/build.log recorded nine actions and both DLLs linked successfully. UBT took about 33 seconds and reported cache storage warnings. blender.log recorded SM_Belfry at 665 x 665 x 1350 cm with eight slots, one UV layer and 44,432 triangles. Stopped the stalled editor SDK probe and extended the build temp environment to editor children.
+- 7fd2be37d88841d4b41b2f5a5f5b0688 built again and passed Blender inspection. game.log ended waiting for Zen. Automatic approval review blocked the run over possible external Sentry telemetry. Neither attempt produced a completed gameplay report or screenshots. No visual, patrol, packaged or co-op pass claimed.
+- The installed SessionStart command returned the workflow guidance within its five-second timeout. Four local workflow checks passed. Blender MCP returned the default scene. Same-model independent code review only. No new dependencies or changes to approval rules.
+
+**Rollback.** Revert only this entry and the corresponding hook, README and three runner changes together, then remove the two new Python modules if unused. Preserve evidence. No gameplay or asset changes in this workflow patch.
+
+**Next actions**
+
+1. Resolve telemetry authorization and Zen startup before repeating Highlands and replaying its evidence.
+2. Validate patrol, co-op and packaged runs on Windows and recheck Linux on a Linux host.
+3. Review screenshots independently and obtain human gameplay and art feedback.
+
 ## 2026-12-17 · Context & token efficiency optimization
 
 **Hypothesis.** Consolidating duplicated always-on rules (`AGENTS.md` + `GEMINI.md`), removing unconditional upfront reads of `HANDOFF.md`/`AI_WORKFLOW.md`, removing the redundant FBX/UE 5.8 `blender-unreal-pipeline` skill, and converting the eight 27–35 KB `ue-*` `SKILL.md` files into progressive-disclosure indexes backed by `references/full-guide.md` will sharply reduce per-turn and per-task token usage without removing any gameplay code, assets, or technical reference content.
@@ -110,6 +139,10 @@ Verification: `0` broken local markdown links across `AGENTS.md`, `GEMINI.md`, `
 1. Use `/compact` after heavy screenshot/build loops and pair `Orchestrator` (or `Hydrogen` for routine edits) with fresh per-task sessions.
 2. When modifying monolithic `Tools/blender/*.py` generators (`70–120 KB`), split frequently edited builders into per-asset modules over time if they keep triggering large diffs.
 3. Monitor actual per-session usage via `/context` and `/usage` during the next co-op or art pass.
+
+## 2026-12-17 - Windows adoption of aa3a0a0
+
+Expected less startup text with the same QA safeguards. Retained local Windows QA notes and updated Tools/qa/test_workflow.py to check the short hook and canonical rules. Compared stash a1d5712 with HEAD using identical SessionStart input (789 to 154 context characters), git blob bytes for HANDOFF.md (20,202 to 2,218) and all SKILL.md files (265,669 to 25,533). Four tests passed before and after. setup_duck.py --check passed. No gameplay changes, editor run, independent review or live token measurement. Next compare fresh-session usage on equivalent tasks. For rollback use f0df8bc in a separate worktree with the original hook from a1d5712 and restore the prior session assertions.
 
 ## 2026-12-17 - Gameplay stat coverage
 

@@ -31,6 +31,9 @@ struct FDuckRelicProcDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	float MagnitudePerExtraStack = 0.45f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc", meta = (ClampMin = "0", ClampMax = "1"))
+	float HealMaxHealthFractionPerStack = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	float Radius = 420.f;
 
@@ -39,6 +42,14 @@ struct FDuckRelicProcDefinition
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	float InternalCooldown = 0.35f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc", meta = (ClampMin = "0"))
+	float CooldownReductionPerExtraStack = 0.f;
+
+	float GetCooldown(int32 Stacks) const
+	{
+		return FMath::Max(0.f, InternalCooldown - CooldownReductionPerExtraStack * FMath::Max(0, Stacks - 1));
+	}
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	FLinearColor VfxColor = FLinearColor(0.3f, 0.9f, 1.0f, 1.f);

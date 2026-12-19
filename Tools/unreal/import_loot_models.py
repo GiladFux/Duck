@@ -19,8 +19,8 @@ def _names():
         raise RuntimeError("Stop PIE before importing loot")
     sources = sorted((project / "AssetsStaging/Meshes").glob("SM_Loot_*.glb"))
     names = [p.stem.removeprefix("SM_Loot_") for p in sources]
-    if len({n.lower() for n in names}) != 33 or len(names) != 33 or not all(names):
-        raise RuntimeError(f"Expected 33 unique SM_Loot_*.glb files, found {names}")
+    if len({n.lower() for n in names}) != 41 or len(names) != 41 or not all(names):
+        raise RuntimeError(f"Expected 41 unique SM_Loot_*.glb files, found {names}")
     return names
 
 

@@ -295,7 +295,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* VoltCoil = NewObject<UDuckRelicData>(this, TEXT("Relic_VoltCoil"));
 		VoltCoil->RelicId = TEXT("VoltCoil");
 		VoltCoil->DisplayName = FText::FromString(TEXT("Volt Coil"));
-		VoltCoil->Description = FText::FromString(TEXT("Hit two different foes within 4s to shock both and everything between them."));
+		VoltCoil->Description = FText::FromString(TEXT("Hit two different enemies within 4s to shock both and all enemies between them for 90% [+40% per stack] Attack Power."));
 		VoltCoil->ShortGlyph = TEXT("VC");
 		VoltCoil->Rarity = EDuckRarity::Rare;
 		VoltCoil->AccentColor = FLinearColor(0.20f, 0.85f, 1.0f, 1.f);
@@ -319,7 +319,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* EmberCore = NewObject<UDuckRelicData>(this, TEXT("Relic_EmberCore"));
 		EmberCore->RelicId = TEXT("EmberCore");
 		EmberCore->DisplayName = FText::FromString(TEXT("Ember Core"));
-		EmberCore->Description = FText::FromString(TEXT("Kills pull nearby enemies toward the fallen foe and scorch them for 165% Attack Power."));
+		EmberCore->Description = FText::FromString(TEXT("Kills pull nearby non-boss enemies inward and deal 165% [+75% per stack] Attack Power to nearby enemies."));
 		EmberCore->ShortGlyph = TEXT("EC");
 		EmberCore->Rarity = EDuckRarity::Rare;
 		EmberCore->AccentColor = FLinearColor(1.0f, 0.42f, 0.12f, 1.f);
@@ -341,12 +341,21 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* CrimsonFang = NewObject<UDuckRelicData>(this, TEXT("Relic_CrimsonFang"));
 		CrimsonFang->RelicId = TEXT("CrimsonFang");
 		CrimsonFang->DisplayName = FText::FromString(TEXT("Crimson Fang"));
-		CrimsonFang->Description = FText::FromString(TEXT("+12% Crit Chance and +4% Lifesteal."));
+		CrimsonFang->Description = FText::FromString(TEXT("Gain 6% [+6% per stack] Crit Chance. Killing blows of at least 300% Attack Power, including crits, heal 6 [+6 per stack] HP plus 0.6% [+0.6% per stack] of max HP."));
 		CrimsonFang->ShortGlyph = TEXT("CF");
 		CrimsonFang->Rarity = EDuckRarity::Uncommon;
 		CrimsonFang->AccentColor = FLinearColor(0.95f, 0.16f, 0.30f, 1.f);
-		CrimsonFang->PassiveStatBonus.CritChance = 0.12f;
-		CrimsonFang->PassiveStatBonus.LifeSteal = 0.04f;
+		CrimsonFang->PassiveStatBonus.CritChance = 0.06f;
+		auto& FangProc = CrimsonFang->Procs.AddDefaulted_GetRef();
+		FangProc.TriggerEventTag = DuckTags::Event_Combat_OnKill;
+		FangProc.ProcType = EDuckRelicProcType::VampiricHeal;
+		FangProc.BaseProcChance = 1.f;
+		FangProc.ChancePerExtraStack = 0.f;
+		FangProc.BaseMagnitude = 6.f;
+		FangProc.MagnitudePerExtraStack = 6.f;
+		FangProc.HealMaxHealthFractionPerStack = 0.006f;
+		FangProc.InternalCooldown = 0.f;
+		FangProc.VfxColor = CrimsonFang->AccentColor;
 		Relics.Add(CrimsonFang);
 	}
 
@@ -355,7 +364,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Feather = NewObject<UDuckRelicData>(this, TEXT("Relic_PhantomFeather"));
 		Feather->RelicId = TEXT("PhantomFeather");
 		Feather->DisplayName = FText::FromString(TEXT("Phantom Feather"));
-		Feather->Description = FText::FromString(TEXT("+1 Air Jump."));
+		Feather->Description = FText::FromString(TEXT("Gain 1 [+1 per stack] extra jump in midair."));
 		Feather->ShortGlyph = TEXT("PF");
 		Feather->Rarity = EDuckRarity::Common;
 		Feather->AccentColor = FLinearColor(0.35f, 1.0f, 0.72f, 1.f);
@@ -368,7 +377,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* AetherPrism = NewObject<UDuckRelicData>(this, TEXT("Relic_AetherPrism"));
 		AetherPrism->RelicId = TEXT("AetherPrism");
 		AetherPrism->DisplayName = FText::FromString(TEXT("Aether Prism"));
-		AetherPrism->Description = FText::FromString(TEXT("+8% Cooldown Reduction."));
+		AetherPrism->Description = FText::FromString(TEXT("Gain 8% Cooldown Reduction [+4% on the second stack, then smaller gains toward 24%]."));
 		AetherPrism->ShortGlyph = TEXT("AP");
 		AetherPrism->Rarity = EDuckRarity::Epic;
 		AetherPrism->AccentColor = FLinearColor(0.78f, 0.32f, 1.0f, 1.f);
@@ -382,7 +391,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* GlacialHeart = NewObject<UDuckRelicData>(this, TEXT("Relic_GlacialHeart"));
 		GlacialHeart->RelicId = TEXT("GlacialHeart");
 		GlacialHeart->DisplayName = FText::FromString(TEXT("Glacial Heart"));
-		GlacialHeart->Description = FText::FromString(TEXT("Hits have a 22% chance to leave a chilling frost patch for 3.5s."));
+		GlacialHeart->Description = FText::FromString(TEXT("Hits have a 22% [+8% per stack] chance to leave frost for 3.5s. It deals 18 [+8.1 per stack] damage on impact and 45% of that every 0.5s. Recharges in 2.2s."));
 		GlacialHeart->ShortGlyph = TEXT("GH");
 		GlacialHeart->Rarity = EDuckRarity::Uncommon;
 		GlacialHeart->AccentColor = FLinearColor(0.45f, 0.90f, 1.0f, 1.f);
@@ -391,7 +400,8 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		FrostProc.ProcType = EDuckRelicProcType::FrostZone;
 		FrostProc.BaseProcChance = 0.22f;
 		FrostProc.ChancePerExtraStack = 0.08f;
-		FrostProc.BaseMagnitude = 1.0f;
+		FrostProc.BaseMagnitude = 18.f;
+		FrostProc.MagnitudePerExtraStack = 8.1f;
 		FrostProc.Radius = 310.f;
 		FrostProc.Duration = 3.5f;
 		FrostProc.InternalCooldown = 2.2f;
@@ -405,11 +415,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Bastion = NewObject<UDuckRelicData>(this, TEXT("Relic_BastionSigil"));
 		Bastion->RelicId = TEXT("BastionSigil");
 		Bastion->DisplayName = FText::FromString(TEXT("Bastion Sigil"));
-		Bastion->Description = FText::FromString(TEXT("+35 Max Barrier."));
+		Bastion->Description = FText::FromString(TEXT("Gain 35 [+35 per stack] Max HP."));
 		Bastion->ShortGlyph = TEXT("BS");
 		Bastion->Rarity = EDuckRarity::Common;
 		Bastion->AccentColor = FLinearColor(0.28f, 0.65f, 1.0f, 1.f);
-		Bastion->PassiveStatBonus.MaxShield = 35.f;
+		Bastion->PassiveStatBonus.MaxHealth = 35.f;
 		Relics.Add(Bastion);
 	}
 
@@ -418,11 +428,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Idol = NewObject<UDuckRelicData>(this, TEXT("Relic_GoldenIdol"));
 		Idol->RelicId = TEXT("GoldenIdol");
 		Idol->DisplayName = FText::FromString(TEXT("Gilded Duck Idol"));
-		Idol->Description = FText::FromString(TEXT("Earn 35% more gold."));
+		Idol->Description = FText::FromString(TEXT("Earn 10% [+10% per stack] more gold."));
 		Idol->ShortGlyph = TEXT("GI");
 		Idol->Rarity = EDuckRarity::Common;
 		Idol->AccentColor = FLinearColor(1.0f, 0.84f, 0.16f, 1.f);
-		Idol->PassiveStatBonus.GoldMultiplier = 0.35f;
+		Idol->PassiveStatBonus.GoldMultiplier = 0.1f;
 		Relics.Add(Idol);
 	}
 
@@ -432,7 +442,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* WindBell = NewObject<UDuckRelicData>(this, TEXT("Relic_WindrunnerBell"));
 		WindBell->RelicId = TEXT("WindrunnerBell");
 		WindBell->DisplayName = FText::FromString(TEXT("Windrunner Bell"));
-		WindBell->Description = FText::FromString(TEXT("+65 Move Speed."));
+		WindBell->Description = FText::FromString(TEXT("Gain 65 [+65 per stack] Move Speed."));
 		WindBell->ShortGlyph = TEXT("WB");
 		WindBell->Rarity = EDuckRarity::Common;
 		WindBell->AccentColor = FLinearColor(0.42f, 0.96f, 0.84f, 1.f);
@@ -445,7 +455,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* ExecSeal = NewObject<UDuckRelicData>(this, TEXT("Relic_ExecutionerSeal"));
 		ExecSeal->RelicId = TEXT("ExecutionerSeal");
 		ExecSeal->DisplayName = FText::FromString(TEXT("Executioner's Seal"));
-		ExecSeal->Description = FText::FromString(TEXT("Deal 40% more damage to targets below 35% HP. Each extra stack adds 20%."));
+		ExecSeal->Description = FText::FromString(TEXT("Deal 40% [+20% per stack] more damage to targets below 35% [+1 per stack] HP."));
 		ExecSeal->ShortGlyph = TEXT("ES");
 		ExecSeal->Rarity = EDuckRarity::Rare;
 		ExecSeal->AccentColor = FLinearColor(0.95f, 0.22f, 0.20f, 1.f);
@@ -457,7 +467,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Lantern = NewObject<UDuckRelicData>(this, TEXT("Relic_SunfireLantern"));
 		Lantern->RelicId = TEXT("SunfireLantern");
 		Lantern->DisplayName = FText::FromString(TEXT("Sunfire Lantern"));
-		Lantern->Description = FText::FromString(TEXT("Land three consecutive hits on the same foe within 4s to ignite a blast for 180% Attack Power."));
+		Lantern->Description = FText::FromString(TEXT("Hit the same enemy 3 times in a row within 4s to trigger a blast for 180% [+35% per stack] Attack Power."));
 		Lantern->ShortGlyph = TEXT("SL");
 		Lantern->Rarity = EDuckRarity::Rare;
 		Lantern->AccentColor = FLinearColor(1.0f, 0.56f, 0.14f, 1.f);
@@ -481,7 +491,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Lotus = NewObject<UDuckRelicData>(this, TEXT("Relic_LotusWard"));
 		Lotus->RelicId = TEXT("LotusWard");
 		Lotus->DisplayName = FText::FromString(TEXT("Lotus Ward"));
-		Lotus->Description = FText::FromString(TEXT("When hurt, repel nearby foes and grant Barrier to yourself and nearby allies. Recharges in 5s."));
+		Lotus->Description = FText::FromString(TEXT("When hit, repel nearby non-boss enemies and grant 44 [+24.2 per stack] Barrier to yourself and allies within 6.2 m. Recharges in 5s."));
 		Lotus->ShortGlyph = TEXT("LW");
 		Lotus->Rarity = EDuckRarity::Uncommon;
 		Lotus->AccentColor = FLinearColor(0.22f, 0.92f, 0.62f, 1.f);
@@ -489,8 +499,8 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		WardProc.TriggerEventTag = DuckTags::Event_Combat_OnDamaged;
 		WardProc.ProcType = EDuckRelicProcType::GrantBarrier;
 		WardProc.BaseProcChance = 1.0f;
-		WardProc.BaseMagnitude = 2.0f;
-		WardProc.MagnitudePerExtraStack = 1.1f;
+		WardProc.BaseMagnitude = 44.f;
+		WardProc.MagnitudePerExtraStack = 24.2f;
 		WardProc.InternalCooldown = 5.0f;
 		WardProc.VfxColor = FLinearColor(0.22f, 0.92f, 0.62f, 1.f);
 		WardProc.Radius = 620.f;
@@ -503,7 +513,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Quiver = NewObject<UDuckRelicData>(this, TEXT("Relic_TempestQuiver"));
 		Quiver->RelicId = TEXT("TempestQuiver");
 		Quiver->DisplayName = FText::FromString(TEXT("Tempest Quiver"));
-		Quiver->Description = FText::FromString(TEXT("Critical hits have a 55% chance to launch homing storm bolts."));
+		Quiver->Description = FText::FromString(TEXT("Crits have a 55% [+15% per stack] chance to fire 2 [+1 per stack, up to 5] homing bolts for 95% [+40% per stack] Attack Power each. Recharges in 0.65s."));
 		Quiver->ShortGlyph = TEXT("TQ");
 		Quiver->Rarity = EDuckRarity::Epic;
 		Quiver->AccentColor = FLinearColor(0.32f, 0.86f, 1.0f, 1.f);
@@ -525,7 +535,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Chalice = NewObject<UDuckRelicData>(this, TEXT("Relic_SoulChalice"));
 		Chalice->RelicId = TEXT("SoulChalice");
 		Chalice->DisplayName = FText::FromString(TEXT("Soul Chalice"));
-		Chalice->Description = FText::FromString(TEXT("Kills heal you for 18 HP and nearby allies for 75% of that amount."));
+		Chalice->Description = FText::FromString(TEXT("Kills heal you for 18 [+8.4 per stack] HP and allies within 16 m for 75% of that amount. Recharges in 0.6s."));
 		Chalice->ShortGlyph = TEXT("SC");
 		Chalice->Rarity = EDuckRarity::Legendary;
 		Chalice->AccentColor = FLinearColor(0.28f, 1.0f, 0.54f, 1.f);
@@ -533,17 +543,39 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		ChaliceProc.TriggerEventTag = DuckTags::Event_Combat_OnKill;
 		ChaliceProc.ProcType = EDuckRelicProcType::VampiricHeal;
 		ChaliceProc.BaseProcChance = 1.0f;
-		ChaliceProc.BaseMagnitude = 1.5f;
-		ChaliceProc.MagnitudePerExtraStack = 0.7f;
+		ChaliceProc.BaseMagnitude = 18.f;
+		ChaliceProc.MagnitudePerExtraStack = 8.4f;
+		ChaliceProc.Radius = 1600.f;
 		ChaliceProc.InternalCooldown = 0.6f;
 		ChaliceProc.VfxColor = FLinearColor(0.28f, 1.0f, 0.54f, 1.f);
 		Chalice->Procs.Add(ChaliceProc);
 		Relics.Add(Chalice);
 	}
 
+	auto AddCommonStat = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, const TCHAR* Description,
+		FLinearColor Color, float FDuckStatBonus::* Stat, float Amount)
+	{
+		if (HasRelicId(Id)) return;
+		auto* Relic = NewObject<UDuckRelicData>(this, FName(*(TEXT("Relic_") + Id.ToString())));
+		Relic->RelicId = Id;
+		Relic->DisplayName = FText::FromString(Name);
+		Relic->ShortGlyph = Glyph;
+		Relic->Description = FText::FromString(Description);
+		Relic->Rarity = EDuckRarity::Common;
+		Relic->AccentColor = Color;
+		Relic->PassiveStatBonus.*Stat = Amount;
+		Relics.Add(Relic);
+	};
+	AddCommonStat(TEXT("IronKnuckle"), TEXT("Iron Knuckle"), TEXT("IK"), TEXT("Deal 7.5% [+7.5% per stack] more damage."),
+		FLinearColor(1.f, 0.12f, 0.04f), &FDuckStatBonus::DamageBonus, 0.075f);
+	AddCommonStat(TEXT("SwiftSpool"), TEXT("Swift Spool"), TEXT("SS"), TEXT("Gain 10% [+10% per stack] Attack Speed."),
+		FLinearColor(0.09f, 0.58f, 1.f), &FDuckStatBonus::AttackSpeed, 0.1f);
+	AddCommonStat(TEXT("HawksEye"), TEXT("Hawk's Eye"), TEXT("HE"), TEXT("Gain 10% [+10% per stack] Crit Chance."),
+		FLinearColor(0.36f, 1.f, 0.18f), &FDuckStatBonus::CritChance, 0.1f);
+
 	auto AddEventRelic = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, EDuckRarity Rarity,
 		const TCHAR* Description, FLinearColor Color, FGameplayTag Event, EDuckRelicProcType Type,
-		float Magnitude, float PerStack, float Radius, float Cooldown)
+		float Magnitude, float PerStack, float Radius, float Cooldown, float CooldownReductionPerStack = 0.f)
 	{
 		if (HasRelicId(Id)) return;
 		auto* Relic = NewObject<UDuckRelicData>(this, FName(*(TEXT("Relic_") + Id.ToString())));
@@ -562,45 +594,66 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Proc.MagnitudePerExtraStack = PerStack;
 		Proc.Radius = Radius;
 		Proc.InternalCooldown = Cooldown;
+		Proc.CooldownReductionPerExtraStack = CooldownReductionPerStack;
 		Proc.VfxColor = Color;
 		Relics.Add(Relic);
 	};
 	AddEventRelic(TEXT("RiptideComb"), TEXT("Riptide Comb"), TEXT("RC"), EDuckRarity::Uncommon,
-		TEXT("Dashing stuns non-boss enemies within 4.5 m of takeoff for 1s (+0.35s per extra stack). Recharges in 4s."),
+		TEXT("Dashing stuns non-boss enemies within 4.5 m of takeoff for 1s [+0.35s per stack]. Recharges in 4s."),
 		FLinearColor(0.04f, 0.92f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::Undertow,
 		1.f, 0.35f, 450.f, 4.f);
 	AddEventRelic(TEXT("TollkeepersCoin"), TEXT("Tollkeeper's Coin"), TEXT("TC"), EDuckRarity::Common,
-		TEXT("Earn 4 gold (+2 per extra stack) for each enemy killed at least 12 m away."),
+		TEXT("Earn 4 [+2 per stack] gold for each enemy killed at least 12 m away."),
 		FLinearColor(1.f, 0.55f, 0.06f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::DistantBounty,
 		4.f, 2.f, 1200.f, 0.f);
 	AddEventRelic(TEXT("HourglassPearl"), TEXT("Hourglass Pearl"), TEXT("HP"), EDuckRarity::Epic,
-		TEXT("Critical hits within 4 m cut your equipment cooldown by 2s (+1s per extra stack). Recharges in 2s."),
+		TEXT("Crits within 4 m cut your equipment cooldown by 2s [+1s per stack]. Recharges in 2s."),
 		FLinearColor(0.63f, 0.28f, 1.f), DuckTags::Event_Combat_OnCrit, EDuckRelicProcType::BorrowedTime,
 		2.f, 1.f, 400.f, 2.f);
 	AddEventRelic(TEXT("KingsKite"), TEXT("King's Kite"), TEXT("KK"), EDuckRarity::Rare,
-		TEXT("Hit a foe while falling to spring back into the air. Extra stacks increase launch speed. Recharges in 3s."),
+		TEXT("Hit an enemy while falling to bounce upward at 5.8 m/s and deal 180% damage [+180% per stack]. Recharges in 3s."),
 		FLinearColor(1.f, 0.08f, 0.13f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::AirRebound,
-		580.f, 70.f, 0.f, 3.f);
+		1.8f, 1.8f, 0.f, 3.f);
 	AddEventRelic(TEXT("GaleFan"), TEXT("Gale Fan"), TEXT("GF"), EDuckRarity::Uncommon,
-		TEXT("Dash to erase hostile shots within 4 m (+1 m per extra stack). Does not affect pylon shots."),
+		TEXT("Dash to erase hostile shots within 4 m [+1 m per stack]. Pylon shots are unaffected."),
 		FLinearColor(0.03f, 0.95f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::WindSweep,
 		400.f, 100.f, 0.f, 0.f);
 	AddEventRelic(TEXT("GlassCrown"), TEXT("Glass Crown"), TEXT("GC"), EDuckRarity::Epic,
-		TEXT("Survive a hit at or below 25% HP to become invulnerable for 1.5s (+0.5s per extra stack). Recharges in 24s."),
+		TEXT("Survive a hit at or below 25% HP to become invulnerable for 1.5s [+0.5s per stack]. Recharges in 24s."),
 		FLinearColor(0.65f, 0.22f, 1.f), DuckTags::Event_Combat_OnDamaged, EDuckRelicProcType::LastGleam,
 		1.5f, 0.5f, 0.f, 24.f);
 	AddEventRelic(TEXT("SpringDrum"), TEXT("Spring Drum"), TEXT("SD"), EDuckRarity::Common,
-		TEXT("Kills within 5 m cut your next dash recharge by 0.8s (+0.4s per extra stack)."),
+		TEXT("Kills within 5 m cut your next dash recharge by 0.8s [+0.4s per stack]."),
 		FLinearColor(1.f, 0.12f, 0.04f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::QuickStep,
 		0.8f, 0.4f, 500.f, 0.f);
 	AddEventRelic(TEXT("AnchorBell"), TEXT("Anchor Bell"), TEXT("AB"), EDuckRarity::Rare,
-		TEXT("Critical hits from at least 8 m away pull a non-boss enemy toward you. Extra stacks strengthen the pull. Recharges in 4s."),
+		TEXT("Crits from at least 8 m away pull non-boss enemies toward you at 12.5 m/s [+2.5 m/s per stack]. Recharges in 4s."),
 		FLinearColor(0.08f, 0.48f, 1.f), DuckTags::Event_Combat_OnCrit, EDuckRelicProcType::ReelIn,
 		1250.f, 250.f, 800.f, 4.f);
 	AddEventRelic(TEXT("BriarMirror"), TEXT("Briar Mirror"), TEXT("BM"), EDuckRarity::Rare,
-		TEXT("Return 150% of incoming damage (+75% per extra stack) to the attacking enemy. Recharges in 1s."),
+		TEXT("Return 150% [+75% per stack] of incoming damage to the attacking enemy. Recharges in 1s."),
 		FLinearColor(0.18f, 1.f, 0.28f), DuckTags::Event_Combat_OnDamaged, EDuckRelicProcType::ThornReturn,
 		1.5f, 0.75f, 0.f, 1.f);
+	AddEventRelic(TEXT("MeteorBoot"), TEXT("Meteor Boot"), TEXT("MB"), EDuckRarity::Rare,
+		TEXT("Land at 6 m/s or faster to launch non-boss enemies within 5 m upward at 6.5 m/s [+1 m/s per stack]. Recharges in 3s."),
+		FLinearColor(1.f, 0.24f, 0.04f), DuckTags::Event_Combat_OnLand, EDuckRelicProcType::ImpactLaunch,
+		650.f, 100.f, 500.f, 3.f);
+	AddEventRelic(TEXT("HoneyKey"), TEXT("Honey Key"), TEXT("HK"), EDuckRarity::Common,
+		TEXT("Opening a chest restores 25% [+10% per stack] of your missing HP."),
+		FLinearColor(1.f, 0.58f, 0.02f), DuckTags::Event_Combat_OnChestOpened, EDuckRelicProcType::HoneyHeal,
+		0.25f, 0.1f, 0.f, 0.f);
+	AddEventRelic(TEXT("FoxMask"), TEXT("Fox Mask"), TEXT("FM"), EDuckRarity::Uncommon,
+		TEXT("Strike an enemy from behind for an extra 120% [+60% per stack] Attack Power. Recharges in 2s[-0.05s per stack]."),
+		FLinearColor(1.f, 0.05f, 0.12f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::RearStrike,
+		1.2f, 0.6f, 0.f, 2.f, 0.05f);
+	AddEventRelic(TEXT("ShardUrchin"), TEXT("Shard Urchin"), TEXT("SU"), EDuckRarity::Epic,
+		TEXT("When a hit breaks your Barrier, deal 180% [+90% per stack] Attack Power to enemies within 6 m. Recharges in 4s."),
+		FLinearColor(0.06f, 0.82f, 1.f), DuckTags::Event_Combat_OnBarrierBreak, EDuckRelicProcType::ShardBurst,
+		1.8f, 0.9f, 600.f, 4.f);
+	AddEventRelic(TEXT("LuckyAbacus"), TEXT("Lucky Abacus"), TEXT("LA"), EDuckRarity::Uncommon,
+		TEXT("Earn 8 [+4 per stack] gold every 3 enemy kills without taking damage. Taking a hit resets the count."),
+		FLinearColor(0.08f, 1.f, 0.53f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::CleanStreak,
+		8.f, 4.f, 0.f, 0.f);
 
 	// --- 3. PICKABLE CLASSES (All 5 Champions merged by ClassId, deterministically sorted 0..4!) ---
 	if (!HasClassId(TEXT("Aegis")))

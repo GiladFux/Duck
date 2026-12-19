@@ -97,6 +97,7 @@ protected:
 	TWeakObjectPtr<AActor> LanternTarget;
 	double LanternExpires = 0.;
 	int32 LanternHits = 0;
+	int32 UnhurtKills = 0;
 	bool bResolvingNova = false;
 
 	void HandleCombatEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);

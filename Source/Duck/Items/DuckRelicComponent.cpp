@@ -1,7 +1,9 @@
 #include "Items/DuckRelicComponent.h"
+#include "GameplayEffectAggregator.h"
 #include "Items/DuckRelicData.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckBalance.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayAbility.h"
@@ -50,7 +52,10 @@ void UDuckRelicComponent::BindToASC(UDuckAbilitySystemComponent* InASC)
 			DuckTags::Event_Combat_OnKill,
 			DuckTags::Event_Combat_OnDodge,
 			DuckTags::Event_Combat_OnDamaged,
-			DuckTags::Event_Combat_OnAbilityUsed
+			DuckTags::Event_Combat_OnAbilityUsed,
+			DuckTags::Event_Combat_OnLand,
+			DuckTags::Event_Combat_OnChestOpened,
+			DuckTags::Event_Combat_OnBarrierBreak
 		};
 
 		for (const FGameplayTag& Tag : EventTags)
@@ -148,6 +153,8 @@ void UDuckRelicComponent::ReapplyAllPassiveEffects()
 
 	UDuckAbilitySystemComponent* ASC = BoundASC.Get();
 
+	// Only the final max HP should cap Barrier when replacing passive effects.
+	FScopedAggregatorOnDirtyBatch Batch;
 	for (auto& Pair : ActivePassiveHandles)
 	{
 		if (Pair.Value.IsValid())
@@ -191,6 +198,7 @@ void UDuckRelicComponent::ClearRelics()
 	CoilAnchor.Reset();
 	LanternTarget.Reset();
 	LanternHits = 0;
+	UnhurtKills = 0;
 	Relics.Entries.Empty();
 	Relics.MarkArrayDirty();
 	OnRelicsChanged.Broadcast();
@@ -203,6 +211,7 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 		return;
 	}
 
+	if (EventTag == DuckTags::Event_Combat_OnDamaged) UnhurtKills = 0;
 	const double Now = GetWorld()->GetTimeSeconds();
 
 	for (const FDuckRelicEntry& Entry : Relics.Entries)
@@ -221,17 +230,27 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			const FName CooldownKey(*FString::Printf(TEXT("%s_%d"), *Entry.Relic->RelicId.ToString(), ProcIdx));
 			if (const double* LastTime = ProcCooldownMap.Find(CooldownKey))
 			{
-				if (Now - *LastTime < Proc.InternalCooldown)
+				if (Now - *LastTime < Proc.GetCooldown(Entry.StackCount))
 				{
 					continue;
 				}
 			}
 
 			// Check eligibility before spending a cooldown.
+			if (Proc.ProcType == EDuckRelicProcType::ImpactLaunch && (!Payload || Payload->EventMagnitude < DuckBalance::RelicRules().BootMinLandingSpeed)) continue;
+			if (Proc.ProcType == EDuckRelicProcType::RearStrike)
+			{
+				const auto* Player = BoundASC->GetAvatarActor();
+				const auto* Enemy = Payload ? Cast<ADuckEnemyCharacter>(Payload->Target.Get()) : nullptr;
+				if (!Player || !IsValid(Enemy) || Enemy->IsDead() || !Enemy->GetDuckAttributeSet() ||
+					Enemy->GetDuckAttributeSet()->GetHealth() <= 0.f) continue;
+				const FVector ToPlayer = (Player->GetActorLocation() - Enemy->GetActorLocation()).GetSafeNormal2D();
+				if (FVector::DotProduct(ToPlayer, Enemy->GetActorForwardVector().GetSafeNormal2D()) > -0.5) continue;
+			}
 			if (Proc.ProcType == EDuckRelicProcType::LastGleam)
 			{
 				const auto* Stats = BoundASC->GetSet<UDuckAttributeSet>();
-				if (!Stats || Stats->GetHealth() <= 0.f || Stats->GetHealth() > Stats->GetMaxHealth() * 0.25f) continue;
+				if (!Stats || Stats->GetHealth() <= 0.f || Stats->GetHealth() * 100.f > Stats->GetMaxHealth() * DuckBalance::RelicRules().CrownThresholdPercent) continue;
 			}
 			if (Proc.ProcType == EDuckRelicProcType::ThornReturn)
 			{
@@ -254,7 +273,8 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			if (Proc.ProcType == EDuckRelicProcType::AirRebound)
 			{
 				const auto* Player = Cast<ADuckPlayerCharacter>(BoundASC->GetAvatarActor());
-				if (!Player || Player->IsDead() || !Player->GetCharacterMovement()->IsFalling() ||
+				if (!Payload || !Cast<ADuckEnemyCharacter>(Payload->Target.Get()) ||
+					!Player || Player->IsDead() || !Player->GetCharacterMovement()->IsFalling() ||
 					Player->GetVelocity().Z >= 0.f) continue;
 			}
 			if (Proc.ProcType == EDuckRelicProcType::BorrowedTime || Proc.ProcType == EDuckRelicProcType::DistantBounty)
@@ -300,6 +320,54 @@ void UDuckRelicComponent::ExecuteProc(
 
 	switch (Proc.ProcType)
 	{
+	case EDuckRelicProcType::ImpactLaunch:
+	case EDuckRelicProcType::ShardBurst:
+	{
+		if (!OwnerChar || OwnerChar->IsDead()) break;
+		const FVector Origin = OwnerChar->GetActorLocation();
+		const bool bLaunch = Proc.ProcType == EDuckRelicProcType::ImpactLaunch;
+		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 20.f, Proc.Radius, 0.36f, EDuckVfxShape::ShockwaveRing);
+		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Proc.Radius)) continue;
+			if (bLaunch)
+			{
+				if (!It->IsBoss()) It->LaunchCharacter(FVector::UpVector * Power, false, true);
+			}
+			else
+			{
+				ASC->ApplyDamageToTarget(*It, 0.f, Power, DuckTags::Damage_Frost, 0.f, Avatar, nullptr);
+			}
+		}
+		break;
+	}
+	case EDuckRelicProcType::HoneyHeal:
+	{
+		const auto* Stats = ASC->GetSet<UDuckAttributeSet>();
+		if (!OwnerChar || !Stats || Stats->GetHealth() <= 0.f || Stats->GetHealth() >= Stats->GetMaxHealth()) break;
+		const float Heal = (Stats->GetMaxHealth() - Stats->GetHealth()) * FMath::Clamp(Power, 0.f, 1.f);
+		ASC->ApplyHealToSelf(Heal);
+		OwnerChar->MulticastSpawnBeam(EffectOrigin, OwnerChar->GetActorLocation(), Proc.VfxColor, 15.f, 0.35f);
+		break;
+	}
+	case EDuckRelicProcType::RearStrike:
+	{
+		if (!OwnerChar || OwnerChar->IsDead() || !TargetActor) break;
+		OwnerChar->MulticastSpawnVfx(EffectOrigin, Proc.VfxColor, 14.f, 105.f, 0.24f, EDuckVfxShape::SphereBurst);
+		ASC->ApplyDamageToTarget(TargetActor, 0.f, Power, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+		break;
+	}
+	case EDuckRelicProcType::CleanStreak:
+	{
+		auto* PS = Cast<ADuckPlayerState>(GetOwner());
+		if (!PS || !PS->GetInventoryComponent() || !OwnerChar || OwnerChar->IsDead() ||
+			!Cast<ADuckEnemyCharacter>(TargetActor)) break;
+		if (++UnhurtKills < DuckBalance::RelicRules().AbacusKills) break;
+		UnhurtKills = 0;
+		PS->GetInventoryComponent()->AddGold(FMath::RoundToInt(Power));
+		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 15.f, 100.f, 0.32f, EDuckVfxShape::PillarBeam);
+		break;
+	}
 	case EDuckRelicProcType::WindSweep:
 	{
 		if (!OwnerChar || OwnerChar->IsDead()) break;
@@ -379,7 +447,13 @@ void UDuckRelicComponent::ExecuteProc(
 	case EDuckRelicProcType::AirRebound:
 	{
 		if (!OwnerChar) break;
-		OwnerChar->LaunchCharacter(FVector::UpVector * Power, false, true);
+		OwnerChar->LaunchCharacter(FVector::UpVector * DuckBalance::RelicRules().KiteLaunchSpeed, false, true);
+		// OnHit also fires on a lethal strike, before the original kill is credited.
+		auto* Enemy = Cast<ADuckEnemyCharacter>(TargetActor);
+		if (IsValid(Enemy) && !Enemy->IsDead() && Enemy->GetDuckAttributeSet() && Enemy->GetDuckAttributeSet()->GetHealth() > 0.f)
+		{
+			ASC->ApplyDamageToTarget(Enemy, 0.f, Power, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+		}
 		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation() - FVector::UpVector * 75.f,
 			Proc.VfxColor, 20.f, 180.f, 0.3f, EDuckVfxShape::ShockwaveRing);
 		break;
@@ -430,7 +504,7 @@ void UDuckRelicComponent::ExecuteProc(
 				LanternHits = 0;
 				LanternExpires = Now + Proc.Duration;
 			}
-			if (++LanternHits < 3)
+			if (++LanternHits < DuckBalance::RelicRules().LanternHits)
 			{
 				OwnerChar->MulticastSpawnVfx(EffectOrigin, Proc.VfxColor, 12.f, 55.f * LanternHits, 0.24f, EDuckVfxShape::ShockwaveRing);
 				break;
@@ -466,7 +540,12 @@ void UDuckRelicComponent::ExecuteProc(
 
 	case EDuckRelicProcType::VampiricHeal:
 	{
-		const float HealAmt = Power * 12.f;
+		const bool bFang = Relic && Relic->RelicId == TEXT("CrimsonFang");
+		if (bFang && (!Payload || !Payload->InstigatorTags.HasTagExact(DuckTags::Damage_HeavyHit) ||
+			!OwnerChar || OwnerChar->IsDead())) break;
+		const auto* Stats = ASC->GetSet<UDuckAttributeSet>();
+		const float HealAmt = Power
+			+ (Stats ? Stats->GetMaxHealth() * Proc.HealMaxHealthFractionPerStack * Stacks : 0.f);
 		ASC->ApplyHealToSelf(HealAmt);
 		if (OwnerChar)
 		{
@@ -476,13 +555,13 @@ void UDuckRelicComponent::ExecuteProc(
 		// Soul Chalice co-op synergy: also heal nearby living teammates!
 		if (Relic && Relic->RelicId == FName(TEXT("SoulChalice")) && OwnerChar && GetWorld())
 		{
-			const float AllyHeal = HealAmt * 0.75f;
+			const float AllyHeal = HealAmt * DuckBalance::RelicRules().ChaliceAllyHealPercent / 100.f;
 			const FVector MyLoc = OwnerChar->GetActorLocation();
 			for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 			{
 				ADuckPlayerCharacter* Ally = *It;
 				if (!Ally || Ally == OwnerChar || Ally->IsDead()) continue;
-				if (FVector::Dist(MyLoc, Ally->GetActorLocation()) <= 1600.f)
+				if (AllyHeal > 0.f && FVector::DistSquared(MyLoc, Ally->GetActorLocation()) <= FMath::Square(Proc.Radius))
 				{
 					if (UDuckAbilitySystemComponent* AllyASC = Ally->GetDuckASC())
 					{
@@ -509,7 +588,9 @@ void UDuckRelicComponent::ExecuteProc(
 	case EDuckRelicProcType::HomingMissiles:
 	{
 		if (!Avatar) break;
-		const int32 Count = FMath::Clamp(1 + Stacks, 1, 5);
+		const auto& Rules = DuckBalance::RelicRules();
+		const int32 Count = static_cast<int32>(FMath::Min<int64>(Rules.QuiverMaxBolts,
+			Rules.QuiverBolts + int64(Stacks - 1) * Rules.QuiverBoltsPerExtraStack));
 		const FVector MyLoc = Avatar->GetActorLocation();
 		for (int32 i = 0; i < Count; ++i)
 		{
@@ -590,7 +671,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Proc.Radius,
 				0.2f,
 				Proc.Duration,
-				Power * 18.f,
+				Power,
 				false,
 				true,
 				Proc.VfxColor,
@@ -602,7 +683,7 @@ void UDuckRelicComponent::ExecuteProc(
 
 	case EDuckRelicProcType::GrantBarrier:
 	{
-		ASC->GrantTemporaryShield(Power * 22.f);
+		ASC->GrantTemporaryShield(Power);
 		if (OwnerChar && Relic->RelicId == TEXT("LotusWard"))
 		{
 			const FVector Center = OwnerChar->GetActorLocation();
@@ -612,7 +693,7 @@ void UDuckRelicComponent::ExecuteProc(
 				if (*It == OwnerChar || It->IsDead() || FVector::DistSquared(Center, It->GetActorLocation()) > FMath::Square(Proc.Radius)) continue;
 				if (UDuckAbilitySystemComponent* AllyASC = It->GetDuckASC())
 				{
-					AllyASC->GrantTemporaryShield(Power * 22.f);
+					AllyASC->GrantTemporaryShield(Power);
 					OwnerChar->MulticastSpawnBeam(Center, It->GetActorLocation(), Proc.VfxColor, 12.f, 0.32f);
 				}
 			}

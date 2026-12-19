@@ -1,5 +1,7 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckGameState.h"
+#include "TimerManager.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayAbility.h"
@@ -28,6 +30,10 @@ void ADuckPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckPlayerState, SelectedClassId);
 	DOREPLIFETIME(ADuckPlayerState, Kills);
+	DOREPLIFETIME(ADuckPlayerState, RunLevel);
+	DOREPLIFETIME(ADuckPlayerState, RunXP);
+	DOREPLIFETIME(ADuckPlayerState, XPToNextLevel);
+	DOREPLIFETIME(ADuckPlayerState, HealthRegenPerSecond);
 	DOREPLIFETIME(ADuckPlayerState, bIsDowned);
 }
 
@@ -36,9 +42,25 @@ UAbilitySystemComponent* ADuckPlayerState::GetAbilitySystemComponent() const
 	return AbilitySystemComponent;
 }
 
+void ADuckPlayerState::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+	if (HasAuthority() && GetWorld()->IsGameWorld())
+	{
+		Progression.Load();
+		XPToNextLevel = Progression.FirstLevelXP;
+		HealthRegenPerSecond = Progression.StartingRegenPerSecond;
+	}
+}
+
 void ADuckPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
+	if (HasAuthority())
+	{
+		FTimerHandle RegenTimer;
+		GetWorldTimerManager().SetTimer(RegenTimer, this, &ADuckPlayerState::RegenerateHealth, 1.f, true);
+	}
 
 	if (RelicComponent && AbilitySystemComponent)
 	{
@@ -74,11 +96,11 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 
 	// Replacing a class must update existing GAS aggregators. Raw Init calls
 	// leave the old base cached when gear or relic modifiers are reapplied.
-	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), NewClass->BaseMaxHealth);
-	AttributeSet->InitHealth(NewClass->BaseMaxHealth);
+	ApplyLevelStats();
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), AttributeSet->GetMaxHealth());
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMaxShieldAttribute(), NewClass->BaseMaxShield);
-	AttributeSet->InitShield(NewClass->BaseMaxShield * 0.5f);
-	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackPowerAttribute(), NewClass->BaseAttackPower);
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(),
+		FMath::Min(NewClass->BaseMaxShield * 0.5f, AttributeSet->GetMaxHealth()));
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackSpeedAttribute(), NewClass->BaseAttackSpeed);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), NewClass->BaseCritChance);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), NewClass->BaseMoveSpeed);
@@ -145,11 +167,92 @@ void ADuckPlayerState::AddKill()
 	}
 }
 
+static bool IsRunActive(const ADuckGameState* State)
+{
+	return State && (State->StagePhase == EDuckStagePhase::Exploring ||
+		State->StagePhase == EDuckStagePhase::PortalCountdown ||
+		State->StagePhase == EDuckStagePhase::BossFight ||
+		State->StagePhase == EDuckStagePhase::StageCleared);
+}
+
+void ADuckPlayerState::RegenerateHealth()
+{
+	if (!HasAuthority() || bIsDowned || !IsRunActive(GetWorld()->GetGameState<ADuckGameState>())) return;
+	const auto* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
+	if (!Hero || Hero->IsDead() || AttributeSet->GetHealth() <= 0.f) return;
+	const float Missing = AttributeSet->GetMaxHealth() - AttributeSet->GetHealth();
+	if (Missing > 0.f) AbilitySystemComponent->ApplyHealToSelf(FMath::Min(Missing, HealthRegenPerSecond));
+}
+
+void ADuckPlayerState::ApplyLevelStats()
+{
+	const float Gains = static_cast<float>(RunLevel - 1);
+	HealthRegenPerSecond = Progression.StartingRegenPerSecond + Gains * Progression.RegenPerLevel;
+	if (!SelectedClass) return;
+	// Replace only class bases. Existing gear and temporary modifiers remain active.
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(),
+		SelectedClass->BaseMaxHealth * (1.f + Gains * Progression.MaxHealthPercent / 100.f));
+	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackPowerAttribute(),
+		SelectedClass->BaseAttackPower * (1.f + Gains * Progression.AttackPowerPercent / 100.f));
+}
+
+void ADuckPlayerState::AddRunXP(int32 Amount)
+{
+	if (!HasAuthority() || Amount <= 0 || !SelectedClass) return;
+	int64 Remaining = int64(RunXP) + Amount;
+	const int32 OldLevel = RunLevel;
+	if (Progression.XPIncreasePerLevel == 0)
+	{
+		RunLevel = static_cast<int32>(FMath::Min<int64>(MAX_int32, RunLevel + Remaining / XPToNextLevel));
+		Remaining %= XPToNextLevel;
+	}
+	while (Remaining >= XPToNextLevel)
+	{
+		Remaining -= XPToNextLevel;
+		if (RunLevel < MAX_int32) ++RunLevel;
+		XPToNextLevel = static_cast<int32>(FMath::Min<int64>(MAX_int32, int64(XPToNextLevel) + Progression.XPIncreasePerLevel));
+	}
+	RunXP = static_cast<int32>(Remaining);
+	if (RunLevel != OldLevel) ApplyLevelStats();
+}
+
+void ADuckPlayerState::ShareKillXP(bool bBoss, bool bElite)
+{
+	const auto* State = GetWorld()->GetGameState<ADuckGameState>();
+	if (!HasAuthority() || !IsRunActive(State)) return;
+	const int32 Award = bBoss ? Progression.BossXP : (bElite ? Progression.EliteXP : Progression.EnemyXP);
+	for (APlayerState* Member : State->PlayerArray)
+	{
+		auto* Player = Cast<ADuckPlayerState>(Member);
+		if (Player && !Player->IsOnlyASpectator()) Player->AddRunXP(Award);
+	}
+}
+
+void ADuckPlayerState::MatchPartyProgress()
+{
+	const auto* State = GetWorld()->GetGameState<ADuckGameState>();
+	if (!HasAuthority() || !IsRunActive(State)) return;
+	for (APlayerState* Member : State->PlayerArray)
+	{
+		const auto* Player = Cast<ADuckPlayerState>(Member);
+		if (!Player || Player == this || Player->IsOnlyASpectator()) continue;
+		RunLevel = Player->RunLevel;
+		RunXP = Player->RunXP;
+		XPToNextLevel = Player->XPToNextLevel;
+		ApplyLevelStats();
+		break;
+	}
+}
+
 void ADuckPlayerState::ResetRunStats()
 {
 	if (HasAuthority())
 	{
 		Kills = 0;
+		RunLevel = 1;
+		RunXP = 0;
+		XPToNextLevel = Progression.FirstLevelXP;
+		ApplyLevelStats();
 		bIsDowned = false;
 	}
 }

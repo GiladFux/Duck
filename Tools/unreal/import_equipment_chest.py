@@ -1,4 +1,4 @@
-"""Run build() for the original chest release or build(heirlooms) for the second relic set."""
+"""Run build() for the chest release or pass a set such as build(trio)."""
 import configparser
 from pathlib import Path
 import runpy
@@ -24,6 +24,21 @@ heirlooms = {
     'SpringDrum': ('SD', 'OnKill', 'QUICK_STEP', (1, 0.12, 0.04)),
     'AnchorBell': ('AB', 'OnCrit', 'REEL_IN', (0.08, 0.48, 1)),
     'BriarMirror': ('BM', 'OnDamaged', 'THORN_RETURN', (0.18, 1, 0.28)),
+}
+
+treasures = {
+    'MeteorBoot': ('MB', 'OnLand', 'IMPACT_LAUNCH', (1, 0.24, 0.04)),
+    'HoneyKey': ('HK', 'OnChestOpened', 'HONEY_HEAL', (1, 0.58, 0.02)),
+    'FoxMask': ('FM', 'OnHit', 'REAR_STRIKE', (1, 0.05, 0.12)),
+    'ShardUrchin': ('SU', 'OnBarrierBreak', 'SHARD_BURST', (0.06, 0.82, 1)),
+    'LuckyAbacus': ('LA', 'OnKill', 'CLEAN_STREAK', (0.08, 1, 0.53)),
+}
+
+
+trio = {
+    'IronKnuckle': ('IK', None, 'DamageBonus', (1, .12, .04)),
+    'SwiftSpool': ('SS', None, 'AttackSpeed', (.09, .58, 1)),
+    'HawksEye': ('HE', None, 'CritChance', (.36, 1, .18)),
 }
 
 
@@ -70,6 +85,36 @@ def meshes(selected, include_chest):
     return report
 
 
+# The editor stores damage and healing percentages as fractions.
+effect_fields = {
+    'RiptideComb': ('StunDuration', 'Radius'),
+    'TollkeepersCoin': ('Gold', 'MinDistance'),
+    'HourglassPearl': ('CooldownRefund', 'MaxDistance'),
+    'KingsKite': ('DamagePercent', None),
+    'GaleFan': ('Radius', None),
+    'GlassCrown': ('InvulnerabilityDuration', None),
+    'SpringDrum': ('CooldownRefund', 'MaxDistance'),
+    'AnchorBell': ('PullSpeed', 'MinDistance'),
+    'BriarMirror': ('ReflectedDamagePercent', None),
+    'MeteorBoot': ('LaunchSpeed', 'Radius'),
+    'HoneyKey': ('MissingHealthHealPercent', None),
+    'FoxMask': ('DamagePercent', None),
+    'ShardUrchin': ('DamagePercent', 'Radius'),
+    'LuckyAbacus': ('Gold', None),
+}
+
+
+def effect_values(key, row):
+    amount, distance = effect_fields[key]
+    divisor = 100 if amount.endswith('Percent') else 1
+    return dict(BaseProcChance=1, ChancePerExtraStack=0,
+                BaseMagnitude=float(row[amount]) / divisor,
+                MagnitudePerExtraStack=float(row[amount + 'PerExtraStack']) / divisor,
+                Radius=float(row[distance]) if distance else 0,
+                InternalCooldown=float(row.get('Cooldown', 0)),
+                CooldownReductionPerExtraStack=float(row.get('CooldownReductionPerExtraStack', 0)))
+
+
 def data(selected):
     config = configparser.ConfigParser(interpolation=None)
     config.read(root / 'Config/Balance/Relics.ini', encoding='utf-8-sig')
@@ -80,14 +125,19 @@ def data(selected):
         row = config['Relic.' + key]
         tint = ue.LinearColor(*color, 1)
         # UE 5.9 disallows setting EditDefaultsOnly members on a temporary struct.
-        proc = ue.DuckRelicProcDefinition()
-        fields = ('BaseProcChance', 'ChancePerExtraStack', 'BaseMagnitude',
-                  'MagnitudePerExtraStack', 'Radius', 'InternalCooldown')
-        args = ','.join(f'{k}={float(row["Proc1." + k])}' for k in fields)
-        proc.import_text(f'(TriggerEventTag=(TagName="Event.Combat.{event}"),'
-                         f'ProcType={kind.title().replace("_", "")},{args},VfxColor={tint.export_text()})')
-        if proc.proc_type != getattr(ue.DuckRelicProcType, kind) or event not in proc.export_text():
-            raise RuntimeError(key)
+        bonus = ue.DuckStatBonus()
+        procs = []
+        if event is None:
+            field = 'OutgoingDamagePercent' if kind == 'DamageBonus' else kind + 'Percent'
+            bonus.import_text(f'({kind}={float(row[field]) / 100})')
+        else:
+            proc = ue.DuckRelicProcDefinition()
+            args = ','.join(f'{k}={v}' for k, v in effect_values(key, row).items())
+            proc.import_text(f'(TriggerEventTag=(TagName="Event.Combat.{event}"),'
+                             f'ProcType={kind.title().replace("_", "")},{args},VfxColor={tint.export_text()})')
+            if proc.proc_type != getattr(ue.DuckRelicProcType, kind) or event not in proc.export_text():
+                raise RuntimeError(key)
+            procs.append(proc)
         name = 'DA_Relic_' + key
         path = folder + '/' + name
         obj = (assets.load_asset(path) if assets.does_asset_exist(path) else
@@ -98,7 +148,8 @@ def data(selected):
         obj.set_editor_property('description', row['Description'].strip('"'))
         obj.set_editor_property('accent_color', tint)
         obj.set_editor_property('rarity', getattr(ue.DuckRarity, row['Rarity'].strip('"').upper()))
-        obj.set_editor_property('procs', [proc])
+        obj.set_editor_property('passive_stat_bonus', bonus)
+        obj.set_editor_property('procs', procs)
         loot['_save'](obj)
     return len(selected)
 

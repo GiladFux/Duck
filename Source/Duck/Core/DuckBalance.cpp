@@ -15,6 +15,7 @@ namespace
 TUniquePtr<FConfigFile> EnemyConfig;
 TArray<TArray<FName>> StageRosters;
 float EquipmentFraction = 0.08f;
+FRelicRules Rules;
 #if WITH_EDITOR
 // PIE worlds share loaded asset pointers, including those replicated by inventory.
 // Change only the selected fields in memory, then undo them in reverse order.
@@ -115,6 +116,14 @@ struct FRow
 		else if (Field != Value) Set(Field, static_cast<int32>(Value));
 	}
 
+	// Gameplay attributes store fractions, but the balance file uses whole percentages.
+	void Percent(const TCHAR* Key, float& Fraction, float Max = 100.f) const
+	{
+		float Value = Fraction * 100.f;
+		FRow{File, Section}.Number(Key, Value, 0.f, Max);
+		if (Value != Fraction * 100.f) Set(Fraction, Value / 100.f);
+	}
+
 	void Text(const TCHAR* Key, FText& Field) const
 	{
 		FString Value;
@@ -142,6 +151,110 @@ struct FRow
 	}
 };
 
+void LoadRelicRules(const FConfigFile& File)
+{
+	Rules = FRelicRules{};
+	const FRow Seal{File, TEXT("Relic.ExecutionerSeal")};
+	Seal.Number(TEXT("BonusDamagePercent"), Rules.SealBonusPercent);
+	Seal.Number(TEXT("BonusDamagePercentPerExtraStack"), Rules.SealBonusPerExtraStack);
+	Seal.Number(TEXT("HealthThresholdPercent"), Rules.SealThresholdPercent, 0, 100);
+	Seal.Number(TEXT("HealthThresholdPercentPerExtraStack"), Rules.SealThresholdPerExtraStack, 0, 100);
+	FRow{File, TEXT("Relic.CrimsonFang")}.Number(TEXT("RequiredAttackPowerPercent"), Rules.FangAttackPowerPercent);
+	FRow{File, TEXT("Relic.SoulChalice")}.Number(TEXT("AllyHealPercent"), Rules.ChaliceAllyHealPercent, 0, 100);
+	FRow{File, TEXT("Relic.GlassCrown")}.Number(TEXT("HealthThresholdPercent"), Rules.CrownThresholdPercent, 0, 100);
+	FRow{File, TEXT("Relic.MeteorBoot")}.Number(TEXT("MinLandingSpeed"), Rules.BootMinLandingSpeed);
+	FRow{File, TEXT("Relic.KingsKite")}.Number(TEXT("LaunchSpeed"), Rules.KiteLaunchSpeed);
+	FRow{File, TEXT("Relic.SunfireLantern")}.Integer(TEXT("HitsRequired"), Rules.LanternHits, 1);
+	FRow{File, TEXT("Relic.LuckyAbacus")}.Integer(TEXT("KillsRequired"), Rules.AbacusKills, 1);
+	const FRow Quiver{File, TEXT("Relic.TempestQuiver")};
+	Quiver.Integer(TEXT("BoltCount"), Rules.QuiverBolts, 1);
+	Quiver.Integer(TEXT("BoltsPerExtraStack"), Rules.QuiverBoltsPerExtraStack);
+	Quiver.Integer(TEXT("MaxBolts"), Rules.QuiverMaxBolts, 1);
+}
+
+void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
+{
+	using E = EDuckRelicProcType;
+	auto Amount = [&](const TCHAR* Base, const TCHAR* Extra)
+	{
+		Row.Number(Base, P.BaseMagnitude);
+		Row.Number(Extra, P.MagnitudePerExtraStack);
+	};
+	auto Percent = [&](const TCHAR* Base, const TCHAR* Extra)
+	{
+		Row.Percent(Base, P.BaseMagnitude, MAX_flt);
+		Row.Percent(Extra, P.MagnitudePerExtraStack, MAX_flt);
+	};
+	Row.Number(TEXT("Cooldown"), P.InternalCooldown);
+	Row.Number(TEXT("CooldownReductionPerExtraStack"), P.CooldownReductionPerExtraStack);
+	if (P.ProcType != E::WindSweep) Row.Number(TEXT("Radius"), P.Radius);
+	if (P.ProcType == E::FrostZone || P.ProcType == E::HomingMissiles)
+	{
+		Row.Percent(TEXT("ChancePercent"), P.BaseProcChance);
+		Row.Percent(TEXT("ChancePercentPerExtraStack"), P.ChancePerExtraStack);
+	}
+	switch (P.ProcType)
+	{
+	case E::VampiricHeal:
+		Amount(TEXT("HealAmount"), TEXT("HealPerExtraStack"));
+		Row.Percent(TEXT("MaxHealthHealPercentPerStack"), P.HealMaxHealthFractionPerStack);
+		break;
+	case E::GrantBarrier:
+		Amount(TEXT("BarrierAmount"), TEXT("BarrierPerExtraStack"));
+		break;
+	case E::FrostZone:
+		Amount(TEXT("ImpactDamage"), TEXT("ImpactDamagePerExtraStack"));
+		Row.Number(TEXT("Duration"), P.Duration);
+		break;
+	case E::ChainLightning:
+		Row.Number(TEXT("BeamRadius"), P.Radius);
+		[[fallthrough]];
+	case E::ExplosiveNova:
+		Row.Number(TEXT("ComboWindow"), P.Duration);
+		[[fallthrough]];
+	case E::HomingMissiles:
+	case E::AirRebound:
+	case E::RearStrike:
+	case E::ShardBurst:
+		Percent(TEXT("DamagePercent"), TEXT("DamagePercentPerExtraStack"));
+		break;
+	case E::ThornReturn:
+		Percent(TEXT("ReflectedDamagePercent"), TEXT("ReflectedDamagePercentPerExtraStack"));
+		break;
+	case E::HoneyHeal:
+		Percent(TEXT("MissingHealthHealPercent"), TEXT("MissingHealthHealPercentPerExtraStack"));
+		break;
+	case E::Undertow:
+		Amount(TEXT("StunDuration"), TEXT("StunDurationPerExtraStack"));
+		break;
+	case E::LastGleam:
+		Amount(TEXT("InvulnerabilityDuration"), TEXT("InvulnerabilityDurationPerExtraStack"));
+		break;
+	case E::WindSweep:
+		Amount(TEXT("Radius"), TEXT("RadiusPerExtraStack"));
+		break;
+	case E::DistantBounty:
+		Row.Number(TEXT("MinDistance"), P.Radius);
+		[[fallthrough]];
+	case E::CleanStreak:
+		Amount(TEXT("Gold"), TEXT("GoldPerExtraStack"));
+		break;
+	case E::ReelIn:
+		Row.Number(TEXT("MinDistance"), P.Radius);
+		Amount(TEXT("PullSpeed"), TEXT("PullSpeedPerExtraStack"));
+		break;
+	case E::BorrowedTime:
+	case E::QuickStep:
+		Row.Number(TEXT("MaxDistance"), P.Radius);
+		Amount(TEXT("CooldownRefund"), TEXT("CooldownRefundPerExtraStack"));
+		break;
+	case E::ImpactLaunch:
+		Amount(TEXT("LaunchSpeed"), TEXT("LaunchSpeedPerExtraStack"));
+		break;
+	default: break;
+	}
+}
+
 const TCHAR* BossSection(int32 Stage)
 {
 	const TCHAR* Sections[] = {TEXT("Boss.PrismWarden"), TEXT("Boss.Eclipse"), TEXT("Boss.Caldera")};
@@ -153,6 +266,11 @@ TConstArrayView<FName> StageEnemies(int32 StageIndex)
 {
 	if (StageRosters.IsEmpty()) return {};
 	return StageRosters[(FMath::Max(1, StageIndex) - 1) % StageRosters.Num()];
+}
+
+const FRelicRules& RelicRules()
+{
+	return Rules;
 }
 
 float EquipmentChestFraction()
@@ -168,6 +286,7 @@ void Apply(const UDuckContentRegistry& Registry)
 	FRow{*Stages, TEXT("Rewards")}.Number(TEXT("EquipmentChestFraction"), EquipmentFraction, 0.f, 1.f);
 	const auto Characters = Read(TEXT("Characters.ini"));
 	const auto Equipment = Read(TEXT("Relics.ini"));
+	LoadRelicRules(*Equipment);
 	EnemyConfig = Read(TEXT("Enemies.ini"));
 	for (auto* C : Registry.GetAllClasses())
 	{
@@ -226,34 +345,22 @@ void Apply(const UDuckContentRegistry& Registry)
 		Row.Text(TEXT("DisplayName"), R->DisplayName);
 		Row.Text(TEXT("Description"), R->Description);
 		Row.Rarity(R->Rarity);
-		// Exclude the other half of legacy assets, including bonuses absent from the INI.
-		FString Mode;
-		Equipment->GetString(*Row.Section, TEXT("Mode"), Mode);
-		if (Mode == TEXT("Effect")) Row.Set(R->PassiveStatBonus, FDuckStatBonus{});
-		else Row.Bonus(TEXT("Passive"), R->PassiveStatBonus);
-		if (Mode == TEXT("Stats"))
+		auto& Stats = R->PassiveStatBonus;
+		Row.Percent(TEXT("CooldownReductionPercent"), Stats.CooldownReduction);
+		Row.Number(TEXT("MaxHealth"), Stats.MaxHealth);
+		Row.Percent(TEXT("CritChancePercent"), Stats.CritChance);
+		Row.Percent(TEXT("OutgoingDamagePercent"), Stats.DamageBonus, MAX_flt);
+		Row.Percent(TEXT("AttackSpeedPercent"), Stats.AttackSpeed, MAX_flt);
+		Row.Percent(TEXT("BonusGoldPercent"), Stats.GoldMultiplier, MAX_flt);
+		Row.Number(TEXT("AirJumps"), Stats.BonusJumps);
+		Row.Number(TEXT("MoveSpeed"), Stats.MoveSpeed);
+		// Each current relic has at most one trigger. Keep PIE undo on the whole array.
+		if (!R->Procs.IsEmpty())
 		{
-			Row.Set(R->Procs, TArray<FDuckRelicProcDefinition>{});
-			continue;
+			auto Procs = R->Procs;
+			LoadRelicEffect(FRow{*Equipment, Row.Section}, Procs[0]);
+			Row.Set(R->Procs, Procs);
 		}
-		if (!Mode.IsEmpty() && Mode != TEXT("Effect")) Row.Invalid(TEXT("Mode"), Mode);
-		// Keep undo records on the array itself, never on pointers into mutable array storage.
-		auto Procs = R->Procs;
-		const FRow Effects{*Equipment, Row.Section};
-		for (int32 Index = 0; Index < Procs.Num(); ++Index)
-		{
-			auto& P = Procs[Index];
-			const FString Prefix = FString::Printf(TEXT("Proc%d."), Index + 1);
-			Effects.Number(Prefix + TEXT("BaseProcChance"), P.BaseProcChance, 0, 1);
-			Effects.Number(Prefix + TEXT("ChancePerExtraStack"), P.ChancePerExtraStack, 0, 1);
-			Effects.Number(Prefix + TEXT("BaseMagnitude"), P.BaseMagnitude);
-			Effects.Number(Prefix + TEXT("MagnitudePerExtraStack"), P.MagnitudePerExtraStack);
-			Effects.Number(Prefix + TEXT("Radius"), P.Radius);
-			Effects.Number(Prefix + TEXT("Duration"), P.Duration);
-			Effects.Number(Prefix + TEXT("InternalCooldown"), P.InternalCooldown);
-			Effects.Bonus(Prefix + TEXT("Buff"), P.TempBuffStats);
-		}
-		if (!Procs.IsEmpty()) Row.Set(R->Procs, Procs);
 	}
 	UE_LOG(LogTemp, Display, TEXT("DuckBalance: loaded Config/Balance for %d characters, %d enemies, %d equipment entries, %d relics."),
 		Registry.GetAllClasses().Num(), Registry.GetAllEnemies().Num(), Registry.GetAllItems().Num(), Registry.GetAllRelics().Num());
@@ -281,6 +388,7 @@ void RestoreEditorValues()
 	for (int32 i = Undo.Num() - 1; i >= 0; --i) Undo[i]();
 	Undo.Reset();
 	EnemyConfig.Reset();
+	Rules = FRelicRules{};
 	StageRosters.Reset();
 }
 #endif

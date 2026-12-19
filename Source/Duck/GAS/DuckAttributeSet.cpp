@@ -12,6 +12,7 @@ UDuckAttributeSet::UDuckAttributeSet()
 	InitMaxShield(50.f);
 
 	InitAttackPower(22.f);
+	InitDamageBonus(0.f);
 	InitAttackSpeed(1.0f);
 	InitCritChance(0.10f);
 	InitCritMultiplier(1.75f);
@@ -35,6 +36,7 @@ void UDuckAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, Shield, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, MaxShield, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, AttackPower, COND_None, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, DamageBonus, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, AttackSpeed, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, CritChance, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UDuckAttributeSet, CritMultiplier, COND_None, REPNOTIFY_Always);
@@ -63,7 +65,7 @@ void UDuckAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, 
 	}
 	else if (Attribute == GetShieldAttribute())
 	{
-		NewValue = FMath::Clamp(NewValue, 0.f, FMath::Max(GetMaxShield(), 10000.f));
+		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxHealth());
 	}
 	else if (Attribute == GetCritChanceAttribute())
 	{
@@ -80,6 +82,16 @@ void UDuckAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, 
 	else if (Attribute == GetMoveSpeedAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 180.f, 1400.f);
+	}
+}
+
+void UDuckAttributeSet::PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue)
+{
+	Super::PostAttributeChange(Attribute, OldValue, NewValue);
+	if (Attribute == GetMaxHealthAttribute() && NewValue < OldValue && GetOwningActor() && GetOwningActor()->HasAuthority())
+	{
+		if (GetShield() > NewValue) SetShield(NewValue);
+		if (GetHealth() > NewValue) SetHealth(NewValue);
 	}
 }
 
@@ -104,6 +116,7 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 
 			// Shield absorbs damage first
 			const float CurrentShield = GetShield();
+			const bool bBarrierBroken = CurrentShield > 0.f && DamageDone >= CurrentShield;
 			if (CurrentShield > 0.f)
 			{
 				const float Absorbed = FMath::Min(CurrentShield, RemainingDamage);
@@ -133,6 +146,12 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 				DamagedPayload.Target = TargetAvatar;
 				DamagedPayload.EventMagnitude = DamageDone;
 				UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(TargetAvatar, DuckTags::Event_Combat_OnDamaged, DamagedPayload);
+				// A ward can restore Barrier during OnDamaged. Use the pre-hit value.
+				if (bBarrierBroken && GetHealth() > 0.f)
+				{
+					DamagedPayload.EventTag = DuckTags::Event_Combat_OnBarrierBreak;
+					UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(TargetAvatar, DamagedPayload.EventTag, DamagedPayload);
+				}
 			}
 
 			if (SourceAvatar && SourceAvatar != TargetAvatar && ProcCoeff > 0.01f)
@@ -164,6 +183,7 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 					KillPayload.Instigator = SourceAvatar;
 					KillPayload.Target = TargetAvatar;
 					KillPayload.EventMagnitude = DamageDone;
+					KillPayload.InstigatorTags.AppendTags(Data.EffectSpec.GetDynamicAssetTags());
 					UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(SourceAvatar, DuckTags::Event_Combat_OnKill, KillPayload);
 				}
 
@@ -196,6 +216,7 @@ void UDuckAttributeSet::OnRep_MaxHealth(const FGameplayAttributeData& OldValue) 
 void UDuckAttributeSet::OnRep_Shield(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, Shield, OldValue); }
 void UDuckAttributeSet::OnRep_MaxShield(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, MaxShield, OldValue); }
 void UDuckAttributeSet::OnRep_AttackPower(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, AttackPower, OldValue); }
+void UDuckAttributeSet::OnRep_DamageBonus(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, DamageBonus, OldValue); }
 void UDuckAttributeSet::OnRep_AttackSpeed(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, AttackSpeed, OldValue); }
 void UDuckAttributeSet::OnRep_CritChance(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, CritChance, OldValue); }
 void UDuckAttributeSet::OnRep_CritMultiplier(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UDuckAttributeSet, CritMultiplier, OldValue); }

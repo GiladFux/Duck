@@ -1,4 +1,5 @@
 #include "Items/DuckInventoryComponent.h"
+#include "GameplayEffectAggregator.h"
 #include "Items/DuckItemData.h"
 #include "Core/DuckContentRegistry.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -474,6 +475,8 @@ void UDuckInventoryComponent::ReapplyEquipmentEffects()
 	UDuckAbilitySystemComponent* ASC = GetOwnerASC();
 	if (!ASC) return;
 
+	// Replacing an HP modifier should not briefly lower the Barrier cap.
+	FScopedAggregatorOnDirtyBatch Batch;
 	if (WeaponEffectHandle.IsValid())
 	{
 		ASC->RemoveActiveGameplayEffect(WeaponEffectHandle);

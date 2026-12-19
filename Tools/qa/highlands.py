@@ -11,6 +11,7 @@ import struct
 import subprocess
 import time
 import uuid
+from duck_platform import HOST
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "Duck.uproject"
@@ -97,15 +98,26 @@ def verify(output, asset):
             "unreal_size_cm": cm, "unreal_slots": slots, "pickups": [m for m in messages if m.startswith("Pickup ")]}
 
 
+def unreal_env(directory):
+    env = os.environ.copy()
+    if HOST.windows:
+        # Editor SDK probes also invoke Build.bat, whose delayed expansion corrupts '!' in TEMP.
+        temp = directory / "Temp"
+        temp.mkdir(exist_ok=True)
+        env.update(TMP=str(temp), TEMP=str(temp), DOTNET_CLI_HOME=str(temp))
+    return env
+
+
 def execute(command, logfile, timeout):
+    env = unreal_env(logfile.parent) if command[0] != HOST.blender else None
     with logfile.open("w") as log:
-        subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+        subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=timeout)
 
 
 def run(patrols=False):
-    engine = Path(os.environ.get("UE_ROOT", Path.home() / "UnrealEngine/5.9.0")) / "Engine"
-    blender = Path(os.environ.get("BLENDER_BIN", Path.home() / ".local/bin/blender"))
+    engine = HOST.engine
+    blender = HOST.blender
     output = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     output.mkdir(parents=True)
     print(f"Evidence in {output}", flush=True)
@@ -117,8 +129,7 @@ def run(patrols=False):
         if (version["MajorVersion"], version["MinorVersion"]) != (5, 9):
             raise ValueError("Duck requires UE 5.9. Check UE_ROOT")
         print("Building DuckEditor", flush=True)
-        execute([engine / "Build/BatchFiles/Linux/Build.sh", "DuckEditor", "Linux", "Development",
-                 f"-Project={PROJECT}", "-WaitMutex"], output / "build.log", 1200)
+        execute(HOST.build_args(PROJECT, output), output / "build.log", 1200)
         if not patrols:
             print("Inspecting staged Belfry", flush=True)
             execute([blender, "-b", "--factory-startup", "--python-exit-code", "1",
@@ -129,8 +140,12 @@ def run(patrols=False):
         expected = PATROL if patrols else TEST
         print(f"Running {expected}", flush=True)
         log = output / "game.log"
+        # Leave evidence even if the editor or its parent process is terminated.
+        (output / "summary.json").write_text(json.dumps(
+            dict(result, status="INCOMPLETE", test=expected, build="PASS"), indent=2) + "\n")
         try:
-            execute([engine / "Binaries/Linux/UnrealEditor", PROJECT, "/Game/Duck/Maps/L_DuckArena",
+            execute([HOST.editor, PROJECT, "/Game/Duck/Maps/L_DuckArena",
+                     "-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False",
                      "-game", "-RenderOffscreen", "-unattended", "-NoSound", "-NoSplash", "-NoPause",
                      "-windowed", "-ResX=1280", "-ResY=720", f"-ExecCmds=Automation RunTests {expected};Quit",
                      f"-DuckQA={output.name}", f"-Abslog={log}", f"-ReportExportPath={output / 'report'}"],

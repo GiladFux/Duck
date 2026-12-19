@@ -89,6 +89,7 @@ void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
 	{
 		if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
 		{
+			PS->MatchPartyProgress();
 			PS->SelectCharacterClass(Reg->GetClassByIndex(0));
 		}
 	}
@@ -571,11 +572,12 @@ void ADuckGameMode::RestartRun()
 		}
 	}
 
-	// Reset [Q] active item cooldown for every player on [F6] restart
+	// F6 preserves the loadout but starts fresh progression.
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
 	{
 		if (ADuckPlayerState* PS = *It)
 		{
+			PS->ResetRunStats();
 			if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
 			{
 				Inv->ResetActiveItemCooldown();

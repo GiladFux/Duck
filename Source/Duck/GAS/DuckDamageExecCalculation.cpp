@@ -3,6 +3,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckPlaytestSettings.h"
 #include "Items/DuckRelicComponent.h"
 #include "AbilitySystemComponent.h"
@@ -10,6 +11,7 @@
 struct FDuckDamageStatics
 {
 	DECLARE_ATTRIBUTE_CAPTUREDEF(AttackPower);
+	DECLARE_ATTRIBUTE_CAPTUREDEF(DamageBonus);
 	DECLARE_ATTRIBUTE_CAPTUREDEF(CritChance);
 	DECLARE_ATTRIBUTE_CAPTUREDEF(CritMultiplier);
 	DECLARE_ATTRIBUTE_CAPTUREDEF(LifeSteal);
@@ -17,6 +19,7 @@ struct FDuckDamageStatics
 	FDuckDamageStatics()
 	{
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, AttackPower, Source, true);
+		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, DamageBonus, Source, true);
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, CritChance, Source, true);
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, CritMultiplier, Source, true);
 		DEFINE_ATTRIBUTE_CAPTUREDEF(UDuckAttributeSet, LifeSteal, Source, true);
@@ -32,6 +35,7 @@ static const FDuckDamageStatics& DuckDamageStatics()
 UDuckDamageExecCalculation::UDuckDamageExecCalculation()
 {
 	RelevantAttributesToCapture.Add(DuckDamageStatics().AttackPowerDef);
+	RelevantAttributesToCapture.Add(DuckDamageStatics().DamageBonusDef);
 	RelevantAttributesToCapture.Add(DuckDamageStatics().CritChanceDef);
 	RelevantAttributesToCapture.Add(DuckDamageStatics().CritMultiplierDef);
 	RelevantAttributesToCapture.Add(DuckDamageStatics().LifeStealDef);
@@ -79,7 +83,15 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	// Base damage = FlatDamage + AttackPower * DamageScale
 	const float FlatDamage = Spec.GetSetByCallerMagnitude(DuckTags::Data_Damage, false, 0.f);
 	const float DamageScale = Spec.GetSetByCallerMagnitude(DuckTags::Data_DamageScale, false, 0.f);
-	float RawDamage = FlatDamage + (AttackPower * DamageScale);
+	const float BaseHit = FlatDamage + (AttackPower * DamageScale);
+	float RawDamage = BaseHit;
+	// Environmental damage can be self-applied. Only amplify outgoing hits.
+	if (SourceASC && SourceASC != TargetASC)
+	{
+		float DamageBonus = 0.f;
+		ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().DamageBonusDef, EvalParams, DamageBonus);
+		RawDamage *= 1.f + DamageBonus;
+	}
 
 	if (RawDamage <= 0.f)
 	{
@@ -113,7 +125,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 			(Cast<ADuckPlayerCharacter>(AvatarActor) != nullptr);
 	}
 
-	// Executioner's Seal Relic: bonus execute damage vs targets below 35% HP (enemies & active boss pylons!)
+	// Executioner's Seal checks pre-hit HP. Extra copies raise both the cutoff and the bonus.
 	if (SourcePS)
 	{
 		if (const UDuckRelicComponent* RelicComp = SourcePS->GetRelicComponent())
@@ -124,9 +136,12 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 				if (const UDuckAttributeSet* TargetAS = TargetASC->GetSet<UDuckAttributeSet>())
 				{
 					const float TargetMaxHP = TargetAS->GetMaxHealth();
-					if (TargetMaxHP > 0.f && (TargetAS->GetHealth() / TargetMaxHP) < 0.35f)
+					const float ExtraStacks = static_cast<float>(ExecStacks - 1);
+					const auto& Rules = DuckBalance::RelicRules();
+					const float ThresholdPercent = Rules.SealThresholdPercent + ExtraStacks * Rules.SealThresholdPerExtraStack;
+					if (TargetMaxHP > 0.f && TargetAS->GetHealth() * 100.f < TargetMaxHP * ThresholdPercent)
 					{
-						RawDamage *= (1.0f + 0.40f + 0.20f * static_cast<float>(ExecStacks - 1));
+						RawDamage *= 1.f + (Rules.SealBonusPercent + Rules.SealBonusPerExtraStack * ExtraStacks) / 100.f;
 					}
 				}
 			}
@@ -135,15 +150,22 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 
 	FGameplayEffectSpec* MutableSpec = ExecutionParams.GetOwningSpecForPreExecuteMod();
 	const bool bIsCrit = bSourceIsPlayer && (CritChance > 0.f) && (FMath::FRand() < FMath::Clamp(CritChance, 0.f, 1.f));
+	const float CritFactor = bIsCrit ? FMath::Max(1.2f, CritMult) : 1.f;
 	if (bIsCrit)
 	{
-		RawDamage *= FMath::Max(1.2f, CritMult);
+		RawDamage *= CritFactor;
 		if (MutableSpec)
 		{
 			MutableSpec->AddDynamicAssetTag(DuckTags::Damage_Critical);
 		}
 	}
 
+	// Crimson Fang checks the original hit and its crit, before outgoing or target multipliers.
+	if (MutableSpec && bSourceIsPlayer && AttackPower > 0.f &&
+		BaseHit * CritFactor >= (DuckBalance::RelicRules().FangAttackPowerPercent / 100.f) * AttackPower)
+	{
+		MutableSpec->AddDynamicAssetTag(DuckTags::Damage_HeavyHit);
+	}
 	const float FinalDamage = FMath::Max(1.f, FMath::RoundToFloat(RawDamage));
 
 	OutExecutionOutput.AddOutputModifier(FGameplayModifierEvaluatedData(

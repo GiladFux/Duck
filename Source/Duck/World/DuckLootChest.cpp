@@ -3,6 +3,8 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckContentRegistry.h"
+#include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
@@ -282,6 +284,14 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 
 	bIsOpened = true;
 	OnRep_Opened();
+	if (auto* ASC = PS->GetDuckASC())
+	{
+		FGameplayEventData Event;
+		Event.EventTag = DuckTags::Event_Combat_OnChestOpened;
+		Event.Instigator = Interactor;
+		Event.Target = this;
+		ASC->HandleGameplayEvent(Event.EventTag, &Event);
+	}
 	const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 	if (Equipment) Pickup->InitAsActiveItem(Equipment);
 	else Pickup->InitAsRelic(Relic);
