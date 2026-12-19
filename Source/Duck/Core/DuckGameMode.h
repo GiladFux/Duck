@@ -36,6 +36,8 @@ public:
 	void StartSinglePlayerRun(int32 ClassIndex);
 
 	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator);
+	bool StartSandbox(int32 ClassIndex);
+	bool IsSandbox() const { return bSandbox; }
 
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void ReturnToMainMenu();
@@ -65,6 +67,7 @@ protected:
 
 	FTimerHandle PortalCountdownHandle;
 	bool bHasFreshMenuWorld = false;
+	bool bSandbox = false;
 
 	void StartPlaytestRun();
 	void EnterMainMenuWorld(bool bGenerateFreshWorld);

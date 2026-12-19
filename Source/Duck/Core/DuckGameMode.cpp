@@ -185,6 +185,7 @@ void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
 
 void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
 {
+	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
@@ -285,8 +286,43 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
 	}
 }
 
+bool ADuckGameMode::StartSandbox(int32 ClassIndex)
+{
+	auto* GS = GetGameState<ADuckGameState>();
+	auto* Registry = UDuckContentRegistry::Get(GetWorld());
+	if (GetNetMode() != NM_Standalone || !GS || GS->PlayerArray.Num() != 1 ||
+		GS->StagePhase != EDuckStagePhase::MainMenu || !Registry || !Registry->GetClassByIndex(ClassIndex)) return false;
+
+	StartSinglePlayerRun(ClassIndex);
+	bSandbox = true;
+	GS->ActiveThemeName = TEXT("SANDBOX");
+	GS->BannerExpireServerTime = 0.f;
+	// Keep explicit shrine/pack summons available without automatic patrols or weather.
+	ThreatDirector->SetComponentTickEnabled(false);
+	StageThemeComponent->SetComponentTickEnabled(false);
+	if (WorldBuilder && WorldBuilder->StageBossPortal) WorldBuilder->StageBossPortal->SetPortalActive(false);
+	return true;
+}
+
 void ADuckGameMode::ReturnToMainMenu()
 {
+	if (bSandbox)
+	{
+		if (auto* PC = Cast<ADuckPlayerController>(GetWorld()->GetFirstPlayerController()))
+		{
+			PC->ResetSandboxCombat();
+			if (auto* PS = PC->GetPlayerState<ADuckPlayerState>())
+			{
+				PS->GetRelicComponent()->ClearRelics();
+				PS->GetInventoryComponent()->ResetForNewRun();
+				PS->ResetRunStats();
+				PS->SelectCharacterClass(PS->GetSelectedClass());
+			}
+		}
+		bSandbox = false;
+		ThreatDirector->SetComponentTickEnabled(true);
+		StageThemeComponent->SetComponentTickEnabled(true);
+	}
 	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
 
 	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
@@ -313,6 +349,7 @@ void ADuckGameMode::ReturnToMainMenu()
 void ADuckGameMode::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (bSandbox) return;
 
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS) return;
@@ -331,6 +368,7 @@ void ADuckGameMode::Tick(float DeltaTime)
 
 void ADuckGameMode::StartStage(int32 NewStageIndex)
 {
+	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
@@ -373,6 +411,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 
 void ADuckGameMode::ActivateBossPortal()
 {
+	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
 
@@ -566,6 +605,11 @@ void ADuckGameMode::CheckTeamWipe()
 
 void ADuckGameMode::RestartRun()
 {
+	if (bSandbox)
+	{
+		if (auto* PC = Cast<ADuckPlayerController>(GetWorld()->GetFirstPlayerController())) PC->ResetSandboxCombat();
+		return;
+	}
 	// Reset all Resonance Pylons cleanly before destroying the boss
 	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 	{

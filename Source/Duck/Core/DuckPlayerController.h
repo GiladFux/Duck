@@ -9,6 +9,7 @@
 #include "DuckPlayerController.generated.h"
 
 class ACameraActor;
+class ADuckLootChest;
 class UPointLightComponent;
 class UInputMappingContext;
 class UInputAction;
@@ -42,6 +43,21 @@ class DUCK_API ADuckPlayerController : public APlayerController
 
 public:
 	ADuckPlayerController();
+
+	// Local controls only. Sandbox has no network RPC for granting items.
+	bool IsSandbox() const;
+	bool bSandboxPanelOpen = false;
+	bool bSandboxImmortal = true;
+	int32 SandboxTab = 0;
+	FString SandboxFeedback;
+
+	void EmbarkSandbox();
+	void ToggleSandboxPanel();
+	void AdjustSandboxRelic(UDuckRelicData* Relic, int32 Delta);
+	void EquipSandboxItem(UDuckItemData* Item);
+	void ClearSandboxRelics();
+	void ResetSandboxCombat();
+	void SpawnSandboxPack();
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -156,6 +172,9 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerInteract();
+
+	UFUNCTION(Server, Reliable)
+	void ServerStackRelic(ADuckLootChest* Chest, FName RelicId, int32 ExpectedStacks, int32 ExpectedCost);
 
 	UFUNCTION(Server, Reliable)
 	void ServerSelectClassByIndex(int32 ClassIndex);

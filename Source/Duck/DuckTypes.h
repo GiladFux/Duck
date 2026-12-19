@@ -15,6 +15,36 @@ enum class EDuckRarity : uint8
 };
 
 UENUM(BlueprintType)
+enum class EDuckProjectileStyle : uint8
+{
+	Bolt			UMETA(DisplayName = "Bolt"),
+	CrescentWave	UMETA(DisplayName = "Crescent Wave"),
+	PrismOrb		UMETA(DisplayName = "Prism Orb"),
+	CrystalShard	UMETA(DisplayName = "Crystal Shard")
+};
+
+enum class EDuckAttackOrigin : uint8
+{
+	Melee,
+	Ranged,
+	Dash,
+	Aerial,
+	Barrier,
+	Kill,
+	Orbital,
+	Proc
+};
+
+namespace DuckSynergyElement
+{
+	constexpr uint8 None      = 0;
+	constexpr uint8 Fire      = 1 << 0;
+	constexpr uint8 Frost     = 1 << 1;
+	constexpr uint8 Lightning = 1 << 2;
+	constexpr uint8 Arcane    = 1 << 3;
+}
+
+UENUM(BlueprintType)
 enum class EDuckItemCategory : uint8
 {
 	Weapon		UMETA(DisplayName = "Weapon"),

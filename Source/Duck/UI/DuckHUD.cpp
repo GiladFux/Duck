@@ -16,6 +16,7 @@
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckItemData.h"
 #include "Items/DuckRelicData.h"
+#include "World/DuckLootChest.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Boss/DuckBossPylon.h"
 #include "Boss/DuckBossPortal.h"
@@ -126,6 +127,54 @@ namespace DuckHudHelpers
 		if (!Relic) return TEXT("");
 		if (!Relic->Description.IsEmpty()) return Relic->Description.ToString();
 		return FString::Join(ExtractStatChips(Relic->PassiveStatBonus, 2), TEXT("  ·  "));
+	}
+
+	static TArray<FString> GetActiveReactionLabels(const FDuckSynergyProfile& Profile)
+	{
+		TArray<FString> Reactions;
+		const bool bFire = (Profile.ElementFlags & DuckSynergyElement::Fire) != 0;
+		const bool bFrost = (Profile.ElementFlags & DuckSynergyElement::Frost) != 0;
+		const bool bLightning = (Profile.ElementFlags & DuckSynergyElement::Lightning) != 0;
+		if (bFire && bFrost) Reactions.Add(TEXT("Thermal Shatter"));
+		if (bFrost && bLightning) Reactions.Add(TEXT("Superconduct"));
+		if (bFire && bLightning) Reactions.Add(TEXT("Overload"));
+		return Reactions;
+	}
+
+	static FString BuildRelicSynergyChipLine(const UDuckRelicData* Relic)
+	{
+		if (!Relic) return TEXT("");
+		const FDuckSynergyContrib& Syn = Relic->Synergy;
+
+		bool bTrigger = Syn.WaveCount > 0 || Syn.DashCount > 0 || Syn.OrbitalCount > 0 || Syn.TriggerVolleyCount > 0;
+		if (!bTrigger)
+		{
+			for (const FDuckRelicProcDefinition& Proc : Relic->Procs)
+			{
+				if (Proc.ProcType == EDuckRelicProcType::RearStrike
+					|| Proc.ProcType == EDuckRelicProcType::AirRebound
+					|| Proc.ProcType == EDuckRelicProcType::HomingMissiles
+					|| Proc.ProcType == EDuckRelicProcType::ShardBurst
+					|| Proc.ProcType == EDuckRelicProcType::ImpactLaunch)
+				{
+					bTrigger = true;
+					break;
+				}
+			}
+		}
+
+		const bool bModifier = Syn.Pierce > 0.f || Syn.Bounces > 0.f || Syn.Splits > 0.f
+			|| Syn.Homing > 0.f || Syn.SizeBonus > 0.f || Syn.SpeedBonus > 0.f
+			|| Syn.BlastRadius > 0.f || Syn.Chill > 0.f || Syn.ReactionBonus > 0.f;
+
+		TArray<FString> Chips;
+		if (bTrigger) Chips.Add(TEXT("TRIGGER / FORM"));
+		if (bModifier) Chips.Add(TEXT("MODIFIER"));
+		if ((Syn.ElementFlags & DuckSynergyElement::Fire) != 0) Chips.Add(TEXT("ELEMENT: FIRE"));
+		if ((Syn.ElementFlags & DuckSynergyElement::Frost) != 0) Chips.Add(TEXT("ELEMENT: FROST"));
+		if ((Syn.ElementFlags & DuckSynergyElement::Lightning) != 0) Chips.Add(TEXT("ELEMENT: LIGHTNING"));
+		if ((Syn.ElementFlags & DuckSynergyElement::Arcane) != 0) Chips.Add(TEXT("ELEMENT: ARCANE"));
+		return FString::Join(Chips, TEXT("  ·  "));
 	}
 
 	static FString BuildItemSummaryLine(const UDuckItemData* Item)
@@ -1366,6 +1415,12 @@ void ADuckHUD::DrawHUD()
 
 	HoverTargets.Reset();
 
+	if (PC && PC->bSandboxPanelOpen && PC->IsSandbox())
+	{
+		DrawSandboxPanel(PC, PS);
+		return;
+	}
+
 	if (PC && PC->bShowClassSelectOverlay)
 	{
 		// CRITICAL: Zero HUD elements bleed through behind [C]!
@@ -1481,7 +1536,10 @@ void ADuckHUD::DrawTopRightStageInfo()
 	const ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(GetOwningPlayerController());
 	const FString InvKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Inventory) : TEXT("TAB");
 	const FString ClassKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::ClassMenu) : TEXT("C");
-	DrawCombatLabel(FString::Printf(TEXT("[%s]  Relics     ·     [%s]  Class"), *InvKey, *ClassKey), ParchmentIvory(0.86f),
+	const FString Actions = DuckPC && DuckPC->IsSandbox()
+		? FString::Printf(TEXT("[B]  Sandbox     ·     [%s]  Relics"), *InvKey)
+		: FString::Printf(TEXT("[%s]  Relics     ·     [%s]  Class"), *InvKey, *ClassKey);
+	DrawCombatLabel(Actions, ParchmentIvory(0.86f),
 		(Left + Right) * 0.5f, Y + 122.f * S, LineW, 13.f * S, EDuckTextAlign::Center);
 }
 
@@ -2228,7 +2286,8 @@ void ADuckHUD::DrawInteractPrompt()
 
 	FText Prompt;
 	int32 Cost = 0;
-	if (Char->FindFocusedInteractable(Prompt, Cost) && !Prompt.IsEmpty())
+	AActor* Focus = Char->FindFocusedInteractable(Prompt, Cost);
+	if (Focus && !Prompt.IsEmpty())
 	{
 		const FString KeyLabel = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Interact) : TEXT("E");
 
@@ -2252,9 +2311,19 @@ void ADuckHUD::DrawInteractPrompt()
 			}
 		}
 
+		FString CopyLabel;
+		const auto* Chest = Cast<ADuckLootChest>(Focus);
+		if (const auto* Offer = Chest ? Chest->GetStackOffer(Char) : nullptr)
+		{
+			const FString InvKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Inventory) : TEXT("TAB");
+			CleanLabel = FString::Printf(TEXT("Random relic · %d Gold"), Cost);
+			CopyLabel = FString::Printf(TEXT("[%s + %s]  Copy %s · %d Gold"), *InvKey, *KeyLabel, *Offer->DisplayName.ToString(), Cost);
+		}
+
 		const float S = GetCombatHudScale();
 		const float PillScale = FMath::Clamp(S, 0.90f, 1.25f);
-		const float PillH = FMath::RoundToFloat(40.f * PillScale);
+		const float RowH = FMath::RoundToFloat(40.f * PillScale);
+		const float PillH = CopyLabel.IsEmpty() ? RowH : RowH + 27.f * PillScale;
 		const float KeyH = FMath::RoundToFloat(26.f * PillScale);
 		const FVector2D KeyM = MeasureStyledText(KeyLabel, EDuckTextStyle::BadgeCompact, 13.f);
 		const float KeyW = FMath::Max(KeyH, KeyM.X + 14.f);
@@ -2270,7 +2339,9 @@ void ADuckHUD::DrawInteractPrompt()
 		// Place cleanly right of center & hero silhouette, well below Stage Card and above Ability Dock
 		const float PreferredX = Canvas->ClipX * 0.5f + 116.f * S;
 		const float MaxAvailW = FMath::Max(160.f, Canvas->ClipX - PreferredX - 20.f * S);
-		const float DesiredW = LeftPad + KeyW + Gap + TextM.X + RightPad;
+		const float CopyW = CopyLabel.IsEmpty() ? 0.f :
+			MeasureStyledText(CopyLabel, EDuckTextStyle::BodyReadable, 14.f * PillScale / CachedUiScale).X;
+		const float DesiredW = LeftPad + FMath::Max(KeyW + Gap + float(TextM.X), CopyW) + RightPad;
 		const float PillW = FMath::Clamp(DesiredW, 180.f * PillScale, FMath::Min(420.f * PillScale, MaxAvailW));
 		const float PillX = FMath::Clamp(PreferredX, Canvas->ClipX * 0.5f + 64.f * S, Canvas->ClipX - PillW - 18.f * S);
 		const FBox2D StageCard = GetStageCardRect();
@@ -2293,7 +2364,7 @@ void ADuckHUD::DrawInteractPrompt()
 
 		// Dynamic rebound Interact keycap badge + prompt label
 		const float KeyX = PillX + LeftPad;
-		const float KeyY = PillY + (PillH - KeyH) * 0.5f;
+		const float KeyY = PillY + (RowH - KeyH) * 0.5f;
 		DrawPillBadge(
 			KeyX, KeyY, KeyW, KeyH,
 			KeyLabel,
@@ -2308,11 +2379,16 @@ void ADuckHUD::DrawInteractPrompt()
 			CleanLabel,
 			ParchmentIvory(),
 			LabelX,
-			PillY + PillH * 0.5f,
+			PillY + RowH * 0.5f,
 			LabelMaxW,
 			TextPt,
 			EDuckTextAlign::Left,
 			EDuckTextStyle::BodyReadable);
+		if (!CopyLabel.IsEmpty())
+		{
+			DrawCombatLabel(CopyLabel, BurnishedGold(), KeyX, PillY + RowH + 9.f * PillScale,
+				PillW - LeftPad - RightPad, 14.f * PillScale, EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
+		}
 	}
 }
 
@@ -2677,6 +2753,234 @@ void ADuckHUD::DrawOverlays()
 // HOLD [TAB]: ORNATE INVENTORY, LOADOUT, STATS & RELIC VAULT DASHBOARD
 // ============================================================================
 
+void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
+{
+	auto* Registry = UDuckContentRegistry::Get(GetWorld());
+	const auto* Relics = PS ? PS->GetRelicComponent() : nullptr;
+	const auto* Inv = PS ? PS->GetInventoryComponent() : nullptr;
+	if (!Registry || !Relics || !Inv || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
+
+	// Draw and hit-test in the same centered 720p space on wide and narrow displays.
+	const float S = FMath::Min(Canvas->ClipX / 1280.f, Canvas->ClipY / 720.f);
+	const float X = (Canvas->ClipX - 1240.f * S) * 0.5f;
+	const float Y = (Canvas->ClipY - 680.f * S) * 0.5f;
+	float MX = 0.f, MY = 0.f;
+	const bool bMouse = PC->GetMousePosition(MX, MY);
+	MX = (MX - X) / S;
+	MY = (MY - Y) / S;
+	const bool bAdd = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	const bool bRemove = PC->WasInputKeyJustPressed(EKeys::RightMouseButton);
+	auto Hover = [&](float L, float T, float W, float H)
+	{
+		return bMouse && MX >= L && MX < L + W && MY >= T && MY < T + H;
+	};
+	auto Rect = [&](float L, float T, float W, float H, FLinearColor Ink)
+	{
+		DrawRect(Ink, X + L * S, Y + T * S, W * S, H * S);
+	};
+	auto Label = [&](const FString& Text, float L, float CY, float W, float Size, FLinearColor Tint,
+		EDuckTextStyle Style = EDuckTextStyle::BodyReadable, EDuckTextAlign Align = EDuckTextAlign::Left)
+	{
+		DrawCombatLabel(Text, Tint, X + L * S, Y + CY * S, W * S, Size * S, Align, Style);
+	};
+	auto Button = [&](float L, float T, float W, const FString& Text, bool bActive = false)
+	{
+		const bool bHot = Hover(L, T, W, 42.f);
+		Rect(L, T, W, 42.f, bHot ? BurnishedGold(0.26f) : bActive ? AgedGold(0.17f) : IronRim(0.68f));
+		Rect(L, T + 40.f, W, 2.f, bHot || bActive ? BurnishedGold() : WeatheredSlate(0.45f));
+		Label(Text, L + W * 0.5f, T + 20.f, W - 18.f, 14.f, bHot || bActive ? BurnishedGold() : ParchmentIvory(),
+			EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center);
+		return bHot && bAdd;
+	};
+	DrawRect(InkDeep(0.68f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	DrawOrnatePanel(X, Y, 1240.f * S, 680.f * S, AgedGold());
+	Label(TEXT("Sandbox"), 28.f, 42.f, 182.f, 28.f, BurnishedGold(), EDuckTextStyle::HeroTitle);
+	for (int32 Tab = 0; Tab < 2; ++Tab)
+	{
+		if (Button(220.f + 128.f * Tab, 21.f, 120.f, Tab ? TEXT("GEAR") : TEXT("RELICS"), PC->SandboxTab == Tab))
+		{
+			PC->SandboxTab = Tab;
+			SandboxSelection = 0;
+		}
+	}
+	const bool bGear = PC->SandboxTab == 1;
+	Label(bGear ? TEXT("Click to equip  ·  Weapons change stats only") : TEXT("Left click to add  ·  Right click to remove"),
+		498.f, 42.f, 510.f, 15.f, ParchmentIvory());
+	Label(TEXT("PAUSED"), 1212.f, 42.f, 160.f, 14.f, AgedGold(), EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right);
+	DrawInkRule(X + 24.f * S, Y + 77.f * S, 1192.f * S, AgedGold(0.7f));
+
+	struct FChoice
+	{
+		FString Name;
+		UDuckRelicData* Relic;
+		UDuckItemData* Item;
+	};
+	TArray<FChoice, TInlineAllocator<32>> Choices;
+	if (bGear)
+	{
+		for (auto* Item : Registry->GetAllItems())
+		{
+			if (Item && (Item->Category == EDuckItemCategory::Weapon || Item->Category == EDuckItemCategory::Consumable))
+				Choices.Add(FChoice{ Item->DisplayName.ToString(), nullptr, Item });
+		}
+	}
+	else
+	{
+		for (auto* Relic : Registry->GetAllRelics())
+		{
+			if (Relic) Choices.Add(FChoice{ Relic->DisplayName.ToString(), Relic, nullptr });
+		}
+	}
+	Choices.Sort([](const FChoice& A, const FChoice& B) { return A.Name.Compare(B.Name, ESearchCase::IgnoreCase) < 0; });
+	const int32 Columns = bGear ? 2 : 4;
+	const int32 Rows = FMath::Max(bGear ? 6 : 8, FMath::DivideAndRoundUp(Choices.Num(), Columns));
+	const float Pitch = 880.f / Columns;
+	const float Step = 480.f / Rows;
+	const float Icon = FMath::Min(56.f, Step - 16.f);
+	SandboxSelection = FMath::Clamp(SandboxSelection, 0, FMath::Max(0, Choices.Num() - 1));
+	for (int32 I = 0; I < Choices.Num(); ++I)
+	{
+		const auto& Choice = Choices[I];
+		const float L = 24.f + (I % Columns) * Pitch;
+		const float T = 92.f + (I / Columns) * Step;
+		const float W = Pitch - 7.f;
+		const float H = Step - 6.f;
+		const bool bHover = Hover(L, T, W, H);
+		if (bHover)
+		{
+			SandboxSelection = I;
+			if (Choice.Relic && (bAdd || bRemove)) PC->AdjustSandboxRelic(Choice.Relic, bAdd ? 1 : -1);
+			if (Choice.Item && bAdd) PC->EquipSandboxItem(Choice.Item);
+		}
+		const int32 Stacks = Choice.Relic ? Relics->GetRelicStacks(Choice.Relic) : 0;
+		const bool bEquipped = Choice.Item && (Inv->EquippedWeapon == Choice.Item || Inv->ActiveItem == Choice.Item);
+		const FLinearColor Tint = GetRichRarityColor(Choice.Relic ? Choice.Relic->Rarity : Choice.Item->Rarity);
+		Rect(L, T, W, H, bHover ? AgedGold(0.22f) : Stacks || bEquipped ? WithAlpha(Tint, 0.14f) : IronRim(0.36f));
+		if (bHover || SandboxSelection == I) Rect(L, T, W, 2.f, BurnishedGold());
+		const float IX = X + (L + 5.f) * S;
+		const float IY = Y + (T + (H - Icon) * 0.5f) * S;
+		if (Choice.Relic) DrawRelicIconOrEmblem(Choice.Relic, IX, IY, Icon * S);
+		else DrawItemEmblem(Choice.Item, IX, IY, Icon * S);
+		const float TextL = L + Icon + 12.f;
+		Label(Choice.Name, TextL, T + H * 0.5f - 10.f, W - Icon - 18.f, bGear ? 17.f : 14.f, ParchmentIvory());
+		const FString Info = Choice.Relic ? FString::Printf(TEXT("× %d"), Stacks)
+			: Choice.Item->Category == EDuckItemCategory::Weapon ? TEXT("Weapon") : TEXT("Active equipment");
+		Label(Info, TextL, T + H * 0.5f + 12.f, W - Icon - 104.f, 13.f, Stacks || bGear ? Tint : MutedStone(), EDuckTextStyle::BadgeCompact);
+		Label(Choice.Relic ? TEXT("+") : bEquipped ? TEXT("Equipped") : TEXT("Equip"), L + W - 10.f, T + H * 0.5f + 12.f,
+			80.f, 13.f, bEquipped || bHover ? BurnishedGold() : MutedStone(), EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right);
+	}
+
+	Rect(914.f, 92.f, 302.f, 474.f, InkRecessed(0.74f));
+	if (Choices.IsValidIndex(SandboxSelection))
+	{
+		const auto& Selected = Choices[SandboxSelection];
+		const auto Rarity = Selected.Relic ? Selected.Relic->Rarity : Selected.Item->Rarity;
+		const auto Tint = GetRichRarityColor(Rarity);
+		const FString Desc = (Selected.Relic ? Selected.Relic->Description : Selected.Item->Description).ToString();
+		const FString SynergyChip = Selected.Relic ? BuildRelicSynergyChipLine(Selected.Relic) : FString();
+		Label(DuckColors::GetRarityName(Rarity).ToUpper(), 934.f, 118.f, 262.f, 14.f, Tint, EDuckTextStyle::BadgeCompact);
+		Label(Selected.Name, 934.f, 149.f, 262.f, 21.f, ParchmentIvory(), EDuckTextStyle::SectionHeader);
+		float DescStartY = 188.f;
+		float DescMaxH = 212.f;
+		if (!SynergyChip.IsEmpty())
+		{
+			Rect(934.f, 166.f, 262.f, 22.f, AgedGold(0.14f));
+			Rect(934.f, 166.f, 3.f, 22.f, BurnishedGold(0.85f));
+			Label(SynergyChip, 943.f, 177.f, 248.f, 13.f, BurnishedGold(), EDuckTextStyle::BadgeCompact);
+			DescStartY = 203.f;
+			DescMaxH = 196.f;
+		}
+		const auto Lines = WrapStyledText(Desc, 262.f * S, EDuckTextStyle::BodyReadable, 15.f * S / CachedUiScale);
+		const float LineH = FMath::Min(23.f, DescMaxH / FMath::Max(1, Lines.Num()));
+		for (int32 I = 0; I < Lines.Num(); ++I)
+			Label(Lines[I], 934.f, DescStartY + I * LineH, 262.f, FMath::Min(15.f, LineH * 0.72f), ParchmentIvory(0.95f));
+	}
+	DrawInkRule(X + 934.f * S, Y + 412.f * S, 262.f * S, AgedGold(0.68f));
+	{
+		const FDuckSynergyProfile Profile = Relics->GetSynergyProfile();
+		const bool bHasTriggers = Profile.HasAnyTrigger();
+		const bool bHasModifiers = Profile.HasAnyModifier();
+
+		FString HeaderText = TEXT("SYNERGY  ·  NONE");
+		FLinearColor HeaderColor = MutedStone();
+		if (bHasTriggers && bHasModifiers)
+		{
+			HeaderText = TEXT("SYNERGY  ·  WEAVE ACTIVE");
+			HeaderColor = Profile.GetDominantColor();
+		}
+		else if (bHasTriggers)
+		{
+			HeaderText = TEXT("SYNERGY  ·  FORMS READY");
+			HeaderColor = BurnishedGold();
+		}
+		else if (bHasModifiers)
+		{
+			HeaderText = TEXT("SYNERGY  ·  PRIMARY AUGMENTED");
+			HeaderColor = BurnishedGold();
+		}
+		Label(HeaderText, 934.f, 428.f, 262.f, 13.5f, HeaderColor, EDuckTextStyle::BadgeCompact);
+
+		const TArray<FString> TriggerLabels = Profile.GetActiveTriggerLabels();
+		const FString TriggerText = TriggerLabels.IsEmpty()
+			? TEXT("Add Wave, Dash, Orbit, Crit, or Dive relics")
+			: FString::Join(TriggerLabels, TEXT(" · "));
+
+		TArray<FString> ModifierLabels = Profile.GetActiveModifierLabels();
+		if (Profile.LeavesElementalTrail())
+		{
+			ModifierLabels.Add(TEXT("Elemental Trails"));
+		}
+		const FString ModifierText = ModifierLabels.IsEmpty()
+			? TEXT("Add Pierce, Bounce, Split, Blast, or Elements")
+			: FString::Join(ModifierLabels, TEXT(" · "));
+
+		const TArray<FString> Reactions = GetActiveReactionLabels(Profile);
+
+		auto DrawWrappedBlock = [&](const FString& Text, float StartY, int32 MaxLines, FLinearColor Color) -> float
+		{
+			const float BodyPt = 12.f * S / CachedUiScale;
+			TArray<FString> Wrapped = WrapStyledText(Text, 262.f * S, EDuckTextStyle::BodyReadable, BodyPt);
+			const int32 Count = FMath::Min(Wrapped.Num(), MaxLines);
+			if (Wrapped.Num() > MaxLines && Count > 0)
+			{
+				FString& Last = Wrapped[Count - 1];
+				if (Last.Len() > 3)
+				{
+					Last = Last.Left(Last.Len() - 3).TrimEnd() + TEXT("...");
+				}
+			}
+			for (int32 I = 0; I < Count; ++I)
+			{
+				Label(Wrapped[I], 934.f, StartY + I * 14.f, 262.f, 12.f, Color, EDuckTextStyle::BodyReadable);
+			}
+			return StartY + FMath::Max(1, Count) * 14.f;
+		};
+
+		float CurY = DrawWrappedBlock(TriggerText, 446.f, 2, bHasTriggers ? ParchmentIvory() : MutedStone(0.9f));
+		CurY = DrawWrappedBlock(ModifierText, CurY + 3.f, 3, bHasModifiers ? CelestialAzure() : MutedStone(0.9f));
+		if (!Reactions.IsEmpty())
+		{
+			const float ReactY = FMath::Min(CurY + 5.f, 528.f);
+			Label(TEXT("REACTIONS: ") + FString::Join(Reactions, TEXT(" · ")),
+				934.f, ReactY, 262.f, 12.5f, BurnishedGold(), EDuckTextStyle::BadgeCompact);
+		}
+
+		Label(FString::Printf(TEXT("%d relics held"), Relics->GetTotalRelicCount()),
+			934.f, 550.f, 262.f, 14.f, AgedGold(), EDuckTextStyle::MenuSerif);
+	}
+
+	const FString Hint = PC->SandboxFeedback.IsEmpty() ?
+		TEXT("Reset clears enemies, restores health and refreshes cooldowns. Death protection keeps you at 1 HP.") : PC->SandboxFeedback;
+	Label(Hint, 24.f, 591.f, 1192.f, 14.f, PC->SandboxFeedback.IsEmpty() ? MutedStone() : BurnishedGold());
+	if (Button(24.f, 614.f, 156.f, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
+	if (Button(190.f, 614.f, 162.f, TEXT("Clear relics"))) PC->ClearSandboxRelics();
+	if (Button(362.f, 614.f, 170.f, TEXT("Reset combat"))) PC->ResetSandboxCombat();
+	if (Button(542.f, 614.f, 254.f, PC->bSandboxImmortal ? TEXT("Death protection ON") : TEXT("Death protection OFF"), PC->bSandboxImmortal))
+		PC->bSandboxImmortal = !PC->bSandboxImmortal;
+	if (Button(806.f, 614.f, 196.f, TEXT("Spawn pack"))) PC->SpawnSandboxPack();
+	if (Button(1012.f, 614.f, 204.f, TEXT("[B]  Resume"), true)) PC->ToggleSandboxPanel();
+}
+
 void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 {
 	if (!PS || !Canvas || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
@@ -2814,7 +3118,17 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			const FString InvKey = PC ? PC->GetBoundKeyLabel(EDuckBindableAction::Inventory) : TEXT("TAB");
 			SubLine = FString::Printf(TEXT("HOLD [%s] TO INSPECT LOADOUT & RELICS"), *InvKey);
 		}
-		Inscription(SubLine, TitleLeftX, 65.f, 13.5f, 404.f, MutedStone(0.95f), EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
+		auto* Char = PC ? Cast<ADuckPlayerCharacter>(PC->GetPawn()) : nullptr;
+		FText Prompt;
+		int32 Cost = 0;
+		const auto* Chest = Char ? Cast<ADuckLootChest>(Char->FindFocusedInteractable(Prompt, Cost)) : nullptr;
+		const auto* Offer = Chest ? Chest->GetStackOffer(Char) : nullptr;
+		if (Offer)
+		{
+			SubLine = FString::Printf(TEXT("[%s] COPY %s · %d GOLD"), *PC->GetBoundKeyLabel(EDuckBindableAction::Interact),
+				*Offer->DisplayName.ToString().ToUpper(), Cost);
+		}
+		Inscription(SubLine, TitleLeftX, 65.f, 13.5f, 404.f, Offer ? BurnishedGold() : MutedStone(0.95f), EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
 
 		// Right-aligned summary pills: STAGE | THREAT | GOLD | SHARDS | SLAIN
 		const int32 StageIdx = GS ? GS->StageIndex : 1;
@@ -3195,10 +3509,55 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 		else
 		{
 			const float CenterY = InspY + InspH * 0.5f;
-			Diamond(MidX - 284.f, CenterY, 5.f, 4.f, AgedGold(0.55f));
-			Diamond(MidX + 284.f, CenterY, 5.f, 4.f, AgedGold(0.55f));
-			Inscription(TEXT("Hover any relic, equipment, or ability to inspect details"),
-				MidX, CenterY, 15.f, InspW - 60.f, MutedStone(0.88f), EDuckTextAlign::Center, EDuckTextStyle::MenuSerif);
+			const FDuckSynergyProfile Profile = Rel ? Rel->GetSynergyProfile() : FDuckSynergyProfile{};
+			const bool bHasTriggers = Profile.HasAnyTrigger();
+			const bool bHasModifiers = Profile.HasAnyModifier();
+			if (bHasTriggers || bHasModifiers)
+			{
+				const float TextL = InspX + 16.f;
+				const float TextR = InspX + InspW - 16.f;
+				const float TextW = TextR - TextL;
+
+				const TArray<FString> TriggerLabels = Profile.GetActiveTriggerLabels();
+				TArray<FString> ModifierLabels = Profile.GetActiveModifierLabels();
+				if (Profile.LeavesElementalTrail())
+				{
+					ModifierLabels.Add(TEXT("Elemental Trails"));
+				}
+				const TArray<FString> Reactions = GetActiveReactionLabels(Profile);
+
+				const FString TopLeft = TEXT("ATTACK WEAVE  ·  ") + (TriggerLabels.IsEmpty()
+					? FString(TEXT("Primary Augmented"))
+					: FString::Join(TriggerLabels, TEXT(" · ")));
+				const FLinearColor HeaderCol = (bHasTriggers && bHasModifiers) ? Profile.GetDominantColor() : BurnishedGold();
+
+				if (!Reactions.IsEmpty())
+				{
+					const FString TopRight = TEXT("REACTIONS: ") + FString::Join(Reactions, TEXT(" · "));
+					Inscription(TopLeft, TextL, InspY + 20.f, 15.f, TextW * 0.60f, HeaderCol, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+					Inscription(TopRight, TextR, InspY + 20.f, 13.f, TextW * 0.38f, BurnishedGold(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+				}
+				else
+				{
+					Inscription(TopLeft, TextL, InspY + 20.f, 15.f, TextW, HeaderCol, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+				}
+				DrawRect(WithAlpha(HeaderCol, 0.24f), X + TextL * S, Y + (InspY + 32.f) * S, TextW * S, Hairline);
+
+				const FString MidLine = ModifierLabels.IsEmpty()
+					? FString(TEXT("Add Pierce, Bounce, Split, Blast, or Fire / Frost / Lightning relics to transform every volley"))
+					: FString::Join(ModifierLabels, TEXT(" · "));
+				Inscription(MidLine, TextL, InspY + 44.f, 13.f, TextW, ParchmentIvory(0.92f), EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
+
+				Inscription(TEXT("Hover any relic, equipment, or ability to inspect details"),
+					TextL, InspY + 66.f, 12.5f, TextW, MutedStone(0.88f), EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
+			}
+			else
+			{
+				Diamond(MidX - 284.f, CenterY, 5.f, 4.f, AgedGold(0.55f));
+				Diamond(MidX + 284.f, CenterY, 5.f, 4.f, AgedGold(0.55f));
+				Inscription(TEXT("Hover any relic, equipment, or ability to inspect details"),
+					MidX, CenterY, 15.f, InspW - 60.f, MutedStone(0.88f), EDuckTextAlign::Center, EDuckTextStyle::MenuSerif);
+			}
 		}
 	}
 }
@@ -3810,12 +4169,19 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		Lettering(Label, CX, 665.f, Width * 0.70f, bPrimary ? 20.f : 17.f, bHover || bPrimary ? Gold : Ivory);
 		return bClick && bHover;
 	};
-	if (Action(Left, InnerW * 0.36f, TEXT("BACK"), false))
+	const bool bSolo = GetNetMode() == NM_Standalone;
+	if (Action(Left, InnerW * (bSolo ? 0.21f : 0.36f), TEXT("BACK"), false))
 	{
 		PC->OpenMainMenu();
 		return;
 	}
-	if (Action(Left + InnerW * 0.40f, InnerW * 0.60f, TEXT("E M B A R K"), true))
+	if (bSolo && Action(Left + InnerW * 0.22f, InnerW * 0.39f, TEXT("[B] SANDBOX"), false))
+	{
+		PC->EmbarkSandbox();
+		return;
+	}
+	const float EmbarkW = InnerW * (bSolo ? 0.38f : 0.60f);
+	if (Action(Right - EmbarkW, EmbarkW, bSolo ? TEXT("EMBARK") : TEXT("E M B A R K"), true))
 	{
 		PC->EmbarkSelectedClass();
 		return;

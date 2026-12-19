@@ -11,6 +11,7 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
+#include "Items/DuckRelicComponent.h"
 #include "Items/DuckItemData.h"
 #include "World/DuckInteractableInterface.h"
 #include "World/DuckReviveTotem.h"
@@ -20,6 +21,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/OverlapResult.h"
 #include "Net/UnrealNetwork.h"
 
@@ -103,6 +105,128 @@ void ADuckPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(ADuckPlayerCharacter, bIsSprinting);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashCharges);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashRechargeTimer);
+	DOREPLIFETIME(ADuckPlayerCharacter, ReplicatedOrbitalCount);
+	DOREPLIFETIME(ADuckPlayerCharacter, ReplicatedOrbitalColor);
+}
+
+void ADuckPlayerCharacter::SetReplicatedOrbitalState(int32 ReadyCount, FLinearColor Color)
+{
+	if (!HasAuthority()) return;
+	const int32 Clamped = FMath::Clamp(ReadyCount, 0, 5);
+	const bool bChanged = (ReplicatedOrbitalCount != Clamped) || !ReplicatedOrbitalColor.Equals(Color, 0.01f);
+	ReplicatedOrbitalCount = Clamped;
+	ReplicatedOrbitalColor = Color;
+	if (bChanged)
+	{
+		OnRep_OrbitalVisuals();
+	}
+}
+
+void ADuckPlayerCharacter::OnRep_OrbitalVisuals()
+{
+	if (GetNetMode() == NM_DedicatedServer || !GetRootComponent()) return;
+
+	const int32 Desired = FMath::Clamp(ReplicatedOrbitalCount, 0, 5);
+	UStaticMesh* PrismMesh = nullptr;
+	UMaterialInterface* EmissiveMat = nullptr;
+	if (Desired > OrbitalMeshComps.Num())
+	{
+		PrismMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxArcanePrism.SM_VfxArcanePrism"));
+		if (!PrismMesh)
+		{
+			PrismMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxProjectileBolt.SM_VfxProjectileBolt"));
+		}
+		EmissiveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
+	}
+
+	while (OrbitalMeshComps.Num() < Desired)
+	{
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
+		Comp->SetupAttachment(GetRootComponent());
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetGenerateOverlapEvents(false);
+		Comp->SetCanEverAffectNavigation(false);
+		Comp->SetCastShadow(false);
+		if (PrismMesh)
+		{
+			Comp->SetStaticMesh(PrismMesh);
+		}
+		Comp->SetRelativeScale3D(FVector(0.58f));
+		Comp->SetOwnerNoSee(bHiddenFromOwnCamera);
+		Comp->RegisterComponent();
+
+		if (EmissiveMat)
+		{
+			const int32 NumSlots = FMath::Max(1, Comp->GetNumMaterials());
+			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
+			{
+				if (UMaterialInstanceDynamic* Mid = Comp->CreateDynamicMaterialInstance(SlotIdx, EmissiveMat))
+				{
+					OrbitalMIDs.Add(Mid);
+				}
+			}
+		}
+		OrbitalMeshComps.Add(Comp);
+	}
+
+	const bool bDead = IsDead();
+	const FLinearColor BrightColor = ReplicatedOrbitalColor * 3.8f + FLinearColor(0.45f, 0.35f, 0.65f, 1.f);
+	const FLinearColor RimColor = ReplicatedOrbitalColor * 2.8f;
+	for (int32 i = 0; i < OrbitalMeshComps.Num(); ++i)
+	{
+		if (UStaticMeshComponent* Comp = OrbitalMeshComps[i])
+		{
+			const bool bShow = !bDead && (Desired > 0) && (i < Desired);
+			Comp->SetVisibility(bShow, false);
+			Comp->SetOwnerNoSee(bHiddenFromOwnCamera);
+			if (bShow)
+			{
+				const int32 NumSlots = Comp->GetNumMaterials();
+				for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
+				{
+					if (UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(SlotIdx)))
+					{
+						Mid->SetVectorParameterValue(TEXT("EmissiveColor"), SlotIdx == 0 ? BrightColor : RimColor);
+						Mid->SetVectorParameterValue(TEXT("Color"), ReplicatedOrbitalColor);
+					}
+				}
+			}
+		}
+	}
+}
+
+void ADuckPlayerCharacter::UpdateOrbitalVisuals(float DeltaTime)
+{
+	if (GetNetMode() == NM_DedicatedServer || OrbitalMeshComps.IsEmpty()) return;
+
+	const int32 ActiveCount = FMath::Clamp(ReplicatedOrbitalCount, 0, OrbitalMeshComps.Num());
+	const bool bDead = IsDead();
+	if (ActiveCount <= 0 || bDead)
+	{
+		for (UStaticMeshComponent* Comp : OrbitalMeshComps)
+		{
+			if (Comp && Comp->IsVisible())
+			{
+				Comp->SetVisibility(false, false);
+			}
+		}
+		return;
+	}
+
+	OrbitalOrbitPhase = FMath::Fmod(OrbitalOrbitPhase + DeltaTime * 2.4f, UE_TWO_PI);
+	const float Radius = 105.f;
+	const float BaseZ = 40.f;
+	for (int32 i = 0; i < ActiveCount; ++i)
+	{
+		UStaticMeshComponent* Comp = OrbitalMeshComps[i];
+		if (!Comp) continue;
+		if (!Comp->IsVisible()) Comp->SetVisibility(true, false);
+
+		const float Angle = OrbitalOrbitPhase + (UE_TWO_PI * static_cast<float>(i) / static_cast<float>(ActiveCount));
+		const float BobZ = FMath::Sin(OrbitalOrbitPhase * 2.0f + static_cast<float>(i) * 1.3f) * 12.f;
+		Comp->SetRelativeLocation(FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, BaseZ + BobZ));
+		Comp->SetRelativeRotation(FRotator(18.f * FMath::Sin(Angle), FMath::RadiansToDegrees(Angle) + 90.f, OrbitalOrbitPhase * 95.f));
+	}
 }
 
 void ADuckPlayerCharacter::ApplyEffectiveMoveSpeed(float BaseMoveSpeed)
@@ -207,6 +331,21 @@ void ADuckPlayerCharacter::AdvanceDashRecharge(float Seconds)
 
 static const FName PhaseDashSourceName(TEXT("Duck.PhaseDash"));
 
+void ADuckPlayerCharacter::ResetSandboxMovement()
+{
+	CancelSprint();
+	RefillDashCharges();
+	LastDashDirection = FVector::ZeroVector;
+	JumpBufferRemaining = 0.f;
+	AirJumpsUsed = 0;
+	if (auto* Movement = GetCharacterMovement())
+	{
+		Movement->RemoveRootMotionSource(PhaseDashSourceName);
+		Movement->ClearAccumulatedForces();
+		Movement->StopMovementImmediately();
+	}
+}
+
 void ADuckPlayerCharacter::BeginPhaseDash(const FVector& Direction, float Speed, float Duration)
 {
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
@@ -219,6 +358,7 @@ void ADuckPlayerCharacter::BeginPhaseDash(const FVector& Direction, float Speed,
 	Dash->InstanceName = PhaseDashSourceName;
 	Dash->AccumulateMode = ERootMotionAccumulateMode::Override;
 	Dash->Priority = 5;
+	LastDashDirection = Direction;
 	Dash->Force = Direction * FMath::Max(Speed, MoveComp->MaxWalkSpeed * 2.5f);
 	Dash->Duration = Duration;
 	Dash->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
@@ -285,6 +425,13 @@ void ADuckPlayerCharacter::InitAbilityActorInfoFromPlayerState()
 	if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
 	{
 		Inv->OnInventoryChanged.AddUniqueDynamic(this, &ADuckPlayerCharacter::RefreshEquippedWeaponVisual);
+	}
+	if (HasAuthority())
+	{
+		if (UDuckRelicComponent* Relics = PS->GetRelicComponent())
+		{
+			Relics->SyncOrbitalStateToHero(false);
+		}
 	}
 
 	RefreshVisualsFromClass();
@@ -579,6 +726,11 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			bHiddenFromOwnCamera = bTooClose;
 			ForEachComponent<UMeshComponent>(false, [bTooClose](UMeshComponent* MeshComp) { MeshComp->SetOwnerNoSee(bTooClose); });
 		}
+	}
+
+	if (GetNetMode() != NM_DedicatedServer && ReplicatedOrbitalCount > 0)
+	{
+		UpdateOrbitalVisuals(DeltaTime);
 	}
 
 	if (HasAuthority() && !IsDead())

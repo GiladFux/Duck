@@ -6,11 +6,60 @@
 #include "ActiveGameplayEffectHandle.h"
 #include "GameplayTagContainer.h"
 #include "Abilities/GameplayAbilityTypes.h"
+#include "DuckTypes.h"
 #include "DuckRelicComponent.generated.h"
 
 class UDuckRelicData;
 class UDuckAbilitySystemComponent;
+class ADuckProjectile;
 struct FDuckRelicProcDefinition;
+
+struct DUCK_API FDuckSynergyProfile
+{
+	// Triggers / Forms
+	int32 WaveHitsRequired = 0;
+	int32 WaveCount = 0;
+	float WaveDamageScale = 0.f;
+
+	int32 DashCount = 0;
+	float DashDamageScale = 0.f;
+
+	int32 OrbitalCount = 0;
+	float OrbitalDamageScale = 0.f;
+
+	// Movement & Multiplication
+	int32 PierceCount = 0;
+	int32 BounceCount = 0;
+	int32 SplitCount = 0;
+	float HomingStrength = 0.f;
+	float SizeMultiplier = 1.f;
+	float SpeedMultiplier = 1.f;
+
+	// Payloads & Elements
+	float BlastRadius = 0.f;
+	float ChillDuration = 0.f;
+	float ReactionDamageBonus = 0.f;
+	uint8 ElementFlags = DuckSynergyElement::None;
+
+	// Trigger booleans
+	bool bHasWaveTrigger = false;
+	bool bHasDashTrigger = false;
+	bool bHasOrbitalTrigger = false;
+	bool bHasBackstabTrigger = false;
+	bool bHasAerialTrigger = false;
+	bool bHasCritTrigger = false;
+	bool bHasKillSparkTrigger = false;
+	bool bHasBarrierShardTrigger = false;
+	bool bHasLandingWaveTrigger = false;
+
+	bool HasAnyTrigger() const;
+	bool HasAnyModifier() const;
+	bool LeavesElementalTrail() const;
+	FLinearColor GetDominantColor() const;
+	FGameplayTag GetDominantElementTag() const;
+	TArray<FString> GetActiveTriggerLabels() const;
+	TArray<FString> GetActiveModifierLabels() const;
+};
 
 USTRUCT(BlueprintType)
 struct FDuckRelicEntry : public FFastArraySerializerItem
@@ -55,7 +104,52 @@ class DUCK_API UDuckRelicComponent : public UActorComponent
 public:
 	UDuckRelicComponent();
 
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Order-independent folded Synergy profile across all held relics */
+	FDuckSynergyProfile GetSynergyProfile() const;
+
+	/** Ready orbiting Arcane Prisms (server-authoritative) */
+	UFUNCTION(BlueprintCallable, Category = "Relics|Synergy")
+	int32 GetReadyOrbitalCount() const { return ActiveOrbitals; }
+
+	/** Unified composable projectile volley spawner with damage distribution and active projectile budget */
+	void LaunchSynergyVolley(
+		const FVector& Origin,
+		const FVector& Direction,
+		int32 Count,
+		float FanHalfAngleDeg,
+		float DamageScale,
+		EDuckProjectileStyle Style,
+		uint8 Generation,
+		EDuckAttackOrigin AttackOrigin,
+		AActor* IgnoreOrPrimaryTarget = nullptr,
+		uint8 ExtraElements = DuckSynergyElement::None);
+
+	/** Character-identity-aware hook called when primary melee/ranged attacks fire */
+	void NotifyPrimaryAttackFired(
+		const FVector& Origin,
+		const FVector& Direction,
+		bool bIsMelee,
+		float BaseDamageScale,
+		ADuckProjectile* PrimaryProjectile = nullptr);
+
+	/** Applies movement, size/speed, elemental, and blast modifiers onto a ranged player projectile (attenuated for multi-shot volleys) */
+	void StampRangedProjectile(ADuckProjectile* Projectile, int32 VolleySize = 1) const;
+
+	/** Active synergy projectile budget helpers (shared with Briar Mirror splits) */
+	bool CanSpawnSynergyProjectile();
+	void RegisterSynergyProjectile(ADuckProjectile* Proj);
+
+	/** Prevents Primary/Utility BroadcastAbilityUsedEvent from consuming AetherPrism orbitals */
+	void SetSuppressNextAbilityUsedOrbital(bool bSuppress) { bSuppressNextAbilityUsedOrbital = bSuppress; }
+
+	/** Launches all ready orbiting Aether Prisms toward AimDir / PreferredTarget */
+	bool TryLaunchReadyOrbitals(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr);
+
+	/** Syncs server orbital count/color to the avatar hero (called on possession, relic changes, resets) */
+	void SyncOrbitalStateToHero(bool bGrantNewOrbitals = false);
 
 	UPROPERTY(BlueprintAssignable, Category = "Relics")
 	FDuckOnRelicAdded OnRelicAdded;
@@ -87,6 +181,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Relics")
 	void ClearRelics();
 
+	void RemoveOneRelic(UDuckRelicData* Relic);
+	void ResetProcState();
+
 protected:
 	TWeakObjectPtr<UDuckAbilitySystemComponent> BoundASC;
 	TMap<TObjectPtr<UDuckRelicData>, FActiveGameplayEffectHandle> ActivePassiveHandles;
@@ -98,7 +195,21 @@ protected:
 	double LanternExpires = 0.;
 	int32 LanternHits = 0;
 	int32 UnhurtKills = 0;
+	int32 WaveAttackCounter = 0;
+	double LastPrimaryAttackWaveTime = -10.0;
 	bool bResolvingNova = false;
+	bool bSuppressNextAbilityUsedOrbital = false;
+
+	// Aether Prism orbiting projectiles (server-authoritative)
+	int32 ActiveOrbitals = 0;
+	float OrbitalRechargeTimer = 0.f;
+
+	// Per-player active synergy projectile budget
+	static constexpr int32 MaxActiveSynergyProjectiles = 28;
+	TArray<TWeakObjectPtr<ADuckProjectile>> ActiveSynergyProjectiles;
+
+	void PruneSynergyProjectiles();
+	AActor* FindBestHomingTarget(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr, float MaxRange = 2600.f) const;
 
 	void HandleCombatEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
 	void ExecuteProc(const UDuckRelicData* Relic, const FDuckRelicProcDefinition& Proc, int32 Stacks, const FGameplayEventData* Payload);

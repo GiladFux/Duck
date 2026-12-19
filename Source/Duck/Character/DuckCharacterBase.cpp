@@ -1597,6 +1597,26 @@ void ADuckCharacterBase::MulticastSpawnNiagara_Implementation(
 	}
 }
 
+void ADuckCharacterBase::MulticastSpawnColoredNiagara_Implementation(
+	FVector Location,
+	FRotator Rotation,
+	FName SystemAssetPath,
+	float Scale,
+	FLinearColor Color)
+{
+	if (!SystemAssetPath.IsNone())
+	{
+		ADuckVfxBurst::SpawnColoredNiagaraEffect(
+			GetWorld(),
+			*SystemAssetPath.ToString(),
+			Location,
+			Rotation,
+			FVector(Scale),
+			Color,
+			TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion"));
+	}
+}
+
 void ADuckCharacterBase::MulticastWorldSfx_Implementation(FName SoundPath, FVector Location, float Volume, float Pitch)
 {
 	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), SoundPath.ToString(), Location, Volume, Pitch);
@@ -1615,6 +1635,16 @@ void ADuckCharacterBase::MulticastSpawnBeam_Implementation(
 	float Duration)
 {
 	ADuckVfxBurst::SpawnBeam(GetWorld(), Start, End, Color, Thickness, Duration);
+}
+
+void ADuckCharacterBase::MulticastSpawnLightningArc_Implementation(
+	FVector Start,
+	FVector End,
+	FLinearColor Color,
+	float Thickness,
+	float Duration)
+{
+	ADuckVfxBurst::SpawnLightningArc(GetWorld(), Start, End, Color, Thickness, Duration, 5);
 }
 
 void ADuckCharacterBase::MulticastDamageNumber_Implementation(FVector WorldLoc, float Damage, bool bIsCrit, bool bIsHeal)

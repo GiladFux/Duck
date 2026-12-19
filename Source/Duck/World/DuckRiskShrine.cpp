@@ -149,6 +149,14 @@ void ADuckRiskShrine::Tick(float DeltaTime)
 
 	if (!bAnyAlive)
 	{
+		// Reset combat also removes guardians. In sandbox the shrine is a
+		// repeatable source of elites, without rewards for clearing the pack.
+		if (const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>(); Mode && Mode->IsSandbox())
+		{
+			SpawnedEnemies.Reset();
+			bActivated = false;
+			return;
+		}
 		bCleared = true;
 		if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
 		{

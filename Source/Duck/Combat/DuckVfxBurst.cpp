@@ -95,6 +95,47 @@ void ADuckVfxBurst::SpawnNiagaraEffect(
 	}
 }
 
+void ADuckVfxBurst::SpawnColoredNiagaraEffect(
+	UWorld* World,
+	const TCHAR* SystemAssetPath,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const FVector& Scale,
+	FLinearColor Color,
+	const TCHAR* FallbackAssetPath)
+{
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	UNiagaraSystem* System = (SystemAssetPath && *SystemAssetPath)
+		? LoadObject<UNiagaraSystem>(nullptr, SystemAssetPath)
+		: nullptr;
+	if (!System && FallbackAssetPath && *FallbackAssetPath)
+	{
+		System = LoadObject<UNiagaraSystem>(nullptr, FallbackAssetPath);
+	}
+	if (!System)
+	{
+		return;
+	}
+
+	if (UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		World,
+		System,
+		Location,
+		Rotation,
+		Scale,
+		true,
+		false))
+	{
+		Comp->SetVariableLinearColor(FName(TEXT("Color")), Color);
+		Comp->SetVariableLinearColor(FName(TEXT("TrailColor")), Color);
+		Comp->Activate(true);
+	}
+}
+
 void ADuckVfxBurst::SpawnMuzzleFlash(UWorld* World, const FVector& Location, const FRotator& Rotation, FLinearColor Color, float Scale)
 {
 	if (!World) return;
@@ -379,6 +420,56 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBeam(
 		Beam->SetActorScale3D(FVector(Beam->BeamWidth, Beam->BeamWidth, Beam->BeamLength));
 	}
 	return Beam;
+}
+
+void ADuckVfxBurst::SpawnLightningArc(
+	UWorld* World,
+	const FVector& Start,
+	const FVector& End,
+	FLinearColor Color,
+	float Thickness,
+	float Duration,
+	int32 Segments)
+{
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	const FVector Delta = End - Start;
+	const float Dist = Delta.Size();
+	if (Dist < 8.f)
+	{
+		return;
+	}
+
+	const int32 NumSegs = FMath::Clamp(Segments, 3, 7);
+	const FVector Forward = Delta / Dist;
+	FVector Side = FVector::CrossProduct(Forward, FVector::UpVector);
+	if (Side.IsNearlyZero())
+	{
+		Side = FVector::CrossProduct(Forward, FVector::RightVector);
+	}
+	Side.Normalize();
+	const FVector Up = FVector::CrossProduct(Side, Forward).GetSafeNormal();
+	const float MaxJitter = FMath::Clamp(Dist * 0.085f, 16.f, 44.f);
+
+	FVector PrevPoint = Start;
+	for (int32 i = 1; i <= NumSegs; ++i)
+	{
+		FVector NextPoint = End;
+		if (i < NumSegs)
+		{
+			const float T = static_cast<float>(i) / static_cast<float>(NumSegs);
+			const float Envelope = FMath::Sin(T * PI);
+			const float SideSign = (i % 2 == 0) ? 1.f : -1.f;
+			const float SideOffset = SideSign * FMath::FRandRange(0.45f, 1.0f) * MaxJitter * Envelope;
+			const float UpOffset = FMath::FRandRange(-0.55f, 0.55f) * MaxJitter * Envelope;
+			NextPoint = FMath::Lerp(Start, End, T) + Side * SideOffset + Up * UpOffset;
+		}
+		SpawnBeam(World, PrevPoint, NextPoint, Color, Thickness, Duration);
+		PrevPoint = NextPoint;
+	}
 }
 
 ADuckVfxBurst* ADuckVfxBurst::SpawnSpiritOrbAbsorption(

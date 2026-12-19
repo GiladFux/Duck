@@ -7,6 +7,8 @@ namespace DuckTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Invulnerable, "State.Invulnerable");
 	UE_DEFINE_GAMEPLAY_TAG(State_Stunned, "State.Stunned");
 	UE_DEFINE_GAMEPLAY_TAG(State_Chilled, "State.Chilled");
+	UE_DEFINE_GAMEPLAY_TAG(State_Scorched, "State.Scorched");
+	UE_DEFINE_GAMEPLAY_TAG(State_Charged, "State.Charged");
 	UE_DEFINE_GAMEPLAY_TAG(State_Burning, "State.Burning");
 	UE_DEFINE_GAMEPLAY_TAG(State_Dashing, "State.Dashing");
 	UE_DEFINE_GAMEPLAY_TAG(State_BossShattered, "State.BossShattered");

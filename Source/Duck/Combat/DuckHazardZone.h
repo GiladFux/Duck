@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GameplayTagContainer.h"
+#include "DuckTypes.h"
 #include "DuckHazardZone.generated.h"
 
 UCLASS()
@@ -23,7 +24,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hazard")
 	TObjectPtr<UStaticMeshComponent> InnerFillDisc;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Hazard")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ZoneVisuals, Category = "Hazard")
 	float Radius = 260.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Hazard")
@@ -44,7 +45,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
 	bool bApplyChillSlow = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Hazard")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ZoneVisuals, Category = "Hazard")
 	FLinearColor ZoneColor = FLinearColor(1.0f, 0.35f, 0.08f, 1.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
@@ -67,10 +68,35 @@ public:
 		FGameplayTag InElementTag,
 		bool bInChill = false);
 
+	static constexpr int32 MaxActiveFriendlyTrails = 12;
+	static int32 CountActiveFriendlyTrails(UWorld* World);
+	bool IsFriendlyElementalTrail() const { return bElementalTrail; }
+
+	void ConfigureElementalTrail(
+		AActor* InInstigator,
+		float InRadius,
+		float InActiveDuration,
+		float InDamage,
+		FLinearColor InColor,
+		FGameplayTag InElementTag,
+		uint8 InElementFlags,
+		float InChillDuration,
+		float InReactionBonus);
+
 protected:
 	// Clients need the visual choice, not the server's damage rules.
-	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Hazard")
+	UPROPERTY(ReplicatedUsing = OnRep_ZoneVisuals, BlueprintReadOnly, Category = "Hazard")
 	bool bFriendlyFrost = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_ZoneVisuals, BlueprintReadOnly, Category = "Hazard")
+	bool bElementalTrail = false;
+
+	uint8 TrailElementFlags = DuckSynergyElement::None;
+	float TrailChillDuration = 0.f;
+	float TrailReactionBonus = 0.f;
+
+	UFUNCTION()
+	void OnRep_ZoneVisuals();
 
 	void RefreshZoneVisuals();
 

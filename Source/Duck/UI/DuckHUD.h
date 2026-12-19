@@ -263,6 +263,8 @@ protected:
 	// --- Full-Screen Overlays & Menus ---
 	void DrawMainMenu(ADuckPlayerController* PC);
 	void DrawCharacterSelectScreen(ADuckPlayerController* PC);
+	void DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS);
+	int32 SandboxSelection = 0;
 	void DrawOptionsMenu(ADuckPlayerController* PC);
 	void DrawOverlays();
 	void DrawInventoryDashboard(ADuckPlayerState* PS);

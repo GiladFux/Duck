@@ -8,6 +8,52 @@
 
 class UDuckGameplayAbility;
 
+// Runtime balance fields populated from Config/Balance/Relics.ini by DuckBalance::Apply.
+// Every held relic can contribute triggers, movement/multiplication modifiers, or elemental payloads.
+struct FDuckSynergyContrib
+{
+	// Triggers / Forms
+	int32 WaveHitsRequired = 0;
+	int32 WaveCount = 0;
+	float WaveCountPerExtraStack = 0.f;
+	float WaveDamage = 0.f;
+	float DamagePerExtraStack = 0.f;
+
+	int32 DashCount = 0;
+	float DashCountPerExtraStack = 0.f;
+	float DashDamage = 0.f;
+
+	int32 OrbitalCount = 0;
+	float OrbitalCountPerExtraStack = 0.f;
+	float OrbitalDamage = 0.f;
+
+	int32 TriggerVolleyCount = 0;
+	float TriggerVolleyPerExtraStack = 0.f;
+
+	// Movement & Multiplication
+	float Pierce = 0.f;
+	float PiercePerExtraStack = 0.f;
+	float Bounces = 0.f;
+	float BouncesPerExtraStack = 0.f;
+	float Splits = 0.f;
+	float SplitsPerExtraStack = 0.f;
+	float Homing = 0.f;
+	float HomingPerExtraStack = 0.f;
+	float SizeBonus = 0.f;
+	float SizeBonusPerExtraStack = 0.f;
+	float SpeedBonus = 0.f;
+	float SpeedBonusPerExtraStack = 0.f;
+
+	// Payloads & Elements
+	float BlastRadius = 0.f;
+	float BlastRadiusPerExtraStack = 0.f;
+	float Chill = 0.f;
+	float ChillPerExtraStack = 0.f;
+	float ReactionBonus = 0.f;
+	float ReactionBonusPerExtraStack = 0.f;
+	uint8 ElementFlags = DuckSynergyElement::None;
+};
+
 USTRUCT(BlueprintType)
 struct FDuckRelicProcDefinition
 {
@@ -68,6 +114,8 @@ class DUCK_API UDuckRelicData : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	FDuckSynergyContrib Synergy;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Relic")
 	FName RelicId;
 

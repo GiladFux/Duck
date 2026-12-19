@@ -1,5 +1,10 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Character/DuckCharacterClassData.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Core/DuckContentRegistry.h"
+#include "Items/DuckRelicComponent.h"
+#include "Items/DuckRelicData.h"
+#include "World/DuckLootChest.h"
 #include "Containers/Ticker.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerController.h"
@@ -17,7 +22,7 @@
 
 namespace DuckCoopQA
 {
-	enum class EStep { Join, Select, Embark, Buff, Expire, Restart, Menu, Done };
+	enum class EStep { Join, Select, Embark, Buff, Expire, Offer, Copy, Restart, Menu, Done };
 
 	// The owning client drives real RPCs. The host observes its remote player
 	// state, applies test effects and waits for the client's menu acknowledgement.
@@ -123,6 +128,40 @@ namespace DuckCoopQA
 			case EStep::Expire:
 				if (bChilled) break;
 				Record(TEXT("expired"));
+				if (bHost)
+				{
+					PS->GetRelicComponent()->ClearRelics();
+					for (auto* Relic : UDuckContentRegistry::Get(World)->GetAllRelics())
+					{
+						if (Relic->RelicId == TEXT("IronKnuckle")) PS->GetRelicComponent()->AddRelic(Relic);
+					}
+					if (PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 240.f)
+					{
+						UE_LOG(LogTemp, Error, TEXT("DuckCoop expected 240cm Synergy blast radius for 1x IronKnuckle"));
+					}
+					PS->GetInventoryComponent()->AddGold(100);
+					World->SpawnActor<ADuckLootChest>(PC->GetPawn()->GetActorLocation() + FVector(0, 80, 0), FRotator::ZeroRotator);
+				}
+				Step = bHost ? EStep::Copy : EStep::Offer;
+				break;
+			case EStep::Offer:
+			{
+				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("IronKnuckle")) != 1 ||
+					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 240.f) break;
+				auto* Hero = Cast<ADuckPlayerCharacter>(PC->GetPawn());
+				FText Prompt;
+				int32 Cost = 0;
+				auto* Chest = Hero ? Cast<ADuckLootChest>(Hero->FindFocusedInteractable(Prompt, Cost)) : nullptr;
+				const auto* Offer = Chest ? Chest->GetStackOffer(Hero) : nullptr;
+				if (!Offer || Offer->RelicId != TEXT("IronKnuckle")) break;
+				PC->ServerStackRelic(Chest, Offer->RelicId, 1, Cost);
+				Step = EStep::Copy;
+				break;
+			}
+			case EStep::Copy:
+				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("IronKnuckle")) != 2 ||
+					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 300.f) break;
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified chest copy and 300cm Synergy blast radius"));
 				if (!bHost) PC->ServerRestartRun();
 				Step = EStep::Restart;
 				break;

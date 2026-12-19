@@ -8,6 +8,8 @@
 #include "Combat/DuckVfxBurst.h"
 #include "Character/DuckCharacterBase.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "Core/DuckPlayerState.h"
+#include "Items/DuckRelicComponent.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Boss/DuckBossPylon.h"
@@ -19,6 +21,21 @@
 #include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
+
+namespace
+{
+	UDuckRelicComponent* FindPlayerRelicComponent(AActor* Avatar)
+	{
+		if (const ADuckPlayerCharacter* Player = Cast<ADuckPlayerCharacter>(Avatar))
+		{
+			if (const ADuckPlayerState* PS = Player->GetPlayerState<ADuckPlayerState>())
+			{
+				return PS->GetRelicComponent();
+			}
+		}
+		return nullptr;
+	}
+}
 
 // ============================================================
 // UGA_DuckProjectileAttack
@@ -93,19 +110,22 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 			}
 		}
 
-		for (int32 i = 0; i < FMath::Max(1, ProjectileCount); ++i)
+		const int32 SafeProjectileCount = FMath::Max(1, ProjectileCount);
+		UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Avatar);
+		for (int32 i = 0; i < SafeProjectileCount; ++i)
 		{
 			float YawOffset = 0.f;
-			if (ProjectileCount > 1)
+			if (SafeProjectileCount > 1)
 			{
-				const float Step = SpreadDegrees / FMath::Max(1, ProjectileCount - 1);
+				const float Step = SpreadDegrees / FMath::Max(1, SafeProjectileCount - 1);
 				YawOffset = -SpreadDegrees * 0.5f + Step * i;
 			}
 			const FRotator ShotRot = BaseRot + FRotator(0.f, YawOffset, 0.f);
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			const FTransform SpawnTransform(ShotRot, StartLoc);
 
-			if (ADuckProjectile* Proj = Avatar->GetWorld()->SpawnActor<ADuckProjectile>(StartLoc, ShotRot, Params))
+			if (ADuckProjectile* Proj = Avatar->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
+				ADuckProjectile::StaticClass(), SpawnTransform, Avatar, Cast<APawn>(Avatar),
+				ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 			{
 				Proj->ConfigureProjectile(
 					Avatar,
@@ -123,7 +143,18 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 				{
 					Proj->HomingTurnRate = HomingStrength;
 				}
+				if (RelicComp)
+				{
+					RelicComp->StampRangedProjectile(Proj, SafeProjectileCount);
+				}
+				Proj->FinishSpawning(SpawnTransform);
 			}
+		}
+
+		if (RelicComp && AbilityInputTag == DuckTags::Ability_Primary)
+		{
+			RelicComp->NotifyPrimaryAttackFired(StartLoc, AimDir, false, AttackPowerScale, nullptr);
+			RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 		}
 
 		if (ADuckCharacterBase* Char = GetDuckCharacter())
@@ -266,6 +297,10 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 
 		if (Char->HasAuthority() && ASC)
 		{
+			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
+			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
+			const float BaseAP = ASC->GetSet<UDuckAttributeSet>() ? ASC->GetSet<UDuckAttributeSet>()->GetAttackPower() : 25.f;
+
 			bool bHitAnyTarget = false;
 			TArray<FOverlapResult> Overlaps;
 			FCollisionQueryParams QParams;
@@ -291,6 +326,14 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
 
+					if (SynProfile.ElementFlags != DuckSynergyElement::None)
+					{
+						if (ADuckEnemyCharacter* EnemyTarget = Cast<ADuckEnemyCharacter>(Target))
+						{
+							EnemyTarget->ApplyElementalSynergy(Char, ASC, SynProfile.ElementFlags, BaseAP, SynProfile.ChillDuration, SynProfile.ReactionDamageBonus);
+						}
+					}
+
 					if (bFinisher)
 					{
 						if (ACharacter* TargetChar = Cast<ACharacter>(Target))
@@ -300,6 +343,13 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 						}
 					}
 				}
+			}
+
+			if (RelicComp)
+			{
+				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 64.f + FVector(0.f, 0.f, 32.f);
+				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
+				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 			}
 
 			if (bHitAnyTarget)
@@ -405,6 +455,10 @@ void UGA_DuckDash::ActivateAbility(
 			DodgePayload.Instigator = Char;
 			DodgePayload.Target = Char;
 			UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Char, DuckTags::Event_Combat_OnDodge, DodgePayload);
+			if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
+			{
+				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
+			}
 			BroadcastAbilityUsedEvent();
 		}
 	}
@@ -1055,6 +1109,10 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 
 		if (Char->HasAuthority() && ASC)
 		{
+			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
+			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
+			const float BaseAP = ASC->GetSet<UDuckAttributeSet>() ? ASC->GetSet<UDuckAttributeSet>()->GetAttackPower() : 25.f;
+
 			// Scoped +15% bonus crit chance for Shadow Flurry strikes
 			FDuckStatBonus FlurryCrit;
 			FlurryCrit.CritChance = BonusCritChance;
@@ -1078,6 +1136,14 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 					HitSet.Add(Target);
 					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
+
+					if (SynProfile.ElementFlags != DuckSynergyElement::None)
+					{
+						if (ADuckEnemyCharacter* EnemyTarget = Cast<ADuckEnemyCharacter>(Target))
+						{
+							EnemyTarget->ApplyElementalSynergy(Char, ASC, SynProfile.ElementFlags, BaseAP, SynProfile.ChillDuration, SynProfile.ReactionDamageBonus);
+						}
+					}
 				}
 			}
 
@@ -1086,12 +1152,19 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 				ASC->RemoveActiveGameplayEffect(CritHandle);
 			}
 
+			if (RelicComp)
+			{
+				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 60.f + FVector(0.f, 0.f, 28.f);
+				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
+				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
+			}
+
 			if (bHitAnyTarget)
 			{
 				if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
 				{
 					Juice->TriggerAsymmetricHitstop(bFinisher, true);
-					Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_MeleeSwing.SFX_MeleeSwing"), StrikeCenter, 0.72f, 1.15f + ComboStep * 0.08f, 0.05f);
+					Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing"), StrikeCenter, 0.72f, 1.15f + ComboStep * 0.08f, 0.05f);
 				}
 				if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 				{

@@ -18,6 +18,7 @@
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckPlayerController.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
@@ -36,6 +37,7 @@
 #include "Stage/DuckHighlandPaths.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "UnrealClient.h"
+#include "InputKeyEventArgs.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckLootPickup.h"
 #include "World/DuckRiskShrine.h"
@@ -110,6 +112,21 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Event.Target = Targets[Index];
 		ASC->HandleGameplayEvent(Event.EventTag, &Event);
 	};
+	auto ClearProjectiles = [&]()
+	{
+		TArray<ADuckProjectile*> Existing;
+		for (TActorIterator<ADuckProjectile> It(World); It; ++It) Existing.Add(*It);
+		for (ADuckProjectile* Proj : Existing) if (IsValid(Proj)) Proj->Destroy();
+	};
+	auto CollectFriendlyProjectiles = [&]()
+	{
+		TArray<ADuckProjectile*> Out;
+		for (TActorIterator<ADuckProjectile> It(World); It; ++It)
+		{
+			if (IsValid(*It) && !It->IsActorBeingDestroyed() && It->bFriendlyToPlayers) Out.Add(*It);
+		}
+		return Out;
+	};
 	auto Health = [&]() { return Targets[1]->GetDuckAttributeSet()->GetHealth(); };
 	for (auto* Relic : Registry->GetAllRelics())
 	{
@@ -163,15 +180,21 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			const float SavedChance = ASC->GetNumericAttributeBase(Chance);
 			ASC->SetNumericAttributeBase(Chance, -1.f);
 			Movement->SetMovementMode(MOVE_Falling);
-			const float Before = Health();
+			ClearProjectiles();
 			Movement->Velocity.Z = 100.;
 			Hit(1);
-			Test.TestEqual(TEXT("Kite ignores ascending hits"), Health(), Before);
+			Test.TestEqual(TEXT("Kite ignores ascending hits"), CollectFriendlyProjectiles().Num(), 0);
 			Movement->Velocity.Z = -100.;
 			Hit(1);
 			Test.TestTrue(TEXT("Kite rebounds on descending hit"), Movement->HandlePendingLaunch() && Movement->Velocity.Z > 0.);
-			Test.TestEqual(TEXT("Two kites deal 360% AP on descent"), Before - Health(),
-				FMath::RoundToFloat(StatsBefore->GetAttackPower() * 3.6f));
+			const TArray<ADuckProjectile*> DiveWaves = CollectFriendlyProjectiles();
+			Test.TestEqual(TEXT("Two kites unleash 2 dive Crescent Waves"), DiveWaves.Num(), 2);
+			for (const ADuckProjectile* Wave : DiveWaves)
+			{
+				Test.TestTrue(TEXT("Kite dive wave uses CrescentWave style and Proc=0"),
+					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave && Wave->ProcCoefficient == 0.f);
+			}
+			ClearProjectiles();
 			ASC->SetNumericAttributeBase(Chance, SavedChance);
 		}
 		Relics->ClearRelics();
@@ -281,14 +304,19 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			// Discard any pending launches from earlier combo tests.
 			NearMove->HandlePendingLaunch();
 			FarMove->HandlePendingLaunch();
+			ClearProjectiles();
 			Land(599.f);
 			Test.TestFalse(TEXT("Soft landing does not launch"), NearMove->HandlePendingLaunch());
+			Test.TestEqual(TEXT("Soft landing spawns no shockwaves"), CollectFriendlyProjectiles().Num(), 0);
 			Land(600.f);
 			Test.TestTrue(TEXT("Two boots launch at threshold"), NearMove->HandlePendingLaunch() &&
 				FMath::IsNearlyEqual(NearMove->Velocity.Z, 750., 0.1));
 			Test.TestFalse(TEXT("Boots spare targets at six metres"), FarMove->HandlePendingLaunch());
+			Test.TestEqual(TEXT("Two boots unleash 6 radial Shockwave Crescents"), CollectFriendlyProjectiles().Num(), 6);
+			ClearProjectiles();
 			Land(900.f);
 			Test.TestFalse(TEXT("Boot cooldown blocks repeat launch"), NearMove->HandlePendingLaunch());
+			Test.TestEqual(TEXT("Boot cooldown blocks repeat waves"), CollectFriendlyProjectiles().Num(), 0);
 		}
 		else if (Id == TEXT("HoneyKey"))
 		{
@@ -320,16 +348,21 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			const FRotator SavedRotation = Targets[1]->GetActorRotation();
 			const auto TowardHero = (Hero->GetActorLocation() - Targets[1]->GetActorLocation()).GetSafeNormal2D();
 			Targets[1]->SetActorRotation(TowardHero.Rotation());
-			const float Before = Health();
+			ClearProjectiles();
 			Hit(1);
-			Test.TestEqual(TEXT("Front hit gives no mask bonus"), Health(), Before);
+			Test.TestEqual(TEXT("Front hit gives no mask waves"), CollectFriendlyProjectiles().Num(), 0);
 			Targets[1]->SetActorRotation((-TowardHero).Rotation());
 			Hit(1);
-			const float After = Health();
-			Test.TestTrue(TEXT("Two masks strike from behind for at least 180% AP"),
-				Before - After >= FMath::RoundToFloat(PS->GetDuckAttributeSet()->GetAttackPower() * 1.8f));
+			const TArray<ADuckProjectile*> MaskWaves = CollectFriendlyProjectiles();
+			Test.TestEqual(TEXT("Two masks unleash 3 piercing Crescent Waves from behind"), MaskWaves.Num(), 3);
+			for (const ADuckProjectile* Wave : MaskWaves)
+			{
+				Test.TestTrue(TEXT("Mask wave is piercing CrescentWave with Proc=0"),
+					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave && Wave->RemainingPierces >= 1 && Wave->ProcCoefficient == 0.f);
+			}
+			ClearProjectiles();
 			Hit(1);
-			Test.TestEqual(TEXT("Mask cooldown blocks repeat backstab"), Health(), After);
+			Test.TestEqual(TEXT("Mask cooldown blocks repeat backstab"), CollectFriendlyProjectiles().Num(), 0);
 			Targets[1]->SetActorRotation(SavedRotation);
 		}
 		else if (Id == TEXT("ShardUrchin"))
@@ -342,17 +375,22 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			{
 				Targets[1]->GetDuckASC()->ApplyDamageToTarget(Hero, 10.f, 0.f, DuckTags::Damage_Physical);
 			};
+			ClearProjectiles();
 			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 20.f);
 			DamageBarrier();
 			Test.TestEqual(TEXT("Partial barrier loss does not burst"), Health(), Before);
+			Test.TestEqual(TEXT("Partial barrier loss spawns no shards"), CollectFriendlyProjectiles().Num(), 0);
 			DamageBarrier();
 			Test.TestEqual(TEXT("Enemy hit broke the barrier"), Stats->GetShield(), 0.f);
 			const float After = Health();
 			Test.TestTrue(TEXT("Two urchins burst for at least 270% AP"), Before - After >= FMath::RoundToFloat(Stats->GetAttackPower() * 2.7f));
 			Test.TestEqual(TEXT("Urchin excludes distant enemies"), Targets[3]->GetDuckAttributeSet()->GetHealth(), FarHealth);
+			Test.TestEqual(TEXT("Two urchins fire 8 radial Crystal Shards"), CollectFriendlyProjectiles().Num(), 8);
+			ClearProjectiles();
 			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 10.f);
 			DamageBarrier();
 			Test.TestEqual(TEXT("Urchin cooldown blocks second break"), Health(), After);
+			Test.TestEqual(TEXT("Urchin cooldown blocks repeat shards"), CollectFriendlyProjectiles().Num(), 0);
 			ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), SavedBarrier);
 		}
 		else if (Id == TEXT("LuckyAbacus"))
@@ -485,6 +523,132 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		EnemyASC->SetNumericAttributeBase(MaxHP, SavedMax);
 		EnemyASC->SetNumericAttributeBase(HP, SavedHP);
 		ASC->SetNumericAttributeBase(Chance, SavedChance);
+	}
+	// Attack-Weave Synergy: composable projectile forms, modifiers, order independence and chest stacking.
+	{
+		const auto Chance = UDuckAttributeSet::GetCritChanceAttribute();
+		const float SavedChance = ASC->GetNumericAttributeBase(Chance);
+		ASC->SetNumericAttributeBase(Chance, -1.f);
+		auto Give = [&](FName Id, int32 Count = 1)
+		{
+			const auto* Entry = Registry->GetAllRelics().FindByPredicate([Id](const UDuckRelicData* Data)
+			{
+				return Data && Data->RelicId == Id;
+			});
+			if (Test.TestTrue(Id.ToString() + TEXT(" Synergy asset"), Entry != nullptr)) Relics->AddRelic(*Entry, Count);
+		};
+		auto Strike = [&]() { ASC->ApplyDamageToTarget(Targets[0], 10.f, 0.f, DuckTags::Damage_Physical); };
+		ClearProjectiles();
+		Give(TEXT("SwiftSpool"), 2);
+		Give(TEXT("IronKnuckle"));
+		{
+			const FDuckSynergyProfile SpoolProfile = Relics->GetSynergyProfile();
+			Test.TestTrue(TEXT("SwiftSpool activates wave trigger"), SpoolProfile.bHasWaveTrigger);
+			Test.TestEqual(TEXT("SwiftSpool requires 3 hits"), SpoolProfile.WaveHitsRequired, 3);
+			Test.TestEqual(TEXT("Two SwiftSpools launch 2 waves"), SpoolProfile.WaveCount, 2);
+			Test.TestEqual(TEXT("One IronKnuckle grants 240cm blast radius"), SpoolProfile.BlastRadius, 240.f);
+		}
+		Strike();
+		Strike();
+		Test.TestEqual(TEXT("No synergy waves before third hit"), CollectFriendlyProjectiles().Num(), 0);
+		Strike();
+		{
+			const TArray<ADuckProjectile*> Waves = CollectFriendlyProjectiles();
+			Test.TestEqual(TEXT("Two spools launch 2 Crescent Waves on third hit"), Waves.Num(), 2);
+			for (const ADuckProjectile* Wave : Waves)
+			{
+				Test.TestTrue(TEXT("Wave carries CrescentWave style, 240cm blast and Proc=0"),
+					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave
+					&& Wave->ExplosionRadius == 240.f
+					&& Wave->ProcCoefficient == 0.f);
+			}
+		}
+		ClearProjectiles();
+		Strike();
+		Strike();
+		Test.TestEqual(TEXT("Pending hits below 3 spawn no waves"), CollectFriendlyProjectiles().Num(), 0);
+		Relics->ClearRelics();
+		Give(TEXT("SwiftSpool"));
+		Give(TEXT("IronKnuckle"));
+		Strike();
+		Test.TestEqual(TEXT("ClearRelics resets pending wave counter"), CollectFriendlyProjectiles().Num(), 0);
+		Relics->ClearRelics();
+
+		const FVector SavedDirection = Hero->LastDashDirection;
+		Hero->LastDashDirection = Hero->GetActorForwardVector();
+		FDuckSynergyProfile ForwardProfile;
+		for (bool bReverse : {false, true})
+		{
+			ClearProjectiles();
+			if (bReverse) Give(TEXT("WindrunnerBell"), 2);
+			Give(TEXT("GlacialHeart"));
+			Give(TEXT("VoltCoil"));
+			Give(TEXT("IronKnuckle"));
+			if (!bReverse) Give(TEXT("WindrunnerBell"), 2);
+			const FDuckSynergyProfile Profile = Relics->GetSynergyProfile();
+			Test.TestTrue(TEXT("Bell activates dash trigger"), Profile.bHasDashTrigger && Profile.DashCount == 1);
+			Test.TestEqual(TEXT("Synergy Pierce count"), Profile.PierceCount, 1);
+			Test.TestEqual(TEXT("Synergy Bounce count"), Profile.BounceCount, 1);
+			Test.TestEqual(TEXT("Synergy Blast radius"), Profile.BlastRadius, 240.f);
+			Test.TestEqual(TEXT("Synergy Chill duration"), Profile.ChillDuration, 1.0f);
+			Test.TestEqual(TEXT("Synergy Frost+Lightning elements"), static_cast<int32>(Profile.ElementFlags),
+				static_cast<int32>(DuckSynergyElement::Frost | DuckSynergyElement::Lightning));
+			if (!bReverse)
+			{
+				ForwardProfile = Profile;
+			}
+			else
+			{
+				Test.TestEqual(TEXT("Order-independent Pierce"), Profile.PierceCount, ForwardProfile.PierceCount);
+				Test.TestEqual(TEXT("Order-independent Bounce"), Profile.BounceCount, ForwardProfile.BounceCount);
+				Test.TestEqual(TEXT("Order-independent Blast"), Profile.BlastRadius, ForwardProfile.BlastRadius);
+				Test.TestEqual(TEXT("Order-independent Chill"), Profile.ChillDuration, ForwardProfile.ChillDuration);
+				Test.TestEqual(TEXT("Order-independent Elements"), static_cast<int32>(Profile.ElementFlags), static_cast<int32>(ForwardProfile.ElementFlags));
+			}
+
+			Hit(0, DuckTags::Event_Combat_OnDodge);
+			const TArray<ADuckProjectile*> DashWaves = CollectFriendlyProjectiles();
+			if (Test.TestEqual(FString::Printf(TEXT("Dash spawns 1 composed synergy wave (reverse=%d)"), bReverse), DashWaves.Num(), 1))
+			{
+				const ADuckProjectile* Wave = DashWaves[0];
+				Test.TestTrue(TEXT("Dash wave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
+				Test.TestEqual(TEXT("Dash wave pierce"), Wave->RemainingPierces, Profile.PierceCount);
+				Test.TestEqual(TEXT("Dash wave bounce"), Wave->RemainingBounces, Profile.BounceCount);
+				Test.TestEqual(TEXT("Dash wave blast"), Wave->ExplosionRadius, Profile.BlastRadius);
+				Test.TestEqual(TEXT("Dash wave chill"), Wave->ChillDuration, Profile.ChillDuration);
+				Test.TestEqual(TEXT("Dash wave elements"), static_cast<int32>(Wave->ReplicatedElementFlags), static_cast<int32>(Profile.ElementFlags));
+				Test.TestEqual(TEXT("Dash wave loop-safe Proc=0"), Wave->ProcCoefficient, 0.f);
+			}
+			ClearProjectiles();
+			Relics->ClearRelics();
+		}
+		Hero->LastDashDirection = SavedDirection;
+		ASC->SetNumericAttributeBase(Chance, SavedChance);
+
+		Give(TEXT("SwiftSpool"));
+		auto* Chest = World->SpawnActor<ADuckLootChest>(Hero->GetActorLocation() + FVector(0, 950, 0), FRotator::ZeroRotator, Params);
+		if (Test.TestNotNull(TEXT("Stack test chest"), Chest))
+		{
+			Chest->bEquipmentChest = true;
+			Test.TestNull(TEXT("Equipment cannot copy"), Chest->GetStackOffer(Hero));
+			Chest->bEquipmentChest = false;
+			Chest->bGuaranteedRareOrBetter = true;
+			Test.TestNull(TEXT("Vault cannot copy"), Chest->GetStackOffer(Hero));
+			Chest->bGuaranteedRareOrBetter = false;
+			const FName Id(TEXT("SwiftSpool"));
+			Inv->AddGold(Chest->GoldCost);
+			const int32 Gold = Inv->Gold;
+			Chest->TryStackRelic(Hero, Id, 2, Chest->GoldCost);
+			Chest->TryStackRelic(Hero, Id, 1, Chest->GoldCost + 1);
+			Chest->TryStackRelic(Hero, TEXT("IronKnuckle"), 1, Chest->GoldCost);
+			Test.TestEqual(TEXT("Stale offers never spend gold"), Inv->Gold, Gold);
+			Chest->TryStackRelic(Hero, Id, 1, Chest->GoldCost);
+			Chest->TryStackRelic(Hero, Id, 2, Chest->GoldCost);
+			Test.TestEqual(TEXT("One chest grants one direct copy"), Relics->GetRelicStacksById(Id), 2);
+			Test.TestEqual(TEXT("Copy pays once"), Inv->Gold, Gold - Chest->GoldCost);
+			Chest->Destroy();
+		}
+		Relics->ClearRelics();
 	}
 	// Use the real damage calculation so crit scaling, rounding and killing blows are tested together.
 	const auto* Fang = Registry->GetAllRelics().FindByPredicate([](const UDuckRelicData* Data)
@@ -837,6 +1001,62 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	QueueCapture(TEXT("belfry"));
+	// Capture the copy choice and the resolved Synergy build on the regular player camera.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Stage]()
+	{
+		if (!Stage.IsValid()) return true;
+		auto* Game = Stage->GetWorld();
+		auto* PC = Game->GetFirstPlayerController();
+		auto* Hero = Cast<ADuckPlayerCharacter>(PC->GetPawn());
+		if (!Hero) return true;
+		for (TActorIterator<ADuckLootChest> It(Game); It; ++It)
+		{
+			if (It->bEquipmentChest || It->bGuaranteedRareOrBetter) continue;
+			const FVector Eye = It->GetActorLocation() + FVector(200, 0, 110);
+			Hero->SetActorLocationAndRotation(Eye, FRotator(0, 180, 0), false, nullptr, ETeleportType::TeleportPhysics);
+			PC->SetControlRotation(FRotator(-18, 180, 0));
+			break;
+		}
+		auto* Relics = PC->GetPlayerState<ADuckPlayerState>()->GetRelicComponent();
+		Relics->ClearRelics();
+		for (auto* R : UDuckContentRegistry::Get(Game)->GetAllRelics())
+		{
+			if (R->RelicId == TEXT("WindrunnerBell") || R->RelicId == TEXT("IronKnuckle") ||
+				R->RelicId == TEXT("VoltCoil") || R->RelicId == TEXT("GlacialHeart")) Relics->AddRelic(R);
+		}
+		return true;
+	}));
+	for (bool bInventory : {false, true})
+	{
+		const FString Shot = Output / (bInventory ? TEXT("synergy-inventory.png") : TEXT("synergy-chest.png"));
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Stage, bInventory]()
+		{
+			if (!Stage.IsValid()) return;
+			auto* PC = CastChecked<ADuckPlayerController>(Stage->GetWorld()->GetFirstPlayerController());
+			PC->bShowInventoryOverlay = bInventory;
+			if (!bInventory)
+			{
+				FGameplayEventData Event;
+				Event.EventTag = DuckTags::Event_Combat_OnDodge;
+				Event.Target = PC->GetPawn();
+				PC->GetPlayerState<ADuckPlayerState>()->GetDuckASC()->HandleGameplayEvent(Event.EventTag, &Event);
+			}
+		}, 0.6f));
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Shot]()
+		{
+			FScreenshotRequest::RequestScreenshot(Shot, false, false);
+		}, 0.08f));
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([Shot](){ return IFileManager::Get().FileSize(*Shot) > 0; },
+			[this](){ AddError(TEXT("Missing Synergy capture")); return true; }, 10.f));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Stage]()
+	{
+		if (!Stage.IsValid()) return true;
+		auto* PC = CastChecked<ADuckPlayerController>(Stage->GetWorld()->GetFirstPlayerController());
+		PC->bShowInventoryOverlay = false;
+		PC->GetPlayerState<ADuckPlayerState>()->GetRelicComponent()->ClearRelics();
+		return true;
+	}));
 	// Inspect a real generated equipment chest from its front, before opening it.
 	const FString ChestShot = Output / TEXT("equipment-chest.png");
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Stage]()
@@ -915,6 +1135,106 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		}
 		CheckDuckEquipment(*this, *GameMode);
 	}, 0.f));
+	// Exercise the same entry, build editing and exit paths as the solo sandbox HUD.
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Stage]()
+	{
+		if (!Stage.IsValid()) return;
+		auto* PC = CastChecked<ADuckPlayerController>(Stage->GetWorld()->GetFirstPlayerController());
+		PC->ServerReturnToMainMenu();
+		PC->OpenCharacterSelect();
+	}, 0.1f));
+	auto SandboxShot = [this, Output](const FString& Name)
+	{
+		const FString Shot = Output / (Name + TEXT(".png"));
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Shot]()
+		{
+			FScreenshotRequest::RequestScreenshot(Shot, false, false);
+		}, 0.3f));
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([Shot](){ return IFileManager::Get().FileSize(*Shot) > 0; },
+			[this](){ AddError(TEXT("Missing sandbox screenshot")); return true; }, 10.f));
+	};
+	SandboxShot(TEXT("sandbox-select"));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Stage]()
+	{
+		if (!Stage.IsValid()) return true;
+		auto* PC = Stage->GetWorld()->GetFirstPlayerController();
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::B, IE_Pressed, 1.f));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Stage]()
+	{
+		if (!Stage.IsValid()) return;
+		auto* PC = CastChecked<ADuckPlayerController>(Stage->GetWorld()->GetFirstPlayerController());
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::B, IE_Released, 0.f));
+		if (!TestTrue(TEXT("B starts paused sandbox"), PC->IsSandbox() && PC->bSandboxPanelOpen && PC->IsSoloPaused())) return;
+		auto* PS = PC->GetPlayerState<ADuckPlayerState>();
+		auto* Relics = PS->GetRelicComponent();
+		for (auto* Relic : UDuckContentRegistry::Get(PC)->GetAllRelics())
+		{
+			if (Relic->RelicId == TEXT("IronKnuckle"))
+			{
+				for (int32 i = 0; i < 3; ++i) PC->AdjustSandboxRelic(Relic, 1);
+				PC->AdjustSandboxRelic(Relic, -1);
+			}
+			if (Relic->RelicId == TEXT("WindrunnerBell") || Relic->RelicId == TEXT("GlacialHeart") ||
+				Relic->RelicId == TEXT("VoltCoil")) PC->AdjustSandboxRelic(Relic, 1);
+		}
+		TestEqual(TEXT("Sandbox stacks after decrement"), Relics->GetTotalRelicCount(), 5);
+		TestEqual(TEXT("Sandbox live Synergy blast radius"), Relics->GetSynergyProfile().BlastRadius, 300.f);
+		TestTrue(TEXT("Sandbox passives updated"), FMath::IsNearlyEqual(PS->GetDuckAttributeSet()->GetDamageBonus(), 0.15f));
+	}, 0.15f));
+	SandboxShot(TEXT("sandbox-relics"));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Stage]()
+	{
+		if (!Stage.IsValid()) return true;
+		auto* PC = CastChecked<ADuckPlayerController>(Stage->GetWorld()->GetFirstPlayerController());
+		if (!PC->IsSandbox()) return true;
+		PC->SandboxTab = 1;
+		auto* Inv = PC->GetPlayerState<ADuckPlayerState>()->GetInventoryComponent();
+		for (auto* Item : UDuckContentRegistry::Get(PC)->GetAllItems())
+		{
+			if (Item->ItemId == TEXT("StormcallerBell") || Item->ItemId == TEXT("VoidfangEdge")) PC->EquipSandboxItem(Item);
+		}
+		TestTrue(TEXT("Sandbox gear slots"), Inv->EquippedWeapon && Inv->EquippedWeapon->ItemId == TEXT("VoidfangEdge") &&
+			Inv->ActiveItem && Inv->ActiveItem->ItemId == TEXT("StormcallerBell"));
+		return true;
+	}));
+	SandboxShot(TEXT("sandbox-gear"));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Stage]()
+	{
+		if (!Stage.IsValid()) return true;
+		auto* Game = Stage->GetWorld();
+		auto* PC = CastChecked<ADuckPlayerController>(Game->GetFirstPlayerController());
+		if (!PC->IsSandbox()) return true;
+		auto* PS = PC->GetPlayerState<ADuckPlayerState>();
+		auto* Relics = PS->GetRelicComponent();
+		PC->SpawnSandboxPack();
+		TActorIterator<ADuckEnemyCharacter> Enemy(Game);
+		TestTrue(TEXT("Sandbox pack resumes action"), Enemy && !Game->IsPaused() && !PC->bSandboxPanelOpen);
+		if (Enemy)
+		{
+			Enemy->GetDuckASC()->ApplyDamageToTarget(PC->GetPawn(), 100000.f, 0.f, DuckTags::Damage_Physical);
+			TestEqual(TEXT("Sandbox death protection"), PS->GetDuckAttributeSet()->GetHealth(), 1.f);
+			PC->bSandboxImmortal = false;
+			Enemy->GetDuckASC()->ApplyDamageToTarget(PC->GetPawn(), 100000.f, 0.f, DuckTags::Damage_Physical);
+			TestTrue(TEXT("Unprotected sandbox can be downed"), PS->IsDowned());
+		}
+		PC->ServerRestartRun();
+		TestTrue(TEXT("Sandbox F6 clears enemies and keeps build"), PC->IsSandbox() &&
+			!TActorIterator<ADuckEnemyCharacter>(Game) && !PS->IsDowned() && Relics->GetTotalRelicCount() == 5);
+		TestEqual(TEXT("Reset restores HP"), PS->GetDuckAttributeSet()->GetHealth(), PS->GetDuckAttributeSet()->GetMaxHealth());
+		PC->ToggleSandboxPanel();
+		PC->ClearSandboxRelics();
+		TestEqual(TEXT("Sandbox clears passives"), PS->GetDuckAttributeSet()->GetDamageBonus(), 0.f);
+		auto* Sample = UDuckContentRegistry::Get(PC)->GetAllRelics()[0];
+		PC->AdjustSandboxRelic(Sample, 1);
+		PC->ServerReturnToMainMenu();
+		PC->EmbarkSelectedClass();
+		PC->AdjustSandboxRelic(Sample, 1);
+		TestTrue(TEXT("Normal run is isolated from sandbox"), !PC->IsSandbox() && !PC->bSandboxPanelOpen &&
+			!Game->IsPaused() && !Relics->GetTotalRelicCount() && Game->GetAuthGameMode<ADuckGameMode>()->ThreatDirector->IsComponentTickEnabled());
+		return true;
+	}));
 	return true;
 }
 

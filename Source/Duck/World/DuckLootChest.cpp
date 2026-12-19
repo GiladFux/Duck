@@ -2,10 +2,13 @@
 #include "World/DuckLootPickup.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckPlayerController.h"
 #include "Core/DuckContentRegistry.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
+#include "Items/DuckRelicComponent.h"
+#include "Items/DuckRelicData.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -64,12 +67,19 @@ void ADuckLootChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckLootChest, GoldCost);
 	DOREPLIFETIME(ADuckLootChest, bGuaranteedRareOrBetter);
 	DOREPLIFETIME_CONDITION(ADuckLootChest, bEquipmentChest, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckLootChest, StackSeed, COND_InitialOnly);
 	DOREPLIFETIME(ADuckLootChest, bIsOpened);
 }
 
 void ADuckLootChest::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (HasAuthority())
+	{
+		const FVector Location = GetActorLocation();
+		StackSeed = HashCombine(GetTypeHash(FMath::RoundToInt(Location.X)), GetTypeHash(FMath::RoundToInt(Location.Y)));
+	}
 
 	const FLinearColor TrimColor = bGuaranteedRareOrBetter
 		? FLinearColor(0.86f, 0.36f, 1.0f, 1.f)
@@ -258,6 +268,43 @@ FText ADuckLootChest::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Int
 
 void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
+	OpenChest(Interactor, nullptr);
+}
+
+UDuckRelicData* ADuckLootChest::GetStackOffer(ADuckPlayerCharacter* Interactor) const
+{
+	if (bGuaranteedRareOrBetter || bEquipmentChest || !CanInteract_Implementation(Interactor)) return nullptr;
+	const auto* PS = Interactor->GetPlayerState<ADuckPlayerState>();
+	const auto* Relics = PS ? PS->GetRelicComponent() : nullptr;
+	if (!Relics) return nullptr;
+
+	// Only offer the second and third copies. Random drops can still stack further.
+	TArray<UDuckRelicData*, TInlineAllocator<32>> Eligible;
+	for (const FDuckRelicEntry& Entry : Relics->Relics.Entries)
+	{
+		if (Entry.Relic && !Entry.Relic->RelicId.IsNone() && Entry.StackCount > 0 && Entry.StackCount < 3)
+		{
+			Eligible.Add(Entry.Relic.Get());
+		}
+	}
+	if (Eligible.IsEmpty()) return nullptr;
+	// Fast array order and FName indices can differ between peers.
+	Eligible.Sort([](const UDuckRelicData& A, const UDuckRelicData& B) { return A.RelicId.LexicalLess(B.RelicId); });
+	return Eligible[StackSeed % Eligible.Num()];
+}
+
+void ADuckLootChest::TryStackRelic(ADuckPlayerCharacter* Interactor, FName RelicId, int32 ExpectedStacks, int32 ExpectedCost)
+{
+	if (!HasAuthority() || GoldCost != ExpectedCost) return;
+	UDuckRelicData* Offer = GetStackOffer(Interactor);
+	if (!Offer || Offer->RelicId != RelicId) return;
+	const auto* Relics = Interactor->GetPlayerState<ADuckPlayerState>()->GetRelicComponent();
+	if (Relics->GetRelicStacks(Offer) != ExpectedStacks) return;
+	OpenChest(Interactor, Offer);
+}
+
+void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData* SelectedRelic)
+{
 	if (!HasAuthority() || !CanInteract_Implementation(Interactor)) return;
 
 	ADuckPlayerState* PS = Interactor->GetPlayerState<ADuckPlayerState>();
@@ -265,20 +312,31 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 	UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
 	if (!Inv || !Registry || Inv->Gold < GoldCost) return;
 
-	// Never charge for an empty chest or substitute a reward from the other pool.
 	const bool bEquipment = bEquipmentChest && !bGuaranteedRareOrBetter;
-	UDuckItemData* Equipment = bEquipment ? Registry->GetRandomActiveItem(Inv->ActiveItem) : nullptr;
-	UDuckRelicData* Relic = bEquipment ? nullptr : Registry->GetRandomRelic(bGuaranteedRareOrBetter);
-	if (!Equipment && !Relic) return;
-
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
-	ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params);
-	if (!Pickup) return;
+	ADuckLootPickup* Pickup = nullptr;
+	UDuckRelicComponent* Recipient = SelectedRelic ? PS->GetRelicComponent() : nullptr;
+	if (SelectedRelic)
+	{
+		if (!Recipient || bEquipmentChest || bGuaranteedRareOrBetter) return;
+	}
+	else
+	{
+		// Never charge for an empty chest or substitute a reward from the other pool.
+		UDuckItemData* Equipment = bEquipment ? Registry->GetRandomActiveItem(Inv->ActiveItem) : nullptr;
+		UDuckRelicData* Relic = bEquipment ? nullptr : Registry->GetRandomRelic(bGuaranteedRareOrBetter);
+		if (!Equipment && !Relic) return;
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params);
+		if (!Pickup) return;
+		if (Equipment) Pickup->InitAsActiveItem(Equipment);
+		else Pickup->InitAsRelic(Relic);
+	}
 	if (!Inv->SpendGold(GoldCost))
 	{
-		Pickup->Destroy();
+		if (Pickup) Pickup->Destroy();
 		return;
 	}
 
@@ -292,10 +350,21 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		Event.Target = this;
 		ASC->HandleGameplayEvent(Event.EventTag, &Event);
 	}
-	const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-	if (Equipment) Pickup->InitAsActiveItem(Equipment);
-	else Pickup->InitAsRelic(Relic);
-	Pickup->SetLaunchVelocity(TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f));
+	if (Recipient)
+	{
+		// Count the copy immediately so it cannot be stockpiled on the ground or passed to a teammate.
+		Recipient->AddRelic(SelectedRelic, 1);
+		if (auto* PC = Cast<ADuckPlayerController>(Interactor->GetController()))
+		{
+			PC->ClientNotifyRelicAcquired(SelectedRelic, Recipient->GetRelicStacks(SelectedRelic));
+		}
+		Interactor->MulticastPlayItemReceive(SpawnLoc, DuckColors::GetRarityColor(SelectedRelic->Rarity));
+	}
+	else if (Pickup)
+	{
+		const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		Pickup->SetLaunchVelocity(TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f));
+	}
 
 	const FLinearColor Burst = bEquipment ? FLinearColor(0.03f, 0.95f, 1.f) : FLinearColor(1.f, 0.85f, 0.25f);
 	Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 65.f), Burst, 20.f, 190.f, 0.35f, EDuckVfxShape::ShockwaveRing);

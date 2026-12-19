@@ -35,6 +35,16 @@ public:
 		const FRotator& Rotation = FRotator::ZeroRotator,
 		const FVector& Scale = FVector::OneVector);
 
+	/** Colored Niagara spawn helper with graceful fallback if an elemental Niagara asset is not imported yet */
+	static void SpawnColoredNiagaraEffect(
+		UWorld* World,
+		const TCHAR* SystemAssetPath,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const FVector& Scale,
+		FLinearColor Color,
+		const TCHAR* FallbackAssetPath = TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact"));
+
 	/** Small gun flash pointing along Rotation: a short bright streak plus arcane motes */
 	static void SpawnMuzzleFlash(UWorld* World, const FVector& Location, const FRotator& Rotation, FLinearColor Color, float Scale);
 
@@ -66,6 +76,17 @@ public:
 		FLinearColor Color,
 		float Thickness = 12.f,
 		float Duration = 0.25f);
+
+	/** Spawns a jagged multi-segment electric lightning arc between Start and End */
+	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")
+	static void SpawnLightningArc(
+		UWorld* World,
+		const FVector& Start,
+		const FVector& End,
+		FLinearColor Color,
+		float Thickness = 14.f,
+		float Duration = 0.24f,
+		int32 Segments = 5);
 
 	/** Spirals a glowing spirit orb from PickupOrigin into TargetActor's chest, firing NS_ItemReceive on arrival */
 	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")

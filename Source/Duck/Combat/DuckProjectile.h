@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GameplayTagContainer.h"
+#include "DuckTypes.h"
 #include "DuckProjectile.generated.h"
 
 class USphereComponent;
@@ -58,11 +59,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ProjectileColor, Category = "Projectile")
 	FLinearColor ProjectileColor = FLinearColor(0.2f, 0.85f, 1.f, 1.f);
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_VisualStyle, Category = "Projectile")
+	EDuckProjectileStyle VisualStyle = EDuckProjectileStyle::Bolt;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_VisualStyle, Category = "Projectile")
+	float VisualScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_VisualStyle, Category = "Projectile")
+	uint8 ReplicatedElementFlags = DuckSynergyElement::None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile")
 	float HomingTurnRate = 0.f;
 
 	UPROPERTY()
 	TWeakObjectPtr<AActor> HomingTarget;
+
+	// Server-side composable synergy runtime fields
+	uint8 SynergyGeneration = 0; // Hard cap: max 2
+	int32 RemainingBounces = 0;
+	float BounceRange = 750.f;
+	int32 SplitCount = 0;
+	float SplitDamageRatio = 0.55f;
+	float ChillDuration = 0.f;
+	float ReactionBonus = 0.f;
+	bool bLeavesElementalTrail = false;
+	int32 TrailsSpawned = 0;
+	static constexpr int32 MaxTrailsPerProjectile = 3;
+	static constexpr float TrailDistanceInterval = 260.f;
 
 	void ConfigureProjectile(
 		AActor* InInstigator,
@@ -77,6 +100,20 @@ public:
 		float InExplosionRadius = 0.f,
 		AActor* InHomingTarget = nullptr);
 
+	void ApplySynergyConfig(
+		EDuckProjectileStyle InStyle,
+		float InVisualScale,
+		uint8 InElementFlags,
+		uint8 InGeneration,
+		int32 InBounces,
+		int32 InSplits,
+		float InHomingTurnRate,
+		float InChillDuration,
+		float InReactionBonus,
+		bool bInLeavesTrail);
+
+	void AddIgnoredAlreadyHitActor(AActor* Actor);
+
 protected:
 	/** Enemy bolts are hit-tested along this path against the visible duck. */
 	FVector LastTestedLocation = FVector::ZeroVector;
@@ -85,7 +122,18 @@ protected:
 	UFUNCTION()
 	void OnRep_Team();
 
+	UFUNCTION()
+	void OnRep_VisualStyle();
+
 	TSet<TWeakObjectPtr<AActor>> AlreadyHitActors;
+	FVector LastTrailLocation = FVector::ZeroVector;
+	float HomingRescanCooldown = 0.f;
+	bool bIsConfigured = false;
+	bool bSpinRoll = true;
+	bool bTumblePrism = false;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> ExtraVisualLayers;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> CoreMaterial;
@@ -124,5 +172,8 @@ protected:
 
 	void HandleImpact(AActor* HitActor, const FHitResult& HitResult);
 	void CreateSpellVisuals();
+	void ClearExtraVisualLayers();
+	void UpdateCollisionRadiusForStyle();
 	void ApplyColorToMesh();
+	FLinearColor ResolveDisplayColor() const;
 };

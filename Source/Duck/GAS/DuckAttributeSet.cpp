@@ -1,5 +1,6 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Core/DuckPlayerController.h"
 #include "GameplayEffectExtension.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Net/UnrealNetwork.h"
@@ -126,7 +127,14 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 
 			if (RemainingDamage > 0.f)
 			{
-				const float NewHealth = FMath::Clamp(GetHealth() - RemainingDamage, 0.f, GetMaxHealth());
+				float NewHealth = FMath::Clamp(GetHealth() - RemainingDamage, 0.f, GetMaxHealth());
+				// Keep barrier breaks, low-health triggers and healing testable.
+				if (NewHealth <= 0.f && TargetAvatar)
+				{
+					const APawn* Pawn = Cast<APawn>(TargetAvatar);
+					const auto* PC = Pawn ? Cast<ADuckPlayerController>(Pawn->GetController()) : nullptr;
+					if (PC && PC->IsSandbox() && PC->bSandboxImmortal) NewHealth = 1.f;
+				}
 				SetHealth(NewHealth);
 			}
 

@@ -73,8 +73,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	float GetHealthPercent() const;
 
+	/** Server-side elemental priming (Frost/Fire/Lightning) and cross-element reactions (Thermal Shatter, Superconduct, Overload) */
+	void ApplyElementalSynergy(
+		ADuckCharacterBase* Attacker,
+		UDuckAbilitySystemComponent* AttackerASC,
+		uint8 IncomingElements,
+		float BaseAttackPower,
+		float ChillDuration,
+		float ReactionBonus);
+
 protected:
 	bool bIsBoss = false;
+	double LastElementalReactionTime = -10.0;
+	uint8 NextReactionPriority = 0;
 	float AffixTickTimer = 0.f;
 	float ChargerTelegraphTimer = 0.f;
 	FVector PendingChargeDir = FVector::ForwardVector;

@@ -80,7 +80,9 @@ public:
 
 	bool ConsumeDashCharge();
 	void RefillDashCharges();
+	void ResetSandboxMovement();
 	void AdvanceDashRecharge(float Seconds);
+	FVector LastDashDirection = FVector::ZeroVector;
 	void BeginPhaseDash(const FVector& Direction, float Speed, float Duration);
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
@@ -109,6 +111,12 @@ public:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayItemUsed(FLinearColor Color, bool bHealing);
 
+	/** Server-authoritative update for orbiting Aether Prism visuals */
+	void SetReplicatedOrbitalState(int32 ReadyCount, FLinearColor Color);
+
+	UFUNCTION(BlueprintCallable, Category = "Synergy")
+	int32 GetReplicatedOrbitalCount() const { return ReplicatedOrbitalCount; }
+
 protected:
 	UPROPERTY(ReplicatedUsing = OnRep_IsSprinting, BlueprintReadOnly, Category = "Movement")
 	bool bIsSprinting = false;
@@ -118,6 +126,20 @@ protected:
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Movement")
 	float DashRechargeTimer = 0.f;
+
+	UPROPERTY(ReplicatedUsing = OnRep_OrbitalVisuals, BlueprintReadOnly, Category = "Synergy")
+	int32 ReplicatedOrbitalCount = 0;
+
+	UPROPERTY(ReplicatedUsing = OnRep_OrbitalVisuals, BlueprintReadOnly, Category = "Synergy")
+	FLinearColor ReplicatedOrbitalColor = FLinearColor(0.68f, 0.42f, 1.0f, 1.f);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> OrbitalMeshComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> OrbitalMIDs;
+
+	float OrbitalOrbitPhase = 0.f;
 
 	int32 AirJumpsUsed = 0;
 	float TimeSinceGrounded = 0.f;
@@ -147,6 +169,11 @@ protected:
 
 	UFUNCTION()
 	void OnRep_IsSprinting();
+
+	UFUNCTION()
+	void OnRep_OrbitalVisuals();
+
+	void UpdateOrbitalVisuals(float DeltaTime);
 
 	virtual float GetExtraForwardLeanDegrees() const override { return bIsSprinting ? -6.f : 0.f; }
 	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;

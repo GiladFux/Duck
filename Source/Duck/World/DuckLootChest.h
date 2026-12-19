@@ -6,6 +6,7 @@
 #include "DuckLootChest.generated.h"
 
 class USphereComponent;
+class UDuckRelicData;
 
 UCLASS()
 class DUCK_API ADuckLootChest : public AActor, public IDuckInteractableInterface
@@ -52,7 +53,16 @@ public:
 	virtual int32 GetInteractCost_Implementation() const override { return GoldCost; }
 	virtual void Interact_Implementation(ADuckPlayerCharacter* Interactor) override;
 
+	UDuckRelicData* GetStackOffer(ADuckPlayerCharacter* Interactor) const;
+	void TryStackRelic(ADuckPlayerCharacter* Interactor, FName RelicId, int32 ExpectedStacks, int32 ExpectedCost);
+
 protected:
+	// Replicate once so rounding the chest transform on a client cannot change its offer.
+	UPROPERTY(Replicated)
+	uint32 StackSeed = 0;
+
+	void OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData* SelectedRelic);
+
 	bool bUsingCustomMesh = false;
 	bool bUsingSplitCustomMesh = false;
 	bool bAnimatingOpen = false;
