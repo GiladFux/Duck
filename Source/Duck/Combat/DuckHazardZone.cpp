@@ -48,6 +48,7 @@ void ADuckHazardZone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckHazardZone, Radius);
 	DOREPLIFETIME(ADuckHazardZone, TelegraphDuration);
 	DOREPLIFETIME(ADuckHazardZone, ActiveDuration);
+	DOREPLIFETIME(ADuckHazardZone, VisualStyle);
 	DOREPLIFETIME(ADuckHazardZone, ZoneColor);
 	DOREPLIFETIME(ADuckHazardZone, bFriendlyFrost);
 	DOREPLIFETIME(ADuckHazardZone, bElementalTrail);
@@ -122,6 +123,20 @@ void ADuckHazardZone::ConfigureHazard(
 	bFriendlyFrost = bDamagesEnemies && !bDamagesPlayers && ElementTag == DuckTags::Damage_Frost;
 
 	// The server usually configures after spawn. Clients receive these values before BeginPlay.
+	if (HasActorBegunPlay())
+	{
+		RefreshZoneVisuals();
+	}
+}
+
+void ADuckHazardZone::ConfigureBossStyle(
+	EDuckHazardVisualStyle InVisualStyle,
+	bool bInKnockbackOnDetonate,
+	float InKnockbackStrength)
+{
+	VisualStyle = InVisualStyle;
+	bKnockbackOnDetonate = bInKnockbackOnDetonate;
+	KnockbackStrength = FMath::Max(0.f, InKnockbackStrength);
 	if (HasActorBegunPlay())
 	{
 		RefreshZoneVisuals();
@@ -253,9 +268,10 @@ void ADuckHazardZone::Tick(float DeltaTime)
 		if (Elapsed >= TelegraphDuration)
 		{
 			bHasDetonated = true;
+			PoolPulseTimer = 0.f;
 			if (HasAuthority())
 			{
-				TriggerImpactDamage(DamageAmount);
+				TriggerImpactDamage(DamageAmount, true);
 				MulticastDetonateVfx(BlastSound, BlastVolume, BlastPitch);
 				if (ActiveDuration <= 0.05f)
 				{
@@ -267,23 +283,45 @@ void ADuckHazardZone::Tick(float DeltaTime)
 			}
 		}
 	}
-	else if (HasAuthority())
+	else
 	{
-		TickDamageTimer += DeltaTime;
-		if (TickDamageTimer >= 0.5f)
+		if (GetNetMode() != NM_DedicatedServer && ActiveDuration > 0.05f && !bSoftGroundZone)
 		{
-			TickDamageTimer = 0.f;
-			TriggerImpactDamage(DamageAmount * 0.45f);
+			if (OuterMID)
+			{
+				const float HotFill = 0.66f + 0.16f * FMath::Sin(Elapsed * 7.5f);
+				OuterMID->SetScalarParameterValue(TEXT("FillProgress"), HotFill);
+			}
+			if (VisualStyle == EDuckHazardVisualStyle::LingeringPool || ActiveDuration >= 1.5f)
+			{
+				PoolPulseTimer += DeltaTime;
+				if (PoolPulseTimer >= 0.85f)
+				{
+					PoolPulseTimer -= 0.85f;
+					const FVector PulseLoc = GetActorLocation() + FVector(0.f, 0.f, 6.f);
+					ADuckVfxBurst::SpawnBurst(GetWorld(), PulseLoc, ZoneColor * 0.9f, Radius * 0.25f, Radius * 1.04f, 0.42f, EDuckVfxShape::ShockwaveRing);
+				}
+			}
 		}
 
-		if (Elapsed >= TelegraphDuration + ActiveDuration)
+		if (HasAuthority())
 		{
-			Destroy();
+			TickDamageTimer += DeltaTime;
+			if (TickDamageTimer >= 0.5f)
+			{
+				TickDamageTimer = 0.f;
+				TriggerImpactDamage(DamageAmount * 0.45f, false);
+			}
+
+			if (Elapsed >= TelegraphDuration + ActiveDuration)
+			{
+				Destroy();
+			}
 		}
 	}
 }
 
-void ADuckHazardZone::TriggerImpactDamage(float Amount)
+void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 {
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params;
@@ -316,6 +354,11 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount)
 		{
 			continue;
 		}
+		if (!bInitialDetonation && bIsPlayer && ActiveDuration > 0.05f &&
+			FMath::Abs(Actor->GetActorLocation().Z - GetActorLocation().Z) > 165.f)
+		{
+			continue;
+		}
 
 		HitSet.Add(Actor);
 
@@ -330,6 +373,24 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount)
 		{
 			// Environmental hazard (e.g. Meteor Storm / Lightning Tempest) self-applies damage through GAS
 			TargetASC->ApplyDamageToTarget(Actor, Amount, 0.f, ElementTag, 0.f, this, nullptr);
+		}
+
+		if (bInitialDetonation && bKnockbackOnDetonate && KnockbackStrength > 0.f && bIsPlayer)
+		{
+			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Actor))
+			{
+				if (!PlayerChar->IsDead())
+				{
+					FVector PushDir = (PlayerChar->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+					if (PushDir.IsNearlyZero())
+					{
+						PushDir = PlayerChar->GetActorForwardVector().GetSafeNormal2D();
+						if (PushDir.IsNearlyZero()) PushDir = FVector::ForwardVector;
+					}
+					PlayerChar->LaunchCharacter(PushDir * KnockbackStrength + FVector(0.f, 0.f, 240.f), true, true);
+					PlayerChar->ClientPunchCamera(PushDir, 5.5f, 0.14f);
+				}
+			}
 		}
 
 		if (bElementalTrail && TrailElementFlags != DuckSynergyElement::None)
@@ -352,6 +413,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount)
 
 void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Volume, float Pitch)
 {
+	if (GetNetMode() == NM_DedicatedServer) return;
 	const FVector ImpactLoc = GetActorLocation() + FVector(0.f, 0.f, 10.f);
 	if (!Sound.IsNone())
 	{
@@ -359,6 +421,57 @@ void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Vol
 	}
 	// Friendly frost and elemental trails bloom softly without loud meteor detonation spam.
 	if (bFriendlyFrost || bElementalTrail) return;
-	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), ImpactLoc);
-	ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 20.f, Radius * 1.08f, 0.36f, EDuckVfxShape::ShockwaveRing);
+
+	switch (VisualStyle)
+	{
+	case EDuckHazardVisualStyle::SkyStrike:
+	{
+		const FVector SkyOrigin = ImpactLoc + FVector(0.f, 0.f, 2600.f);
+		ADuckVfxBurst::SpawnBeam(GetWorld(), SkyOrigin, ImpactLoc, ZoneColor * 2.6f, FMath::Clamp(Radius * 0.42f, 52.f, 155.f), 0.42f);
+		ADuckVfxBurst::SpawnBeam(GetWorld(), SkyOrigin, ImpactLoc, FLinearColor(1.f, 0.98f, 0.92f) * 2.4f, FMath::Clamp(Radius * 0.16f, 20.f, 52.f), 0.28f);
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), ImpactLoc);
+		ADuckVfxBurst::SpawnColoredNiagaraEffect(
+			GetWorld(),
+			TEXT("/Game/Duck/VFX/NS_LightningStrikeBurst.NS_LightningStrikeBurst"),
+			ImpactLoc,
+			FRotator::ZeroRotator,
+			FVector(FMath::Clamp(Radius / 240.f, 0.9f, 1.75f)),
+			ZoneColor,
+			TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"));
+		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 24.f, Radius * 1.15f, 0.40f, EDuckVfxShape::ShockwaveRing);
+		break;
+	}
+	case EDuckHazardVisualStyle::GroundSpike:
+	{
+		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 26.f, Radius * 1.08f, 0.34f, EDuckVfxShape::ImpactWave);
+		ADuckVfxBurst::SpawnBeam(GetWorld(), ImpactLoc - FVector(0.f, 0.f, 20.f), ImpactLoc + FVector(0.f, 0.f, 420.f), ZoneColor * 2.2f, FMath::Clamp(Radius * 0.34f, 38.f, 108.f), 0.32f);
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"), ImpactLoc);
+		ADuckVfxBurst::SpawnColoredNiagaraEffect(
+			GetWorld(),
+			TEXT("/Game/Duck/VFX/NS_FrostShatterBurst.NS_FrostShatterBurst"),
+			ImpactLoc,
+			FRotator::ZeroRotator,
+			FVector(FMath::Clamp(Radius / 220.f, 0.85f, 1.55f)),
+			ZoneColor,
+			TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"));
+		break;
+	}
+	case EDuckHazardVisualStyle::LingeringPool:
+	{
+		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 22.f, Radius * 1.08f, 0.38f, EDuckVfxShape::ShockwaveRing);
+		ADuckVfxBurst::SpawnColoredNiagaraEffect(
+			GetWorld(),
+			TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"),
+			ImpactLoc,
+			FRotator::ZeroRotator,
+			FVector(1.1f),
+			ZoneColor);
+		break;
+	}
+	case EDuckHazardVisualStyle::Standard:
+	default:
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), ImpactLoc);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 20.f, Radius * 1.08f, 0.36f, EDuckVfxShape::ShockwaveRing);
+		break;
+	}
 }

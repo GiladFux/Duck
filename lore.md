@@ -1,0 +1,16 @@
+  For a thousand years, the duck kingdom flourished around the Golden Egg of Dawn—a sacred, glowing relic resting inside the great temple of the Highlands that brought warm sunlight, clean water, and life to every land. One night, Malcor, the Crow King, descended from the storm
+  clouds with his dark army, broke into the sacred temple, and stole the Golden Egg of Dawn. Without it, the sky began to fracture into glowing Rifts, shadows spread across the world, and Malcor fled high into his Obsidian Sky Citadel to drain the Egg's holy power and rule over
+  an eternal night.
+
+  Five brave duck heroes—Aegis (sword knight), Strider (marksman), Pyre Seer (fire mage), Umbra Blade (shadow assassin), and Verdant Warden (nature healer)—now march out through the Abbey Gate to fight through Malcor's conquered lands, break through his Generals, and climb all
+  the way to his throne to bring the Golden Egg of Dawn home. Along the way, every fight fuels their journey: enemies drop glowing Gold flakes spilled from the stolen Egg, which the heroes hammer into their weapons at Forges or trade at Chests and Vaults. Scattered Relics—blessed
+  charms left behind by fallen guardians—weave their magic directly into the heroes' attacks, combining into flying energy waves, orbiting prisms, splitting shards, and Fire, Ice, and Lightning reactions. Risk Shrines are Malcor's cursed ambush altars that brave heroes can
+  trigger to crush his guards for extra loot, fallen teammates crystallize into Revive Totems in co-op so a friend can pull them back into battle, and the longer you linger in any stage, the higher Threat rises as Malcor sends deadlier patrols to stop you before you reach the
+  giant Boss Rift gate at the end of the road.
+
+  To reach Malcor, the heroes must fight their way across five escalating stages, each guarded by one of his commanders. The journey begins in the Gilded Highlands, where Malcor's pests, crystal spitters, fire hounds, and tunneling rock beasts swarm the autumn roads leading to
+  the Prism Warden, a radiant General who hides behind crystal shield towers until you shatter them. Beyond the Highlands lies the Frostbound Mire, a once-peaceful riverland frozen solid by Malcor's curse, stalked by icy beasts and frozen wraiths under the Glacier Rook, a massive
+  ice-armored bird knight who seals off the northern pass with freezing storms. Climbing higher brings the heroes to the Moonlit Cliffs, a windswept chain of broken stone bridges patrolled by heavy chargers, diving wind birds, and moon moths serving the Veil of the Eclipse, a
+  shadow General who teleports between fractures and detonates purple blasts. From there, the path drops into the Ashen Caldera, a volcanic ruin of living stone statues, ash spirits, and dark hex mages ruled by the Caldera King, a towering hammer General whose leaps crack the
+  arena floor in rolling shockwaves. Finally, stepping through the last Rift carries the heroes up into Malcor's Obsidian Spire, a storm-wrapped fortress floating above the clouds where the Crow King's elite royal guard defends the throne room—and where Malcor, the Crow King,
+  waits beside the caged Golden Egg of Dawn for the final battle to save the realm (with the choice to loop back into even deadlier runs if your heroes want to push their relic builds even further).

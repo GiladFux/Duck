@@ -1,4 +1,5 @@
 #include "Core/DuckMusicSubsystem.h"
+#include "Core/DuckCampaign.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -222,7 +223,8 @@ void UDuckMusicSubsystem::UpdateMusicForPhase(EDuckStagePhase Phase, int32 Stage
 		return;
 	}
 
-	const int32 Slot = ((StageIndex > 0 ? StageIndex : 1) - 1) % 3;
+	constexpr int32 Scores[DuckCampaign::Length] = {0, 2, 1, 2, 1};
+	const int32 Slot = Scores[DuckCampaign::Stage(StageIndex) - 1];
 
 	switch (Phase)
 	{

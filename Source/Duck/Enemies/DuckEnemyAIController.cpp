@@ -5,6 +5,8 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "EngineUtils.h"
+#include "Core/DuckGameMode.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -49,9 +51,17 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 		const FCollisionShape Clearance = Enemy->IsBoss()
 			? FCollisionShape::MakeCapsule(Radius, Body->GetScaledCapsuleHalfHeight() - 45.f)
 			: FCollisionShape::MakeSphere(Radius);
-		ProbeRoute(Origin, TargetLocation, DesiredDirection, Clearance);
+		CrossingHeading = FVector::ZeroVector;
+		if (!Enemy->IsBoss() && !Enemy->IsFlyer())
+		{
+			const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>();
+			if (const auto* Land = Mode ? Mode->GetWorldBuilder() : nullptr)
+				CrossingHeading = Land->FollowDistricts(Origin, TargetLocation, DesiredDirection);
+		}
+		ProbeRoute(Origin, TargetLocation, CrossingHeading.IsNearlyZero() ? DesiredDirection : CrossingHeading, Clearance);
 	}
-	if (!bHasClearSight) DesiredDirection = (TargetLocation - Origin).GetSafeNormal2D();
+	if (!CrossingHeading.IsNearlyZero()) DesiredDirection = CrossingHeading;
+	else if (!bHasClearSight) DesiredDirection = (TargetLocation - Origin).GetSafeNormal2D();
 	return AvoidanceYaw != 0.f ? DesiredDirection.RotateAngleAxis(AvoidanceYaw, FVector::UpVector) : DesiredDirection;
 }
 
@@ -61,7 +71,7 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 	const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
 	bHasClearSight = !GetWorld()->LineTraceTestByObjectType(Origin, Target, Scenery);
 	const UCharacterMovementComponent* Body = CastChecked<ACharacter>(GetPawn())->GetCharacterMovement();
-	const FVector Approach = bHasClearSight ? Direction : (Target - Origin).GetSafeNormal2D();
+	const FVector Approach = (bHasClearSight || !CrossingHeading.IsNearlyZero()) ? Direction : (Target - Origin).GetSafeNormal2D();
 	auto Blocked = [&](float Yaw)
 	{
 		const FVector End = Origin + Approach.RotateAngleAxis(Yaw, FVector::UpVector) * 180.f;
@@ -139,6 +149,12 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 		const FVector Flank = FVector::CrossProduct(FVector::UpVector, Dir2D);
 		DesiredMove = (Dir2D * Advance + Flank * StrafeDir * (Advance < .5f ? .75f : .22f)).GetSafeNormal();
 	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::Swarmer)
+	{
+		// Intercept lateral movement, then commit to a straight approach up close.
+		const float Lead = FMath::Clamp((Dist - 280.f) / 1500.f, 0.f, .48f);
+		DesiredMove = (ToTarget + Target->GetVelocity().GetClampedToMaxSize2D(750.f) * Lead).GetSafeNormal2D();
+	}
 	else if (Data->BehaviorType == EDuckEnemyBehavior::EmberJackal)
 	{
 		// Circle on the outside of the pack, then cut in when the pounce is ready.
@@ -205,7 +221,7 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 	}
 	else
 	{
-		// Swarmer / Charger / TerracottaSentinel pursue & flank slightly
+		// Charger / TerracottaSentinel pursue & flank slightly
 		if (Dist > Data->AttackRange * 0.78f)
 		{
 			const float FlankWeight = (Data->BehaviorType == EDuckEnemyBehavior::TerracottaSentinel) ? 0.12f : 0.25f;

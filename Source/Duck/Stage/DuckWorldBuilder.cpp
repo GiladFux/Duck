@@ -1,4 +1,6 @@
 #include "Stage/DuckWorldBuilder.h"
+#include "Core/DuckCampaign.h"
+#include "ProceduralMeshComponent.h"
 #include "Boss/DuckBossPortal.h"
 #include "Boss/DuckBossPylon.h"
 #include "World/DuckCraftingStation.h"
@@ -19,6 +21,7 @@
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
 #include "Engine/OverlapResult.h"
+#include "Misc/PackageName.h"
 #if WITH_EDITOR
 #include "StaticMeshCompiler.h"
 #endif
@@ -78,6 +81,7 @@ ADuckWorldBuilder::ADuckWorldBuilder()
 	};
 
 	TreesISM = SetupSolidISM(TEXT("TreesISM"), true);
+
 	GoldenTreesISM = SetupSolidISM(TEXT("GoldenTreesISM"), true);
 	RocksISM = SetupSolidISM(TEXT("RocksISM"), true);
 	PillarsISM = SetupSolidISM(TEXT("PillarsISM"), true);
@@ -145,6 +149,7 @@ void ADuckWorldBuilder::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckWorldBuilder, StageSpawnCenter);
 	DOREPLIFETIME(ADuckWorldBuilder, StageLayoutSeed);
+	DOREPLIFETIME(ADuckWorldBuilder, Chapter);
 }
 
 void ADuckWorldBuilder::BeginPlay()
@@ -180,21 +185,16 @@ void ADuckWorldBuilder::BeginPlay()
 	}
 	BuildWorldIfNeeded();
 
-	if (!HasAuthority() && StageLayoutSeed != 0)
-	{
-		FVector2D DummySpawn, DummyPortal;
-		FRotator DummyPortalRot;
-		int32 DummySpawnIdx = 0, DummyPortalIdx = 0;
-		FRandomStream DummyRng;
-		RebuildFoliageFromSeed(StageLayoutSeed, DummySpawn, DummyPortal, DummyPortalRot, DummySpawnIdx, DummyPortalIdx, DummyRng);
-	}
+	if (!HasAuthority()) OnRep_StageLayoutSeed();
 }
 
 void ADuckWorldBuilder::OnRep_StageLayoutSeed()
 {
 	BuildWorldIfNeeded();
-	if (StageLayoutSeed != 0)
+	if (StageLayoutSeed != 0 && (AppliedSeed != StageLayoutSeed || AppliedChapter != Chapter))
 	{
+		AppliedSeed = StageLayoutSeed;
+		AppliedChapter = Chapter;
 		FVector2D DummySpawn, DummyPortal;
 		FRotator DummyPortalRot;
 		int32 DummySpawnIdx = 0, DummyPortalIdx = 0;
@@ -222,6 +222,13 @@ float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float Fall
 
 	// Only the terrain this actor built counts as ground: never scattered trees, rocks, pillars, ruins, or grass
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DuckSampleGroundZ), true);
+	if (Chapter != 1 && XY.X < BossArenaCenter.X * .5)
+	{
+		FHitResult Floor;
+		if (!LandscapeMesh || !LandscapeMesh->LineTraceComponent(Floor,TraceStart,TraceEnd,QueryParams)) return FallbackZ;
+		OutNormal = Floor.ImpactNormal;
+		return Floor.ImpactPoint.Z;
+	}
 	QueryParams.AddIgnoredComponent(TreesISM.Get());
 	QueryParams.AddIgnoredComponent(GoldenTreesISM.Get());
 	QueryParams.AddIgnoredComponent(RocksISM.Get());
@@ -233,6 +240,13 @@ float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float Fall
 	QueryParams.AddIgnoredComponent(GrassISM.Get());
 	QueryParams.AddIgnoredComponent(WildflowersISM.Get());
 	QueryParams.AddIgnoredComponent(GreatTreeMesh.Get());
+	for (const TWeakObjectPtr<UStaticMeshComponent>& SceneryRef : ChapterScenery)
+	{
+		if (const UStaticMeshComponent* Comp = SceneryRef.Get())
+		{
+			QueryParams.AddIgnoredComponent(Comp);
+		}
+	}
 
 	TArray<FHitResult> Hits;
 	GetWorld()->LineTraceMultiByObjectType(Hits, TraceStart, TraceEnd, FCollisionObjectQueryParams(ECC_WorldStatic), QueryParams);
@@ -306,7 +320,8 @@ bool ADuckWorldBuilder::IsClearOfFoliage(const FVector& GroundLoc, float Radius)
 				Comp == WatchtowersISM ||
 				Comp == BraziersISM ||
 				Comp == MonumentsISM ||
-				Comp == GreatTreeMesh))
+				Comp == GreatTreeMesh ||
+				(Comp->GetOwner() == this && Comp != StageFloor.Get() && Comp != LandscapeMesh.Get() && Comp != ArenaFloor.Get())))
 			{
 				return false;
 			}
@@ -415,6 +430,133 @@ UStaticMeshComponent* ADuckWorldBuilder::AddGroundSurface(
 	return Comp;
 }
 
+UStaticMesh* ADuckWorldBuilder::LoadOptionalMesh(const TCHAR* ObjectPath)
+{
+	if (!ObjectPath || !*ObjectPath) return nullptr;
+	FString PackagePath(ObjectPath);
+	int32 DotIdx = INDEX_NONE;
+	if (PackagePath.FindLastChar(TEXT('.'), DotIdx))
+	{
+		PackagePath.LeftInline(DotIdx);
+	}
+	if (!FPackageName::DoesPackageExist(PackagePath)) return nullptr;
+	return LoadObject<UStaticMesh>(nullptr, ObjectPath);
+}
+
+UMaterialInterface* ADuckWorldBuilder::LoadOptionalMaterial(const TCHAR* ObjectPath)
+{
+	if (!ObjectPath || !*ObjectPath) return nullptr;
+	FString PackagePath(ObjectPath);
+	int32 DotIdx = INDEX_NONE;
+	if (PackagePath.FindLastChar(TEXT('.'), DotIdx))
+	{
+		PackagePath.LeftInline(DotIdx);
+	}
+	if (!FPackageName::DoesPackageExist(PackagePath)) return nullptr;
+	return LoadObject<UMaterialInterface>(nullptr, ObjectPath);
+}
+
+UInstancedStaticMeshComponent* ADuckWorldBuilder::CreateChapterISM(
+	const FName& Name,
+	const TCHAR* PrimaryMeshPath,
+	const TCHAR* FallbackMeshPath,
+	bool bSolidCollision,
+	bool bIgnoreCamera,
+	bool bCastShadow,
+	const TCHAR* OverrideMatPath,
+	const TCHAR* OverrideMatSlot1Path)
+{
+	UStaticMesh* Mesh = LoadOptionalMesh(PrimaryMeshPath);
+	if (!Mesh && FallbackMeshPath)
+	{
+		Mesh = LoadOptionalMesh(FallbackMeshPath);
+	}
+	if (!Mesh) return nullptr;
+
+	UInstancedStaticMeshComponent* ISM = NewObject<UInstancedStaticMeshComponent>(this, Name);
+	if (!ISM) return nullptr;
+
+	ISM->SetStaticMesh(Mesh);
+	ISM->SetCollisionObjectType(ECC_WorldStatic);
+	if (bSolidCollision)
+	{
+		ISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		ISM->SetCollisionResponseToAllChannels(ECR_Block);
+		if (bIgnoreCamera)
+		{
+			ISM->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		}
+		ISM->SetNetAddressable();
+	}
+	else
+	{
+		ISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	ISM->SetCastShadow(bCastShadow);
+	ISM->RegisterComponent();
+	ISM->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
+
+	if (GetNetMode() != NM_DedicatedServer && (OverrideMatPath || OverrideMatSlot1Path))
+	{
+		UMaterialInterface* Mat0 = LoadOptionalMaterial(OverrideMatPath);
+		UMaterialInterface* Mat1 = LoadOptionalMaterial(OverrideMatSlot1Path);
+		const int32 NumMats = ISM->GetNumMaterials();
+		for (int32 Slot = 0; Slot < NumMats; ++Slot)
+		{
+			if (Slot == 1 && Mat1)
+			{
+				ISM->SetMaterial(Slot, Mat1);
+			}
+			else if (Mat0)
+			{
+				ISM->SetMaterial(Slot, Mat0);
+			}
+		}
+	}
+
+	ChapterScenery.Add(ISM);
+	return ISM;
+}
+
+UPointLightComponent* ADuckWorldBuilder::AddChapterPointLight(
+	const FName& Name,
+	const FVector& WorldLoc,
+	FLinearColor Color,
+	float Intensity,
+	float AttenuationRadius)
+{
+	if (GetNetMode() == NM_DedicatedServer) return nullptr;
+	UPointLightComponent* Light = NewObject<UPointLightComponent>(this, Name);
+	if (!Light) return nullptr;
+	Light->SetMobility(EComponentMobility::Movable);
+	Light->SetLightColor(Color);
+	Light->SetIntensity(Intensity);
+	Light->SetAttenuationRadius(AttenuationRadius);
+	Light->SetCastShadows(false);
+	Light->SetSourceRadius(34.f);
+	Light->RegisterComponent();
+	Light->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
+	Light->SetWorldLocation(WorldLoc);
+	ChapterLights.Add(Light);
+	return Light;
+}
+
+void ADuckWorldBuilder::ApplyChapterBiomeMeshes()
+{
+	if (!TreesISM) return;
+	const TCHAR* PrimaryTree = (Chapter == 2)
+		? TEXT("/Game/Duck/Meshes/SM_SnowPine.SM_SnowPine")
+		: TEXT("/Game/Duck/Meshes/SM_BlackPine.SM_BlackPine");
+	UStaticMesh* TargetMesh = LoadOptionalMesh(PrimaryTree);
+	if (!TargetMesh) TargetMesh = LoadOptionalMesh(TEXT("/Game/Duck/Meshes/SM_BlackPine.SM_BlackPine"));
+	if (!TargetMesh) TargetMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	if (TargetMesh && TreesISM->GetStaticMesh() != TargetMesh)
+	{
+		TreesISM->SetStaticMesh(TargetMesh);
+		TreesISM->EmptyOverrideMaterials();
+	}
+}
+
 UStaticMeshComponent* ADuckWorldBuilder::AddStylizedProp(
 	const FName& Name,
 	const FVector& WorldLoc,
@@ -425,7 +567,7 @@ UStaticMeshComponent* ADuckWorldBuilder::AddStylizedProp(
 	FLinearColor FallbackColor,
 	bool bEnableCollision)
 {
-	if (UStaticMesh* CustomMesh = LoadObject<UStaticMesh>(nullptr, CustomMeshPath))
+	if (UStaticMesh* CustomMesh = LoadOptionalMesh(CustomMeshPath))
 	{
 		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, Name);
 		if (!Comp) return nullptr;
@@ -503,7 +645,7 @@ void ADuckWorldBuilder::ConfigureBiomeISMs()
 		}
 	};
 
-	AssignMesh(TreesISM, TEXT("/Game/Duck/Meshes/SM_BlackPine.SM_BlackPine"), TEXT("/Engine/BasicShapes/Cone.Cone"));
+	ApplyChapterBiomeMeshes();
 	AssignMesh(GoldenTreesISM, TEXT("/Game/Duck/Meshes/SM_AmberMaple.SM_AmberMaple"), TEXT("/Game/Duck/Meshes/SM_BlackPine.SM_BlackPine"));
 	AssignMesh(RocksISM, TEXT("/Game/Duck/Meshes/SM_IslandRock.SM_IslandRock"), TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	AssignMesh(PillarsISM, TEXT("/Game/Duck/Meshes/SM_RuinPillar.SM_RuinPillar"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -574,9 +716,23 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		TEXT("/Game/Duck/Meshes/SM_AmberMaple.SM_AmberMaple"),
 		TEXT("/Game/Duck/Meshes/SM_Heartwood.SM_Heartwood"),
 		TEXT("/Game/Duck/Meshes/SM_Belfry.SM_Belfry"),
-		TEXT("/Game/Duck/Meshes/SM_EldenMonument.SM_EldenMonument") })
+		TEXT("/Game/Duck/Meshes/SM_EldenMonument.SM_EldenMonument"),
+		TEXT("/Game/Duck/Meshes/SM_GlacierArch.SM_GlacierArch"),
+		TEXT("/Game/Duck/Meshes/SM_GlacierSpire.SM_GlacierSpire"),
+		TEXT("/Game/Duck/Meshes/SM_FrozenFloe.SM_FrozenFloe"),
+		TEXT("/Game/Duck/Meshes/SM_SnowPine.SM_SnowPine"),
+		TEXT("/Game/Duck/Meshes/SM_MoonArch.SM_MoonArch"),
+		TEXT("/Game/Duck/Meshes/SM_MoonObelisk.SM_MoonObelisk"),
+		TEXT("/Game/Duck/Meshes/SM_MoonBridgePier.SM_MoonBridgePier"),
+		TEXT("/Game/Duck/Meshes/SM_CragPeak.SM_CragPeak"),
+		TEXT("/Game/Duck/Meshes/SM_BasaltCluster.SM_BasaltCluster"),
+		TEXT("/Game/Duck/Meshes/SM_CalderaGate.SM_CalderaGate"),
+		TEXT("/Game/Duck/Meshes/SM_VolcanicVent.SM_VolcanicVent"),
+		TEXT("/Game/Duck/Meshes/SM_SpireButtress.SM_SpireButtress"),
+		TEXT("/Game/Duck/Meshes/SM_SpireGate.SM_SpireGate"),
+		TEXT("/Game/Duck/Meshes/SM_CrowThrone.SM_CrowThrone") })
 	{
-		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path))
+		if (UStaticMesh* Mesh = LoadOptionalMesh(Path))
 		{
 			SolidMeshes.Add(Mesh);
 		}
@@ -593,6 +749,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		if (UStaticMeshComponent* TerrainComp = NewObject<UStaticMeshComponent>(this, TEXT("StageTerrainMesh")))
 		{
 			TerrainComp->SetStaticMesh(StageTerrain);
+			StageFloor = TerrainComp;
 			TerrainComp->SetCollisionObjectType(ECC_WorldStatic);
 			TerrainComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			TerrainComp->SetCollisionResponseToAllChannels(ECR_Block);
@@ -608,7 +765,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 
 	if (!bHasStageTerrainMesh)
 	{
-		AddGroundSurface(
+		StageFloor = AddGroundSurface(
 			TEXT("StageFloorMain"),
 			FVector(0.f, 0.f, -50.f),
 			FVector(390.f, 390.f, 1.f),
@@ -622,6 +779,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	{
 		if (UStaticMeshComponent* StageHorizon = NewObject<UStaticMeshComponent>(this, TEXT("StageDistantIslands")))
 		{
+			HighlandsHorizon = StageHorizon;
 			StageHorizon->SetStaticMesh(HorizonMesh);
 			StageHorizon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			StageHorizon->SetCastShadow(false);
@@ -637,6 +795,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	{
 		if (UStaticMeshComponent* OceanComp = NewObject<UStaticMeshComponent>(this, TEXT("StylizedOceanPlane")))
 		{
+			Ocean = OceanComp;
 			OceanComp->SetStaticMesh(PlaneMesh);
 			OceanComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			OceanComp->SetCastShadow(false);
@@ -673,6 +832,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		if (UStaticMeshComponent* BossTerrainComp = NewObject<UStaticMeshComponent>(this, TEXT("BossTerrainMesh")))
 		{
 			BossTerrainComp->SetStaticMesh(BossTerrain);
+			ArenaFloor = BossTerrainComp;
 			BossTerrainComp->SetCollisionObjectType(ECC_WorldStatic);
 			BossTerrainComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			BossTerrainComp->SetCollisionResponseToAllChannels(ECR_Block);
@@ -689,7 +849,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 
 	if (!bHasBossTerrainMesh)
 	{
-		AddGroundSurface(
+		ArenaFloor = AddGroundSurface(
 			TEXT("BossFloorMain"),
 			FVector(BossArenaCenter.X, BossArenaCenter.Y, BossFloorTopZ - 50.f),
 			FVector(BossFloorRadius / 48.f, BossFloorRadius / 48.f, 1.f),
@@ -709,8 +869,9 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 	int32 RuinIndex = 0;
 	auto Ruin = [&](const TCHAR* Mesh, FVector Offset, FVector Scale, float Yaw = 0.f)
 	{
-		AddStylizedProp(*FString::Printf(TEXT("Sanctum_%d"), RuinIndex++), FloorCenter + Offset, Scale,
+		UStaticMeshComponent* Piece = AddStylizedProp(*FString::Printf(TEXT("Sanctum_%d"), RuinIndex++), FloorCenter + Offset, Scale,
 			FRotator(0.f, Yaw, 0.f), Mesh, MeshPillar, FLinearColor(.12f, .11f, .16f));
+		if (Piece) OriginalCourt.Add(Piece);
 	};
 	for (float Side : {-1.f, 1.f})
 	{
@@ -847,6 +1008,28 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 	ConfigureBiomeISMs();
 
 	OutRng.Initialize(Seed);
+	// 3. Clear ALL Biome & Architecture ISMs (Deterministic across Server & Clients)
+	if (TreesISM) TreesISM->ClearInstances();
+	if (GoldenTreesISM) GoldenTreesISM->ClearInstances();
+	if (RocksISM) RocksISM->ClearInstances();
+	if (PillarsISM) PillarsISM->ClearInstances();
+	if (RuinsArchISM) RuinsArchISM->ClearInstances();
+	if (WatchtowersISM) WatchtowersISM->ClearInstances();
+	if (BraziersISM) BraziersISM->ClearInstances();
+	if (MonumentsISM) MonumentsISM->ClearInstances();
+	FallingLeaves->ClearInstances();
+	if (GrassISM) GrassISM->ClearInstances();
+	if (WildflowersISM) WildflowersISM->ClearInstances();
+	SetChapterGeometry();
+
+	if (Chapter != 1)
+	{
+		BuildDistricts(Seed, OutSpawnXY, OutPortalXY, OutPortalRot);
+		DressChapter(0, 0);
+		BuildCampaignCourt();
+		return;
+	}
+
 
 	const FVector2D GreatTreeXY(1440.f, -15400.f);
 	const float GreatTreeGroundZ = SampleGroundZ(GreatTreeXY, 0.f);
@@ -905,19 +1088,6 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		return false;
 	};
 
-	// 3. Clear ALL Biome & Architecture ISMs (Deterministic across Server & Clients)
-	if (TreesISM) TreesISM->ClearInstances();
-	if (GoldenTreesISM) GoldenTreesISM->ClearInstances();
-	if (RocksISM) RocksISM->ClearInstances();
-	if (PillarsISM) PillarsISM->ClearInstances();
-	if (RuinsArchISM) RuinsArchISM->ClearInstances();
-	if (WatchtowersISM) WatchtowersISM->ClearInstances();
-	if (BraziersISM) BraziersISM->ClearInstances();
-	if (MonumentsISM) MonumentsISM->ClearInstances();
-	FallingLeaves->ClearInstances();
-	if (GrassISM) GrassISM->ClearInstances();
-	if (WildflowersISM) WildflowersISM->ClearInstances();
-
 	// Auto-detect arch mesh orientation so walk-through opening always aligns with PathForward
 	float ArchWalkYawOffset = 0.f;
 	if (RuinsArchISM && RuinsArchISM->GetStaticMesh())
@@ -955,6 +1125,32 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 	TArray<FVector> PlacedTrees;      // X, Y, Scale
 	TArray<FVector> PlacedRocks;      // X, Y, Scale
 	TArray<FVector> PlacedStructures; // X, Y, ClearanceRadius
+	TArray<TPair<FVector2D, FVector2D>> WatchtowerDoorways;
+
+	auto IsBlockedBySightline = [&](const FVector2D& XY, double Pad = 0.0) -> bool
+	{
+		// Keep the Abbey Gate opening sightline, rift halo window, and every Belfry doorway unobstructed.
+		const FVector2D FromSpawn = XY - OutSpawnXY;
+		const double AlongRift = FromSpawn | RiftDirection;
+		if (AlongRift > 0.0 && AlongRift < 10500.0 && FMath::Abs(FromSpawn ^ RiftDirection) < 800.0 + Pad)
+		{
+			return true;
+		}
+		if ((FromSpawn | SpawnSight2D) > 0.0 && FromSpawn.Size() < 7500.0 && FMath::Abs(FromSpawn ^ SpawnSight2D) < 920.0 + Pad)
+		{
+			return true;
+		}
+		for (const auto& Door : WatchtowerDoorways)
+		{
+			const FVector2D FromTower = XY - Door.Key;
+			const double AlongDoor = FromTower | Door.Value;
+			if (AlongDoor > -250.0 && AlongDoor < 2650.0 && FMath::Abs(FromTower ^ Door.Value) < 920.0 + Pad)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
 
 	auto IsClearOfStructures = [&](const FVector2D& XY, float ExtraPad) -> bool
 	{
@@ -975,7 +1171,7 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 	{
 		for (const FVector& Other : PlacedTrees)
 		{
-			const float MinSep = (CandidateScale + Other.Z) * 320.f;
+			const float MinSep = (CandidateScale + Other.Z) * 265.f;
 			const float DX = XY.X - Other.X;
 			const float DY = XY.Y - Other.Y;
 			if ((DX * DX + DY * DY) < (MinSep * MinSep))
@@ -1039,6 +1235,8 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			FVector(XY.X, XY.Y, GZ - 26.f),
 			FVector(Scale)), true);
 		PlacedStructures.Add(FVector(XY.X, XY.Y, 540.f * Scale));
+		const double YawRad = FMath::DegreesToRadians(static_cast<double>(YawDeg));
+		WatchtowerDoorways.Emplace(XY, FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)));
 		return true;
 	};
 
@@ -1087,22 +1285,15 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 
 	auto TryPlaceUnifiedTree = [&](UInstancedStaticMeshComponent* TargetISM, const FVector2D& TreeXY, float MinScale, float MaxScale, bool bAllowNearClearing) -> bool
 	{
-		if (TargetISM == TreesISM && (TreeXY.Size() < 8200. || TreeXY.Y < -6200.)) return false;
 		if (!TargetISM || TreeXY.Size() > 17000.f) return false;
 		if (FVector2D::Distance(TreeXY, OutSpawnXY) < 1100.f) return false;
 		if (FVector2D::Distance(TreeXY, OutPortalXY) < 1200.f) return false;
-		if (!bAllowNearClearing && IsInsideAnyClearing(TreeXY, 1550.f)) return false;
-		if (OnRoad(TreeXY, 590.)) return false;
-		// Leave a window from the gate to the halo. Taller scenery
-		// beyond the first third lies below the line of sight.
-		const FVector2D FromSpawn = TreeXY - OutSpawnXY;
-		if ((FromSpawn | RiftDirection) > 0. && (FromSpawn | RiftDirection) < 10500. &&
-			FMath::Abs(FromSpawn ^ RiftDirection) < 800.) return false;
-		if ((FromSpawn | SpawnSight2D) > 0. && FromSpawn.Size() < 7500. &&
-			FMath::Abs(FromSpawn ^ SpawnSight2D) < 920.) return false;
+		if (!bAllowNearClearing && IsInsideAnyClearing(TreeXY, 1480.f)) return false;
+		if (OnRoad(TreeXY, 580.)) return false;
+		if (IsBlockedBySightline(TreeXY, 0.0)) return false;
 
-		// Keep 2200 uu around the Golden Great-Tree free of dark pines!
-		if (TargetISM == TreesISM && FVector2D::Distance(TreeXY, GreatTreeXY) < 2200.f)
+		// Keep a 1750 uu golden grove buffer around the Great-Tree free of dark pines.
+		if (TargetISM == TreesISM && FVector2D::Distance(TreeXY, GreatTreeXY) < 1750.f)
 		{
 			return false;
 		}
@@ -1124,7 +1315,7 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			FRotator(OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)),
 			FVector(TreeXY.X, TreeXY.Y, GroundZ - 16.f),
 			FVector(Scale, Scale, Scale * OutRng.FRandRange(0.92f, 1.14f))), true);
-		if (TargetISM == GoldenTreesISM && GetNetMode() != NM_DedicatedServer)
+		if (Chapter == 1 && TargetISM == GoldenTreesISM && GetNetMode() != NM_DedicatedServer)
 		{
 			FallingLeaves->AddInstance(FTransform(FRotator::ZeroRotator, FVector(TreeXY, GroundZ), FVector(Scale)), true);
 		}
@@ -1144,7 +1335,7 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		const float ArchZ = SampleGroundZ(ArchXY, SpawnGroundZ);
 		SpawnArchLocation = FVector(ArchXY.X, ArchXY.Y, ArchZ);
 
-		PlaceArch(ArchXY, SpawnFacingRotation.Yaw, 1.05f, 18.f);
+		if (Chapter == 1) PlaceArch(ArchXY, SpawnFacingRotation.Yaw, 1.05f, 18.f);
 
 		// Light pools on the carved jambs, following the new gate on each run.
 		for (int32 I = 0; I < GateLights.Num(); ++I)
@@ -1270,10 +1461,130 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		From = From == Road->A ? Road->B : Road->A;
 	}
 
-	// 3E. GOLDEN GREAT-TREE SACRED GROVE + MIXED WOODLANDS (UNIFIED TREE SEPARATION!)
 	// =========================================================================
-	// Sacred golden tree ring around the Great-Tree (R=1150..2150 uu) + wildflower meadow
+	// 3D. SCULPTED INTER-ROAD HIGHLAND CRAG RIDGES (BREAKS LONG OPEN SIGHTLINES!)
+	// Placed before trees/rocks so groves naturally cluster around crag bases.
+	// =========================================================================
+	if (LoadOptionalMesh(TEXT("/Game/Duck/Meshes/SM_CragPeak.SM_CragPeak")))
+	{
+		if (UInstancedStaticMeshComponent* CragsISM = CreateChapterISM(
+			*FString::Printf(TEXT("HighlandsCrags_%d"), Seed),
+			TEXT("/Game/Duck/Meshes/SM_CragPeak.SM_CragPeak"),
+			nullptr,
+			true,
+			true,
+			true,
+			TEXT("/Game/Duck/Materials/Campaign/MI_HighlandsCrag.MI_HighlandsCrag"),
+			TEXT("/Game/Duck/Materials/Campaign/MI_HighlandsCragTop.MI_HighlandsCragTop")))
+		{
+			TArray<FVector2D> PlacedCrags;
+			const int32 TargetCrags = OutRng.RandRange(6, 9);
+			for (int32 Attempt = 0; Attempt < 360 && PlacedCrags.Num() < TargetCrags; ++Attempt)
+			{
+				const float Ang = Attempt * 2.399963f + OutRng.FRandRange(-0.22f, 0.22f);
+				const float Rad = FMath::Lerp(2400.f, 14800.f, FMath::Sqrt(OutRng.FRand()));
+				const FVector2D CragXY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+				if (IsInsideAnyClearing(CragXY, 1850.f) || OnRoad(CragXY, 1150.)) continue;
+				if (IsBlockedBySightline(CragXY, 480.0)) continue;
+				if (FVector2D::Distance(CragXY, GreatTreeXY) < 2500.f) continue;
+				if (!IsClearOfStructures(CragXY, 850.f)) continue;
+
+				bool bNearCrag = false;
+				for (const FVector2D& Existing : PlacedCrags)
+				{
+					if (FVector2D::Distance(CragXY, Existing) < 3500.f) { bNearCrag = true; break; }
+				}
+				if (bNearCrag) continue;
+
+				float GroundZ = 0.f;
+				FVector Normal = FVector::UpVector;
+				if (!IsValidScatterXY(CragXY, GroundZ, Normal, 2200.f, 2200.f) || Normal.Z < 0.72f) continue;
+
+				const float ScaleXY = OutRng.FRandRange(0.64f, 0.96f);
+				const float ScaleZ = OutRng.FRandRange(0.56f, 0.88f);
+				CragsISM->AddInstance(FTransform(
+					FRotator(OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)),
+					FVector(CragXY.X, CragXY.Y, GroundZ - 55.f),
+					FVector(ScaleXY, ScaleXY * OutRng.FRandRange(0.88f, 1.14f), ScaleZ)), true);
+				PlacedCrags.Add(CragXY);
+				PlacedStructures.Add(FVector(CragXY.X, CragXY.Y, 740.f * ScaleXY));
+			}
+		}
+	}
+
+	// =========================================================================
+	// 3E. ROADSIDE CORRIDOR FRAMING + MIXED AUTUMN WOODLANDS (LESS OPEN HIGHLANDS!)
+	// Frame all 11 highland roads with alternating autumn thickets, mossy boulders,
+	// and weathered ruin pillars while keeping roadbeds, clearings & sightlines open.
+	// =========================================================================
 	int32 GoldenTreeCount = GoldenTreesISM ? GoldenTreesISM->GetInstanceCount() : 0;
+	int32 DarkTreesPlaced = 0;
+	int32 OutcropsPlaced = 0;
+
+	const int32 TargetGoldenTrees = OutRng.RandRange(105, 120);
+	const int32 TargetDarkTrees = OutRng.RandRange(145, 165);
+	const int32 TargetOutcrops = OutRng.RandRange(72, 84);
+
+	auto TryPlaceRoadsideBoulder = [&](const FVector2D& CragXY, float MinHeroScale, float MaxHeroScale) -> bool
+	{
+		if (!RocksISM || OutcropsPlaced >= TargetOutcrops) return false;
+		if (IsInsideAnyClearing(CragXY, 1480.f) || OnRoad(CragXY, 640.) || IsBlockedBySightline(CragXY, 120.0)) return false;
+		if (!IsClearOfStructures(CragXY, 360.f)) return false;
+
+		float GroundZ = 0.f;
+		FVector Normal = FVector::UpVector;
+		if (!IsValidScatterXY(CragXY, GroundZ, Normal)) return false;
+		if (Normal.Z < 0.68f) return false;
+
+		for (const FVector& Tree : PlacedTrees)
+		{
+			const float DX = CragXY.X - Tree.X;
+			const float DY = CragXY.Y - Tree.Y;
+			if ((DX * DX + DY * DY) < (360.f * 360.f)) return false;
+		}
+		for (const FVector& Rock : PlacedRocks)
+		{
+			const float DX = CragXY.X - Rock.X;
+			const float DY = CragXY.Y - Rock.Y;
+			if ((DX * DX + DY * DY) < (820.f * 820.f)) return false;
+		}
+
+		const float HeroScale = OutRng.FRandRange(MinHeroScale, MaxHeroScale);
+		const FVector HeroScale3D(
+			HeroScale * OutRng.FRandRange(0.92f, 1.18f),
+			HeroScale * OutRng.FRandRange(0.88f, 1.14f),
+			HeroScale * OutRng.FRandRange(0.90f, 1.24f));
+		RocksISM->AddInstance(FTransform(
+			FRotator(OutRng.FRandRange(-9.f, 9.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-9.f, 9.f)),
+			FVector(CragXY.X, CragXY.Y, GroundZ - 28.f),
+			HeroScale3D), true);
+		PlacedRocks.Add(FVector(CragXY.X, CragXY.Y, HeroScale));
+		OutcropsPlaced++;
+
+		const int32 SubCount = OutRng.RandRange(2, 3);
+		const float SubBaseAng = OutRng.FRandRange(0.f, 2.f * PI);
+		for (int32 s = 0; s < SubCount; ++s)
+		{
+			const float SubAng = SubBaseAng + (2.f * PI / SubCount) * s + OutRng.FRandRange(-0.42f, 0.42f);
+			const float SubDist = OutRng.FRandRange(170.f, 300.f);
+			const FVector2D SubXY = CragXY + FVector2D(FMath::Cos(SubAng) * SubDist, FMath::Sin(SubAng) * SubDist);
+			if (OnRoad(SubXY, 560.) || IsInsideAnyClearing(SubXY, 1420.f)) continue;
+			FVector SubN = FVector::UpVector;
+			const float SubZ = SampleGroundZWithNormal(SubXY, -500.f, SubN);
+			if (SubZ < -180.f) continue;
+
+			const float SubSc = OutRng.FRandRange(0.58f, 1.05f);
+			RocksISM->AddInstance(FTransform(
+				FRotator(OutRng.FRandRange(-12.f, 12.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-12.f, 12.f)),
+				FVector(SubXY.X, SubXY.Y, SubZ - 18.f),
+				FVector(SubSc * OutRng.FRandRange(0.9f, 1.18f), SubSc * OutRng.FRandRange(0.88f, 1.15f), SubSc * OutRng.FRandRange(0.82f, 1.10f))), true);
+		}
+
+		PlaceWildflowerCluster(CragXY, OutRng.RandRange(3, 5), 210.f, 420.f, 0.85f, 1.35f);
+		return true;
+	};
+
+	// Sacred golden tree ring around the Great-Tree (R=1150..2150 uu)
 	if (GoldenTreesISM)
 	{
 		for (int32 i = 0; i < 14; ++i)
@@ -1285,9 +1596,86 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 				GoldenTreeCount++;
 			}
 		}
+	}
 
-		// Golden groves hugging roads, northern Great-Tree highlands, and sunlit ridges (target ~56-68 total)
-		const int32 TargetGoldenTrees = OutRng.RandRange(56, 68);
+	// Roadside corridor framing along ALL 11 highland roads (680..1240 cm verge)
+	for (int32 RoadIdx = 0; RoadIdx < UE_ARRAY_COUNT(Roads); ++RoadIdx)
+	{
+		const FRoad& Road = Roads[RoadIdx];
+		for (int32 Step = 2; Step <= 10; ++Step)
+		{
+			const double T = Step / 12.0;
+			const FVector2D Mid = Road.At(T);
+			const FVector2D Dir = Road.Direction(T);
+			const FVector2D Across = Dir.GetRotated(90.0);
+			const float RoadYaw = FVector(Dir, 0.0).Rotation().Yaw;
+
+			for (double Side : { -1.0, 1.0 })
+			{
+				const float Offset = OutRng.FRandRange(680.f, 1220.f);
+				const FVector2D BankXY = Mid + Across * (Side * Offset);
+				if (IsInsideAnyClearing(BankXY, 1480.f) || OnRoad(BankXY, 580.) || IsBlockedBySightline(BankXY, 80.0)) continue;
+
+				// Alternating dense autumn maples & dark pine thickets framing the pass
+				const bool bPreferGold = ((RoadIdx + Step + (Side > 0.0 ? 1 : 0)) % 3 == 0);
+				if (bPreferGold && GoldenTreesISM && GoldenTreeCount < TargetGoldenTrees)
+				{
+					if (TryPlaceUnifiedTree(GoldenTreesISM, BankXY, 0.96f, 1.52f, false))
+					{
+						GoldenTreeCount++;
+						const FVector2D Companion = BankXY + Dir * OutRng.FRandRange(-420.f, 420.f) + Across * (Side * OutRng.FRandRange(220.f, 460.f));
+						if (GoldenTreeCount < TargetGoldenTrees && TryPlaceUnifiedTree(GoldenTreesISM, Companion, 0.88f, 1.38f, false))
+						{
+							GoldenTreeCount++;
+						}
+					}
+				}
+				else if (TreesISM && DarkTreesPlaced < TargetDarkTrees)
+				{
+					if (TryPlaceUnifiedTree(TreesISM, BankXY, 0.96f, 1.66f, false))
+					{
+						DarkTreesPlaced++;
+						const FVector2D Companion = BankXY + Dir * OutRng.FRandRange(-440.f, 440.f) + Across * (Side * OutRng.FRandRange(240.f, 480.f));
+						if (DarkTreesPlaced < TargetDarkTrees && TryPlaceUnifiedTree(TreesISM, Companion, 0.90f, 1.54f, false))
+						{
+							DarkTreesPlaced++;
+						}
+					}
+				}
+
+				// Mossy highland boulder walls hugging bends along the road verge
+				if ((Step + RoadIdx) % 3 == 1 && OutcropsPlaced < (TargetOutcrops * 55) / 100)
+				{
+					const FVector2D RockXY = Mid + Across * (Side * OutRng.FRandRange(700.f, 1120.f)) + Dir * OutRng.FRandRange(-280.f, 280.f);
+					TryPlaceRoadsideBoulder(RockXY, 1.25f, 1.85f);
+				}
+
+				// Broken mossy abbey ruin pillars marking scenic roadside passes
+				if ((Step == 4 || Step == 8) && ((RoadIdx + (Side > 0.0 ? 1 : 0)) % 2 == 0))
+				{
+					const FVector2D PillarXY = Mid + Across * (Side * OutRng.FRandRange(690.f, 960.f));
+					if (!OnRoad(PillarXY, 640.) && !IsInsideAnyClearing(PillarXY, 1520.f) && !IsBlockedBySightline(PillarXY, 140.0) &&
+						IsClearOfStructures(PillarXY, 460.f))
+					{
+						bool bClearTrees = true;
+						for (const FVector& Tree : PlacedTrees)
+						{
+							if (FVector2D::DistSquared(PillarXY, FVector2D(Tree)) < FMath::Square(320.f)) { bClearTrees = false; break; }
+						}
+						if (bClearTrees)
+						{
+							PlacePillar(PillarXY, RoadYaw + (Side > 0.0 ? -90.f : 90.f),
+								OutRng.FRandRange(1.08f, 1.48f), OutRng.FRandRange(1.25f, 2.35f));
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Golden groves hugging lit route anchors & filling sunlit inter-road meadow wedges (~105-120 total)
+	if (GoldenTreesISM)
+	{
 		for (const FVector2D& RoadPt : RoadAnchorPoints)
 		{
 			if (GoldenTreeCount >= TargetGoldenTrees) break;
@@ -1295,7 +1683,7 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			for (int32 f = 0; f < Flanking && GoldenTreeCount < TargetGoldenTrees; ++f)
 			{
 				const float Ang = OutRng.FRandRange(0.f, 2.f * PI);
-				const float Dist = OutRng.FRandRange(620.f, 1650.f);
+				const float Dist = OutRng.FRandRange(640.f, 1650.f);
 				if (TryPlaceUnifiedTree(GoldenTreesISM, RoadPt + FVector2D(FMath::Cos(Ang) * Dist, FMath::Sin(Ang) * Dist), 0.92f, 1.55f, false))
 				{
 					GoldenTreeCount++;
@@ -1303,42 +1691,39 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			}
 		}
 
-		// Northern highland golden groves
-		for (int32 Attempt = 0; Attempt < 900 && GoldenTreeCount < TargetGoldenTrees; ++Attempt)
+		// Northern highland golden groves first, then inter-road autumn wedges across the island
+		for (int32 Attempt = 0; Attempt < 1400 && GoldenTreeCount < TargetGoldenTrees; ++Attempt)
 		{
 			const float Ang = OutRng.FRandRange(0.f, 2.f * PI);
-			const float Rad = FMath::Lerp(1800.f, 16000.f, FMath::Sqrt(OutRng.FRand()));
-			FVector2D CandidateXY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
-			// Bias golden trees toward northern highlands & sunlit central valleys
-			if (CandidateXY.Y > -2400.f) continue;
-			if (TryPlaceUnifiedTree(GoldenTreesISM, CandidateXY, 0.90f, 1.62f, false))
+			const float Rad = FMath::Lerp(1600.f, 16200.f, FMath::Sqrt(OutRng.FRand()));
+			const FVector2D CandidateXY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+			if (Attempt < 650 && CandidateXY.Y > -1800.f) continue;
+			if (TryPlaceUnifiedTree(GoldenTreesISM, CandidateXY, 0.90f, 1.60f, false))
 			{
 				GoldenTreeCount++;
 			}
 		}
 	}
 
-	// Ancient Dark Pines (TreesISM): ~90-105 forming dramatic cliffside woodlands & shadowed ridges
+	// Ancient Dark Pines (TreesISM): ~145-165 forming enclosed inter-road woodlands & ridge walls
 	if (TreesISM)
 	{
-		const int32 TargetDarkTrees = OutRng.RandRange(90, 105);
-		int32 DarkTreesPlaced = 0;
-		const int32 NumGroves = 38;
+		const int32 NumGroves = 52;
 		for (int32 g = 0; g < NumGroves && DarkTreesPlaced < TargetDarkTrees; ++g)
 		{
 			const float GroveAngle = (2.f * PI / NumGroves) * g + OutRng.FRandRange(-0.24f, 0.24f);
-			const float GroveRadius = FMath::Lerp(3200.f, 16400.f, FMath::Sqrt(OutRng.FRandRange(0.08f, 0.98f)));
+			const float GroveRadius = FMath::Lerp(1800.f, 16400.f, FMath::Sqrt(OutRng.FRandRange(0.04f, 0.98f)));
 			const FVector2D GroveCenter(FMath::Cos(GroveAngle) * GroveRadius, FMath::Sin(GroveAngle) * GroveRadius);
 
-			const int32 TreesInGrove = OutRng.RandRange(3, 5);
+			const int32 TreesInGrove = OutRng.RandRange(3, 6);
 			for (int32 t = 0; t < TreesInGrove && DarkTreesPlaced < TargetDarkTrees; ++t)
 			{
 				for (int32 Retry = 0; Retry < 4; ++Retry)
 				{
 					const float LocalAngle = OutRng.FRandRange(0.f, 2.f * PI);
-					const float LocalDist = (t == 0) ? OutRng.FRandRange(40.f, 220.f) : OutRng.FRandRange(540.f, 1380.f);
+					const float LocalDist = (t == 0) ? OutRng.FRandRange(40.f, 200.f) : OutRng.FRandRange(440.f, 1240.f);
 					const FVector2D TreeXY = GroveCenter + FVector2D(FMath::Cos(LocalAngle) * LocalDist, FMath::Sin(LocalAngle) * LocalDist);
-					if (TryPlaceUnifiedTree(TreesISM, TreeXY, 0.95f, 1.78f, false))
+					if (TryPlaceUnifiedTree(TreesISM, TreeXY, 0.95f, 1.76f, false))
 					{
 						DarkTreesPlaced++;
 						break;
@@ -1347,11 +1732,11 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			}
 		}
 
-		for (int32 Attempt = 0; Attempt < 1200 && DarkTreesPlaced < TargetDarkTrees; ++Attempt)
+		for (int32 Attempt = 0; Attempt < 1600 && DarkTreesPlaced < TargetDarkTrees; ++Attempt)
 		{
 			const float Angle = OutRng.FRandRange(0.f, 2.f * PI);
-			const float Radius = FMath::Lerp(2400.f, 16600.f, FMath::Sqrt(OutRng.FRand()));
-			if (TryPlaceUnifiedTree(TreesISM, FVector2D(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius), 0.92f, 1.75f, false))
+			const float Radius = FMath::Lerp(1600.f, 16600.f, FMath::Sqrt(OutRng.FRand()));
+			if (TryPlaceUnifiedTree(TreesISM, FVector2D(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius), 0.92f, 1.74f, false))
 			{
 				DarkTreesPlaced++;
 			}
@@ -1359,76 +1744,16 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 	}
 
 	// =========================================================================
-	// 3F. NATURAL GEOLOGICAL ROCK OUTCROPS (~35-42 Hero Crags + Nested Base Rocks + Wildflowers)
+	// 3F. NATURAL GEOLOGICAL ROCK OUTCROPS (~72-84 Hero Crags + Nested Base Rocks + Wildflowers)
 	// =========================================================================
 	if (RocksISM)
 	{
-		const int32 TargetOutcrops = OutRng.RandRange(35, 42);
-		int32 OutcropsPlaced = 0;
-		for (int32 Attempt = 0; Attempt < 720 && OutcropsPlaced < TargetOutcrops; ++Attempt)
+		for (int32 Attempt = 0; Attempt < 1300 && OutcropsPlaced < TargetOutcrops; ++Attempt)
 		{
 			const float Angle = Attempt * 2.399963f + OutRng.FRandRange(-0.28f, 0.28f);
-			const float Radius = FMath::Lerp(1800.f, 16700.f, FMath::Sqrt(OutRng.FRand()));
+			const float Radius = FMath::Lerp(1700.f, 16700.f, FMath::Sqrt(OutRng.FRand()));
 			const FVector2D CragXY(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius);
-
-			if (IsInsideAnyClearing(CragXY, 1500.f) || OnRoad(CragXY, 940.) || Radius < 6600.f) continue;
-			if (!IsClearOfStructures(CragXY, 420.f)) continue;
-
-			float GroundZ = 0.f;
-			FVector Normal = FVector::UpVector;
-			if (!IsValidScatterXY(CragXY, GroundZ, Normal)) continue;
-			if (Normal.Z < 0.68f) continue;
-
-			bool bTooClose = false;
-			for (const FVector& Tree : PlacedTrees)
-			{
-				const float DX = CragXY.X - Tree.X;
-				const float DY = CragXY.Y - Tree.Y;
-				if ((DX * DX + DY * DY) < (460.f * 460.f)) { bTooClose = true; break; }
-			}
-			if (bTooClose) continue;
-
-			for (const FVector& Rock : PlacedRocks)
-			{
-				const float DX = CragXY.X - Rock.X;
-				const float DY = CragXY.Y - Rock.Y;
-				if ((DX * DX + DY * DY) < (1100.f * 1100.f)) { bTooClose = true; break; }
-			}
-			if (bTooClose) continue;
-
-			const float HeroScale = OutRng.FRandRange(1.50f, 2.30f);
-			const FVector HeroScale3D(
-				HeroScale * OutRng.FRandRange(0.92f, 1.18f),
-				HeroScale * OutRng.FRandRange(0.88f, 1.14f),
-				HeroScale * OutRng.FRandRange(0.90f, 1.24f));
-			RocksISM->AddInstance(FTransform(
-				FRotator(OutRng.FRandRange(-9.f, 9.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-9.f, 9.f)),
-				FVector(CragXY.X, CragXY.Y, GroundZ - 28.f),
-				HeroScale3D), true);
-			PlacedRocks.Add(FVector(CragXY.X, CragXY.Y, HeroScale));
-			OutcropsPlaced++;
-
-			// 2-3 nested smaller rocks clustering naturally around the hero crag's base
-			const int32 SubCount = OutRng.RandRange(2, 3);
-			const float SubBaseAng = OutRng.FRandRange(0.f, 2.f * PI);
-			for (int32 s = 0; s < SubCount; ++s)
-			{
-				const float SubAng = SubBaseAng + (2.f * PI / SubCount) * s + OutRng.FRandRange(-0.42f, 0.42f);
-				const float SubDist = OutRng.FRandRange(180.f, 320.f);
-				const FVector2D SubXY = CragXY + FVector2D(FMath::Cos(SubAng) * SubDist, FMath::Sin(SubAng) * SubDist);
-				FVector SubN = FVector::UpVector;
-				const float SubZ = SampleGroundZWithNormal(SubXY, -500.f, SubN);
-				if (SubZ < -180.f) continue;
-
-				const float SubSc = OutRng.FRandRange(0.60f, 1.10f);
-				RocksISM->AddInstance(FTransform(
-					FRotator(OutRng.FRandRange(-12.f, 12.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-12.f, 12.f)),
-					FVector(SubXY.X, SubXY.Y, SubZ - 18.f),
-					FVector(SubSc * OutRng.FRandRange(0.9f, 1.18f), SubSc * OutRng.FRandRange(0.88f, 1.15f), SubSc * OutRng.FRandRange(0.82f, 1.10f))), true);
-			}
-
-			// Wildflowers hugging the sunlit rock outcrop base
-			PlaceWildflowerCluster(CragXY, OutRng.RandRange(3, 5), 220.f, 440.f, 0.85f, 1.35f);
+			TryPlaceRoadsideBoulder(CragXY, 1.45f, 2.25f);
 		}
 	}
 
@@ -1570,9 +1895,17 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		}
 		GrassISM->AddInstances(Understory, false, true, false);
 	}
+	DressChapter(Journey.Start, Journey.Rift);
+	BuildCampaignCourt();
 }
 
 void ADuckWorldBuilder::GenerateStageLayout(int32 StageIndex, int32 NewSeed)
+{
+	// Replay any authored Highlands journey independently of the campaign.
+	AssembleLayout(StageIndex, NewSeed, 1);
+}
+
+void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Region)
 {
 	BuildWorldIfNeeded();
 
@@ -1587,6 +1920,7 @@ void ADuckWorldBuilder::GenerateStageLayout(int32 StageIndex, int32 NewSeed)
 		if (CleanSeed == 0) CleanSeed = UE_ARRAY_COUNT(Journeys);
 	}
 	StageLayoutSeed = CleanSeed;
+	Chapter = Region;
 
 	FVector2D SpawnXY = FVector2D::ZeroVector;
 	FVector2D PortalXY = FVector2D(2450.f, 0.f);
@@ -1727,5 +2061,5 @@ void ADuckWorldBuilder::PopulateStageInteractables(int32 StageIndex)
 		^ (static_cast<uint32>(FMath::Rand()) << 7)
 		^ (static_cast<uint32>(FMath::Max(1, StageIndex)) * 2654435761u);
 	const int32 FreshSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
-	GenerateStageLayout(StageIndex, FreshSeed);
+	GenerateCampaignLayout(StageIndex, FreshSeed);
 }

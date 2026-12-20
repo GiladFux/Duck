@@ -6,6 +6,15 @@
 #include "DuckTypes.h"
 #include "DuckHazardZone.generated.h"
 
+UENUM(BlueprintType)
+enum class EDuckHazardVisualStyle : uint8
+{
+	Standard,
+	SkyStrike,
+	GroundSpike,
+	LingeringPool
+};
+
 UCLASS()
 class DUCK_API ADuckHazardZone : public AActor
 {
@@ -45,6 +54,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
 	bool bApplyChillSlow = false;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
+	bool bKnockbackOnDetonate = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
+	float KnockbackStrength = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ZoneVisuals, Category = "Hazard")
+	EDuckHazardVisualStyle VisualStyle = EDuckHazardVisualStyle::Standard;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ZoneVisuals, Category = "Hazard")
 	FLinearColor ZoneColor = FLinearColor(1.0f, 0.35f, 0.08f, 1.f);
 
@@ -67,6 +85,11 @@ public:
 		FLinearColor InColor,
 		FGameplayTag InElementTag,
 		bool bInChill = false);
+
+	void ConfigureBossStyle(
+		EDuckHazardVisualStyle InVisualStyle,
+		bool bInKnockbackOnDetonate = false,
+		float InKnockbackStrength = 0.f);
 
 	static constexpr int32 MaxActiveFriendlyTrails = 12;
 	static int32 CountActiveFriendlyTrails(UWorld* World);
@@ -102,6 +125,7 @@ protected:
 
 	float Elapsed = 0.f;
 	float TickDamageTimer = 0.f;
+	float PoolPulseTimer = 0.f;
 	bool bHasDetonated = false;
 
 	UPROPERTY()
@@ -110,7 +134,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> InnerMID;
 
-	void TriggerImpactDamage(float Amount);
+	void TriggerImpactDamage(float Amount, bool bInitialDetonation = false);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastDetonateVfx(FName Sound, float Volume, float Pitch);

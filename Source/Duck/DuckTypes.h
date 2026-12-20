@@ -129,7 +129,8 @@ enum class EDuckStageThemeMechanic : uint8
 {
 	MeteorStorm		UMETA(DisplayName = "Meteor Storm"),
 	BloodMoon		UMETA(DisplayName = "Blood Moon"),
-	ArcaneTempest	UMETA(DisplayName = "Arcane Tempest")
+	ArcaneTempest	UMETA(DisplayName = "Arcane Tempest"),
+	FrostStorm      UMETA(DisplayName = "Frost Storm")
 };
 
 UENUM(BlueprintType)

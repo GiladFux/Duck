@@ -24,6 +24,7 @@ protected:
 	float StrafeDir = 1.f;
 	float StrafeFlipTimer = 0.f;
 	float ProbeIn = 0.f;
+	FVector CrossingHeading = FVector::ZeroVector;
 	float AvoidanceYaw = 0.f;
 	bool bHasClearSight = false;
 

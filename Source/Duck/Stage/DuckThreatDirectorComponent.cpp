@@ -1,6 +1,7 @@
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckBalance.h"
+#include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckPlaytestSettings.h"
@@ -294,7 +295,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	}
 	else if (MembersSpawned == 0 && DirectorCredits >= Pick->DirectorCreditCost * EliteCostMultiplier)
 	{
-		Affix = RollEliteAffix(ThreatLevel, false);
+		Affix = RollEliteAffix(ThreatLevel, DuckCampaign::IsFinale(GS->StageIndex));
 	}
 
 	const FVector Focus = Target->GetActorLocation();
@@ -354,6 +355,8 @@ EDuckEliteAffix UDuckThreatDirectorComponent::RollEliteAffix(float ThreatLevel, 
 	const float EliteChance = Playtest && Playtest->bOverrideEliteChance ? Playtest->EliteChance * 0.01f
 		: FMath::Clamp((ThreatLevel - 1.35f) * 0.14f, 0.f, 0.48f);
 	if (!bForceElite && FMath::FRand() >= EliteChance) return EDuckEliteAffix::None;
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (GS && DuckCampaign::Stage(GS->StageIndex) == 2) return EDuckEliteAffix::Glacial;
 	switch (FMath::RandRange(0, 3))
 	{
 	case 0: return EDuckEliteAffix::Blazing;
@@ -421,6 +424,10 @@ ADuckEnemyCharacter* UDuckThreatDirectorComponent::SpawnSingleEnemy(
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
 	const FRotator Facing = (FaceTowards - Location).GetSafeNormal2D().Rotation();
 	ADuckEnemyCharacter* Enemy = GetWorld()->SpawnActor<ADuckEnemyCharacter>(Location, Facing, Params);
-	if (Enemy) Enemy->InitializeEnemy(Data, ThreatLevel, Affix);
+	if (Enemy)
+	{
+		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+		Enemy->InitializeEnemy(Data, ThreatLevel, Affix, GS ? static_cast<uint8>(DuckCampaign::Stage(GS->StageIndex)) : 1);
+	}
 	return Enemy;
 }

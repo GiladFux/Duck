@@ -1,4 +1,5 @@
 #include "Core/DuckGameMode.h"
+#include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
@@ -142,7 +143,7 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 			^ (static_cast<uint32>(FMath::Rand()) << 7)
 			^ 2654435761u;
 		const int32 MenuSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
-		WorldBuilder->GenerateStageLayout(1, MenuSeed);
+		WorldBuilder->GenerateCampaignLayout(1, MenuSeed);
 		bHasFreshMenuWorld = true;
 	}
 
@@ -265,7 +266,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
 			^ (static_cast<uint32>(FMath::Rand()) << 7)
 			^ 2654435761u;
 		const int32 NewSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
-		WorldBuilder->GenerateStageLayout(1, NewSeed);
+		WorldBuilder->GenerateCampaignLayout(1, NewSeed);
 	}
 	bHasFreshMenuWorld = false;
 
@@ -382,7 +383,9 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	{
 		StageThemeComponent->SetActiveTheme(Theme);
 		GS->ActiveThemeName = Theme->DisplayName.ToString();
-		GS->ActiveThemeDesc = Theme->Description.ToString();
+		GS->ActiveThemeDesc = DuckCampaign::Stage(GS->StageIndex) == 1
+			? TEXT("A new Rift opens at the Abbey Gate. Your relics endure and the patrols grow stronger.")
+			: Theme->Description.ToString();
 		GS->ActiveThemeColor = Theme->AccentColor;
 		GS->SetStageBanner(
 			FString::Printf(TEXT("STAGE %d — %s"), GS->StageIndex, *GS->ActiveThemeName),
@@ -397,7 +400,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 			^ (static_cast<uint32>(FMath::Rand()) << 7)
 			^ (static_cast<uint32>(GS->StageIndex) * 2654435761u);
 		const int32 NewSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
-		WorldBuilder->GenerateStageLayout(GS->StageIndex, NewSeed);
+		WorldBuilder->GenerateCampaignLayout(GS->StageIndex, NewSeed);
 	}
 	bHasFreshMenuWorld = false;
 	if (ThreatDirector)
@@ -493,12 +496,21 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
-	if (!GS || !Reg) return;
+	if (!GS || !Reg || GS->StagePhase != EDuckStagePhase::BossFight) return;
 
 	GS->StagePhase = EDuckStagePhase::StageCleared;
 	GS->OnRep_StageLighting();
-	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex) + TEXT(" VANQUISHED"),
-		FString::Printf(TEXT("Claim loot · Enter Rift to Stage %d"), GS->StageIndex + 1), 6.0f);
+	if (DuckCampaign::IsFinale(GS->StageIndex))
+	{
+		GS->SetStageBanner(TEXT("DAWN RESTORED"),
+			TEXT("Malcor has fallen. [Home] Bring the Egg home or take the Rift for a harder loop."), 12.f);
+	}
+	else
+	{
+		const UDuckStageThemeData* Next = Reg->GetThemeForStage(GS->StageIndex + 1);
+		GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex) + TEXT(" VANQUISHED"),
+			FString::Printf(TEXT("Claim your loot · Enter the Rift to %s"), *Next->DisplayName.ToString()), 6.f);
+	}
 
 	// Spawn Boss Loot Fountain (2 Rare/Epic Relics + Gold)
 	FActorSpawnParameters Params;
@@ -531,7 +543,7 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 void ADuckGameMode::AdvanceToNextStage()
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
-	if (!GS) return;
+	if (!GS || GS->StagePhase != EDuckStagePhase::StageCleared) return;
 	StartStage(GS->StageIndex + 1);
 }
 

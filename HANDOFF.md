@@ -1,16 +1,55 @@
 # Duck • Shattered Realms — Handoff
 
-**Checkpoint 2026-12-14** · UE 5.9.0 · Linux · Five champions, nine enemy types, three rotating bosses.
+**Checkpoint 2026-12-20** · UE 5.9.0 · Linux · Five champions and five campaign stages. Changes are in the shared working tree, including untracked source and test files. Preserve them.
 
 Canonical project rules live in [AGENTS.md](AGENTS.md). Detailed subsystem, map, boss, enemy, and asset-rebuild docs live in [Docs/ARCHITECTURE_NOTES.md](Docs/ARCHITECTURE_NOTES.md) (read only the sections needed for your task). Full automated verification history lives in [Tools/qa/IMPROVEMENTS.md](Tools/qa/IMPROVEMENTS.md).
 
-## Current Status
+## Gemini continuation — campaign and boss pressure
+
+Read [lore.md](lore.md) and inspect the [latest gameplay captures](Saved/DuckQA/de5926a6fd004b17b9c856698b8caf4a/campaign.jpg) if available locally. Each row shows a stage entrance and its boss arena. The player wants distinct geography, high-quality environments and bosses that punish standing at their feet. Keep reads focused and updates short.
+
+| Stage | Traversal | Commander |
+|---|---|---|
+| Gilded Highlands | Original autumn terrain and Abbey Gate | Prism Warden |
+| Frostbound Mire | Forked frozen river and wooded banks | Glacier Rook |
+| Moonlit Cliffs | Ascending switchbacks and hanging bridges | Veil of the Eclipse |
+| Ashen Caldera | Split paths around a lava crater | Caldera King |
+| Malcor’s Obsidian Spire | Raised fortress courts and parallel galleries | Malcor, the Crow King |
+
+All run in `L_DuckArena`. Under `Source/Duck`, start with `Stage/DuckDistricts.cpp` for terrain, patrol routes and scenery, `DuckCampaignCourts.cpp` for boss cover, `DuckCampaignMaps.cpp` for the cage and skyline, and `DuckWorldBuilder.cpp` for replication and lifecycle. Use `GenerateCampaignLayout` for campaign play. Direct `GenerateStageLayout` replays Highlands routes for existing QA. Keep `DuckLandscapeMesh.h` and the ProceduralMeshComponent dependency. UE 5.9 reused Mire collision in later stages until the physics cache ID included actual vertices and indices.
+
+`Core/DuckCampaign.h` wraps chapter selection every five stages. Threat and rewards continue scaling. After Malcor, Home returns to the menu and the Rift continues into stage six with the build intact. Rosters live in `Config/Balance/Stages.ini`, boss stats in `Config/Balance/Enemies.ini` and attacks in `Boss/DuckBossCharacter.cpp`. A 395 cm proximity trigger starts a jumpable 435 cm sweep. Follow-ups include rays, blink, quake and rush impacts.
+
+### Next work in priority order
+
+1. Capture overhead and mid-route views for stages 2–5 and walk both branches. Check cliffs, camera clearance, AI at edges, rewards, and whether solid-looking scenery actually blocks movement. Improve terrain transitions, distinctive silhouettes and architectural detail. Several props still look primitive, and Rook and Malcor reuse Tengu parts. Keep the routes and improve their art.
+2. Play all five fights with melee and ranged heroes. Test staying close, repeated dodges, jumping and retreating. Tune readable follow-ups and recovery windows. Verify actual kills, Egg release, Home and looping. Extend the Warden test to other commanders.
+3. Run two-player transitions and late joins, checking terrain collision, enemy variants, boss tells and the loop. Repeat packaged QA. The older results below predate this campaign.
+
+### Latest verification
+
+DuckEditor built. `Duck.Campaign` passed all five stages and stage six, sampling crossing centerlines every 125 cm and checking spawns, ambushes, commander forms and exits. It simulates boss deaths. `Duck.BossPressure` passed the Warden escape, close-hit and follow-up checks using scripted repositioning. Full combat balance, current co-op and packaged builds remain unverified.
+
+Run each test separately from the project root after building. Local logs are in `Saved/DuckQA/resume/{campaign,pressuretest}.log`.
+
+```bash
+for test in Duck.Campaign Duck.BossPressure; do
+  id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+  ~/UnrealEngine/5.9.0/Engine/Binaries/Linux/UnrealEditor "$PWD/Duck.uproject" /Game/Duck/Maps/L_DuckArena \
+    -game -RenderOffscreen -unattended -NoSound -NoSplash -NoPause -windowed -ResX=1280 -ResY=720 \
+    -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False \
+    "-ExecCmds=Automation RunTests $test;Quit" -DuckQA="$id" -Abslog="$PWD/Saved/Logs/$test.log" \
+    -ReportExportPath="$PWD/Saved/DuckQA/$id/report" 2>&1 | grep -E 'Error:|Test Completed' | tail -12
+done
+```
+
+## Historical status from 2026-12-14
 The latest Linux Development editor and packaged builds passed automated QA (`Tools/qa/highlands.py`, `highlands.py --patrols`, `coop.py`, `package.py`) with zero runtime errors:
 - **Co-op:** Two-player listen-server + client passed join, all 5 classes (including C++ fallbacks), Embark, timed stat/speed `SetByCaller` effects, expiry, restart, and menu return.
 - **Highlands & patrols:** 20/20 layouts, exact Belfry GLB/UE bounds + 8 slots (`test_highlands.py` 8/8), and `W` arch traversal + off-screen patrol arrivals on seeds 32–35.
 - **Packaged Linux:** 456/456 cooked assets (`DirectoriesToAlwaysCook` configured), 36/36 live `Data` catalog entries, clean menu/gameplay captures, 11.6–12.8 ms median frame time at 1280×720 Vulkan SM6 offscreen.
 
-## Open Next Priorities
+## Earlier priorities from 2026-12-14
 1. **Extended co-op:** Verify relic pickups, shrines, revive totems, and all three boss fights across listen-server + client.
 2. **Unassisted balance & audio mix:** Play from Embark through all three bosses with sound enabled (automated checks use `-NoSound`) to evaluate melee/ranged balance, patrol pressure, quake escapes, 30% Warden barrier, and rapid-cast volume buildup.
 3. **Interactive packaged & visual sign-off:** Human sign-off on reference captures (`opening.png`, `belfry.png`, packaged `menu.png`/`gameplay.png`) and interactive packaged play.

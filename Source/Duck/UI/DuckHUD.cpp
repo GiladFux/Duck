@@ -1,4 +1,5 @@
 #include "UI/DuckHUD.h"
+#include "Core/DuckCampaign.h"
 #include "UI/DuckIconPaths.h"
 #include "Misc/PackageName.h"
 #include "Core/DuckGameState.h"
@@ -1543,7 +1544,8 @@ void ADuckHUD::DrawTopRightStageInfo()
 		Left, Y + 19.f * S, LineW * 0.56f, 16.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	DrawCombatLabel(FString::Printf(TEXT("%02d:%02d"), Elapsed / 60, Elapsed % 60), ParchmentIvory(),
 		Right, Y + 19.f * S, LineW * 0.4f, 17.f * S, EDuckTextAlign::Right);
-	DrawCombatLabel(GS->ActiveThemeName.ToUpper(), ParchmentIvory(), (Left + Right) * 0.5f,
+	const bool bVictory = GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex);
+	DrawCombatLabel(bVictory ? FString(TEXT("[Home] RETURN WITH EGG")) : GS->ActiveThemeName.ToUpper(), ParchmentIvory(), (Left + Right) * 0.5f,
 		Y + 48.f * S, LineW, 17.f * S, EDuckTextAlign::Center);
 	DrawInkRule(Left, Y + 66.f * S, LineW, AgedGold(0.85f));
 
@@ -2188,7 +2190,7 @@ void ADuckHUD::DrawPortalCompassIndicator()
 	const FVector TargetPoint = Target->GetActorLocation() + FVector::UpVector * (bInBossFight ? 0.f : 340.f);
 	const float DistUU = FVector::Dist(PlayerPawn->GetActorLocation(), Target->GetActorLocation());
 	const int32 DistMeters = FMath::Max(1, FMath::RoundToInt(DistUU / 100.f));
-	const TCHAR* Marker = bInBossFight ? TEXT("BOSS") : bExit ? TEXT("NEXT RIFT") : TEXT("BOSS RIFT");
+	const TCHAR* Marker = bInBossFight ? TEXT("BOSS") : bExit ? (DuckCampaign::IsFinale(GS->StageIndex) ? TEXT("LOOP RIFT") : TEXT("NEXT RIFT")) : TEXT("BOSS RIFT");
 	const FString Label = FString::Printf(TEXT("%s · %dm"), Marker, DistMeters);
 	const FLinearColor Accent = bExit ? JadeVital(.96f) : BurnishedGold(.96f);
 
@@ -2677,7 +2679,10 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 		const FVector Proj = Project(Portal->GetActorLocation() + FVector(0.f, 0.f, 390.f));
 		if (Proj.Z <= 0.f) continue;
 
-		const FString Tag = (Portal->PortalMode == EDuckPortalMode::EnterBossArena) ? TEXT("BOSS RIFT") : TEXT("NEXT STAGE RIFT");
+		const auto* Stage = GetWorld()->GetGameState<ADuckGameState>();
+		const bool bFinale = Stage && DuckCampaign::IsFinale(Stage->StageIndex);
+		const FString Tag = Portal->PortalMode == EDuckPortalMode::EnterBossArena ? TEXT("BOSS RIFT")
+			: bFinale ? TEXT("LOOP RIFT   ·   [Home] RETURN WITH THE EGG") : TEXT("NEXT STAGE RIFT");
 		const FLinearColor Col = (Portal->PortalMode == EDuckPortalMode::EnterBossArena) ? AgedGold(1.f) : JadeVital(1.f);
 		DrawStyledText(Tag, Col, Proj.X, Proj.Y, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 14.f);
 	}

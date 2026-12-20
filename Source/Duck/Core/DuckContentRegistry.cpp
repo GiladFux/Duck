@@ -1,4 +1,5 @@
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckCampaign.h"
 #include "Core/DuckBalance.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Items/DuckItemData.h"
@@ -63,13 +64,7 @@ void UDuckContentRegistry::ScanAssetDirectory()
 		else if (UDuckStageThemeData* Thm = Cast<UDuckStageThemeData>(Loaded)) StageThemes.AddUnique(Thm);
 	}
 
-	// Match the built-in cycle (Meteor Storm, Blood Moon, Arcane Tempest).
-	// Classes are sorted after merging all fallbacks below.
-	StageThemes.Sort([](const UDuckStageThemeData& A, const UDuckStageThemeData& B)
-	{
-		if (A.Mechanic != B.Mechanic) return A.Mechanic < B.Mechanic;
-		return A.GetFName().LexicalLess(B.GetFName());
-	});
+
 }
 
 void UDuckContentRegistry::PopulateBuiltInFallbacks()
@@ -1017,44 +1012,48 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Enemies.Add(Borer);
 	}
 
-	// --- 5. STAGE THEMES ---
-	if (StageThemes.Num() == 0)
+	// Resolve authored themes by ID, independently of asset discovery order.
+	const auto Authored = MoveTemp(StageThemes);
+	auto AddChapter = [&](FName Id, const TCHAR* Title, const TCHAR* Story, EDuckStageThemeMechanic Mechanic,
+		FLinearColor Accent, FLinearColor Sun, FLinearColor Fog, float Interval, float Damage)
 	{
-		UDuckStageThemeData* Meteor = NewObject<UDuckStageThemeData>(this, TEXT("Theme_MeteorStorm"));
-		Meteor->ThemeId = TEXT("MeteorStorm");
-		Meteor->DisplayName = FText::FromString(TEXT("METEOR STORM"));
-		Meteor->Description = FText::FromString(TEXT("Blazing meteors strike telegraphed zones — bait enemies into the blast!"));
-		Meteor->Mechanic = EDuckStageThemeMechanic::MeteorStorm;
-		Meteor->AccentColor = FLinearColor(1.0f, 0.42f, 0.10f, 1.f);
-		Meteor->SunTintColor = FLinearColor(1.0f, 0.80f, 0.56f, 1.f);
-		Meteor->FogTintColor = FLinearColor(0.35f, 0.16f, 0.08f, 1.f);
-		Meteor->EventIntervalSeconds = 7.5f;
-		Meteor->BaseHazardDamage = 36.f;
-		StageThemes.Add(Meteor);
-
-		UDuckStageThemeData* BloodMoon = NewObject<UDuckStageThemeData>(this, TEXT("Theme_BloodMoon"));
-		BloodMoon->ThemeId = TEXT("BloodMoon");
-		BloodMoon->DisplayName = FText::FromString(TEXT("BLOOD MOON"));
-		BloodMoon->Description = FText::FromString(TEXT("Enemies frenzy under crimson skies while players surge with +20% Crit & Lifesteal!"));
-		BloodMoon->Mechanic = EDuckStageThemeMechanic::BloodMoon;
-		BloodMoon->AccentColor = FLinearColor(0.95f, 0.14f, 0.25f, 1.f);
-		BloodMoon->SunTintColor = FLinearColor(1.0f, 0.42f, 0.42f, 1.f);
-		BloodMoon->FogTintColor = FLinearColor(0.32f, 0.05f, 0.08f, 1.f);
-		BloodMoon->EventIntervalSeconds = 8.5f;
-		StageThemes.Add(BloodMoon);
-
-		UDuckStageThemeData* Tempest = NewObject<UDuckStageThemeData>(this, TEXT("Theme_ArcaneTempest"));
-		Tempest->ThemeId = TEXT("ArcaneTempest");
-		Tempest->DisplayName = FText::FromString(TEXT("ARCANE TEMPEST"));
-		Tempest->Description = FText::FromString(TEXT("Crackling lightning pillars rain down and supercharge player attack & cooldown speed!"));
-		Tempest->Mechanic = EDuckStageThemeMechanic::ArcaneTempest;
-		Tempest->AccentColor = FLinearColor(0.65f, 0.35f, 1.0f, 1.f);
-		Tempest->SunTintColor = FLinearColor(0.70f, 0.65f, 1.0f, 1.f);
-		Tempest->FogTintColor = FLinearColor(0.14f, 0.10f, 0.32f, 1.f);
-		Tempest->EventIntervalSeconds = 6.8f;
-		Tempest->BaseHazardDamage = 40.f;
-		StageThemes.Add(Tempest);
-	}
+		for (UDuckStageThemeData* Theme : Authored)
+		{
+			if (Theme && Theme->ThemeId == Id)
+			{
+				StageThemes.Add(Theme);
+				return;
+			}
+		}
+		auto* Theme = NewObject<UDuckStageThemeData>(this);
+		Theme->ThemeId = Id;
+		Theme->DisplayName = FText::FromString(Title);
+		Theme->Description = FText::FromString(Story);
+		Theme->Mechanic = Mechanic;
+		Theme->AccentColor = Accent;
+		Theme->SunTintColor = Sun;
+		Theme->FogTintColor = Fog;
+		Theme->EventIntervalSeconds = Interval;
+		Theme->BaseHazardDamage = Damage;
+		StageThemes.Add(Theme);
+	};
+	using EWeather = EDuckStageThemeMechanic;
+	AddChapter(TEXT("GildedHighlands"), TEXT("Gilded Highlands"),
+		TEXT("Malcor stole the Golden Egg of Dawn. Cross the Abbey Gate and break the Prism Warden’s shield."),
+		EWeather::MeteorStorm, {1.f,.55f,.11f}, {1.f,.80f,.56f}, {.35f,.16f,.08f}, 7.5f, 36.f);
+	AddChapter(TEXT("FrostboundMire"), TEXT("Frostbound Mire"),
+		TEXT("The rivers froze when the Egg went dark. Break the Glacier Rook’s hold on the northern pass."),
+		EWeather::FrostStorm, {.27f,.89f,1.f}, {.40f,.78f,1.f}, {.47f,.81f,.98f}, 8.f, 32.f);
+	AddChapter(TEXT("MoonlitCliffs"), TEXT("Moonlit Cliffs"),
+		TEXT("Follow the broken bridges under the blood moon. Hunt the Veil of the Eclipse."),
+		EWeather::BloodMoon, {.78f,.55f,1.f}, {.52f,.42f,1.f}, {.24f,.17f,.46f}, 8.5f, 36.f);
+	AddChapter(TEXT("AshenCaldera"), TEXT("Ashen Caldera"),
+		TEXT("Dodge falling embers and silence the Caldera King’s hammer to open the final Rift."),
+		EWeather::MeteorStorm, {1.f,.31f,.08f}, {1.f,.36f,.14f}, {.53f,.12f,.05f}, 6.f, 44.f);
+	AddChapter(TEXT("ObsidianSpire"), TEXT("Malcor’s Obsidian Spire"),
+		TEXT("Storm the throne room. Defeat Malcor and free the Golden Egg of Dawn."),
+		EWeather::ArcaneTempest, {.84f,.48f,1.f}, {.48f,.37f,.98f}, {.15f,.08f,.28f}, 6.8f, 40.f);
+	check(StageThemes.Num() == DuckCampaign::Length);
 }
 
 UDuckCharacterClassData* UDuckContentRegistry::GetClassByIndex(int32 Index) const
@@ -1148,5 +1147,5 @@ UDuckItemData* UDuckContentRegistry::GetHealthPotionItem() const
 UDuckStageThemeData* UDuckContentRegistry::GetThemeForStage(int32 StageIndex) const
 {
 	if (StageThemes.Num() == 0) return nullptr;
-	return StageThemes[(FMath::Max(1, StageIndex) - 1) % StageThemes.Num()];
+	return StageThemes[DuckCampaign::Stage(StageIndex) - 1];
 }

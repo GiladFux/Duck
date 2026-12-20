@@ -5,6 +5,8 @@
 #include "DuckTypes.h"
 #include "DuckEnemyCharacter.generated.h"
 
+class ADuckPlayerCharacter;
+
 class UDuckEnemyData;
 class UDuckAbilitySystemComponent;
 class UDuckAttributeSet;
@@ -51,7 +53,11 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Enemy")
 	FString DisplayTitle;
 
-	void InitializeEnemy(UDuckEnemyData* InData, float ThreatLevel, EDuckEliteAffix InAffix = EDuckEliteAffix::None);
+	// Snapshot at spawn so late joiners see the same variant even during a stage transition.
+	UPROPERTY(ReplicatedUsing = OnRep_EnemyConfig, BlueprintReadOnly, Category = "Enemy")
+	uint8 EncounterStage = 1;
+
+	void InitializeEnemy(UDuckEnemyData* InData, float ThreatLevel, EDuckEliteAffix InAffix = EDuckEliteAffix::None, uint8 InEncounterStage = 1);
 
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void PerformPrimaryEnemyAction(AActor* Target);
@@ -137,6 +143,11 @@ protected:
 	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;
 
 	// New dark-mythic enemy ability state
+	TWeakObjectPtr<ADuckPlayerCharacter> ClawTarget;
+	FVector ClawDirection = FVector::ZeroVector;
+	float ClawTime = 0.f;
+	void TickClaw(float DeltaTime);
+
 	float WraithBlinkCooldown = 0.f;
 	bool bSentinelSlamming = false;
 	float SentinelSlamTimer = 0.f;

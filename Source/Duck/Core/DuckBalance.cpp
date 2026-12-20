@@ -1,4 +1,5 @@
 #include "Core/DuckBalance.h"
+#include "Core/DuckCampaign.h"
 #include "Core/DuckContentRegistry.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Enemies/DuckEnemyData.h"
@@ -42,17 +43,19 @@ void LoadStageRosters(const UDuckContentRegistry& Registry, const FConfigFile& F
 {
 	const TArray<TArray<FName>> Defaults = {
 		{TEXT("RiftSwarmer"), TEXT("PrismSpitter"), TEXT("EmberJackal"), TEXT("RiftBorer")},
+		{TEXT("RiftSwarmer"), TEXT("EmberJackal"), TEXT("AshenWraith")},
 		{TEXT("ObsidianCharger"), TEXT("StormTengu"), TEXT("MoonMoth")},
-		{TEXT("StoneSentinel"), TEXT("AshenWraith"), TEXT("HexWeaver")}
+		{TEXT("StoneSentinel"), TEXT("AshenWraith"), TEXT("HexWeaver")},
+		{TEXT("StoneSentinel"), TEXT("StormTengu"), TEXT("ObsidianCharger"), TEXT("HexWeaver"), TEXT("PrismSpitter")}
 	};
 	TSet<FName> Known;
 	for (const auto* Enemy : Registry.GetAllEnemies()) Known.Add(Enemy->EnemyId);
 	StageRosters.Reset();
-	for (int32 Index = 0; ; ++Index)
+	for (int32 Index = 0; Index < DuckCampaign::Length; ++Index)
 	{
 		const FString Section = FString::Printf(TEXT("Stage.%d"), Index + 1);
 		FString Raw;
-		if (!File.GetString(*Section, TEXT("Enemies"), Raw) && Index >= Defaults.Num()) break;
+		File.GetString(*Section, TEXT("Enemies"), Raw);
 		TArray<FString> Names;
 		Raw.ParseIntoArray(Names, TEXT(","), false);
 		TArray<FName> Roster;
@@ -280,8 +283,9 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 
 const TCHAR* BossSection(int32 Stage)
 {
-	const TCHAR* Sections[] = {TEXT("Boss.PrismWarden"), TEXT("Boss.Eclipse"), TEXT("Boss.Caldera")};
-	return Sections[(FMath::Max(Stage, 1) - 1) % 3];
+	const TCHAR* Sections[] = {TEXT("Boss.PrismWarden"), TEXT("Boss.GlacierRook"), TEXT("Boss.Eclipse"), TEXT("Boss.Caldera"), TEXT("Boss.Malcor")};
+	static_assert(UE_ARRAY_COUNT(Sections) == DuckCampaign::Length);
+	return Sections[DuckCampaign::Stage(Stage) - 1];
 }
 }
 

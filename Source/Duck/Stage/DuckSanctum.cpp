@@ -36,6 +36,13 @@ void ADuckWorldBuilder::BuildSanctumPerimeter()
 			FRotator(Pitch, Yaw, Roll), Mesh, PillarFallback, FLinearColor(.12f, .11f, .16f), false))
 		{
 			Piece->SetCastShadow(false);
+			constexpr uint8 Abbey = 1, Mire = 2, Cliffs = 4, Caldera = 8, Spire = 16;
+			uint8 Chapters = Abbey;
+			if (Mesh == EclipseMonolith) Chapters |= Cliffs;
+			if (Mesh == Chandelier || Mesh == ColossusPillar || Mesh == Monument) Chapters |= Spire;
+			if (Mesh == GnarledRoot) Chapters |= Mire;
+			if (Mesh == BrazierTower) Chapters |= (Caldera | Spire);
+			SanctumVista.Emplace(TWeakObjectPtr<UStaticMeshComponent>(Piece), Chapters);
 		}
 	};
 
@@ -56,6 +63,7 @@ void ADuckWorldBuilder::BuildSanctumPerimeter()
 			Light->RegisterComponent();
 			Light->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 			Light->SetWorldLocation(FloorCenter + Offset);
+			SanctumLights.Emplace(TWeakObjectPtr<UPointLightComponent>(Light), Color);
 		}
 	};
 

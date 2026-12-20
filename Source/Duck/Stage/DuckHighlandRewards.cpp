@@ -13,6 +13,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	UWorld* World = GetWorld();
 	if (!HasAuthority() || !World) return;
 
+	const bool bDistrictMap = !Districts.IsEmpty();
 	const FVector2D Spawn(StageSpawnCenter);
 	const FVector2D Portal = IsValid(StageBossPortal) ? FVector2D(StageBossPortal->GetActorLocation()) : FVector2D::ZeroVector;
 	const int32 BaseCost = 30 + (FMath::Max(1, StageIndex) - 1) * 20;
@@ -32,7 +33,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	};
 	const int32 Start = NearestClearing(Spawn);
 	const int32 Rift = NearestClearing(Portal);
-	const TArray<const FRoad*> LitRoute = RouteToRift(Start, Rift);
+	const TArray<const FRoad*> LitRoute = bDistrictMap ? TArray<const FRoad*>() : RouteToRift(Start, Rift);
 
 	// Favor unlit branches, breaking ties by the detour from spawn to rift.
 	struct FSite
@@ -44,7 +45,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		bool bTower;
 	};
 	TArray<FSite> Sites;
-	for (int32 I = 0; I < NumClearings; ++I)
+	for (int32 I = 0; !bDistrictMap && I < NumClearings; ++I)
 	{
 		if (I == Start || I == Rift) continue;
 		const FVector2D Center = Clearings[I];
@@ -107,15 +108,15 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	{
 		const bool bShrine = Kind == EReward::Shrine;
 		const double SpawnBuffer = bShrine ? 2000. : (Kind == EReward::Starter ? 850. : 1300.);
-		if (XY.Size() > 16500. || FVector2D::Distance(Spawn, XY) < SpawnBuffer ||
+		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16500.) || FVector2D::Distance(Spawn, XY) < SpawnBuffer ||
 			FVector2D::Distance(Portal, XY) < (bShrine ? 1400. : 1200.)) return false;
 		for (const FVector2D& Chest : Chests)
 		{
-			if (FVector2D::Distance(Chest, XY) < (bShrine ? 2600. : 1800.)) return false;
+			if (FVector2D::Distance(Chest, XY) < (bDistrictMap ? 1050. : (bShrine ? 2600. : 1800.))) return false;
 		}
 		for (const FVector2D& Shrine : Shrines)
 		{
-			if (FVector2D::Distance(Shrine, XY) < 2600.) return false;
+			if (FVector2D::Distance(Shrine, XY) < (bDistrictMap && !bShrine ? 1050. : 2600.)) return false;
 		}
 
 		FVector Normal;
@@ -165,68 +166,111 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		if (!Chests.IsEmpty()) break;
 	}
 
-	// Look behind the monument or around the tower flank opposite its basalt
-	// outcrop. Search the same courtyard before giving the vault to another site.
-	for (const FSite& Site : Sites)
+	if (bDistrictMap)
 	{
-		const EReward Kind = Vaults < VaultTarget ? EReward::Vault : EReward::Chest;
-		const FVector2D Approach = Site.Center + Site.Inward * 1500.;
-		const FVector2D Side = Site.Inward.GetRotated(Site.bTower ? 80. : 145.);
-		const int32 Before = Chests.Num();
-		for (double Radius : {Site.bTower ? 820. : 530., 980., 1280., 1580.})
+		// Keep every interaction on a broad, flat landing. Sloped spans remain
+		// open for patrols. A shrine's 10 m guard ring fits inside its district.
+		const int32 Stops = Districts.Num() - 2;
+		const double Phase = Stream.FRandRange(0.f, 360.f);
+		auto PlaceInDistrict = [&](int32 Index, EReward Kind, double Radius)
 		{
-			for (double Angle : {0., 25., -25., 50., -50., 90., -90., 135., -135., 180.})
+			const FVector2D Center(Districts[Index]);
+			const FVector2D Offset(Radius, 0.);
+			for (int32 Turn = 0; Turn < 16; ++Turn)
 			{
-				if (TryPlace(Kind, Site.Center + Side.GetRotated(Angle) * Radius, Approach)) break;
+				const double Angle = Phase + Index * 137.508 + Turn * 22.5;
+				if (TryPlace(Kind, Center + Offset.GetRotated(Angle), Center)) return true;
 			}
-			if (Chests.Num() > Before) break;
-		}
-	}
-
-	// Reserve a separate forecourt on each approach before filling the roads.
-	for (const FSite& Site : Sites)
-	{
-		if (Shrines.Num() >= ShrineTarget) break;
-		const int32 Before = Shrines.Num();
-		for (double Distance : {3300., 3800., 4300.})
+			return false;
+		};
+		for (double Radius : {690., 460., 870.})
 		{
-			for (double Angle : {-16., 16., 0., -32., 32., -55., 55., -80., 80.})
+			for (int32 I = 1; I <= Stops && Shrines.Num() < ShrineTarget; ++I)
 			{
-				const FVector2D XY = Site.Center + Site.Inward.GetRotated(Angle) * Distance;
-				if (TryPlace(EReward::Shrine, XY, Site.Center)) break;
-			}
-			if (Shrines.Num() > Before) break;
-		}
-	}
-
-	// Walk the roads in passes so each route gets a stop before any gets
-	// a second. Missing structures or blocked courts get first claim on these.
-	for (double Fraction : {0.56, 0.76, 0.34, 0.9})
-	{
-		for (const auto& Road : DuckStageLandmarks::Roads)
-		{
-			if (Chests.Num() >= ChestTarget && Shrines.Num() >= ShrineTarget) break;
-			const FVector2D Stop = Road.At(Fraction);
-			const FVector2D Across = Road.Direction(Fraction).GetRotated(90.);
-			const EReward Kind = Vaults < VaultTarget ? EReward::Vault :
-				(Shrines.Num() < ShrineTarget ? EReward::Shrine : EReward::Chest);
-			for (double Offset : {650., -650., 1100., -1100., 1600., -1600.})
-			{
-				if (TryPlace(Kind, Stop + Across * Offset, Stop)) break;
+				PlaceInDistrict(I, EReward::Shrine, Radius);
 			}
 		}
-	}
 
-	// A missing landmark or a blocked road can leave too few stops. Sweep
-	// the hills in a fixed order without relaxing any placement checks.
-	for (int32 Step = 0; Step < 320 && (Chests.Num() < ChestTarget || Shrines.Num() < ShrineTarget); ++Step)
-	{
-		const double Radius = 3200. + (Step % 9) * 1500.;
-		const FVector2D XY = Forward.GetRotated(Step * 137.508) * Radius;
-		if (Shrines.Num() < ShrineTarget && TryPlace(EReward::Shrine, XY, FVector2D::ZeroVector)) continue;
-		if (Chests.Num() < ChestTarget)
+		// Distribute one stop per district before doubling back. Choose the
+		// vaults at evenly spaced intervals, filling any misses on later passes.
+		int32 Visited = 0;
+		for (double Radius : {1290., 1370., 1190., 1440., 980., 1230.})
 		{
-			TryPlace(Vaults < VaultTarget ? EReward::Vault : EReward::Chest, XY, FVector2D::ZeroVector);
+			for (int32 I = 1; I <= Stops && Chests.Num() < ChestTarget; ++I)
+			{
+				const bool bVault = Vaults < VaultTarget && Visited * VaultTarget >= Vaults * Stops;
+				PlaceInDistrict(I, bVault ? EReward::Vault : EReward::Chest, Radius);
+				++Visited;
+			}
+		}
+		ensureMsgf(Chests.Num() == ChestTarget && Vaults == VaultTarget && Shrines.Num() == ShrineTarget,
+			TEXT("District reward placement incomplete in stage %d (%d/%d chests, %d/%d shrines, %d vaults)"), StageIndex, Chests.Num(), ChestTarget, Shrines.Num(), ShrineTarget, Vaults);
+	}
+	else
+	{
+		// Look behind the monument or around the tower flank opposite its basalt
+		// outcrop. Search the same courtyard before giving the vault to another site.
+		for (const FSite& Site : Sites)
+		{
+			const EReward Kind = Vaults < VaultTarget ? EReward::Vault : EReward::Chest;
+			const FVector2D Approach = Site.Center + Site.Inward * 1500.;
+			const FVector2D Side = Site.Inward.GetRotated(Site.bTower ? 80. : 145.);
+			const int32 Before = Chests.Num();
+			for (double Radius : {Site.bTower ? 820. : 530., 980., 1280., 1580.})
+			{
+				for (double Angle : {0., 25., -25., 50., -50., 90., -90., 135., -135., 180.})
+				{
+					if (TryPlace(Kind, Site.Center + Side.GetRotated(Angle) * Radius, Approach)) break;
+				}
+				if (Chests.Num() > Before) break;
+			}
+		}
+
+		// Reserve a separate forecourt on each approach before filling the roads.
+		for (const FSite& Site : Sites)
+		{
+			if (Shrines.Num() >= ShrineTarget) break;
+			const int32 Before = Shrines.Num();
+			for (double Distance : {3300., 3800., 4300.})
+			{
+				for (double Angle : {-16., 16., 0., -32., 32., -55., 55., -80., 80.})
+				{
+					const FVector2D XY = Site.Center + Site.Inward.GetRotated(Angle) * Distance;
+					if (TryPlace(EReward::Shrine, XY, Site.Center)) break;
+				}
+				if (Shrines.Num() > Before) break;
+			}
+		}
+
+		// Walk the roads in passes so each route gets a stop before any gets
+		// a second. Missing structures or blocked courts get first claim on these.
+		for (double Fraction : {0.56, 0.76, 0.34, 0.9})
+		{
+			for (const auto& Road : DuckStageLandmarks::Roads)
+			{
+				if (Chests.Num() >= ChestTarget && Shrines.Num() >= ShrineTarget) break;
+				const FVector2D Stop = Road.At(Fraction);
+				const FVector2D Across = Road.Direction(Fraction).GetRotated(90.);
+				const EReward Kind = Vaults < VaultTarget ? EReward::Vault :
+					(Shrines.Num() < ShrineTarget ? EReward::Shrine : EReward::Chest);
+				for (double Offset : {650., -650., 1100., -1100., 1600., -1600.})
+				{
+					if (TryPlace(Kind, Stop + Across * Offset, Stop)) break;
+				}
+			}
+		}
+
+		// A missing landmark or a blocked road can leave too few stops. Sweep
+		// the hills in a fixed order without relaxing any placement checks.
+		for (int32 Step = 0; Step < 320 && (Chests.Num() < ChestTarget || Shrines.Num() < ShrineTarget); ++Step)
+		{
+			const double Radius = 3200. + (Step % 9) * 1500.;
+			const FVector2D XY = Forward.GetRotated(Step * 137.508) * Radius;
+			if (Shrines.Num() < ShrineTarget && TryPlace(EReward::Shrine, XY, FVector2D::ZeroVector)) continue;
+			if (Chests.Num() < ChestTarget)
+			{
+				TryPlace(Vaults < VaultTarget ? EReward::Vault : EReward::Chest, XY, FVector2D::ZeroVector);
+			}
 		}
 	}
 
@@ -252,11 +296,14 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	// Place 2 Rift Forges (1 UpgradeWeapon Forge, 1 ForgeRandomRelic Rift Anvil) on
 	// safe plaza/road verges after chests & shrines so RNG streams and counts never shift.
 	TArray<TPair<FVector2D, FVector2D>> RoadSegments;
-	for (const FRoad& Road : Roads)
+	if (!bDistrictMap)
 	{
-		for (int32 Step = 0; Step < 24; ++Step)
+		for (const FRoad& Road : Roads)
 		{
-			RoadSegments.Emplace(Road.At(Step / 24.), Road.At((Step + 1) / 24.));
+			for (int32 Step = 0; Step < 24; ++Step)
+			{
+				RoadSegments.Emplace(Road.At(Step / 24.), Road.At((Step + 1) / 24.));
+			}
 		}
 	}
 	auto IsOnRoad = [&](const FVector2D& XY, double Radius)
@@ -273,7 +320,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	};
 
 	TArray<TPair<FVector2D, FVector2D>> WatchtowerDoorways;
-	if (WatchtowersISM)
+	if (!bDistrictMap && WatchtowersISM)
 	{
 		for (int32 Index = 0; Index < WatchtowersISM->GetInstanceCount(); ++Index)
 		{
@@ -312,11 +359,11 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	TArray<FVector2D> Forges;
 	auto TryPlaceForge = [&](EDuckStationAction Action, const FVector2D& XY, const FVector2D& FaceTowards) -> bool
 	{
-		if (XY.Size() > 16200. || FVector2D::Distance(Spawn, XY) < 2000. || FVector2D::Distance(Portal, XY) < 1400.)
+		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || FVector2D::Distance(Portal, XY) < 1400.)
 		{
 			return false;
 		}
-		if (IsOnRoad(XY, 430.) || IsBlockingSightline(XY))
+		if (!bDistrictMap && (IsOnRoad(XY, 430.) || IsBlockingSightline(XY)))
 		{
 			return false;
 		}
@@ -352,6 +399,30 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		Forges.Add(XY);
 		return true;
 	};
+
+	if (bDistrictMap)
+	{
+		// Weapon upgrades near the start, relic forging on the far approach.
+		auto PlaceDistrictForge = [&](EDuckStationAction Action, bool bReverse)
+		{
+			for (int32 I = 1; I < Districts.Num() - 1; ++I)
+			{
+				const FVector2D Center(Districts[bReverse ? Districts.Num() - 1 - I : I]);
+				for (double Radius : {850., 1250., 480., 1420.})
+				{
+					for (int32 Step = 0; Step < 24; ++Step)
+					{
+						const FVector2D Offset = FVector2D(Radius, 0.).GetRotated(Step * 15.);
+						if (TryPlaceForge(Action, Center + Offset, Center)) return;
+					}
+				}
+			}
+		};
+		PlaceDistrictForge(EDuckStationAction::UpgradeWeapon, false);
+		PlaceDistrictForge(EDuckStationAction::ForgeRandomRelic, true);
+		ensureMsgf(Forges.Num() == 2, TEXT("District forge placement incomplete in stage %d"), StageIndex);
+		return;
+	}
 
 	struct FPlazaCandidate
 	{

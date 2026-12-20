@@ -356,11 +356,15 @@ void ADuckProjectile::TestHitAgainstPlayers(float NoseLength)
 	const FVector From = LastTestedLocation;
 	const FVector Here = GetActorLocation();
 	LastTestedLocation = Here;
-	const FVector To = Here + GetActorForwardVector() * NoseLength;
+	const float HitRadius = (CustomEnemyHitRadius > 0.f) ? CustomEnemyHitRadius : EnemyBoltRadius;
+	const float EffectiveNose = (CustomEnemyHitRadius > 0.f && NoseLength > 0.f)
+		? FMath::Max(NoseLength, CustomEnemyHitRadius * 0.85f)
+		: NoseLength;
+	const FVector To = Here + GetActorForwardVector() * EffectiveNose;
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		ADuckPlayerCharacter* Player = *It;
-		if (Player->IsDead() || AlreadyHitActors.Contains(Player) || !Player->IsBodyTouchedBy(From, To, EnemyBoltRadius)) continue;
+		if (Player->IsDead() || AlreadyHitActors.Contains(Player) || !Player->IsBodyTouchedBy(From, To, HitRadius)) continue;
 		// The nose may reach past a thin wall before the bolt itself stops on it.
 		const FVector Chest(Player->GetActorLocation().X, Player->GetActorLocation().Y, Here.Z);
 		if (GetWorld()->LineTraceTestByObjectType(From, Chest, FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
@@ -516,6 +520,47 @@ void ADuckProjectile::ApplySynergyConfig(
 	OnRep_VisualStyle();
 }
 
+void ADuckProjectile::ConfigureBossTrajectory(
+	EDuckProjectileStyle InStyle,
+	float InVisualScale,
+	float InLateralCurveRate,
+	float InSpeedAccel,
+	float InCurveFadeDuration,
+	float InCustomEnemyHitRadius,
+	bool bInChillOnHit,
+	AActor* InHomingTarget,
+	float InHomingTurnRate,
+	float InHomingMaxDuration,
+	float InMaxSpeed)
+{
+	VisualStyle = InStyle;
+	VisualScale = FMath::Clamp(InVisualScale, 0.6f, 2.2f);
+	LateralCurveRate = InLateralCurveRate;
+	SpeedAccel = InSpeedAccel;
+	CurveFadeDuration = FMath::Max(0.f, InCurveFadeDuration);
+	CustomEnemyHitRadius = FMath::Max(0.f, InCustomEnemyHitRadius);
+	bChillOnHit = bInChillOnHit;
+	HomingMaxDuration = FMath::Max(0.f, InHomingMaxDuration);
+	TrajectoryElapsed = 0.f;
+
+	if (InHomingTarget)
+	{
+		HomingTarget = InHomingTarget;
+		HomingTurnRate = FMath::Max(0.f, InHomingTurnRate);
+	}
+	else if (InHomingTurnRate > 0.f)
+	{
+		HomingTurnRate = InHomingTurnRate;
+	}
+
+	if (MovementComp && SpeedAccel > 0.f)
+	{
+		MovementComp->MaxSpeed = FMath::Max(MovementComp->MaxSpeed, InMaxSpeed);
+	}
+
+	OnRep_VisualStyle();
+}
+
 void ADuckProjectile::AddIgnoredAlreadyHitActor(AActor* Actor)
 {
 	if (Actor)
@@ -544,6 +589,28 @@ void ADuckProjectile::Tick(float DeltaTime)
 	{
 		TestHitAgainstPlayers(26.f);
 		if (IsActorBeingDestroyed()) return;
+	}
+
+	if (HasAuthority())
+	{
+		TrajectoryElapsed += DeltaTime;
+
+		if (MovementComp)
+		{
+			if (!FMath::IsNearlyZero(LateralCurveRate) && (CurveFadeDuration <= 0.f || TrajectoryElapsed < CurveFadeDuration))
+			{
+				MovementComp->Velocity = MovementComp->Velocity.RotateAngleAxis(LateralCurveRate * DeltaTime, FVector::UpVector);
+			}
+			if (!FMath::IsNearlyZero(SpeedAccel))
+			{
+				const float CurSpeed = MovementComp->Velocity.Size();
+				if (CurSpeed > KINDA_SMALL_NUMBER)
+				{
+					const float NewSpeed = FMath::Clamp(CurSpeed + SpeedAccel * DeltaTime, 250.f, MovementComp->MaxSpeed);
+					MovementComp->Velocity = (MovementComp->Velocity / CurSpeed) * NewSpeed;
+				}
+			}
+		}
 	}
 
 	// Elemental Trail dropping for synergy projectiles (server-authoritative, world-capped)
@@ -598,7 +665,13 @@ void ADuckProjectile::Tick(float DeltaTime)
 
 	if (HasAuthority() && HomingTurnRate > 0.f && MovementComp)
 	{
-		// Validate existing homing target (skip dead enemies or shattered pylons)
+		if (HomingMaxDuration > 0.f && TrajectoryElapsed >= HomingMaxDuration)
+		{
+			HomingTarget.Reset();
+			HomingTurnRate = 0.f;
+		}
+
+		// Validate existing homing target (skip dead enemies, dead players, or shattered pylons)
 		if (HomingTarget.IsValid())
 		{
 			if (const ADuckEnemyCharacter* E = Cast<ADuckEnemyCharacter>(HomingTarget.Get()))
@@ -608,6 +681,10 @@ void ADuckProjectile::Tick(float DeltaTime)
 			else if (const ADuckBossPylon* P = Cast<ADuckBossPylon>(HomingTarget.Get()))
 			{
 				if (!P->IsPylonActive()) HomingTarget.Reset();
+			}
+			else if (const ADuckPlayerCharacter* Pl = Cast<ADuckPlayerCharacter>(HomingTarget.Get()))
+			{
+				if (Pl->IsDead()) HomingTarget.Reset();
 			}
 		}
 
@@ -753,7 +830,25 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 
 	auto ApplyElementalPrime = [&](AActor* Victim)
 	{
-		if (!bFriendlyToPlayers || ReplicatedElementFlags == DuckSynergyElement::None) return;
+		if (!bFriendlyToPlayers)
+		{
+			if (bChillOnHit)
+			{
+				if (ADuckPlayerCharacter* PlayerVictim = Cast<ADuckPlayerCharacter>(Victim))
+				{
+					if (!PlayerVictim->IsDead())
+					{
+						if (UDuckAbilitySystemComponent* VictimASC = PlayerVictim->GetDuckASC())
+						{
+							VictimASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+							VictimASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 1.8f, 0.58f);
+						}
+					}
+				}
+			}
+			return;
+		}
+		if (ReplicatedElementFlags == DuckSynergyElement::None) return;
 		if (ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Victim))
 		{
 			EnemyVictim->ApplyElementalSynergy(AttackerChar, SourceASC, ReplicatedElementFlags, BaseAP, ChillDuration, ReactionBonus);

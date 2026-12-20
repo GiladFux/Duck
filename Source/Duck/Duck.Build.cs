@@ -34,6 +34,7 @@ public class Duck : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"RenderCore",
+			"ProceduralMeshComponent",
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils"
 		});

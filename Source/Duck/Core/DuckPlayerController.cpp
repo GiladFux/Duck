@@ -1,4 +1,5 @@
 #include "Core/DuckPlayerController.h"
+#include "Core/DuckCampaign.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
@@ -520,6 +521,16 @@ void ADuckPlayerController::Tick(float DeltaTime)
 	if (!IsLocalController())
 	{
 		return;
+	}
+
+	if (ActiveMenuScreen == EDuckMenuScreen::None && WasInputKeyJustPressed(EKeys::Home))
+	{
+		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+		if (GS && GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex))
+		{
+			ServerReturnToMainMenu();
+			return;
+		}
 	}
 
 	if (bSoloPauseActive && !CanSoloPause())

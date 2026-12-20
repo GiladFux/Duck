@@ -74,6 +74,25 @@ public:
 	UPROPERTY()
 	TWeakObjectPtr<AActor> HomingTarget;
 
+	// Server-side boss / creative spell trajectory fields
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
+	float LateralCurveRate = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
+	float SpeedAccel = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
+	float CurveFadeDuration = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
+	bool bChillOnHit = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
+	float CustomEnemyHitRadius = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
+	float HomingMaxDuration = 0.f;
+
 	// Server-side composable synergy runtime fields
 	uint8 SynergyGeneration = 0; // Hard cap: max 2
 	int32 RemainingBounces = 0;
@@ -112,6 +131,19 @@ public:
 		float InReactionBonus,
 		bool bInLeavesTrail);
 
+	void ConfigureBossTrajectory(
+		EDuckProjectileStyle InStyle,
+		float InVisualScale,
+		float InLateralCurveRate = 0.f,
+		float InSpeedAccel = 0.f,
+		float InCurveFadeDuration = 0.f,
+		float InCustomEnemyHitRadius = 0.f,
+		bool bInChillOnHit = false,
+		AActor* InHomingTarget = nullptr,
+		float InHomingTurnRate = 0.f,
+		float InHomingMaxDuration = 0.f,
+		float InMaxSpeed = 3800.f);
+
 	void AddIgnoredAlreadyHitActor(AActor* Actor);
 
 protected:
@@ -128,6 +160,7 @@ protected:
 	TSet<TWeakObjectPtr<AActor>> AlreadyHitActors;
 	FVector LastTrailLocation = FVector::ZeroVector;
 	float HomingRescanCooldown = 0.f;
+	float TrajectoryElapsed = 0.f;
 	bool bIsConfigured = false;
 	bool bSpinRoll = true;
 	bool bTumblePrism = false;

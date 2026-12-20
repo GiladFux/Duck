@@ -1,6 +1,7 @@
 #include "Stage/DuckStageThemeComponent.h"
 #include "Stage/DuckStageThemeData.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
@@ -63,14 +64,145 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 	float VignetteIntensity = 0.28f;
 	float ExposureBias = 0.12f;
 
+	const int32 Chapter = DuckCampaign::Stage(StageIndex);
+	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->RefreshDawnCage();
+	if (Chapter != 1)
+	{
+		if (!bBossArena)
+		{
+			switch (Chapter)
+			{
+			case 2:
+				// Frostbound Mire: crisp pale winter sun against deep glacier-blue sky shadows and alpine mist
+				SunRot = FRotator(-22.f, -56.f, 0.f);
+				SunIntensity = 9.2f;
+				SunColor = FLinearColor(1.0f, 0.93f, 0.84f);
+				Rayleigh = FLinearColor(0.08f, 0.28f, 0.72f, 1.f);
+				MieScale = 0.012f;
+				SkyLum = FLinearColor(0.46f, 0.68f, 0.92f, 1.f);
+				SkyLightIntensity = 1.25f;
+				SkyLightColor = FLinearColor(0.48f, 0.72f, 0.96f);
+				FogDensity = 0.0078f;
+				FogFalloff = 0.11f;
+				FogStart = 1450.f;
+				FogMaxOpacity = 0.76f;
+				FogColor = FLinearColor(0.42f, 0.64f, 0.86f);
+				FogDirColor = FLinearColor(0.96f, 0.90f, 0.78f);
+				BloomIntensity = 0.62f;
+				VignetteIntensity = 0.30f;
+				ExposureBias = 0.05f;
+				break;
+
+			case 3:
+				// Moonlit Cliffs: silver-blue moonlight grazing dark cliffs with luminous violet moon-mist
+				SunRot = FRotator(-18.f, -126.f, 0.f);
+				SunIntensity = 6.8f;
+				SunColor = FLinearColor(0.76f, 0.84f, 1.0f);
+				Rayleigh = FLinearColor(0.10f, 0.06f, 0.30f, 1.f);
+				MieScale = 0.024f;
+				SkyLum = FLinearColor(0.22f, 0.16f, 0.40f, 1.f);
+				SkyLightIntensity = 1.15f;
+				SkyLightColor = FLinearColor(0.36f, 0.26f, 0.62f);
+				FogDensity = 0.0090f;
+				FogFalloff = 0.09f;
+				FogStart = 1200.f;
+				FogMaxOpacity = 0.80f;
+				FogColor = FLinearColor(0.16f, 0.12f, 0.32f);
+				FogDirColor = FLinearColor(0.74f, 0.48f, 1.0f);
+				BloomIntensity = 0.74f;
+				VignetteIntensity = 0.34f;
+				ExposureBias = 0.18f;
+				break;
+
+			case 4:
+				// Ashen Caldera: searing ember-orange key light over warm ember-rose fill and crimson crater haze
+				SunRot = FRotator(-16.f, -68.f, 0.f);
+				SunIntensity = 8.4f;
+				SunColor = FLinearColor(1.0f, 0.62f, 0.30f);
+				Rayleigh = FLinearColor(0.28f, 0.08f, 0.04f, 1.f);
+				MieScale = 0.030f;
+				SkyLum = FLinearColor(0.30f, 0.12f, 0.07f, 1.f);
+				SkyLightIntensity = 1.95f;
+				SkyLightColor = FLinearColor(0.76f, 0.46f, 0.34f);
+				FogDensity = 0.0098f;
+				FogFalloff = 0.085f;
+				FogStart = 1150.f;
+				FogMaxOpacity = 0.82f;
+				FogColor = FLinearColor(0.30f, 0.11f, 0.06f);
+				FogDirColor = FLinearColor(1.0f, 0.46f, 0.14f);
+				BloomIntensity = 0.80f;
+				VignetteIntensity = 0.36f;
+				ExposureBias = 0.55f;
+				break;
+
+			default:
+				// Malcor's Obsidian Spire: storm-lit royal gold sunbreak against crisp moon-violet stone fill
+				SunRot = FRotator(-15.f, -134.f, 0.f);
+				SunIntensity = 7.6f;
+				SunColor = FLinearColor(1.0f, 0.74f, 0.40f);
+				Rayleigh = FLinearColor(0.12f, 0.07f, 0.28f, 1.f);
+				MieScale = 0.028f;
+				SkyLum = FLinearColor(0.22f, 0.16f, 0.36f, 1.f);
+				SkyLightIntensity = 1.95f;
+				SkyLightColor = FLinearColor(0.56f, 0.50f, 0.84f);
+				FogDensity = 0.0094f;
+				FogFalloff = 0.08f;
+				FogStart = 1100.f;
+				FogMaxOpacity = 0.84f;
+				FogColor = FLinearColor(0.14f, 0.10f, 0.26f);
+				FogDirColor = FLinearColor(1.0f, 0.58f, 0.20f);
+				BloomIntensity = 0.82f;
+				VignetteIntensity = 0.38f;
+				ExposureBias = 0.58f;
+				break;
+			}
+		}
+	}
 	if (bBossArena)
 	{
-		// Dramatic Elden-style Boss Sanctum atmosphere tailored per rotating boss:
-		//   Stage 1 (Prism Warden):       Farum Azula golden-amber thunder-storm twilight
-		//   Stage 2 (Veil of Eclipse):    Mohgwyn / Abyssal cosmic obsidian-violet night
-		//   Stage 3 (Caldera King):       Volcanic ash & molten ember colonnade
-		const int32 BossForm = ((StageIndex > 0 ? StageIndex : 1) - 1) % 3;
-		if (BossForm == 0)
+		if (Chapter == 2)
+		{
+			// Glacier Rook Court: crisp arctic backlight with deep glacial-cobalt shadows
+			SunRot = FRotator(-17.f, -146.f, 0.f);
+			SunIntensity = 6.8f;
+			SunColor = FLinearColor(0.88f, 0.96f, 1.0f);
+			Rayleigh = FLinearColor(0.08f, 0.24f, 0.48f, 1.f);
+			MieScale = 0.036f;
+			SkyLum = FLinearColor(0.18f, 0.32f, 0.48f, 1.f);
+			SkyLightIntensity = 0.88f;
+			SkyLightColor = FLinearColor(0.28f, 0.56f, 0.84f);
+			FogDensity = 0.0115f;
+			FogFalloff = 0.060f;
+			FogStart = 900.f;
+			FogMaxOpacity = 0.82f;
+			FogColor = FLinearColor(0.16f, 0.36f, 0.54f);
+			FogDirColor = FLinearColor(0.74f, 0.94f, 1.0f);
+			BloomIntensity = 0.82f;
+			VignetteIntensity = 0.44f;
+			ExposureBias = -0.08f;
+		}
+		else if (Chapter == 5)
+		{
+			// Malcor's Throne: blazing golden crown backlight framed by deep tempest-violet shadows
+			SunRot = FRotator(-13.f, -152.f, 0.f);
+			SunIntensity = 5.4f;
+			SunColor = FLinearColor(1.0f, 0.64f, 0.22f);
+			Rayleigh = FLinearColor(0.16f, 0.09f, 0.30f, 1.f);
+			MieScale = 0.046f;
+			SkyLum = FLinearColor(0.18f, 0.12f, 0.28f, 1.f);
+			SkyLightIntensity = 0.72f;
+			SkyLightColor = FLinearColor(0.34f, 0.26f, 0.62f);
+			FogDensity = 0.0125f;
+			FogFalloff = 0.055f;
+			FogStart = 800.f;
+			FogMaxOpacity = 0.86f;
+			FogColor = FLinearColor(0.12f, 0.09f, 0.24f);
+			FogDirColor = FLinearColor(1.0f, 0.58f, 0.18f);
+			BloomIntensity = 0.92f;
+			VignetteIntensity = 0.46f;
+			ExposureBias = -0.12f;
+		}
+		else if (Chapter == 1)
 		{
 			// Low backlit golden storm sun behind the Eastern Apse monolith
 			SunRot = FRotator(-11.f, -156.f, 0.f);
@@ -91,47 +223,47 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 			VignetteIntensity = 0.48f;
 			ExposureBias = -0.18f;
 		}
-		else if (BossForm == 1)
+		else if (Chapter == 3)
 		{
-			// Cosmic obsidian-violet eclipse twilight
-			SunRot = FRotator(-12.f, -152.f, 0.f);
-			SunIntensity = 3.8f;
-			SunColor = FLinearColor(0.76f, 0.56f, 1.0f);
-			Rayleigh = FLinearColor(0.12f, 0.04f, 0.36f, 1.f);
-			MieScale = 0.048f;
-			SkyLum = FLinearColor(0.14f, 0.07f, 0.24f, 1.f);
-			SkyLightIntensity = 0.62f;
-			SkyLightColor = FLinearColor(0.46f, 0.34f, 0.78f);
-			FogDensity = 0.014f;
+			// Cosmic obsidian-violet eclipse twilight with crisp silver-lunar key
+			SunRot = FRotator(-13.f, -152.f, 0.f);
+			SunIntensity = 4.6f;
+			SunColor = FLinearColor(0.82f, 0.74f, 1.0f);
+			Rayleigh = FLinearColor(0.12f, 0.05f, 0.36f, 1.f);
+			MieScale = 0.046f;
+			SkyLum = FLinearColor(0.15f, 0.08f, 0.26f, 1.f);
+			SkyLightIntensity = 0.72f;
+			SkyLightColor = FLinearColor(0.48f, 0.36f, 0.80f);
+			FogDensity = 0.0120f;
 			FogFalloff = 0.055f;
-			FogStart = 700.f;
-			FogMaxOpacity = 0.88f;
-			FogColor = FLinearColor(0.20f, 0.09f, 0.32f);
-			FogDirColor = FLinearColor(0.74f, 0.36f, 1.0f);
-			BloomIntensity = 0.95f;
-			VignetteIntensity = 0.50f;
-			ExposureBias = -0.15f;
+			FogStart = 750.f;
+			FogMaxOpacity = 0.86f;
+			FogColor = FLinearColor(0.18f, 0.09f, 0.30f);
+			FogDirColor = FLinearColor(0.76f, 0.42f, 1.0f);
+			BloomIntensity = 0.92f;
+			VignetteIntensity = 0.48f;
+			ExposureBias = -0.08f;
 		}
 		else
 		{
 			// Volcanic ember & crimson-ash storm
-			SunRot = FRotator(-10.f, -158.f, 0.f);
-			SunIntensity = 5.0f;
-			SunColor = FLinearColor(1.0f, 0.44f, 0.16f);
+			SunRot = FRotator(-11.f, -158.f, 0.f);
+			SunIntensity = 5.6f;
+			SunColor = FLinearColor(1.0f, 0.48f, 0.18f);
 			Rayleigh = FLinearColor(0.34f, 0.07f, 0.03f, 1.f);
-			MieScale = 0.052f;
+			MieScale = 0.050f;
 			SkyLum = FLinearColor(0.24f, 0.08f, 0.05f, 1.f);
-			SkyLightIntensity = 0.65f;
+			SkyLightIntensity = 0.70f;
 			SkyLightColor = FLinearColor(0.62f, 0.32f, 0.24f);
-			FogDensity = 0.0145f;
+			FogDensity = 0.0125f;
 			FogFalloff = 0.055f;
-			FogStart = 700.f;
-			FogMaxOpacity = 0.88f;
+			FogStart = 750.f;
+			FogMaxOpacity = 0.86f;
 			FogColor = FLinearColor(0.32f, 0.10f, 0.05f);
-			FogDirColor = FLinearColor(1.0f, 0.40f, 0.12f);
-			BloomIntensity = 0.95f;
-			VignetteIntensity = 0.50f;
-			ExposureBias = -0.18f;
+			FogDirColor = FLinearColor(1.0f, 0.42f, 0.12f);
+			BloomIntensity = 0.92f;
+			VignetteIntensity = 0.48f;
+			ExposureBias = -0.10f;
 		}
 	}
 
@@ -142,7 +274,7 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 			if (DLC->IsUsedAsAtmosphereSunLight())
 			{
 				(*It)->SetActorRotation(SunRot);
-				DLC->SetUseTemperature(!bBossArena);
+				DLC->SetUseTemperature(Chapter == 1 && !bBossArena);
 				DLC->SetIntensity(SunIntensity);
 				DLC->SetLightColor(SunColor);
 			}
@@ -238,8 +370,10 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 
 	switch (ActiveTheme->Mechanic)
 	{
+	case EDuckStageThemeMechanic::FrostStorm:
 	case EDuckStageThemeMechanic::MeteorStorm:
 	{
+		const bool bFrost = ActiveTheme->Mechanic == EDuckStageThemeMechanic::FrostStorm;
 		// Stage-1 Safe Spawn Grace: for the first 25s, skip targeting players standing within 650 uu of StageSpawnCenter
 		TArray<ADuckPlayerCharacter*> MeteorTargets;
 		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
@@ -325,7 +459,7 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 					true,
 					true,
 					ActiveTheme->AccentColor,
-					DuckTags::Damage_Fire);
+					bFrost ? DuckTags::Damage_Frost : DuckTags::Damage_Fire, bFrost);
 			}
 		}
 		break;

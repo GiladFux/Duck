@@ -8,8 +8,11 @@ class ADuckBossPortal;
 class ADuckBossPylon;
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
+class UStaticMesh;
+class UMaterialInterface;
 class UPointLightComponent;
 class UNiagaraComponent;
+class UProceduralMeshComponent;
 
 /**
  * Generates or locates the Stage Island + Dedicated Boss Arena layout.
@@ -113,7 +116,13 @@ public:
 	/** True if a character can be put back here: level land around it, and inside the arena walls */
 	bool IsSafeStandingSpot(const FVector& FeetLoc) const;
 
+	// Patrols use these same crossings as the geometry and reward system.
+	TConstArrayView<FIntPoint> GetSpans() const { return Spans; }
+	TConstArrayView<FVector> GetDistricts() const { return Districts; }
+	FVector FollowDistricts(FVector Origin, FVector Target, FVector Desired) const;
 	void BuildWorldIfNeeded();
+	void GenerateCampaignLayout(int32 StageIndex, int32 NewSeed);
+	void RefreshDawnCage();
 	void GenerateStageLayout(int32 StageIndex, int32 NewSeed);
 	void PopulateStageInteractables(int32 StageIndex);
 
@@ -138,6 +147,56 @@ protected:
 
 	TArray<TWeakObjectPtr<AActor>> DynamicStageActors;
 	bool bGeometryBuilt = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed)
+	uint8 Chapter = 1;
+	int32 AppliedSeed = 0;
+	uint8 AppliedChapter = 0;
+
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> LandscapeMesh;
+	TWeakObjectPtr<UStaticMeshComponent> HighlandsHorizon;
+	TWeakObjectPtr<UStaticMeshComponent> Ocean;
+	TArray<FVector> Districts;
+	TArray<FVector> Crossings;
+	TArray<FIntPoint> Spans;
+	void BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& End, FRotator& Exit);
+	void BuildCampaignCourt();
+	void AssembleLayout(int32 StageIndex, int32 Seed, uint8 Region);
+
+	// Chapter membership for non-colliding perimeter ornaments.
+	TArray<TPair<TWeakObjectPtr<UStaticMeshComponent>, uint8>> SanctumVista;
+	TArray<TPair<TWeakObjectPtr<UPointLightComponent>, FLinearColor>> SanctumLights;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> ChapterScenery;
+	TArray<TWeakObjectPtr<UPointLightComponent>> ChapterLights;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> CageBars;
+	TWeakObjectPtr<UStaticMeshComponent> DawnEgg;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> OriginalCourt;
+	TWeakObjectPtr<UStaticMeshComponent> StageFloor;
+	TWeakObjectPtr<UStaticMeshComponent> ArenaFloor;
+	void SetChapterGeometry();
+	void DressChapter(int32 Start, int32 Rift);
+	void ApplyChapterBiomeMeshes();
+
+	static UStaticMesh* LoadOptionalMesh(const TCHAR* ObjectPath);
+	static UMaterialInterface* LoadOptionalMaterial(const TCHAR* ObjectPath);
+
+	UInstancedStaticMeshComponent* CreateChapterISM(
+		const FName& Name,
+		const TCHAR* PrimaryMeshPath,
+		const TCHAR* FallbackMeshPath,
+		bool bSolidCollision,
+		bool bIgnoreCamera,
+		bool bCastShadow,
+		const TCHAR* OverrideMatPath = nullptr,
+		const TCHAR* OverrideMatSlot1Path = nullptr);
+
+	UPointLightComponent* AddChapterPointLight(
+		const FName& Name,
+		const FVector& WorldLoc,
+		FLinearColor Color,
+		float Intensity,
+		float AttenuationRadius);
 
 	UFUNCTION()
 	void OnRep_StageLayoutSeed();

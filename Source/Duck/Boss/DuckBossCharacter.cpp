@@ -1,4 +1,5 @@
 #include "Boss/DuckBossCharacter.h"
+#include "Core/DuckCampaign.h"
 #include "Boss/DuckBossPylon.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyAIController.h"
@@ -24,14 +25,17 @@
 
 namespace DuckBoss
 {
-	constexpr float QuakeRadius = 1550.f;
-	constexpr float RayWindup = 1.1f;
+	constexpr float QuakeRadius = 1650.f;
 	constexpr float CalderaReach = 655.f;
 	constexpr float FloorOffset = 140.f;
 
 	EDuckBossForm FormForStage(int32 Stage)
 	{
-		return static_cast<EDuckBossForm>((FMath::Max(1, Stage) - 1) % 3);
+		static constexpr EDuckBossForm Campaign[] = {
+			EDuckBossForm::PrismWarden, EDuckBossForm::GlacierRook, EDuckBossForm::Eclipse,
+			EDuckBossForm::Caldera, EDuckBossForm::Malcor
+		};
+		return Campaign[DuckCampaign::Stage(Stage) - 1];
 	}
 }
 
@@ -40,6 +44,8 @@ FString ADuckBossCharacter::GetStageBossTitle(int32 StageIndex)
 	const TCHAR* DefaultTitle;
 	switch (DuckBoss::FormForStage(StageIndex))
 	{
+	case EDuckBossForm::GlacierRook: DefaultTitle = TEXT("THE GLACIER ROOK"); break;
+	case EDuckBossForm::Malcor: DefaultTitle = TEXT("MALCOR, THE CROW KING"); break;
 	case EDuckBossForm::Eclipse: DefaultTitle = TEXT("VEIL OF THE ECLIPSE"); break;
 	case EDuckBossForm::Caldera: DefaultTitle = TEXT("THE CALDERA KING"); break;
 	default: DefaultTitle = TEXT("THE PRISM WARDEN"); break;
@@ -52,6 +58,8 @@ FString ADuckBossCharacter::GetStageBossHint(int32 StageIndex)
 	const TCHAR* DefaultHint;
 	switch (DuckBoss::FormForStage(StageIndex))
 	{
+	case EDuckBossForm::GlacierRook: DefaultHint = TEXT("Dodge through the gap in the freezing front"); break;
+	case EDuckBossForm::Malcor: DefaultHint = TEXT("Dash past the lightning ring before the center strikes"); break;
 	case EDuckBossForm::Eclipse: DefaultHint = TEXT("Follow the blink and escape the star seals"); break;
 	case EDuckBossForm::Caldera: DefaultHint = TEXT("Jump the quake or climb to high ground"); break;
 	default: DefaultHint = TEXT("Shelter behind ruins and shatter the pylons"); break;
@@ -59,13 +67,47 @@ FString ADuckBossCharacter::GetStageBossHint(int32 StageIndex)
 	return DuckBalance::BossText(StageIndex, TEXT("Description"), DefaultHint);
 }
 
+bool ADuckBossCharacter::IsHeavyPunisher() const
+{
+	return Form == EDuckBossForm::PrismWarden || Form == EDuckBossForm::GlacierRook || Form == EDuckBossForm::Caldera;
+}
+
+bool ADuckBossCharacter::IsFastSkirmisher() const
+{
+	return Form == EDuckBossForm::Eclipse || Form == EDuckBossForm::Malcor;
+}
+
+FGameplayTag ADuckBossCharacter::GetBossElementTag() const
+{
+	switch (Form)
+	{
+	case EDuckBossForm::GlacierRook: return DuckTags::Damage_Frost;
+	case EDuckBossForm::Caldera: return DuckTags::Damage_Fire;
+	case EDuckBossForm::Malcor: return DuckTags::Damage_Lightning;
+	default: return DuckTags::Damage_Arcane;
+	}
+}
+
 FLinearColor ADuckBossCharacter::GetSpellColor() const
 {
 	switch (Form)
 	{
+	case EDuckBossForm::GlacierRook: return FLinearColor(.42f, .95f, 1.f);
+	case EDuckBossForm::Malcor: return FLinearColor(.98f, .58f, .06f);
 	case EDuckBossForm::Eclipse: return FLinearColor(.67f, .13f, 1.f);
 	case EDuckBossForm::Caldera: return FLinearColor(1.f, .17f, .025f);
 	default: return FLinearColor(.09f, .82f, 1.f);
+	}
+}
+
+float ADuckBossCharacter::GetRayWindup() const
+{
+	switch (Form)
+	{
+	case EDuckBossForm::Malcor: return 0.62f - 0.04f * (BossPhase - 1);
+	case EDuckBossForm::Eclipse: return 0.66f - 0.04f * (BossPhase - 1);
+	case EDuckBossForm::GlacierRook: return 0.80f - 0.05f * (BossPhase - 1);
+	default: return 0.85f - 0.05f * (BossPhase - 1);
 	}
 }
 
@@ -133,6 +175,61 @@ void ADuckBossCharacter::OnRep_Form()
 	SetStylizedColors(FLinearColor(.14f, .08f, .19f), GetSpellColor());
 	switch (Form)
 	{
+	case EDuckBossForm::GlacierRook:
+	{
+		SetActorScale3D(FVector(2.45f));
+		LocomotionGait = EDuckLocomotionGait::BehemothStomp;
+		constexpr float RookMeshScale = 0.56f;
+		const bool bHasCustomRook = TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_BossGlacierRook.SM_BossGlacierRook"), RookMeshScale);
+		if (!bHasCustomRook)
+		{
+			TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_EnemyTengu.SM_EnemyTengu"), 1.f);
+		}
+		if (!bHasCustomRook || !SetArticulatedPartMesh(AnimPartL2, TEXT("/Game/Duck/Meshes/SM_Rook_ShieldL.SM_Rook_ShieldL"),
+			FVector(62.f, -102.f, 162.f) * RookMeshScale, FRotator::ZeroRotator, RookMeshScale))
+		{
+			SetArticulatedPartMesh(AnimPartL2, TEXT("/Game/Duck/Meshes/SM_Sentinel_ShieldL.SM_Sentinel_ShieldL"),
+				FVector(44.f, -72.f, 118.f), FRotator::ZeroRotator, 0.96f);
+		}
+		if (!bHasCustomRook || !SetArticulatedPartMesh(AnimPartR2, TEXT("/Game/Duck/Meshes/SM_Rook_ShieldR.SM_Rook_ShieldR"),
+			FVector(62.f, 102.f, 162.f) * RookMeshScale, FRotator::ZeroRotator, RookMeshScale))
+		{
+			SetArticulatedPartMesh(AnimPartR2, TEXT("/Game/Duck/Meshes/SM_Sentinel_ShieldR.SM_Sentinel_ShieldR"),
+				FVector(44.f, 72.f, 118.f), FRotator::ZeroRotator, 0.96f);
+		}
+		break;
+	}
+	case EDuckBossForm::Malcor:
+	{
+		SetActorScale3D(FVector(2.20f));
+		LocomotionGait = EDuckLocomotionGait::TenguSkim;
+		constexpr float MalcorMeshScale = 0.63f;
+		const bool bHasCustomMalcor = TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_BossMalcor.SM_BossMalcor"), MalcorMeshScale);
+		if (!bHasCustomMalcor)
+		{
+			TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_EnemyTengu.SM_EnemyTengu"), 1.f);
+		}
+		if (!bHasCustomMalcor || !SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Malcor_WingL.SM_Malcor_WingL"),
+			FVector(-20.f, -32.f, 224.f) * MalcorMeshScale, FRotator::ZeroRotator, MalcorMeshScale))
+		{
+			SetArticulatedPartMesh(AnimPartL1, TEXT("/Game/Duck/Meshes/SM_Tengu_WingL.SM_Tengu_WingL"),
+				FVector(-18.f, -28.f, 138.f), FRotator::ZeroRotator, 1.28f);
+		}
+		if (!bHasCustomMalcor || !SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_Malcor_WingR.SM_Malcor_WingR"),
+			FVector(-20.f, 32.f, 224.f) * MalcorMeshScale, FRotator::ZeroRotator, MalcorMeshScale))
+		{
+			SetArticulatedPartMesh(AnimPartR1, TEXT("/Game/Duck/Meshes/SM_Tengu_WingR.SM_Tengu_WingR"),
+				FVector(-18.f, 28.f, 138.f), FRotator::ZeroRotator, 1.28f);
+		}
+		if (!bHasCustomMalcor)
+		{
+			SetArticulatedPartMesh(AnimPartL2, TEXT("/Game/Duck/Meshes/SM_EliteHaloCrown.SM_EliteHaloCrown"),
+				FVector(0.f, 0.f, 216.f), FRotator::ZeroRotator, 1.4f);
+		}
+		SetArticulatedPartMesh(AnimPartR2, TEXT("/Game/Duck/Meshes/SM_PortalRuneRing.SM_PortalRuneRing"),
+			FVector(-76.f, 0.f, 142.f), FRotator::ZeroRotator, 0.68f);
+		break;
+	}
 	case EDuckBossForm::PrismWarden:
 		SetActorScale3D(FVector(2.35f));
 		LocomotionGait = EDuckLocomotionGait::BehemothStomp;
@@ -170,19 +267,85 @@ void ADuckBossCharacter::AnimateRegalia(float DeltaTime)
 {
 	if (Form == EDuckBossForm::Eclipse)
 	{
-		OrbitAngle = FMath::Fmod(OrbitAngle + DeltaTime * (Move == EDuckBossMove::Moonstep ? 6.f : 1.7f), 2.f * PI);
+		const bool bFastOrbit = Move == EDuckBossMove::Moonstep || Move == EDuckBossMove::EclipseVolley ||
+			Move == EDuckBossMove::AstralCollapse || Move == EDuckBossMove::Sweep;
+		OrbitAngle = FMath::Fmod(OrbitAngle + DeltaTime * (bFastOrbit ? 6.5f : 2.1f), 2.f * PI);
 		const FVector Offset(149.f * FMath::Cos(OrbitAngle), 149.f * FMath::Sin(OrbitAngle),
 			42.f * FMath::Cos(2.f * OrbitAngle));
-		AnimPartL2->SetRelativeLocation(FVector(0, 0, 115) + Offset);
-		AnimPartR2->SetRelativeLocation(FVector(0, 0, 115) - Offset);
+		if (AnimPartL2 && bHasPartL2) AnimPartL2->SetRelativeLocation(FVector(0, 0, 115) + Offset);
+		if (AnimPartR2 && bHasPartR2) AnimPartR2->SetRelativeLocation(FVector(0, 0, 115) - Offset);
 	}
 	else if (Form == EDuckBossForm::Caldera)
 	{
-		const bool bRaised = Move == EDuckBossMove::Airborne || Move == EDuckBossMove::Quake;
-		FistLift = FMath::FInterpTo(FistLift, bRaised ? 1.f : 0.f, DeltaTime, bRaised ? 5.f : 24.f);
+		const bool bRaised = Move == EDuckBossMove::Airborne || Move == EDuckBossMove::Quake ||
+			Move == EDuckBossMove::MagmaFissures || Move == EDuckBossMove::MeteorShower || Move == EDuckBossMove::Sweep;
+		FistLift = FMath::FInterpTo(FistLift, bRaised ? 1.f : 0.f, DeltaTime, bRaised ? 5.5f : 24.f);
 		const float Swing = 23.f * FMath::Sin(WalkBobPhase) * SmoothedMoveAlpha * (1.f - FistLift);
-		AnimPartL2->SetRelativeRotation(FRotator(16.f + 113.f * FistLift + Swing, -19.f, 0.f));
-		AnimPartR2->SetRelativeRotation(FRotator(16.f + 113.f * FistLift - Swing, 19.f, 0.f));
+		if (AnimPartL2 && bHasPartL2) AnimPartL2->SetRelativeRotation(FRotator(16.f + 113.f * FistLift + Swing, -19.f, 0.f));
+		if (AnimPartR2 && bHasPartR2) AnimPartR2->SetRelativeRotation(FRotator(16.f + 113.f * FistLift - Swing, 19.f, 0.f));
+	}
+	else if (Form == EDuckBossForm::GlacierRook)
+	{
+		const bool bThrust = Move == EDuckBossMove::Rush;
+		const bool bRaise = Move == EDuckBossMove::Sweep || Move == EDuckBossMove::RushImpact ||
+			Move == EDuckBossMove::GroundSpikes || Move == EDuckBossMove::BlizzardZones || Move == EDuckBossMove::IceFront;
+		RegaliaPoseAlpha = FMath::FInterpTo(RegaliaPoseAlpha, bThrust ? 1.f : 0.f, DeltaTime, 14.f);
+		RegaliaAltAlpha = FMath::FInterpTo(RegaliaAltAlpha, bRaise ? 1.f : 0.f, DeltaTime, 9.f);
+		const float WalkSway = 10.f * FMath::Sin(WalkBobPhase) * SmoothedMoveAlpha * (1.f - FMath::Max(RegaliaPoseAlpha, RegaliaAltAlpha));
+		if (AnimPartL2 && bHasPartL2)
+		{
+			const FVector Loc = PartL2Offset + FVector(46.f * RegaliaPoseAlpha - 12.f * RegaliaAltAlpha,
+				28.f * RegaliaPoseAlpha - 18.f * RegaliaAltAlpha,
+				48.f * RegaliaAltAlpha - 6.f * RegaliaPoseAlpha);
+			const FRotator Rot = PartL2RestRot + FRotator(42.f * RegaliaAltAlpha + WalkSway,
+				30.f * RegaliaPoseAlpha - 14.f * RegaliaAltAlpha,
+				-16.f * RegaliaAltAlpha);
+			AnimPartL2->SetRelativeLocation(Loc);
+			AnimPartL2->SetRelativeRotation(Rot);
+		}
+		if (AnimPartR2 && bHasPartR2)
+		{
+			const FVector Loc = PartR2Offset + FVector(46.f * RegaliaPoseAlpha - 12.f * RegaliaAltAlpha,
+				-28.f * RegaliaPoseAlpha + 18.f * RegaliaAltAlpha,
+				48.f * RegaliaAltAlpha - 6.f * RegaliaPoseAlpha);
+			const FRotator Rot = PartR2RestRot + FRotator(42.f * RegaliaAltAlpha - WalkSway,
+				-30.f * RegaliaPoseAlpha + 14.f * RegaliaAltAlpha,
+				16.f * RegaliaAltAlpha);
+			AnimPartR2->SetRelativeLocation(Loc);
+			AnimPartR2->SetRelativeRotation(Rot);
+		}
+	}
+	else if (Form == EDuckBossForm::Malcor)
+	{
+		const bool bDive = Move == EDuckBossMove::Rush;
+		const bool bCast = Move == EDuckBossMove::Nightfall || Move == EDuckBossMove::FeatherBarrage ||
+			Move == EDuckBossMove::CrowRifts || Move == EDuckBossMove::SovereignGale ||
+			Move == EDuckBossMove::PrismRays || Move == EDuckBossMove::Sweep;
+		RegaliaPoseAlpha = FMath::FInterpTo(RegaliaPoseAlpha, bDive ? 1.f : 0.f, DeltaTime, 12.f);
+		RegaliaAltAlpha = FMath::FInterpTo(RegaliaAltAlpha, bCast ? 1.f : 0.f, DeltaTime, 8.f);
+
+		if (AnimPartL1 && bHasPartL1)
+		{
+			FRotator Rot = AnimPartL1->GetRelativeRotation();
+			Rot.Yaw += -52.f * RegaliaPoseAlpha + 18.f * RegaliaAltAlpha;
+			Rot.Roll += -28.f * RegaliaPoseAlpha + 38.f * RegaliaAltAlpha;
+			Rot.Pitch += 22.f * RegaliaAltAlpha - 14.f * RegaliaPoseAlpha;
+			AnimPartL1->SetRelativeRotation(Rot);
+		}
+		if (AnimPartR1 && bHasPartR1)
+		{
+			FRotator Rot = AnimPartR1->GetRelativeRotation();
+			Rot.Yaw += 52.f * RegaliaPoseAlpha - 18.f * RegaliaAltAlpha;
+			Rot.Roll += 28.f * RegaliaPoseAlpha - 38.f * RegaliaAltAlpha;
+			Rot.Pitch += 22.f * RegaliaAltAlpha - 14.f * RegaliaPoseAlpha;
+			AnimPartR1->SetRelativeRotation(Rot);
+		}
+		if (AnimPartR2 && bHasPartR2)
+		{
+			const float HaloSpeed = (bCast || bDive || BossPhase >= 3) ? 230.f : 58.f;
+			HaloRoll = FMath::Fmod(HaloRoll + DeltaTime * HaloSpeed, 360.f);
+			AnimPartR2->SetRelativeRotation(FRotator(0.f, 0.f, HaloRoll));
+		}
 	}
 }
 
@@ -193,7 +356,13 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	ArenaCenter = InArenaCenter;
 	Form = DuckBoss::FormForStage(StageIndex);
 	OnRep_Form();
-	MoveTimer = 1.45f;
+	Move = EDuckBossMove::Pursue;
+	MoveTimer = 1.0f;
+	MoveSubStep = 0;
+	MoveSubStepsTotal = 0;
+	CounterCooldown = 1.2f;
+	AttackIndex = 0;
+
 	const double FloorZ = ArenaCenter.Z - DuckBoss::FloorOffset;
 	SetActorLocation(FVector(GetActorLocation().X, GetActorLocation().Y,
 		FloorZ + GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f), false, nullptr, ETeleportType::TeleportPhysics);
@@ -210,16 +379,26 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 		}
 	}
 
+	float DefaultHP = 1580.f;
+	float DefaultAP = 28.f;
+	float DefaultSpeed = 580.f;
+	switch (Form)
+	{
+	case EDuckBossForm::GlacierRook: DefaultHP = 1780.f; DefaultAP = 30.f; DefaultSpeed = 560.f; break;
+	case EDuckBossForm::Eclipse:     DefaultHP = 1760.f; DefaultAP = 30.f; DefaultSpeed = 840.f; break;
+	case EDuckBossForm::Caldera:     DefaultHP = 2320.f; DefaultAP = 34.f; DefaultSpeed = 540.f; break;
+	case EDuckBossForm::Malcor:      DefaultHP = 2680.f; DefaultAP = 36.f; DefaultSpeed = 900.f; break;
+	default:                         DefaultHP = 1580.f; DefaultAP = 28.f; DefaultSpeed = 580.f; break;
+	}
+
 	BossHealthScale = 1.0f + (StageIndex - 1) * 0.65f + (ThreatLevel - 1.0f) * 0.25f;
-	const float BaseHP = DuckBalance::BossValue(StageIndex, TEXT("BaseHealth"),
-		Form == EDuckBossForm::Caldera ? 1480.f : (Form == EDuckBossForm::Eclipse ? 1080.f : 1250.f));
+	const float BaseHP = DuckBalance::BossValue(StageIndex, TEXT("BaseHealth"), DefaultHP);
 	const float MaxHP = FMath::RoundToFloat(BaseHP * BossHealthScale);
 	AttributeSet->InitMaxHealth(MaxHP);
 	AttributeSet->InitHealth(MaxHP);
-	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), 24.f);
+	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), DefaultAP);
 	AttributeSet->InitAttackPower(BaseAttack * (1.f + (StageIndex - 1) * 0.3f));
-	const float Speed = DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"),
-		Form == EDuckBossForm::Caldera ? 375.f : (Form == EDuckBossForm::Eclipse ? 545.f : 440.f));
+	const float Speed = DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"), DefaultSpeed);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), Speed);
 	GetCharacterMovement()->MaxWalkSpeed = Speed;
 	if (Form == EDuckBossForm::Caldera)
@@ -267,12 +446,13 @@ void ADuckBossCharacter::HandleDamageTaken(AActor* InstigatorActor, float Damage
 	if (Form != EDuckBossForm::PrismWarden)
 	{
 		const float HP = GetHealthPercent();
-		const int32 Phase = HP <= .30f ? 3 : (HP <= .65f ? 2 : 1);
+		const float Phase3Threshold = (Form == EDuckBossForm::Malcor) ? 0.35f : 0.30f;
+		const int32 Phase = HP <= Phase3Threshold ? 3 : (HP <= 0.65f ? 2 : 1);
 		if (Phase > BossPhase)
 		{
 			BossPhase = Phase;
-			MulticastSpawnVfx(GetCharacterMovement()->GetActorFeetLocation(), GetSpellColor(), 90.f, 715.f, .5f, EDuckVfxShape::ShockwaveRing);
-			MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_PylonShatter.SFX_PylonShatter"), .8f, .83f);
+			MulticastSpawnVfx(GetCharacterMovement()->GetActorFeetLocation(), GetSpellColor(), 90.f, 780.f, .52f, EDuckVfxShape::ShockwaveRing);
+			MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_PylonShatter.SFX_PylonShatter"), .85f, .82f);
 		}
 		return;
 	}
@@ -309,7 +489,9 @@ void ADuckBossCharacter::StartPylonBarrierPhase(int32 NumPylonsToActivate)
 	OnRep_GimmickState();
 
 	Move = EDuckBossMove::Pursue;
-	MoveTimer = .6f;
+	MoveTimer = .55f;
+	MoveSubStep = 0;
+	MoveSubStepsTotal = 0;
 	AttackIndex = 0;
 	GetCharacterMovement()->StopMovementImmediately();
 	SetActorLocation(ArenaCenter + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - DuckBoss::FloorOffset + 3.f), false, nullptr, ETeleportType::TeleportPhysics);
@@ -361,6 +543,8 @@ void ADuckBossCharacter::EnterShatteredWindow()
 {
 	Move = EDuckBossMove::Pursue;
 	MoveTimer = .55f;
+	MoveSubStep = 0;
+	MoveSubStepsTotal = 0;
 	GimmickState = EDuckBossGimmickState::ShatteredVulnerable;
 	ShatteredTimer = 6.5f;
 	OnRep_GimmickState();
@@ -392,20 +576,163 @@ void ADuckBossCharacter::GetAdditionalRigAnimOffset(float DeltaTime, FVector& Ou
 		OutRotOffset.Roll += FMath::Sin(BossAnimTime * 34.f) * 3.5f;
 		OutRotOffset.Yaw += FMath::Cos(BossAnimTime * 28.f) * 2.5f;
 	}
-	else if (Move == EDuckBossMove::Moonstep)
+	else if (Move == EDuckBossMove::Moonstep || Move == EDuckBossMove::AstralCollapse)
 	{
-		OutLocOffset.Z += 18.f;
+		OutLocOffset.Z += 22.f;
 		OutRotOffset.Roll += 11.f * FMath::Sin(OrbitAngle);
 	}
 	else if (Move == EDuckBossMove::Airborne)
 	{
 		OutRotOffset.Pitch += FMath::Clamp(GetVelocity().Z / 105., -22., 22.);
 	}
-	else if (Move == EDuckBossMove::Quake)
+	else if (Move == EDuckBossMove::Quake || Move == EDuckBossMove::MagmaFissures || Move == EDuckBossMove::MeteorShower)
 	{
-		OutRotOffset.Pitch += 9.f * FistLift;
+		OutRotOffset.Pitch += 10.f * FistLift;
 		OutRotOffset.Yaw += 2.f * FMath::Sin(BossAnimTime * 29.f);
 	}
+	else if (Move == EDuckBossMove::Rush)
+	{
+		OutRotOffset.Pitch -= 18.f;
+	}
+	else if (Move == EDuckBossMove::PulseWaves || Move == EDuckBossMove::SovereignGale)
+	{
+		OutLocOffset.Z += 16.f;
+	}
+}
+
+ADuckPlayerCharacter* ADuckBossCharacter::FindNearestLivingPlayer() const
+{
+	if (!GetWorld()) return nullptr;
+	ADuckPlayerCharacter* Target = nullptr;
+	double BestDistance = UE_DOUBLE_BIG_NUMBER;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) continue;
+		const double Distance = FVector::DistSquared(GetActorLocation(), It->GetActorLocation());
+		if (Distance < BestDistance)
+		{
+			BestDistance = Distance;
+			Target = *It;
+		}
+	}
+	return Target;
+}
+
+FVector ADuckBossCharacter::PredictTargetLocation(const ADuckPlayerCharacter* Target, float ProjectileSpeed, float LeadFraction) const
+{
+	if (!Target) return LockedTarget;
+	const FVector TargetLoc = Target->GetActorLocation();
+	const double Dist2D = FVector::Dist2D(GetActorLocation(), TargetLoc);
+	const float FlightTime = FMath::Clamp(static_cast<float>(Dist2D) / FMath::Max(450.f, ProjectileSpeed), 0.f, 1.15f);
+	FVector Vel2D = Target->GetVelocity();
+	Vel2D.Z = 0.f;
+	FVector Predicted = TargetLoc + Vel2D * (FlightTime * FMath::Clamp(LeadFraction, 0.f, 1.f));
+	const FVector FromCenter = Predicted - ArenaCenter;
+	const double MaxR = ADuckWorldBuilder::BossFloorRadius - 240.0;
+	if (FromCenter.Size2D() > MaxR)
+	{
+		const FVector Clamped2D = FromCenter.GetSafeNormal2D() * MaxR;
+		Predicted.X = ArenaCenter.X + Clamped2D.X;
+		Predicted.Y = ArenaCenter.Y + Clamped2D.Y;
+	}
+	Predicted.Z = TargetLoc.Z;
+	return Predicted;
+}
+
+bool ADuckBossCharacter::ProjectToBossFloor(const FVector& Point, FVector& OutFloorPoint) const
+{
+	if (!GetWorld()) return false;
+	if (FVector::Dist2D(Point, ArenaCenter) > ADuckWorldBuilder::BossFloorRadius - 80.f) return false;
+	FHitResult Floor;
+	if (!GetWorld()->LineTraceSingleByObjectType(Floor, Point + FVector::UpVector * 420.f,
+		Point - FVector::UpVector * 1800.f, FCollisionObjectQueryParams(ECC_WorldStatic)))
+	{
+		return false;
+	}
+	if (Floor.ImpactNormal.Z < 0.70f || Floor.ImpactPoint.Z < ArenaCenter.Z - 320.f) return false;
+	OutFloorPoint = Floor.ImpactPoint;
+	return true;
+}
+
+ADuckHazardZone* ADuckBossCharacter::SpawnBossHazard(
+	const FVector& FloorPoint,
+	float Radius,
+	float Delay,
+	float ActiveDuration,
+	float DamageScale,
+	EDuckHazardVisualStyle Style,
+	FGameplayTag Element,
+	bool bChill,
+	bool bKnockback,
+	float KnockbackStrength,
+	FName SfxPath,
+	float SfxPitch)
+{
+	if (!GetWorld() || !AttributeSet) return nullptr;
+	const FTransform Pose(FRotator::ZeroRotator, FloorPoint);
+	ADuckHazardZone* Seal = GetWorld()->SpawnActorDeferred<ADuckHazardZone>(
+		ADuckHazardZone::StaticClass(), Pose, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Seal) return nullptr;
+
+	Seal->ConfigureHazard(
+		this,
+		Radius,
+		Delay,
+		ActiveDuration,
+		AttributeSet->GetAttackPower() * DamageScale,
+		true,
+		false,
+		GetSpellColor(),
+		Element,
+		bChill);
+	Seal->ConfigureBossStyle(Style, bKnockback, KnockbackStrength);
+	Seal->BlastSound = SfxPath;
+	Seal->BlastVolume = 0.85f;
+	Seal->BlastPitch = SfxPitch;
+	Seal->FinishSpawning(Pose);
+	return Seal;
+}
+
+ADuckProjectile* ADuckBossCharacter::SpawnBossProjectile(
+	const FVector& Origin,
+	const FRotator& Rot,
+	float Speed,
+	float DamageScale,
+	FGameplayTag Element,
+	EDuckProjectileStyle Style,
+	float VisualScale,
+	float CurveRate,
+	float Accel,
+	float CurveFade,
+	float HitRadius,
+	bool bChill,
+	AActor* Homing,
+	float HomingRate,
+	float HomingMaxDur)
+{
+	if (!GetWorld()) return nullptr;
+	const FTransform Pose(Rot, Origin);
+	ADuckProjectile* Bolt = GetWorld()->SpawnActorDeferred<ADuckProjectile>(
+		ADuckProjectile::StaticClass(), Pose, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Bolt) return nullptr;
+
+	Bolt->MovementComp->bInitialVelocityInLocalSpace = false;
+	Bolt->ConfigureProjectile(this, 0.f, DamageScale, Speed, GetSpellColor(), false, Element, 0.f);
+	Bolt->ConfigureBossTrajectory(
+		Style,
+		VisualScale,
+		CurveRate,
+		Accel,
+		CurveFade,
+		HitRadius,
+		bChill,
+		Homing,
+		HomingRate,
+		HomingMaxDur,
+		FMath::Max(Speed * 1.4f, 3200.f));
+	Bolt->SetLifeSpan(4.2f);
+	Bolt->FinishSpawning(Pose);
+	return Bolt;
 }
 
 void ADuckBossCharacter::Tick(float DeltaTime)
@@ -421,7 +748,9 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 		GetCharacterMovement()->StopMovementImmediately();
 		SetActorLocation(ArenaCenter + FVector::UpVector * 170.f, false, nullptr, ETeleportType::TeleportPhysics);
 		Move = EDuckBossMove::Pursue;
-		MoveTimer = 1.f;
+		MoveTimer = 0.8f;
+		MoveSubStep = 0;
+		MoveSubStepsTotal = 0;
 	}
 
 	if (GimmickState == EDuckBossGimmickState::ShatteredVulnerable)
@@ -443,42 +772,90 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 		return;
 	}
 
+	CounterCooldown -= DeltaTime;
 	MoveTimer -= DeltaTime;
+	if (Move == EDuckBossMove::Rush)
+	{
+		TickRushMove(DeltaTime);
+		SyncBossStateToGameState();
+		return;
+	}
+	// Ground warnings disappear on stun. Never release an invisible swing.
+	if ((Move == EDuckBossMove::Sweep || Move == EDuckBossMove::RushImpact) &&
+		AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned))
+	{
+		Move = EDuckBossMove::Recover;
+		MoveTimer = .45f;
+		MoveSubStep = 0;
+		MoveSubStepsTotal = 0;
+	}
 	if (Move == EDuckBossMove::Pursue)
 	{
-		ADuckPlayerCharacter* Target = nullptr;
-		double BestDistance = UE_DOUBLE_BIG_NUMBER;
-		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
-		{
-			if (It->IsDead()) continue;
-			const double Distance = FVector::DistSquared(GetActorLocation(), It->GetActorLocation());
-			if (Distance < BestDistance)
-			{
-				BestDistance = Distance;
-				Target = *It;
-			}
-		}
-
+		ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
 		if (Target)
 		{
 			const FVector Delta = Target->GetActorLocation() - GetActorLocation();
 			const FVector Forward = Delta.GetSafeNormal2D();
-			SetActorRotation(FMath::RInterpTo(GetActorRotation(), Forward.Rotation(), DeltaTime, 7.f));
-			if (MoveTimer <= 0.f && GetCharacterMovement()->IsMovingOnGround())
+			const float TurnRate = IsFastSkirmisher() ? 12.f : 7.5f;
+			SetActorRotation(FMath::RInterpTo(GetActorRotation(), Forward.Rotation(), DeltaTime, TurnRate));
+			const bool bGrounded = GetCharacterMovement()->IsMovingOnGround();
+			const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
+			const FVector VictimFeet = Target->GetCharacterMovement()->GetActorFeetLocation();
+
+			const float CloseTriggerRadius =
+				Form == EDuckBossForm::Caldera ? 540.f :
+				Form == EDuckBossForm::GlacierRook ? 480.f :
+				Form == EDuckBossForm::PrismWarden ? 460.f : 450.f;
+
+			if (CounterCooldown <= 0.f && bGrounded && GimmickState == EDuckBossGimmickState::ActiveCombat &&
+				FVector::Dist2D(Feet, VictimFeet) < CloseTriggerRadius && FMath::Abs(Feet.Z - VictimFeet.Z) < 155.f &&
+				!AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned) &&
+				!GetWorld()->LineTraceTestByObjectType(Feet + FVector::UpVector * 90.f,
+					Target->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic)))
+			{
+				CounterTarget = Target;
+				CounterCooldown = IsFastSkirmisher()
+					? (2.0f - 0.35f * BossPhase)
+					: (2.5f - 0.35f * BossPhase);
+				WindupSweep(false);
+			}
+			else if (MoveTimer <= 0.f && bGrounded)
 			{
 				StartMove(Target);
 			}
 			else if (GimmickState == EDuckBossGimmickState::ActiveCombat)
 			{
 				FVector Approach = Forward;
-				if (Form == EDuckBossForm::Eclipse && Delta.Size2D() < 1450.f)
+				const double Dist2D = Delta.Size2D();
+				if (IsFastSkirmisher())
 				{
-					const FVector Side(-Forward.Y, Forward.X, 0);
-					Approach = Side * (AttackIndex % 2 == 0 ? 1.f : -1.f);
+					const FVector Side = FVector(-Forward.Y, Forward.X, 0.f) * ((AttackIndex % 2 == 0) ? 1.f : -1.f);
+					if (Dist2D < 700.f)
+					{
+						// Actively backpedal + flank-kite when players rush in, while staying off arena cliffs.
+						const FVector RetreatProbe = GetActorLocation() - Forward * 340.f;
+						const bool bNearEdge = FVector::Dist2D(RetreatProbe, ArenaCenter) > ADuckWorldBuilder::BossFloorRadius - 520.f;
+						Approach = bNearEdge
+							? (Side * 0.92f + (ArenaCenter - GetActorLocation()).GetSafeNormal2D() * 0.40f).GetSafeNormal2D()
+							: (-Forward * 0.82f + Side * 0.72f).GetSafeNormal2D();
+					}
+					else if (Dist2D < 1550.f)
+					{
+						Approach = (Side * 0.90f + Forward * 0.25f).GetSafeNormal2D();
+					}
+					else
+					{
+						Approach = (Forward * 0.86f + Side * 0.48f).GetSafeNormal2D();
+					}
 				}
-				else if (Delta.Size2D() <= (Form == EDuckBossForm::Caldera ? DuckBoss::CalderaReach : 410.f))
+				else
 				{
-					Approach = FVector::ZeroVector;
+					const double StopDist = Form == EDuckBossForm::Caldera ? 460.0
+						: (Form == EDuckBossForm::GlacierRook ? 410.0 : 390.0);
+					if (Dist2D <= StopDist)
+					{
+						Approach = FVector::ZeroVector;
+					}
 				}
 				if (ADuckEnemyAIController* AI = Cast<ADuckEnemyAIController>(GetController()))
 				{
@@ -493,7 +870,22 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 		if (MoveTimer <= 0.f)
 		{
 			Move = EDuckBossMove::Pursue;
-			MoveTimer = GimmickState == EDuckBossGimmickState::PylonBarrierPhase ? .35f : 1.05f - .15f * BossPhase;
+			if (GimmickState == EDuckBossGimmickState::PylonBarrierPhase)
+			{
+				MoveTimer = 0.30f;
+			}
+			else if (IsFastSkirmisher())
+			{
+				MoveTimer = FMath::Max(0.18f, 0.36f - 0.07f * (BossPhase - 1));
+				if (Form == EDuckBossForm::Malcor && BossPhase >= 3)
+				{
+					MoveTimer *= 0.75f;
+				}
+			}
+			else
+			{
+				MoveTimer = FMath::Max(0.28f, 0.52f - 0.08f * (BossPhase - 1));
+			}
 		}
 	}
 	else if (MoveTimer <= 0.f && Move != EDuckBossMove::Airborne)
@@ -506,33 +898,120 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 void ADuckBossCharacter::StartMove(ADuckPlayerCharacter* Target)
 {
 	using EMove = EDuckBossMove;
-	// These phrases start with each boss's signature move and always include
-	// a way to pressure players who stay on one roof or behind the same column.
-	static constexpr EMove Warden[] = { EMove::PrismRays, EMove::BoltNova, EMove::Starfall };
-	static constexpr EMove Eclipse[] = { EMove::Moonstep, EMove::Starfall, EMove::PrismRays, EMove::BoltNova };
-	static constexpr EMove Caldera[] = { EMove::Vault, EMove::Starfall, EMove::Quake, EMove::BoltNova };
-	switch (Form)
+	MoveSubStep = 0;
+	MoveSubStepsTotal = 0;
+
+	// Stage 1 Prism Warden: while shielded in PylonBarrierPhase, pressure pylon hunters with Sky Lances & Prism Rays!
+	if (Form == EDuckBossForm::PrismWarden && GimmickState == EDuckBossGimmickState::PylonBarrierPhase)
 	{
-	case EDuckBossForm::Eclipse: Move = Eclipse[AttackIndex % UE_ARRAY_COUNT(Eclipse)]; break;
-	case EDuckBossForm::Caldera: Move = Caldera[AttackIndex % UE_ARRAY_COUNT(Caldera)]; break;
-	default: Move = Warden[AttackIndex % UE_ARRAY_COUNT(Warden)]; break;
+		Move = (AttackIndex % 2 == 0) ? EMove::Starfall : EMove::PrismRays;
+	}
+	else
+	{
+		// Index 0 for PrismWarden MUST remain PrismRays (opening signature & Duck.BossPressure contract).
+		static constexpr EMove Warden[]  = { EMove::PrismRays, EMove::PulseWaves, EMove::SpiralBarrage, EMove::Starfall };
+		static constexpr EMove Rook[]    = { EMove::IceFront, EMove::FrostCrescents, EMove::GroundSpikes, EMove::BlizzardZones, EMove::PrismRays };
+		static constexpr EMove Eclipse[] = { EMove::Moonstep, EMove::EclipseVolley, EMove::Starfall, EMove::AstralCollapse, EMove::PrismRays };
+		static constexpr EMove Caldera[] = { EMove::Vault, EMove::MagmaFissures, EMove::MoltenCleavers, EMove::MeteorShower, EMove::Quake };
+		static constexpr EMove King[]    = { EMove::Nightfall, EMove::FeatherBarrage, EMove::CrowRifts, EMove::SovereignGale, EMove::Moonstep, EMove::PrismRays };
+
+		switch (Form)
+		{
+		case EDuckBossForm::GlacierRook: Move = Rook[AttackIndex % UE_ARRAY_COUNT(Rook)]; break;
+		case EDuckBossForm::Malcor:      Move = King[AttackIndex % UE_ARRAY_COUNT(King)]; break;
+		case EDuckBossForm::Eclipse:     Move = Eclipse[AttackIndex % UE_ARRAY_COUNT(Eclipse)]; break;
+		case EDuckBossForm::Caldera:     Move = Caldera[AttackIndex % UE_ARRAY_COUNT(Caldera)]; break;
+		default:                         Move = Warden[AttackIndex % UE_ARRAY_COUNT(Warden)]; break;
+		}
 	}
 
 	++AttackIndex;
 	LockedTarget = Target->GetActorLocation();
 	GetCharacterMovement()->StopMovementImmediately();
-	MoveTimer = .86f - .07f * (BossPhase - 1);
+
+	// Late-phase gap-closer rush for Glacier Rook and Malcor at mid-range
+	if ((Move == EMove::FrostCrescents || Move == EMove::FeatherBarrage) && BossPhase >= 2 &&
+		(AttackIndex % 3 == 0) &&
+		FVector::Dist2D(GetActorLocation(), LockedTarget) > 580.f &&
+		FVector::Dist2D(GetActorLocation(), LockedTarget) < 1550.f &&
+		!GetWorld()->LineTraceTestByObjectType(GetActorLocation(), LockedTarget, FCollisionObjectQueryParams(ECC_WorldStatic)) &&
+		BeginRushMove())
+	{
+		CounterCooldown = 2.4f;
+		return;
+	}
+
+	const float CadenceMult = (Form == EDuckBossForm::Malcor && BossPhase >= 3) ? 0.78f : 1.0f;
+	MoveTimer = (IsFastSkirmisher() ? 0.48f : 0.62f) - 0.05f * (BossPhase - 1);
+
 	switch (Move)
 	{
 	case EMove::PrismRays:
-		MoveTimer = DuckBoss::RayWindup;
+		MoveTimer = GetRayWindup() * CadenceMult;
 		LockRays();
 		break;
 	case EMove::Quake:
 		BeginQuake(GetCharacterMovement()->GetActorFeetLocation());
 		return;
+	case EMove::IceFront:
+	case EMove::Nightfall:
+		DrawStorm();
+		break;
 	case EMove::Starfall:
 		DrawSigils();
+		break;
+	case EMove::PulseWaves:
+		MoveSubStepsTotal = 3;
+		MoveTimer = 0.58f - 0.04f * (BossPhase - 1);
+		SpellAnchor = GetCharacterMovement()->GetActorFeetLocation();
+		MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 520.f, 520.f, MoveTimer, EDuckVfxShape::GroundWarning);
+		break;
+	case EMove::SpiralBarrage:
+		MoveSubStepsTotal = (BossPhase >= 2) ? 3 : 2;
+		MoveTimer = 0.50f - 0.04f * (BossPhase - 1);
+		break;
+	case EMove::GroundSpikes:
+		MoveSubStepsTotal = 5 + BossPhase;
+		MoveTimer = 0.40f;
+		SpellAnchor = GetCharacterMovement()->GetActorFeetLocation();
+		break;
+	case EMove::FrostCrescents:
+		MoveTimer = 0.48f - 0.04f * (BossPhase - 1);
+		break;
+	case EMove::BlizzardZones:
+		MoveTimer = 0.50f - 0.04f * (BossPhase - 1);
+		break;
+	case EMove::Moonstep:
+		MoveSubStepsTotal = (Form == EDuckBossForm::Eclipse) ? BossPhase : (BossPhase >= 3 ? 2 : 1);
+		MoveTimer = 0.38f * CadenceMult;
+		break;
+	case EMove::EclipseVolley:
+		MoveTimer = 0.46f - 0.03f * (BossPhase - 1);
+		break;
+	case EMove::AstralCollapse:
+		CastAstralCollapse();
+		MoveTimer = 0.56f;
+		break;
+	case EMove::MagmaFissures:
+		MoveTimer = 0.60f - 0.04f * (BossPhase - 1);
+		break;
+	case EMove::MeteorShower:
+		MoveTimer = 0.50f - 0.04f * (BossPhase - 1);
+		break;
+	case EMove::MoltenCleavers:
+		MoveTimer = 0.54f - 0.04f * (BossPhase - 1);
+		break;
+	case EMove::FeatherBarrage:
+		MoveTimer = (0.44f - 0.04f * (BossPhase - 1)) * CadenceMult;
+		break;
+	case EMove::CrowRifts:
+		MoveTimer = (0.46f - 0.04f * (BossPhase - 1)) * CadenceMult;
+		break;
+	case EMove::SovereignGale:
+		MoveSubStepsTotal = 2;
+		MoveTimer = (0.48f - 0.04f * (BossPhase - 1)) * CadenceMult;
+		SpellAnchor = GetCharacterMovement()->GetActorFeetLocation();
+		MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 720.f, 720.f, MoveTimer, EDuckVfxShape::GroundWarning);
 		break;
 	case EMove::Vault:
 	{
@@ -552,27 +1031,369 @@ void ADuckBossCharacter::StartMove(ADuckPlayerCharacter* Target)
 			Aim.Z = Floor.ImpactPoint.Z;
 		}
 		LockedTarget = Aim;
-		MulticastSpawnVfx(LockedTarget, GetSpellColor(), 30.f, 430.f, MoveTimer + 1.f, EDuckVfxShape::ShockwaveRing);
+		MoveTimer = 0.62f - 0.05f * (BossPhase - 1);
+		MulticastSpawnVfx(LockedTarget, GetSpellColor(), 30.f, 440.f, MoveTimer + 1.f, EDuckVfxShape::ShockwaveRing);
 		break;
 	}
 	default:
 		break;
 	}
-	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .8f, 1.04f - .07f * BossPhase);
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .8f, 1.06f - .07f * BossPhase);
 	MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
 	ForceNetUpdate();
+}
+
+void ADuckBossCharacter::WindupSweep(bool bLanding)
+{
+	GetCharacterMovement()->StopMovementImmediately();
+	Move = bLanding ? EDuckBossMove::RushImpact : EDuckBossMove::Sweep;
+	MoveSubStep = 0;
+	MoveSubStepsTotal = 0;
+	LockedTarget = GetCharacterMovement()->GetActorFeetLocation();
+
+	if (bLanding)
+	{
+		SweepRadius = (Form == EDuckBossForm::GlacierRook) ? 415.f : (Form == EDuckBossForm::Malcor ? 405.f : 380.f);
+		MoveTimer = 0.50f - 0.045f * (BossPhase - 1);
+	}
+	else
+	{
+		switch (Form)
+		{
+		case EDuckBossForm::Caldera:     SweepRadius = 540.f; MoveTimer = 0.56f - 0.05f * (BossPhase - 1); break;
+		case EDuckBossForm::GlacierRook: SweepRadius = 510.f; MoveTimer = 0.56f - 0.05f * (BossPhase - 1); break;
+		case EDuckBossForm::PrismWarden: SweepRadius = 465.f; MoveTimer = 0.56f - 0.05f * (BossPhase - 1); break;
+		case EDuckBossForm::Malcor:      SweepRadius = 480.f; MoveTimer = 0.45f - 0.035f * (BossPhase - 1); break;
+		case EDuckBossForm::Eclipse:
+		default:                         SweepRadius = 440.f; MoveTimer = 0.42f - 0.03f * (BossPhase - 1); break;
+		}
+	}
+
+	MulticastSpawnVfx(LockedTarget, GetSpellColor(), SweepRadius, SweepRadius, MoveTimer, EDuckVfxShape::GroundWarning);
+	MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .88f, 1.22f);
+	ForceNetUpdate();
+}
+
+bool ADuckBossCharacter::ResolveSweep()
+{
+	const bool bLanding = Move == EDuckBossMove::RushImpact;
+	const FVector Center = LockedTarget + FVector::UpVector * 85.f;
+	MulticastSpawnVfx(LockedTarget, GetSpellColor(), 35.f, SweepRadius, .26f, EDuckVfxShape::ShockwaveRing);
+	if (IsHeavyPunisher())
+	{
+		MulticastSpawnVfx(LockedTarget, GetSpellColor(), 45.f, SweepRadius, .30f, EDuckVfxShape::ImpactWave);
+	}
+	MulticastSpawnSlashArc(Center, GetActorRotation(), GetSpellColor(), SweepRadius, .26f, bLanding);
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), .92f, .78f);
+
+	const FGameplayTag Element = GetBossElementTag();
+	const float DamageScale = IsHeavyPunisher()
+		? (bLanding ? 1.08f : 1.05f)
+		: (bLanding ? 1.02f : (Form == EDuckBossForm::Malcor ? 0.95f : 0.90f));
+	const float KnockbackSpeed =
+		Form == EDuckBossForm::Caldera ? 1150.f :
+		Form == EDuckBossForm::GlacierRook ? 980.f :
+		Form == EDuckBossForm::PrismWarden ? 880.f :
+		Form == EDuckBossForm::Malcor ? 820.f : 640.f;
+	const float KnockbackLift = IsHeavyPunisher() ? 270.f : 210.f;
+
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) continue;
+		const FVector Feet = It->GetCharacterMovement()->GetActorFeetLocation();
+		if (FVector::Dist2D(Feet, LockedTarget) > SweepRadius || FMath::Abs(Feet.Z - LockedTarget.Z) > 98.f) continue;
+		if (GetWorld()->LineTraceTestByObjectType(Center, It->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+
+		AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, DamageScale, Element, 0.f, this);
+
+		if (Form == EDuckBossForm::GlacierRook)
+		{
+			if (UDuckAbilitySystemComponent* VictimASC = It->GetDuckASC())
+			{
+				VictimASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+				VictimASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.2f, 0.55f);
+			}
+		}
+
+		if (!It->IsDead())
+		{
+			FVector PushDir = (It->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			if (PushDir.IsNearlyZero())
+			{
+				PushDir = GetActorForwardVector().GetSafeNormal2D();
+			}
+			It->LaunchCharacter(PushDir * KnockbackSpeed + FVector(0.f, 0.f, KnockbackLift), true, true);
+			It->ClientPunchCamera(PushDir, 6.5f, 0.14f);
+		}
+	}
+
+	// Punish face-tanking with a lingering denial moat/trap at the boss's departure/impact spot.
+	if (!bLanding)
+	{
+		FVector MoatFloor = LockedTarget;
+		ProjectToBossFloor(LockedTarget, MoatFloor);
+		if (Form == EDuckBossForm::PrismWarden)
+		{
+			// Keep moat <= 420 cm so escaping to 750 cm remains completely safe.
+			SpawnBossHazard(MoatFloor, 420.f, 0.22f, 3.0f, 0.52f, EDuckHazardVisualStyle::LingeringPool,
+				DuckTags::Damage_Arcane, false, false, 0.f, NAME_None, 1.f);
+		}
+		else if (Form == EDuckBossForm::GlacierRook)
+		{
+			SpawnBossHazard(MoatFloor, 460.f, 0.22f, 4.0f, 0.55f, EDuckHazardVisualStyle::LingeringPool,
+				DuckTags::Damage_Frost, true, false, 0.f, TEXT("/Game/Duck/Audio/SFX_FrostShatter.SFX_FrostShatter"), 0.85f);
+		}
+		else if (Form == EDuckBossForm::Caldera)
+		{
+			SpawnBossHazard(MoatFloor, 480.f, 0.22f, 4.5f, 0.62f, EDuckHazardVisualStyle::LingeringPool,
+				DuckTags::Damage_Fire, false, false, 0.f, TEXT("/Game/Duck/Audio/SFX_FireBurst.SFX_FireBurst"), 0.82f);
+		}
+		else if (Form == EDuckBossForm::Eclipse)
+		{
+			SpawnBossHazard(MoatFloor, 340.f, 0.20f, 3.4f, 0.55f, EDuckHazardVisualStyle::LingeringPool,
+				DuckTags::Damage_Arcane, true, false, 0.f, TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast"), 1.05f);
+		}
+		else if (Form == EDuckBossForm::Malcor)
+		{
+			SpawnBossHazard(MoatFloor, 380.f, 0.20f, 3.5f, 0.58f, EDuckHazardVisualStyle::LingeringPool,
+				DuckTags::Damage_Lightning, false, false, 0.f, TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc"), 1.0f);
+		}
+	}
+
+	// Follow-up chain after close-range counter!
+	auto* Victim = CounterTarget.Get();
+	if (bLanding || !Victim || Victim->IsDead() || IsDead() || GimmickState != EDuckBossGimmickState::ActiveCombat) return false;
+	LockedTarget = Victim->GetActorLocation();
+
+	if (Form == EDuckBossForm::PrismWarden)
+	{
+		// Prism Warden ALWAYS chains sweep -> Prism Rays (verified by Duck.BossPressure).
+		Move = EDuckBossMove::PrismRays;
+		MoveTimer = GetRayWindup();
+		LockRays();
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
+		ForceNetUpdate();
+		return true;
+	}
+	if (Form == EDuckBossForm::Caldera)
+	{
+		BeginQuake(GetCharacterMovement()->GetActorFeetLocation());
+		return true;
+	}
+	if (Form == EDuckBossForm::Eclipse)
+	{
+		Blink(1080.f);
+		LockedTarget = Victim->GetActorLocation();
+		if (AttackIndex % 2 == 0)
+		{
+			Move = EDuckBossMove::EclipseVolley;
+			MoveTimer = 0.44f - 0.03f * (BossPhase - 1);
+		}
+		else
+		{
+			Move = EDuckBossMove::PrismRays;
+			MoveTimer = GetRayWindup();
+			LockRays();
+		}
+		++AttackIndex;
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
+		ForceNetUpdate();
+		return true;
+	}
+	if (Form == EDuckBossForm::GlacierRook)
+	{
+		const bool bTryRush = (AttackIndex % 2 == 0);
+		++AttackIndex;
+		if (bTryRush && BeginRushMove())
+		{
+			return true;
+		}
+		Move = EDuckBossMove::GroundSpikes;
+		MoveSubStep = 0;
+		MoveSubStepsTotal = 5 + BossPhase;
+		SpellAnchor = GetCharacterMovement()->GetActorFeetLocation();
+		MoveTimer = 0.38f;
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
+		ForceNetUpdate();
+		return true;
+	}
+	if (Form == EDuckBossForm::Malcor)
+	{
+		const bool bTryRush = (AttackIndex % 2 == 0);
+		++AttackIndex;
+		if (bTryRush && BeginRushMove())
+		{
+			return true;
+		}
+		Blink(1100.f);
+		LockedTarget = Victim->GetActorLocation();
+		Move = EDuckBossMove::FeatherBarrage;
+		MoveTimer = 0.44f - 0.04f * (BossPhase - 1);
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
+		ForceNetUpdate();
+		return true;
+	}
+
+	return BeginRushMove();
+}
+
+bool ADuckBossCharacter::BeginRushMove()
+{
+	// The shield charge and royal dive commit to a direction. Contact itself deals no
+	// damage. The second ring is anchored at the actual stop, including blocked rushes.
+	const FVector Delta = LockedTarget - GetActorLocation();
+	const FVector Direction = Delta.GetSafeNormal2D();
+	if (Direction.IsNearlyZero()) return false;
+	const double Range = Form == EDuckBossForm::Malcor ? 1500. : 1080.;
+	RushEnd = GetActorLocation() + Direction * FMath::Min(Delta.Size2D() + 180., Range);
+	if (FVector::Dist2D(RushEnd, ArenaCenter) >= ADuckWorldBuilder::BossFloorRadius - 300.) return false;
+	FHitResult Floor;
+	if (!GetWorld()->LineTraceSingleByObjectType(Floor, RushEnd, RushEnd - FVector::UpVector * 600.f,
+		FCollisionObjectQueryParams(ECC_WorldStatic)) || Floor.ImpactNormal.Z < .8f ||
+		FMath::Abs(Floor.ImpactPoint.Z - GetCharacterMovement()->GetActorFeetLocation().Z) > 55.f) return false;
+	Move = EDuckBossMove::Rush;
+	MoveTimer = 0.34f;
+	RushLastWakeLoc = GetActorLocation();
+	SetActorRotation(Direction.Rotation());
+	MulticastSpawnBeam(GetActorLocation(), RushEnd, GetSpellColor(), 20.f, MoveTimer);
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), .95f, .74f);
+	ForceNetUpdate();
+	return true;
+}
+
+void ADuckBossCharacter::TickRushMove(float DeltaTime)
+{
+	if (!GetCharacterMovement()->IsMovingOnGround() ||
+		AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned))
+	{
+		Move = EDuckBossMove::Recover;
+		MoveTimer = .42f;
+		return;
+	}
+	const FVector Here = GetActorLocation();
+	const float Speed = Form == EDuckBossForm::Malcor ? 5000.f : 3800.f;
+	FVector Next = FMath::VInterpConstantTo(Here, RushEnd, DeltaTime, Speed);
+	Next.Z = Here.Z;
+	FHitResult Block;
+	SetActorLocation(Next, true, &Block);
+
+	// Glacier Rook leaves chilling frost pools along its shield rush wake!
+	if (Form == EDuckBossForm::GlacierRook && FVector::Dist2D(GetActorLocation(), RushLastWakeLoc) >= 290.f)
+	{
+		RushLastWakeLoc = GetActorLocation();
+		FVector WakeFloor;
+		if (ProjectToBossFloor(GetCharacterMovement()->GetActorFeetLocation(), WakeFloor))
+		{
+			SpawnBossHazard(WakeFloor, 210.f, 0.18f, 3.2f, 0.50f, EDuckHazardVisualStyle::LingeringPool,
+				DuckTags::Damage_Frost, true, false, 0.f, NAME_None, 1.f);
+		}
+	}
+
+	if (Block.bBlockingHit || MoveTimer <= 0.f || FVector::Dist2D(GetActorLocation(), RushEnd) < 2.f)
+	{
+		WindupSweep(true);
+	}
 }
 
 void ADuckBossCharacter::ReleaseMove()
 {
 	switch (Move)
 	{
+	case EDuckBossMove::Sweep:
+	case EDuckBossMove::RushImpact:
+		if (ResolveSweep()) return;
+		break;
 	case EDuckBossMove::PrismRays:
 		FireRays();
 		break;
 	case EDuckBossMove::Moonstep:
-		Blink();
+	{
+		ADuckPlayerCharacter* LiveTarget = FindNearestLivingPlayer();
+		if (LiveTarget) LockedTarget = LiveTarget->GetActorLocation();
+
+		if (Form == EDuckBossForm::Malcor && BossPhase >= 3)
+		{
+			if (MoveSubStep == 0)
+			{
+				Blink(1060.f);
+				// Phase 3 Malcor chain: Blink -> Sky Lightning Strikes -> Feather Fan -> Cross Prism Rays!
+				if (LiveTarget)
+				{
+					const FVector LeadLoc = PredictTargetLocation(LiveTarget, 1200.f, 0.65f);
+					const FVector Dir = LiveTarget->GetVelocity().GetSafeNormal2D();
+					const FVector StepDir = Dir.IsNearlyZero() ? (LeadLoc - GetActorLocation()).GetSafeNormal2D() : Dir;
+					for (int32 I = 0; I < 3; ++I)
+					{
+						FVector StrikeFloor;
+						if (ProjectToBossFloor(LeadLoc + StepDir * (I * 280.f), StrikeFloor))
+						{
+							SpawnBossHazard(StrikeFloor, 245.f, 0.78f + I * 0.14f, 0.f, 0.92f,
+								EDuckHazardVisualStyle::SkyStrike, DuckTags::Damage_Lightning, false, false, 0.f,
+								TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc"), 1.05f);
+						}
+					}
+				}
+				++MoveSubStep;
+				MoveTimer = 0.34f;
+				return;
+			}
+			else
+			{
+				FireFeatherBarrage(false);
+				if (LiveTarget) LockedTarget = LiveTarget->GetActorLocation();
+				Move = EDuckBossMove::PrismRays;
+				MoveSubStep = 0;
+				MoveSubStepsTotal = 0;
+				MoveTimer = GetRayWindup() * 0.85f;
+				LockRays();
+				MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
+				ForceNetUpdate();
+				return;
+			}
+		}
+
+		// Veil of the Eclipse (or Phase 1/2 Malcor): flank blink + slash wave + fast shadow darts
+		Blink(Form == EDuckBossForm::Eclipse ? 1020.f : 980.f);
+		const FVector ArrivalFeet = GetCharacterMovement()->GetActorFeetLocation();
+		MulticastSpawnSlashArc(ArrivalFeet + FVector::UpVector * 85.f, GetActorRotation(), GetSpellColor(), 360.f, 0.24f, MoveSubStep % 2 == 1);
+		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead()) continue;
+			if (FVector::Dist2D(It->GetCharacterMovement()->GetActorFeetLocation(), ArrivalFeet) <= 360.f &&
+				FMath::Abs(It->GetCharacterMovement()->GetActorFeetLocation().Z - ArrivalFeet.Z) <= 95.f)
+			{
+				AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 0.76f, GetBossElementTag(), 0.f, this);
+			}
+		}
+
+		if (LiveTarget)
+		{
+			const FVector AimLoc = PredictTargetLocation(LiveTarget, 1750.f, 0.65f);
+			const FVector Origin = ArrivalFeet + FVector::UpVector * 90.f;
+			const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
+			for (int32 I = -1; I <= 1; ++I)
+			{
+				const FRotator ShotRot(0.f, BaseYaw + I * 12.f, 0.f);
+				SpawnBossProjectile(
+					Origin + ShotRot.Vector() * (GetCapsuleComponent()->GetScaledCapsuleRadius() + 22.f),
+					ShotRot,
+					1750.f,
+					0.74f,
+					GetBossElementTag(),
+					EDuckProjectileStyle::CrystalShard,
+					1.12f);
+			}
+		}
+
+		++MoveSubStep;
+		if (MoveSubStep < MoveSubStepsTotal)
+		{
+			MoveTimer = 0.42f;
+			return;
+		}
 		break;
+	}
 	case EDuckBossMove::Vault:
 	{
 		// Solve the arc for a one second flight. CharacterMovement resolves
@@ -588,17 +1409,142 @@ void ADuckBossCharacter::ReleaseMove()
 	}
 	case EDuckBossMove::Quake:
 		ApplyQuake();
+		++MoveSubStep;
+		if (MoveSubStep < MoveSubStepsTotal)
+		{
+			MoveTimer = 0.52f;
+			MulticastSpawnVfx(LockedTarget, GetSpellColor(), DuckBoss::QuakeRadius, DuckBoss::QuakeRadius, MoveTimer, EDuckVfxShape::ShockwaveRing);
+			MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .82f, .72f + 0.08f * MoveSubStep);
+			return;
+		}
 		break;
 	case EDuckBossMove::BoltNova:
 		FireRadialBoltVolley(5 + BossPhase * 2, (LockedTarget - GetActorLocation()).Rotation().Yaw);
+		break;
+	case EDuckBossMove::PulseWaves:
+		FirePulseWaveBeat(MoveSubStep);
+		++MoveSubStep;
+		if (MoveSubStep < MoveSubStepsTotal)
+		{
+			MoveTimer = 0.38f;
+			const float NextRadius = (MoveSubStep == 1) ? 980.f : 1480.f;
+			MulticastSpawnVfx(SpellAnchor, GetSpellColor(), NextRadius, NextRadius, MoveTimer, EDuckVfxShape::ShockwaveRing);
+			return;
+		}
+		break;
+	case EDuckBossMove::SpiralBarrage:
+		FireSpiralBarrageBeat(MoveSubStep);
+		++MoveSubStep;
+		if (MoveSubStep < MoveSubStepsTotal)
+		{
+			MoveTimer = 0.30f;
+			return;
+		}
+		break;
+	case EDuckBossMove::GroundSpikes:
+		FireGroundSpikeStep(MoveSubStep);
+		++MoveSubStep;
+		if (MoveSubStep < MoveSubStepsTotal)
+		{
+			MoveTimer = 0.16f;
+			return;
+		}
+		break;
+	case EDuckBossMove::IceFront:
+	{
+		// Finish Ice Front with a rolling glacial jumpable shockwave!
+		const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
+		MulticastSpawnVfx(Feet, GetSpellColor(), 60.f, 1180.f, 0.40f, EDuckVfxShape::ImpactWave);
+		MulticastSpawnVfx(Feet, GetSpellColor(), 50.f, 1180.f, 0.42f, EDuckVfxShape::ShockwaveRing);
+		MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_FrostShatter.SFX_FrostShatter"), .9f, .80f);
+		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead()) continue;
+			const FVector VictimFeet = It->GetCharacterMovement()->GetActorFeetLocation();
+			if (FVector::Dist2D(VictimFeet, Feet) > 1180.f || FMath::Abs(VictimFeet.Z - Feet.Z) > 68.f) continue;
+			if (GetWorld()->LineTraceTestByObjectType(Feet + FVector::UpVector * 85.f, It->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+			AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 0.90f, DuckTags::Damage_Frost, 0.f, this);
+			if (UDuckAbilitySystemComponent* VictimASC = It->GetDuckASC())
+			{
+				VictimASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+				VictimASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.0f, 0.58f);
+			}
+		}
+		break;
+	}
+	case EDuckBossMove::FrostCrescents:
+		FireFrostCrescents();
+		break;
+	case EDuckBossMove::BlizzardZones:
+		SpawnBlizzardZones();
+		break;
+	case EDuckBossMove::EclipseVolley:
+		FireEclipseVolley();
+		break;
+	case EDuckBossMove::AstralCollapse:
+	{
+		// Chain straight into fast aimed Prism Rays while eclipse sky pillars detonate into gravity wells!
+		if (ADuckPlayerCharacter* LiveTarget = FindNearestLivingPlayer())
+		{
+			LockedTarget = LiveTarget->GetActorLocation();
+		}
+		Move = EDuckBossMove::PrismRays;
+		MoveSubStep = 0;
+		MoveSubStepsTotal = 0;
+		MoveTimer = GetRayWindup();
+		LockRays();
+		MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
+		ForceNetUpdate();
+		return;
+	}
+	case EDuckBossMove::MagmaFissures:
+		CastMagmaFissures();
+		break;
+	case EDuckBossMove::MeteorShower:
+		CastMeteorShower();
+		break;
+	case EDuckBossMove::MoltenCleavers:
+		FireMoltenCleavers();
+		break;
+	case EDuckBossMove::FeatherBarrage:
+		FireFeatherBarrage(true);
+		break;
+	case EDuckBossMove::CrowRifts:
+		CastCrowRifts();
+		break;
+	case EDuckBossMove::SovereignGale:
+		FireSovereignGaleBeat(MoveSubStep);
+		++MoveSubStep;
+		if (MoveSubStep < MoveSubStepsTotal)
+		{
+			MoveTimer = 0.42f;
+			MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 1320.f, 1320.f, MoveTimer, EDuckVfxShape::ShockwaveRing);
+			return;
+		}
 		break;
 	default:
 		break;
 	}
 
-	MoveTimer = Move == EDuckBossMove::Quake ? 1.2f : .52f;
+	if (IsFastSkirmisher())
+	{
+		MoveTimer = (Move == EDuckBossMove::RushImpact) ? 0.46f : (0.28f - 0.04f * (BossPhase - 1));
+		if (Form == EDuckBossForm::Malcor && BossPhase >= 3)
+		{
+			MoveTimer *= 0.75f;
+		}
+	}
+	else
+	{
+		MoveTimer = (Move == EDuckBossMove::Quake || Move == EDuckBossMove::RushImpact)
+			? (0.58f - 0.05f * (BossPhase - 1))
+			: (0.40f - 0.05f * (BossPhase - 1));
+	}
+	MoveTimer = FMath::Max(0.18f, MoveTimer);
+	MoveSubStep = 0;
+	MoveSubStepsTotal = 0;
 	Move = EDuckBossMove::Recover;
-	MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, .42f, GetSpellColor());
+	MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, .38f, GetSpellColor());
 }
 
 void ADuckBossCharacter::LockRays()
@@ -606,26 +1552,52 @@ void ADuckBossCharacter::LockRays()
 	// Lock endpoints *once*. Ruins truncate both the tell and the damaging pulse.
 	RayStart = GetActorLocation() + FVector::UpVector * 34.f;
 	const FVector Aim = (LockedTarget - RayStart).GetSafeNormal();
-	const int32 SideCount = BossPhase >= 3 ? 2 : 1;
-	const float Spread = Form == EDuckBossForm::PrismWarden ? 19.f : 11.f;
 	RayEnds.Reset();
-	for (int32 I = -SideCount; I <= SideCount; ++I)
+
+	auto AddRay = [&](float YawDegrees)
 	{
-		const FVector End = RayStart + Aim.RotateAngleAxis(I * Spread, FVector::UpVector) * 11800.f;
+		const FVector End = RayStart + Aim.RotateAngleAxis(YawDegrees, FVector::UpVector) * 11800.f;
 		FHitResult Hit;
 		const bool bCovered = GetWorld()->LineTraceSingleByObjectType(Hit, RayStart, End, FCollisionObjectQueryParams(ECC_WorldStatic));
 		RayEnds.Add(bCovered ? FVector(Hit.ImpactPoint) : End);
+	};
+
+	if (Form == EDuckBossForm::PrismWarden)
+	{
+		// 3 / 5 / 7 rays across Phases 1 / 2 / 3!
+		const int32 SideCount = FMath::Clamp(BossPhase, 1, 3);
+		const float Spread = (BossPhase == 1) ? 19.f : (BossPhase == 2 ? 15.f : 12.5f);
+		for (int32 I = -SideCount; I <= SideCount; ++I) AddRay(I * Spread);
 	}
-	MulticastPrismRays(RayStart, RayEnds, false);
+	else if (Form == EDuckBossForm::Malcor)
+	{
+		const int32 SideCount = (BossPhase >= 2) ? 2 : 1;
+		for (int32 I = -SideCount; I <= SideCount; ++I) AddRay(I * 12.f);
+		if (BossPhase >= 3)
+		{
+			// Sovereign Cross Prism Rays!
+			AddRay(-45.f);
+			AddRay(45.f);
+		}
+	}
+	else
+	{
+		const int32 SideCount = (BossPhase >= 2 && Form == EDuckBossForm::Eclipse) || BossPhase >= 3 ? 2 : 1;
+		const float Spread = (Form == EDuckBossForm::Eclipse) ? 11.f : 14.f;
+		for (int32 I = -SideCount; I <= SideCount; ++I) AddRay(I * Spread);
+	}
+
+	MulticastPrismRays(RayStart, RayEnds, false, MoveTimer);
 }
 
-void ADuckBossCharacter::MulticastPrismRays_Implementation(FVector Origin, const TArray<FVector>& Ends, bool bRelease)
+void ADuckBossCharacter::MulticastPrismRays_Implementation(FVector Origin, const TArray<FVector>& Ends, bool bRelease, float WindupDuration)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 	const FLinearColor Color = bRelease ? GetSpellColor() * 3.f : FLinearColor(1.5f, .28f, .14f);
+	const float BeamDur = bRelease ? 0.36f : FMath::Max(0.15f, WindupDuration);
 	for (const FVector& End : Ends)
 	{
-		ADuckVfxBurst::SpawnBeam(GetWorld(), Origin, End, Color, bRelease ? 72.f : 21.f, bRelease ? .36f : DuckBoss::RayWindup);
+		ADuckVfxBurst::SpawnBeam(GetWorld(), Origin, End, Color, bRelease ? 72.f : 21.f, BeamDur);
 		if (bRelease)
 		{
 			ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact"), End);
@@ -635,8 +1607,9 @@ void ADuckBossCharacter::MulticastPrismRays_Implementation(FVector Origin, const
 
 void ADuckBossCharacter::FireRays()
 {
-	MulticastPrismRays(RayStart, RayEnds, true);
+	MulticastPrismRays(RayStart, RayEnds, true, 0.36f);
 	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_RuneBreak.SFX_RuneBreak"), .95f, .72f);
+	const FGameplayTag Element = GetBossElementTag();
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead()) continue;
@@ -650,22 +1623,23 @@ void ADuckBossCharacter::FireRays()
 			FMath::SegmentDistToSegmentSafe(RayStart, End, Center - Axis, Center + Axis, OnRay, OnCapsule);
 			if (FVector::DistSquared(OnRay, OnCapsule) > FMath::Square(Radius + 36.0)) continue;
 			if (GetWorld()->LineTraceTestByObjectType(RayStart, OnCapsule, FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
-			AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 1.28f, DuckTags::Damage_Arcane, 0.f, this);
+			AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 1.28f, Element, 0.f, this);
 			break; // Overlapping rays never hit a player twice in a single cast.
 		}
 	}
 }
 
-void ADuckBossCharacter::Blink()
+void ADuckBossCharacter::Blink(float PreferredDistance)
 {
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FCollisionShape Body = GetCapsuleComponent()->GetCollisionShape();
 	const FVector OldLocation = GetActorLocation();
-	const float Angle = (OldLocation - LockedTarget).Rotation().Yaw + (BossPhase == 1 ? 95.f : 145.f);
-	for (int32 I = 0; I < 10; ++I)
+	const float AngleSign = (MoveSubStep % 2 == 0) ? 1.f : -1.f;
+	const float Angle = (OldLocation - LockedTarget).Rotation().Yaw + AngleSign * (BossPhase == 1 ? 98.f : 138.f);
+	for (int32 I = 0; I < 12; ++I)
 	{
-		FVector Candidate = LockedTarget + FRotator(0, Angle + 36.f * I, 0).Vector() * 920.f;
-		if (FVector::Dist2D(Candidate, ArenaCenter) > ADuckWorldBuilder::BossFloorRadius - 600.f) continue;
+		FVector Candidate = LockedTarget + FRotator(0, Angle + 30.f * I, 0).Vector() * PreferredDistance;
+		if (FVector::Dist2D(Candidate, ArenaCenter) > ADuckWorldBuilder::BossFloorRadius - 560.f) continue;
 		FHitResult Floor;
 		if (!GetWorld()->LineTraceSingleByObjectType(Floor, Candidate + FVector::UpVector * 420.f,
 			Candidate - FVector::UpVector * 1800.f, FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
@@ -676,9 +1650,9 @@ void ADuckBossCharacter::Blink()
 		if (GetWorld()->LineTraceTestByObjectType(Candidate, LockedTarget, FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
 
 		SetActorLocationAndRotation(Candidate, (LockedTarget - Candidate).GetSafeNormal2D().Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
-		MulticastSpawnBeam(OldLocation, Candidate, GetSpellColor(), 22.f, .32f);
+		MulticastSpawnBeam(OldLocation, Candidate, GetSpellColor(), 24.f, .32f);
 		MulticastSpawnVfx(Floor.ImpactPoint, GetSpellColor(), 25.f, 470.f, .45f, EDuckVfxShape::ShockwaveRing);
-		MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast"), 1.f, .82f);
+		MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast"), 1.f, .86f);
 		ForceNetUpdate();
 		return;
 	}
@@ -690,13 +1664,29 @@ void ADuckBossCharacter::Landed(const FHitResult& Hit)
 	if (!HasAuthority() || IsDead() || Move != EDuckBossMove::Airborne) return;
 	GetCharacterMovement()->StopMovementImmediately();
 	MulticastSpawnNiagara(Hit.ImpactPoint, FRotator::ZeroRotator, TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), 1.6f);
+	MulticastSpawnVfx(Hit.ImpactPoint, GetSpellColor(), 40.f, 420.f, 0.34f, EDuckVfxShape::ImpactWave);
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) continue;
+		if (FVector::Dist2D(It->GetCharacterMovement()->GetActorFeetLocation(), Hit.ImpactPoint) <= 380.f)
+		{
+			AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 0.95f, DuckTags::Damage_Fire, 0.f, this);
+			const FVector Push = (It->GetActorLocation() - Hit.ImpactPoint).GetSafeNormal2D();
+			if (!It->IsDead())
+			{
+				It->LaunchCharacter(Push * 820.f + FVector(0.f, 0.f, 260.f), true, true);
+			}
+		}
+	}
 	BeginQuake(Hit.ImpactPoint);
 }
 
 void ADuckBossCharacter::BeginQuake(const FVector& Point)
 {
 	Move = EDuckBossMove::Quake;
-	MoveTimer = .94f - .08f * (BossPhase - 1);
+	MoveSubStep = 0;
+	MoveSubStepsTotal = (BossPhase >= 3) ? 3 : 2;
+	MoveTimer = .76f - .06f * (BossPhase - 1);
 	LockedTarget = Point;
 	MulticastSpawnVfx(Point, GetSpellColor(), DuckBoss::QuakeRadius, DuckBoss::QuakeRadius, MoveTimer, EDuckVfxShape::ShockwaveRing);
 	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .95f, .66f);
@@ -705,48 +1695,670 @@ void ADuckBossCharacter::BeginQuake(const FVector& Point)
 
 void ADuckBossCharacter::ApplyQuake()
 {
-	MulticastSpawnVfx(LockedTarget, GetSpellColor(), 60.f, DuckBoss::QuakeRadius, .4f, EDuckVfxShape::ShockwaveRing);
-	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), .95f, .65f);
+	MulticastSpawnVfx(LockedTarget, GetSpellColor(), 60.f, DuckBoss::QuakeRadius, .42f, EDuckVfxShape::ImpactWave);
+	MulticastSpawnVfx(LockedTarget, GetSpellColor(), 60.f, DuckBoss::QuakeRadius, .42f, EDuckVfxShape::ShockwaveRing);
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam"), .98f, .68f + 0.06f * MoveSubStep);
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead()) continue;
 		const FVector Feet = It->GetCharacterMovement()->GetActorFeetLocation();
 		if (FVector::Dist2D(Feet, LockedTarget) > DuckBoss::QuakeRadius) continue;
-		It->ClientPunchCamera(FVector::UpVector, 6.f, .13f);
+		if (GetWorld()->LineTraceTestByObjectType(LockedTarget + FVector::UpVector * 85.f,
+			It->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		It->ClientPunchCamera(FVector::UpVector, 6.5f, .14f);
 		if (FMath::Abs(Feet.Z - LockedTarget.Z) > 68.f) continue;
-		AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 1.1f, DuckTags::Damage_Fire, 0.f, this);
+		AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 1.12f, DuckTags::Damage_Fire, 0.f, this);
+	}
+}
+
+void ADuckBossCharacter::FirePulseWaveBeat(int32 BeatIndex)
+{
+	static constexpr float InnerRadii[3] = { 0.f, 440.f, 900.f };
+	static constexpr float OuterRadii[3] = { 520.f, 980.f, 1480.f };
+	const int32 Idx = FMath::Clamp(BeatIndex, 0, 2);
+	const float InnerR = InnerRadii[Idx];
+	const float OuterR = OuterRadii[Idx];
+
+	if (Idx == 0)
+	{
+		MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 50.f, OuterR, 0.34f, EDuckVfxShape::ImpactWave);
+	}
+	MulticastSpawnVfx(SpellAnchor, GetSpellColor(), FMath::Max(45.f, InnerR), OuterR, 0.36f, EDuckVfxShape::ShockwaveRing);
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), 0.88f, 0.90f + 0.10f * Idx);
+
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) continue;
+		const FVector Feet = It->GetCharacterMovement()->GetActorFeetLocation();
+		const double Dist = FVector::Dist2D(Feet, SpellAnchor);
+		if (Dist < InnerR || Dist > OuterR) continue;
+		if (GetWorld()->LineTraceTestByObjectType(SpellAnchor + FVector::UpVector * 85.f,
+			It->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		It->ClientPunchCamera(FVector::UpVector, 4.5f, 0.11f);
+		if (FMath::Abs(Feet.Z - SpellAnchor.Z) > 68.f) continue;
+		AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 0.88f + 0.05f * Idx, DuckTags::Damage_Arcane, 0.f, this);
+	}
+}
+
+void ADuckBossCharacter::FireSpiralBarrageBeat(int32 BeatIndex)
+{
+	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
+	const int32 BoltCount = 8 + BossPhase * 2;
+	const float Step = 360.f / FMath::Max(1, BoltCount);
+	const float BaseYaw = (LockedTarget - GetActorLocation()).Rotation().Yaw + ((BeatIndex % 2 == 0) ? 18.f : -18.f) * (BeatIndex + 1);
+	const float Speed = 1450.f + 70.f * BossPhase;
+	const float CurveRate = (BossPhase >= 2) ? ((BeatIndex % 2 == 0) ? 28.f : -28.f) : 0.f;
+	const float SpawnOffset = GetCapsuleComponent()->GetScaledCapsuleRadius() + 22.f;
+
+	for (int32 I = 0; I < BoltCount; ++I)
+	{
+		const FRotator Rot(0.f, BaseYaw + I * Step, 0.f);
+		SpawnBossProjectile(
+			Origin + Rot.Vector() * SpawnOffset,
+			Rot,
+			Speed,
+			0.85f,
+			DuckTags::Damage_Arcane,
+			EDuckProjectileStyle::CrystalShard,
+			1.18f,
+			CurveRate,
+			0.f,
+			CurveRate != 0.f ? 0.72f : 0.f);
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast"), 0.85f, 0.92f + 0.08f * BeatIndex);
+}
+
+void ADuckBossCharacter::FireGroundSpikeStep(int32 StepIndex)
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1600.f, 0.45f) : LockedTarget;
+	FVector StepDir = (AimLoc - SpellAnchor).GetSafeNormal2D();
+	if (StepDir.IsNearlyZero()) StepDir = GetActorForwardVector().GetSafeNormal2D();
+
+	const float Advance = FMath::Clamp(static_cast<float>(FVector::Dist2D(SpellAnchor, AimLoc)), 240.f, 340.f);
+	SpellAnchor += StepDir * Advance;
+
+	FVector FloorPoint;
+	if (ProjectToBossFloor(SpellAnchor, FloorPoint))
+	{
+		SpellAnchor = FloorPoint;
+		SpawnBossHazard(
+			FloorPoint,
+			220.f,
+			0.62f,
+			BossPhase >= 3 ? 1.5f : 0.f,
+			0.92f,
+			EDuckHazardVisualStyle::GroundSpike,
+			DuckTags::Damage_Frost,
+			true,
+			true,
+			520.f,
+			TEXT("/Game/Duck/Audio/SFX_FrostShatter.SFX_FrostShatter"),
+			0.92f + 0.03f * StepIndex);
+	}
+}
+
+void ADuckBossCharacter::FireFrostCrescents()
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1500.f, 0.65f) : LockedTarget;
+	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
+	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
+	const int32 Count = 3 + BossPhase * 2;
+	const float HalfFan = (BossPhase == 1) ? 34.f : (BossPhase == 2 ? 44.f : 52.f);
+	const float SpawnOffset = GetCapsuleComponent()->GetScaledCapsuleRadius() + 24.f;
+
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const float Alpha = (Count > 1) ? (static_cast<float>(I) / static_cast<float>(Count - 1)) : 0.5f;
+		const float YawOff = FMath::Lerp(-HalfFan, HalfFan, Alpha);
+		const FRotator Rot(0.f, BaseYaw + YawOff, 0.f);
+		float Curve = 0.f;
+		if (BossPhase >= 2 && FMath::Abs(YawOff) > 12.f)
+		{
+			Curve = (YawOff < 0.f) ? 30.f : -30.f;
+		}
+		SpawnBossProjectile(
+			Origin + Rot.Vector() * SpawnOffset,
+			Rot,
+			1500.f,
+			0.90f,
+			DuckTags::Damage_Frost,
+			EDuckProjectileStyle::CrescentWave,
+			1.36f,
+			Curve,
+			0.f,
+			Curve != 0.f ? 0.65f : 0.f,
+			34.f,
+			true);
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_EnergyWaveSlash.SFX_EnergyWaveSlash"), 0.90f, 0.82f);
+}
+
+void ADuckBossCharacter::SpawnBlizzardZones()
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector Focus = Target ? Target->GetCharacterMovement()->GetActorFeetLocation() : LockedTarget;
+	const FVector Forward = (Focus - GetActorLocation()).GetSafeNormal2D();
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward.IsNearlyZero() ? FVector::ForwardVector : Forward);
+	const int32 Count = (BossPhase >= 2) ? 3 : 2;
+	const FVector Offsets[3] = {
+		Side * 420.f + Forward * 180.f,
+		-Side * 420.f + Forward * 180.f,
+		Forward * -260.f
+	};
+
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FVector FloorPt;
+		if (ProjectToBossFloor(Focus + Offsets[I], FloorPt))
+		{
+			SpawnBossHazard(
+				FloorPt,
+				390.f,
+				0.90f,
+				4.5f,
+				0.68f,
+				EDuckHazardVisualStyle::LingeringPool,
+				DuckTags::Damage_Frost,
+				true,
+				false,
+				0.f,
+				TEXT("/Game/Duck/Audio/SFX_FrostShatter.SFX_FrostShatter"),
+				0.84f);
+		}
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast"), 0.90f, 0.78f);
+}
+
+void ADuckBossCharacter::FireEclipseVolley()
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1620.f, 0.72f) : LockedTarget;
+	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
+	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
+	const float SpawnOffset = GetCapsuleComponent()->GetScaledCapsuleRadius() + 24.f;
+
+	// Pincer curving CrescentWave blades converging on predicted path!
+	static constexpr float PincerYaws[4] = { -38.f, -24.f, 24.f, 38.f };
+	static constexpr float PincerCurves[4] = { 56.f, 44.f, -44.f, -56.f };
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const FRotator Rot(0.f, BaseYaw + PincerYaws[I], 0.f);
+		SpawnBossProjectile(
+			Origin + Rot.Vector() * SpawnOffset,
+			Rot,
+			1620.f,
+			0.90f,
+			DuckTags::Damage_Arcane,
+			EDuckProjectileStyle::CrescentWave,
+			1.26f,
+			PincerCurves[I],
+			0.f,
+			0.65f,
+			32.f,
+			true);
+	}
+	if (BossPhase >= 3)
+	{
+		const FRotator CenterRot(0.f, BaseYaw, 0.f);
+		SpawnBossProjectile(
+			Origin + CenterRot.Vector() * SpawnOffset,
+			CenterRot,
+			1900.f,
+			0.92f,
+			DuckTags::Damage_Arcane,
+			EDuckProjectileStyle::CrystalShard,
+			1.20f);
+	}
+
+	// Gentle-homing PrismOrb void spheres (dash cleanly breaks homing after 1.5s)!
+	const int32 OrbCount = (BossPhase >= 3) ? 3 : 2;
+	for (int32 I = 0; I < OrbCount; ++I)
+	{
+		const float OrbYawOffset = (OrbCount == 2) ? (I == 0 ? -48.f : 48.f) : (I == 0 ? -52.f : (I == 1 ? 0.f : 52.f));
+		const FRotator OrbRot(0.f, BaseYaw + OrbYawOffset, 0.f);
+		SpawnBossProjectile(
+			Origin + OrbRot.Vector() * SpawnOffset + FVector::UpVector * 20.f,
+			OrbRot,
+			1550.f,
+			0.86f,
+			DuckTags::Damage_Arcane,
+			EDuckProjectileStyle::PrismOrb,
+			1.24f,
+			0.f,
+			0.f,
+			0.f,
+			24.f,
+			true,
+			Target,
+			3.0f,
+			1.5f);
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast"), 0.95f, 1.08f);
+}
+
+void ADuckBossCharacter::CastAstralCollapse()
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector Focus = Target ? PredictTargetLocation(Target, 1100.f, 0.65f) : LockedTarget;
+	const int32 PillarCount = FMath::Clamp(2 + BossPhase, 3, 5);
+	const float RingRadius = 380.f;
+	const float BaseYaw = (Focus - GetActorLocation()).Rotation().Yaw;
+
+	for (int32 I = 0; I < PillarCount; ++I)
+	{
+		const FVector Offset = (I == 0)
+			? FVector::ZeroVector
+			: FRotator(0.f, BaseYaw + (360.f * (I - 1) / FMath::Max(1, PillarCount - 1)), 0.f).Vector() * RingRadius;
+		FVector FloorPt;
+		if (ProjectToBossFloor(Focus + Offset, FloorPt))
+		{
+			SpawnBossHazard(
+				FloorPt,
+				290.f,
+				0.88f + I * 0.14f,
+				4.0f,
+				0.90f,
+				EDuckHazardVisualStyle::SkyStrike,
+				DuckTags::Damage_Arcane,
+				true,
+				false,
+				0.f,
+				TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast"),
+				0.95f + 0.04f * I);
+		}
+	}
+}
+
+void ADuckBossCharacter::CastMagmaFissures()
+{
+	const FVector OriginFeet = GetCharacterMovement()->GetActorFeetLocation();
+	const FVector AimDir = (LockedTarget - OriginFeet).GetSafeNormal2D();
+	const float BaseYaw = AimDir.IsNearlyZero() ? GetActorRotation().Yaw : AimDir.Rotation().Yaw;
+	const int32 LineCount = FMath::Clamp(3 + BossPhase, 4, 6);
+
+	MulticastSpawnVfx(OriginFeet, GetSpellColor(), 45.f, 460.f, 0.34f, EDuckVfxShape::ImpactWave);
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam"), 0.96f, 0.70f);
+
+	for (int32 Line = 0; Line < LineCount; ++Line)
+	{
+		const FVector RayDir = FRotator(0.f, BaseYaw + (360.f * Line / LineCount), 0.f).Vector();
+		for (int32 Step = 0; Step < 4; ++Step)
+		{
+			const FVector Probe = OriginFeet + RayDir * (380.f + Step * 360.f);
+			FVector FloorPt;
+			if (ProjectToBossFloor(Probe, FloorPt))
+			{
+				SpawnBossHazard(
+					FloorPt,
+					215.f,
+					0.58f + Step * 0.22f,
+					BossPhase >= 2 ? 1.8f : 0.f,
+					0.95f,
+					EDuckHazardVisualStyle::GroundSpike,
+					DuckTags::Damage_Fire,
+					false,
+					true,
+					650.f,
+					TEXT("/Game/Duck/Audio/SFX_FireBurst.SFX_FireBurst"),
+					0.88f + 0.04f * Step);
+			}
+		}
+	}
+}
+
+void ADuckBossCharacter::CastMeteorShower()
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector TargetLoc = Target ? Target->GetCharacterMovement()->GetActorFeetLocation() : LockedTarget;
+	const FVector VelDir = (Target && !Target->GetVelocity().IsNearlyZero())
+		? Target->GetVelocity().GetSafeNormal2D()
+		: (TargetLoc - GetActorLocation()).GetSafeNormal2D();
+	const FVector Forward = VelDir.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : VelDir;
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	const int32 MeteorCount = FMath::Clamp(4 + BossPhase * 2, 6, 10);
+
+	for (int32 I = 0; I < MeteorCount; ++I)
+	{
+		const float LeadDist = (I * 230.f) - 180.f;
+		const float Lateral = (I == 0) ? 0.f : ((I % 2 == 0 ? 1.f : -1.f) * (180.f + (I / 2) * 140.f));
+		FVector FloorPt;
+		if (ProjectToBossFloor(TargetLoc + Forward * LeadDist + Right * Lateral, FloorPt))
+		{
+			SpawnBossHazard(
+				FloorPt,
+				285.f,
+				0.88f + I * 0.18f,
+				3.5f,
+				0.92f,
+				EDuckHazardVisualStyle::SkyStrike,
+				DuckTags::Damage_Fire,
+				false,
+				false,
+				0.f,
+				TEXT("/Game/Duck/Audio/SFX_FireBurst.SFX_FireBurst"),
+				0.84f);
+		}
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast"), 0.92f, 0.76f);
+}
+
+void ADuckBossCharacter::FireMoltenCleavers()
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1450.f, 0.55f) : LockedTarget;
+	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 92.f;
+	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
+	const int32 Count = 3 + BossPhase * 2;
+	const float HalfFan = (BossPhase == 1) ? 38.f : (BossPhase == 2 ? 48.f : 56.f);
+	const float SpawnOffset = GetCapsuleComponent()->GetScaledCapsuleRadius() + 26.f;
+
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const float Alpha = (Count > 1) ? (static_cast<float>(I) / static_cast<float>(Count - 1)) : 0.5f;
+		const float YawOff = FMath::Lerp(-HalfFan, HalfFan, Alpha);
+		const FRotator Rot(0.f, BaseYaw + YawOff, 0.f);
+		SpawnBossProjectile(
+			Origin + Rot.Vector() * SpawnOffset,
+			Rot,
+			1050.f,
+			0.96f,
+			DuckTags::Damage_Fire,
+			EDuckProjectileStyle::CrescentWave,
+			1.55f,
+			0.f,
+			650.f,
+			0.f,
+			38.f,
+			false);
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_FireBurst.SFX_FireBurst"), 0.95f, 0.78f);
+}
+
+void ADuckBossCharacter::FireFeatherBarrage(bool bIncludeOrbs)
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1850.f, 0.75f) : LockedTarget;
+	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
+	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
+	const int32 BladeCount = FMath::Clamp(4 + BossPhase, 5, 7);
+	const float HalfFan = 32.f + 6.f * BossPhase;
+	const float SpawnOffset = GetCapsuleComponent()->GetScaledCapsuleRadius() + 24.f;
+
+	for (int32 I = 0; I < BladeCount; ++I)
+	{
+		const float Alpha = (BladeCount > 1) ? (static_cast<float>(I) / static_cast<float>(BladeCount - 1)) : 0.5f;
+		const float YawOff = FMath::Lerp(-HalfFan, HalfFan, Alpha);
+		const FRotator Rot(0.f, BaseYaw + YawOff, 0.f);
+		const float Curve = (FMath::Abs(YawOff) > 14.f) ? (YawOff < 0.f ? 26.f : -26.f) : 0.f;
+		SpawnBossProjectile(
+			Origin + Rot.Vector() * SpawnOffset,
+			Rot,
+			1850.f,
+			0.92f,
+			DuckTags::Damage_Lightning,
+			EDuckProjectileStyle::CrescentWave,
+			1.30f,
+			Curve,
+			0.f,
+			Curve != 0.f ? 0.58f : 0.f,
+			32.f,
+			false);
+	}
+
+	if (bIncludeOrbs)
+	{
+		const int32 OrbCount = (BossPhase >= 2) ? 3 : 2;
+		for (int32 I = 0; I < OrbCount; ++I)
+		{
+			const float OrbYaw = (OrbCount == 2) ? (I == 0 ? -42.f : 42.f) : (I == 0 ? -46.f : (I == 1 ? 0.f : 46.f));
+			const float InitCurve = (OrbYaw < 0.f) ? 45.f : (OrbYaw > 0.f ? -45.f : 0.f);
+			const FRotator OrbRot(0.f, BaseYaw + OrbYaw, 0.f);
+			SpawnBossProjectile(
+				Origin + OrbRot.Vector() * SpawnOffset + FVector::UpVector * 22.f,
+				OrbRot,
+				1580.f,
+				0.88f,
+				DuckTags::Damage_Lightning,
+				EDuckProjectileStyle::PrismOrb,
+				1.26f,
+				InitCurve,
+				0.f,
+				InitCurve != 0.f ? 0.45f : 0.f,
+				24.f,
+				false,
+				Target,
+				2.8f,
+				1.6f);
+		}
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_EnergyWaveSlash.SFX_EnergyWaveSlash"), 0.92f, 1.12f);
+}
+
+void ADuckBossCharacter::CastCrowRifts()
+{
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector OriginFeet = GetCharacterMovement()->GetActorFeetLocation();
+	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1400.f, 0.65f) : LockedTarget;
+	const FVector Forward = (AimLoc - OriginFeet).GetSafeNormal2D();
+	const FVector Dir = Forward.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : Forward;
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Dir);
+	const int32 Pairs = FMath::Clamp(4 + BossPhase, 5, 7);
+	const double DistToAim = FMath::Clamp(FVector::Dist2D(OriginFeet, AimLoc), 650.0, 2200.0);
+
+	for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
+	{
+		const float Sign = (SideIdx == 0) ? -1.f : 1.f;
+		const FVector StartFlank = OriginFeet + Right * (Sign * 520.f) + Dir * 140.f;
+		const FVector ConvergeEnd = OriginFeet + Dir * (DistToAim + 460.f) - Right * (Sign * 140.f);
+		for (int32 I = 0; I < Pairs; ++I)
+		{
+			const float T = static_cast<float>(I) / static_cast<float>(FMath::Max(1, Pairs - 1));
+			const FVector Probe = FMath::Lerp(StartFlank, ConvergeEnd, T);
+			FVector FloorPt;
+			if (ProjectToBossFloor(Probe, FloorPt))
+			{
+				SpawnBossHazard(
+					FloorPt,
+					215.f,
+					0.72f + I * 0.14f,
+					0.f,
+					0.92f,
+					EDuckHazardVisualStyle::GroundSpike,
+					DuckTags::Damage_Lightning,
+					false,
+					true,
+					550.f,
+					TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc"),
+					0.96f + 0.04f * I);
+			}
+		}
+	}
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast"), 0.92f, 0.90f);
+}
+
+void ADuckBossCharacter::FireSovereignGaleBeat(int32 BeatIndex)
+{
+	const float InnerR = (BeatIndex == 0) ? 0.f : 640.f;
+	const float OuterR = (BeatIndex == 0) ? 720.f : 1320.f;
+
+	if (BeatIndex == 0)
+	{
+		MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 60.f, OuterR, 0.34f, EDuckVfxShape::ImpactWave);
+	}
+	MulticastSpawnVfx(SpellAnchor, GetSpellColor(), FMath::Max(50.f, InnerR), OuterR, 0.38f, EDuckVfxShape::ShockwaveRing);
+	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"), 0.95f, 0.85f + 0.15f * BeatIndex);
+
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) continue;
+		const FVector Feet = It->GetCharacterMovement()->GetActorFeetLocation();
+		const double Dist = FVector::Dist2D(Feet, SpellAnchor);
+		if (Dist < InnerR || Dist > OuterR) continue;
+		if (GetWorld()->LineTraceTestByObjectType(SpellAnchor + FVector::UpVector * 85.f,
+			It->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		It->ClientPunchCamera(FVector::UpVector, 5.f, 0.12f);
+		if (FMath::Abs(Feet.Z - SpellAnchor.Z) > 68.f) continue;
+		AbilitySystemComponent->ApplyDamageToTarget(*It, 0.f, 0.90f + 0.05f * BeatIndex, DuckTags::Damage_Lightning, 0.f, this);
+	}
+
+	// Follow each gale pulse with aimed sweeping crescent wind-blades!
+	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1750.f, 0.65f) : LockedTarget;
+	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
+	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
+	const int32 WaveCount = (BeatIndex == 0) ? 3 : 5;
+	const float HalfFan = (BeatIndex == 0) ? 22.f : 36.f;
+	const float SpawnOffset = GetCapsuleComponent()->GetScaledCapsuleRadius() + 24.f;
+	for (int32 I = 0; I < WaveCount; ++I)
+	{
+		const float Alpha = (WaveCount > 1) ? (static_cast<float>(I) / static_cast<float>(WaveCount - 1)) : 0.5f;
+		const FRotator Rot(0.f, BaseYaw + FMath::Lerp(-HalfFan, HalfFan, Alpha), 0.f);
+		SpawnBossProjectile(
+			Origin + Rot.Vector() * SpawnOffset,
+			Rot,
+			BeatIndex == 0 ? 1700.f : 1550.f,
+			0.88f,
+			DuckTags::Damage_Lightning,
+			EDuckProjectileStyle::CrescentWave,
+			1.32f,
+			0.f,
+			BeatIndex == 0 ? 0.f : 550.f,
+			0.f,
+			32.f,
+			false);
+	}
+}
+
+void ADuckBossCharacter::DrawStorm()
+{
+	const bool bIce = Move == EDuckBossMove::IceFront;
+	auto Mark = [&](const FVector& Point, float Radius, float Delay, float ActiveDur, float DmgScale, EDuckHazardVisualStyle Style, bool bKnockback, float KnockbackStr)
+	{
+		FVector FloorPt;
+		if (!ProjectToBossFloor(Point, FloorPt)) return;
+		MoveTimer = FMath::Max(MoveTimer, Delay);
+		SpawnBossHazard(
+			FloorPt,
+			Radius,
+			Delay,
+			ActiveDur,
+			DmgScale,
+			Style,
+			bIce ? DuckTags::Damage_Frost : DuckTags::Damage_Lightning,
+			bIce,
+			bKnockback,
+			KnockbackStr,
+			bIce ? TEXT("/Game/Duck/Audio/SFX_FrostShatter.SFX_FrostShatter") : TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc"),
+			bIce ? 0.90f : 1.02f);
+	};
+
+	const FVector Forward = (LockedTarget - GetActorLocation()).GetSafeNormal2D();
+	const FVector Across = FVector::CrossProduct(FVector::UpVector, Forward.IsNearlyZero() ? FVector::ForwardVector : Forward);
+	if (bIce)
+	{
+		// Advancing frost barrier rows with a readable shifting safe lane.
+		const int32 BaseGap = (AttackIndex % 4 == 1) ? -1 : 1;
+		for (int32 Row = 0; Row <= BossPhase; ++Row)
+		{
+			const int32 Gap = (BossPhase >= 2 && Row % 2 == 1) ? 0 : BaseGap;
+			for (int32 Lane = -2; Lane <= 2; ++Lane)
+			{
+				if (Lane == Gap) continue;
+				Mark(LockedTarget + Across * (Lane * 455.f) + Forward * (Row * 465.f),
+					228.f, 1.02f + Row * .32f, 0.f, 0.88f, EDuckHazardVisualStyle::GroundSpike, false, 0.f);
+			}
+		}
+	}
+	else
+	{
+		// Malcor Nightfall: tighter lightning cage of SkyStrike bolts leaving electrified storm zones + massive center sky-pillar!
+		const int32 Count = 8 + BossPhase;
+		const float RingDelay = 1.04f - 0.08f * BossPhase;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			Mark(LockedTarget + Forward.RotateAngleAxis(360.f * I / Count, FVector::UpVector) * 540.f,
+				205.f, RingDelay, 3.2f, 0.86f, EDuckHazardVisualStyle::SkyStrike, false, 0.f);
+		}
+		Mark(LockedTarget, 390.f, 1.66f - 0.08f * BossPhase, 0.f, 1.15f, EDuckHazardVisualStyle::SkyStrike, true, 780.f);
 	}
 }
 
 void ADuckBossCharacter::DrawSigils()
 {
-	// Configure before BeginPlay so ring size and hue match on host and clients.
-	const bool bFire = Form == EDuckBossForm::Caldera;
 	const bool bShadow = Form == EDuckBossForm::Eclipse;
-	const int32 Extra = BossPhase - 1 + (bShadow ? 2 : 0);
-	const FVector Side = GetActorRightVector();
+	const bool bWarden = Form == EDuckBossForm::PrismWarden;
+	const bool bFire = Form == EDuckBossForm::Caldera;
+
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead()) continue;
-		const FVector Target = It->GetCharacterMovement()->GetActorFeetLocation();
-		for (int32 I = 0; I <= Extra; ++I)
+		const FVector Feet = It->GetCharacterMovement()->GetActorFeetLocation();
+		const FVector VelDir = It->GetVelocity().GetSafeNormal2D();
+		const FVector EscapeDir = VelDir.IsNearlyZero() ? (Feet - GetActorLocation()).GetSafeNormal2D() : VelDir;
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, EscapeDir.IsNearlyZero() ? FVector::ForwardVector : EscapeDir);
+
+		if (bShadow)
 		{
-			const float Direction = I % 2 == 0 ? 1.f : -1.f;
-			const FVector Offset = bShadow ? Side * Direction * ((I + 1) / 2) * 500.f
-				: GetActorForwardVector() * I * 520.f;
-			const FVector Location = Target + Offset;
-			if (FVector::Dist2D(Location, ArenaCenter) > ADuckWorldBuilder::BossFloorRadius - 50.f) continue;
-			const FTransform Pose(FRotator::ZeroRotator, Location);
-			if (ADuckHazardZone* Seal = GetWorld()->SpawnActorDeferred<ADuckHazardZone>(
-				ADuckHazardZone::StaticClass(), Pose, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			// Veil of the Eclipse: fast staggered X-shaped / converging pincer lines of GroundSpike violet seals!
+			const int32 ArmSteps = 2 + BossPhase;
+			for (int32 Step = 0; Step < ArmSteps; ++Step)
 			{
-				const float Delay = 1.24f + I * .17f;
-				// Channel through the last staggered detonation. The cast pose and
-				// HUD both use this timer, so neither signals recovery too early.
-				MoveTimer = FMath::Max(MoveTimer, Delay);
-				Seal->ConfigureHazard(this, bFire ? 305.f : 245.f, Delay, bFire ? 2.f : 0.f,
-					AttributeSet->GetAttackPower() * .95f, true, false, GetSpellColor(), bFire ? DuckTags::Damage_Fire : DuckTags::Damage_Arcane);
-				Seal->FinishSpawning(Pose);
+				const float Dist = (Step == 0) ? 0.f : (Step * 330.f);
+				const float Delay = 0.82f + Step * 0.14f;
+				const int32 Branches = (Step == 0) ? 1 : 4;
+				for (int32 B = 0; B < Branches; ++B)
+				{
+					FVector Dir = FVector::ZeroVector;
+					if (Step > 0)
+					{
+						const float FwdSign = (B < 2) ? 1.f : -1.f;
+						const float SideSign = (B % 2 == 0) ? 1.f : -1.f;
+						Dir = (EscapeDir * FwdSign + Right * SideSign).GetSafeNormal2D();
+					}
+					FVector FloorPt;
+					if (ProjectToBossFloor(Feet + Dir * Dist, FloorPt))
+					{
+						MoveTimer = FMath::Max(MoveTimer, Delay);
+						SpawnBossHazard(FloorPt, 225.f, Delay, 0.f, 0.94f, EDuckHazardVisualStyle::GroundSpike,
+							DuckTags::Damage_Arcane, false, false, 0.f, TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast"), 1.06f);
+					}
+				}
+			}
+		}
+		else if (bWarden)
+		{
+			// Prism Warden: predictive line of golden SkyStrike lances along the player's movement vector!
+			const int32 LanceCount = 3 + BossPhase;
+			const float LeadStep = 340.f;
+			for (int32 I = 0; I < LanceCount; ++I)
+			{
+				const FVector Probe = Feet + EscapeDir * (I * LeadStep);
+				FVector FloorPt;
+				if (ProjectToBossFloor(Probe, FloorPt))
+				{
+					const float Delay = 0.92f + I * 0.16f;
+					MoveTimer = FMath::Max(MoveTimer, Delay);
+					SpawnBossHazard(FloorPt, 245.f, Delay, BossPhase >= 2 ? 2.0f : 0.f, 0.96f,
+						EDuckHazardVisualStyle::SkyStrike, DuckTags::Damage_Arcane, false, false, 0.f,
+						TEXT("/Game/Duck/Audio/SFX_RuneBreak.SFX_RuneBreak"), 0.92f + 0.04f * I);
+				}
+			}
+		}
+		else
+		{
+			const int32 Extra = BossPhase;
+			for (int32 I = 0; I <= Extra; ++I)
+			{
+				FVector FloorPt;
+				if (ProjectToBossFloor(Feet + EscapeDir * (I * 440.f), FloorPt))
+				{
+					const float Delay = 1.08f + I * 0.17f;
+					MoveTimer = FMath::Max(MoveTimer, Delay);
+					SpawnBossHazard(FloorPt, bFire ? 305.f : 245.f, Delay, bFire ? 2.5f : 0.f, 0.95f,
+						EDuckHazardVisualStyle::SkyStrike, GetBossElementTag(), false, false, 0.f, NAME_None, 1.f);
+				}
 			}
 		}
 	}
@@ -757,20 +2369,18 @@ void ADuckBossCharacter::FireRadialBoltVolley(int32 BoltCount, float AngleOffset
 	// Fire at player height so shots can actually cross the deck and be jumped.
 	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
 	const float Step = 360.f / FMath::Max(1, BoltCount);
+	const float SpawnOffset = GetCapsuleComponent()->GetScaledCapsuleRadius() + 21.f;
 	for (int32 I = 0; I < BoltCount; ++I)
 	{
 		const FRotator Rot(0.f, AngleOffset + I * Step, 0.f);
-		const FTransform Pose(Rot, Origin + Rot.Vector() * (GetCapsuleComponent()->GetScaledCapsuleRadius() + 21.f));
-		if (ADuckProjectile* Bolt = GetWorld()->SpawnActorDeferred<ADuckProjectile>(
-			ADuckProjectile::StaticClass(), Pose, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
-		{
-			// ConfigureProjectile writes world velocity. Deferred component startup
-			// would otherwise rotate it a second time by the spawn transform.
-			Bolt->MovementComp->bInitialVelocityInLocalSpace = false;
-			Bolt->ConfigureProjectile(this, 0.f, .88f, 1140.f + 65.f * BossPhase, GetSpellColor(), false,
-				Form == EDuckBossForm::Caldera ? DuckTags::Damage_Fire : DuckTags::Damage_Arcane, 0.f);
-			Bolt->FinishSpawning(Pose);
-		}
+		SpawnBossProjectile(
+			Origin + Rot.Vector() * SpawnOffset,
+			Rot,
+			1280.f + 75.f * BossPhase,
+			0.88f,
+			GetBossElementTag(),
+			EDuckProjectileStyle::Bolt,
+			1.10f);
 	}
 	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast"), .85f, .71f);
 }
@@ -790,14 +2400,32 @@ void ADuckBossCharacter::SyncBossStateToGameState()
 			const TCHAR* Tell = TEXT("");
 			switch (Move)
 			{
-			case EDuckBossMove::PrismRays: Tell = TEXT("PRISM RAYS  ·  TAKE COVER"); break;
-			case EDuckBossMove::BoltNova: Tell = TEXT("NOVA  ·  JUMP THE BOLTS"); break;
-			case EDuckBossMove::Starfall: Tell = TEXT("STARFALL  ·  LEAVE THE SEALS"); break;
-			case EDuckBossMove::Moonstep: Tell = TEXT("MOONSTEP  ·  WATCH THE FLANKS"); break;
+			case EDuckBossMove::Sweep:          Tell = TEXT("SWEEP  ·  JUMP OR DASH OUT"); break;
+			case EDuckBossMove::Rush:           Tell = TEXT("RUSH  ·  SIDESTEP"); break;
+			case EDuckBossMove::RushImpact:     Tell = TEXT("SLAM  ·  LEAVE THE RING"); break;
+			case EDuckBossMove::PrismRays:      Tell = TEXT("PRISM RAYS  ·  TAKE COVER"); break;
+			case EDuckBossMove::BoltNova:       Tell = TEXT("NOVA  ·  JUMP THE BOLTS"); break;
+			case EDuckBossMove::IceFront:       Tell = TEXT("ICE FRONT  ·  FIND THE GAP"); break;
+			case EDuckBossMove::Nightfall:      Tell = TEXT("NIGHTFALL  ·  DASH OUT OF THE RING"); break;
+			case EDuckBossMove::Starfall:       Tell = TEXT("STARFALL  ·  LEAVE THE SEALS"); break;
+			case EDuckBossMove::Moonstep:       Tell = TEXT("MOONSTEP  ·  WATCH THE FLANKS"); break;
 			case EDuckBossMove::Vault:
-			case EDuckBossMove::Airborne: Tell = TEXT("SKYFALL  ·  MOVE AWAY"); break;
-			case EDuckBossMove::Quake: Tell = TEXT("QUAKE  ·  JUMP OR CLIMB"); break;
-			case EDuckBossMove::Recover: Tell = TEXT("RECOVERING"); break;
+			case EDuckBossMove::Airborne:       Tell = TEXT("SKYFALL  ·  MOVE AWAY"); break;
+			case EDuckBossMove::Quake:          Tell = TEXT("QUAKE  ·  JUMP OR CLIMB"); break;
+			case EDuckBossMove::PulseWaves:     Tell = TEXT("PULSE WAVES  ·  JUMP THE RINGS"); break;
+			case EDuckBossMove::SpiralBarrage:  Tell = TEXT("SPIRAL BARRAGE  ·  WEAVE THE SHARDS"); break;
+			case EDuckBossMove::GroundSpikes:   Tell = TEXT("PERMAFROST SPIKES  ·  KEEP MOVING"); break;
+			case EDuckBossMove::FrostCrescents: Tell = TEXT("FROST CRESCENTS  ·  DODGE THE ARC"); break;
+			case EDuckBossMove::BlizzardZones:  Tell = TEXT("BLIZZARD ZONES  ·  REPOSITION"); break;
+			case EDuckBossMove::EclipseVolley:  Tell = TEXT("ECLIPSE VOLLEY  ·  DASH THE PINCER"); break;
+			case EDuckBossMove::AstralCollapse: Tell = TEXT("ASTRAL COLLAPSE  ·  LEAVE THE PILLARS"); break;
+			case EDuckBossMove::MagmaFissures:  Tell = TEXT("MAGMA FISSURES  ·  STEP BETWEEN CRACKS"); break;
+			case EDuckBossMove::MeteorShower:   Tell = TEXT("METEOR SHOWER  ·  OUTRUN THE SKY"); break;
+			case EDuckBossMove::MoltenCleavers: Tell = TEXT("MOLTEN CLEAVERS  ·  DODGE THE WAVES"); break;
+			case EDuckBossMove::FeatherBarrage: Tell = TEXT("FEATHER BARRAGE  ·  STRAFE THE ORBS"); break;
+			case EDuckBossMove::CrowRifts:      Tell = TEXT("CROW RIFTS  ·  ESCAPE THE CONVERGENCE"); break;
+			case EDuckBossMove::SovereignGale:  Tell = TEXT("SOVEREIGN GALE  ·  JUMP THE STORM"); break;
+			case EDuckBossMove::Recover:        Tell = TEXT("RECOVERING"); break;
 			default: break;
 			}
 			GimmickHint = bBarrier ? FString::Printf(TEXT("BREAK PYLONS (%d)"), RemainingActivePylons)

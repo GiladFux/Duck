@@ -1,4 +1,5 @@
 #include "Boss/DuckBossPortal.h"
+#include "Core/DuckCampaign.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Core/DuckGameState.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -307,7 +308,9 @@ FText ADuckBossPortal::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 		return FText::FromString(FString::Printf(TEXT("[E] Challenge %s"),
 			*ADuckBossCharacter::GetStageBossTitle(GS ? GS->StageIndex : 1)));
 	}
-	return FText::FromString(TEXT("[E] Next Stage Rift"));
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	return FText::FromString(GS && DuckCampaign::Stage(GS->StageIndex) == 5
+		? TEXT("[E] Loop to Highlands") : TEXT("[E] Next Stage Rift"));
 }
 
 void ADuckBossPortal::Interact_Implementation(ADuckPlayerCharacter* Interactor)

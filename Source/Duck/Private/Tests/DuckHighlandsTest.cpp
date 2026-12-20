@@ -12,6 +12,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Core/DuckBalance.h"
+#include "Core/DuckCampaign.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Core/DuckContentRegistry.h"
@@ -1168,12 +1169,12 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 			}
 			TestEqual(TEXT("One main reward"), Drops, 1);
 		}
-		for (int32 Index = 1; Index <= 4; ++Index)
+		for (int32 Index = 1; Index <= DuckCampaign::Length + 1; ++Index)
 		{
 			if (Index > 1) GameMode->StartStage(Index);
 			const auto Roster = DuckBalance::StageEnemies(Index);
-			const bool bHighlands = Index == 1 || Index == 4;
-			TestEqual(TEXT("Stage roster size"), Roster.Num(), bHighlands ? 4 : 3);
+			const bool bHighlands = DuckCampaign::Stage(Index) == 1;
+			TestEqual(TEXT("Stage roster size"), Roster.Num(), bHighlands ? 4 : (Index == 5 ? 5 : 3));
 			TestEqual(TEXT("Borer joins the Highlands rotation"), Roster.Contains(FName(TEXT("RiftBorer"))), bHighlands);
 			// High threat would unlock every type without the roster filter.
 			const auto Pack = GameMode->ThreatDirector->SpawnAmbushPack(Layout->StageSpawnCenter, 10.f);
@@ -1181,6 +1182,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 			for (const auto& Enemy : Pack)
 			{
 				if (!TestTrue(TEXT("Live guardian"), Enemy.IsValid())) continue;
+				TestEqual(TEXT("Guardian variant"), int32(Enemy->EncounterStage), DuckCampaign::Stage(Index));
 				AddInfo(FString::Printf(TEXT("Guardian %d %s"), Index, *Enemy->EnemyId.ToString()));
 				TestTrue(TEXT("Guardian belongs to stage roster"), Roster.Contains(Enemy->EnemyId));
 			}

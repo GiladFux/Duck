@@ -6,13 +6,18 @@
 
 class ADuckBossPylon;
 class ADuckPlayerCharacter;
+class ADuckHazardZone;
+class ADuckProjectile;
+enum class EDuckHazardVisualStyle : uint8;
 
 UENUM(BlueprintType)
 enum class EDuckBossForm : uint8
 {
 	PrismWarden,
 	Eclipse,
-	Caldera
+	Caldera,
+	GlacierRook,
+	Malcor
 };
 
 UENUM()
@@ -26,7 +31,25 @@ enum class EDuckBossMove : uint8
 	Vault,
 	Airborne,
 	Quake,
-	Recover
+	Recover,
+	IceFront,
+	Nightfall,
+	Sweep,
+	Rush,
+	RushImpact,
+	PulseWaves,
+	SpiralBarrage,
+	GroundSpikes,
+	FrostCrescents,
+	BlizzardZones,
+	EclipseVolley,
+	AstralCollapse,
+	MagmaFissures,
+	MeteorShower,
+	MoltenCleavers,
+	FeatherBarrage,
+	CrowRifts,
+	SovereignGale
 };
 
 UENUM(BlueprintType)
@@ -83,10 +106,21 @@ protected:
 
 	float MoveTimer = 0.f;
 	int32 AttackIndex = 0;
+	int32 MoveSubStep = 0;
+	int32 MoveSubStepsTotal = 0;
+	float CounterCooldown = 1.2f;
+	float SweepRadius = 0.f;
+	TWeakObjectPtr<ADuckPlayerCharacter> CounterTarget;
+	FVector RushEnd = FVector::ZeroVector;
+	FVector RushLastWakeLoc = FVector::ZeroVector;
 	FVector LockedTarget = FVector::ZeroVector;
+	FVector SpellAnchor = FVector::ZeroVector;
 	FVector RayStart = FVector::ZeroVector;
 	TArray<FVector> RayEnds;
 	float FistLift = 0.f;
+	float RegaliaPoseAlpha = 0.f;
+	float RegaliaAltAlpha = 0.f;
+	float HaloRoll = 0.f;
 	float OrbitAngle = 0.f;
 	float ShatteredTimer = 0.f;
 	float BossHealthScale = 1.f;
@@ -107,18 +141,72 @@ protected:
 	void OnRep_Form();
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPrismRays(FVector Origin, const TArray<FVector>& Ends, bool bRelease);
+	void MulticastPrismRays(FVector Origin, const TArray<FVector>& Ends, bool bRelease, float WindupDuration = 0.85f);
 
 	void AnimateRegalia(float DeltaTime);
 	void StartMove(ADuckPlayerCharacter* Target);
 	void ReleaseMove();
-	void Blink();
+	void WindupSweep(bool bLanding);
+	bool ResolveSweep();
+	bool BeginRushMove();
+	void TickRushMove(float DeltaTime);
+	void Blink(float PreferredDistance = 960.f);
 	void LockRays();
 	void FireRays();
+	float GetRayWindup() const;
 	void FireRadialBoltVolley(int32 BoltCount, float AngleOffset);
+	void FirePulseWaveBeat(int32 BeatIndex);
+	void FireSpiralBarrageBeat(int32 BeatIndex);
+	void FireGroundSpikeStep(int32 StepIndex);
+	void FireFrostCrescents();
+	void SpawnBlizzardZones();
+	void FireEclipseVolley();
+	void CastAstralCollapse();
+	void CastMagmaFissures();
+	void CastMeteorShower();
+	void FireMoltenCleavers();
+	void FireFeatherBarrage(bool bIncludeOrbs = true);
+	void CastCrowRifts();
+	void FireSovereignGaleBeat(int32 BeatIndex);
 	void DrawSigils();
+	void DrawStorm();
 	void BeginQuake(const FVector& Point);
 	void ApplyQuake();
+	ADuckPlayerCharacter* FindNearestLivingPlayer() const;
+	FVector PredictTargetLocation(const ADuckPlayerCharacter* Target, float ProjectileSpeed, float LeadFraction) const;
+	bool ProjectToBossFloor(const FVector& Point, FVector& OutFloorPoint) const;
+	ADuckHazardZone* SpawnBossHazard(
+		const FVector& FloorPoint,
+		float Radius,
+		float Delay,
+		float ActiveDuration,
+		float DamageScale,
+		EDuckHazardVisualStyle Style,
+		FGameplayTag Element,
+		bool bChill = false,
+		bool bKnockback = false,
+		float KnockbackStrength = 0.f,
+		FName SfxPath = NAME_None,
+		float SfxPitch = 1.f);
+	ADuckProjectile* SpawnBossProjectile(
+		const FVector& Origin,
+		const FRotator& Rot,
+		float Speed,
+		float DamageScale,
+		FGameplayTag Element,
+		EDuckProjectileStyle Style,
+		float VisualScale,
+		float CurveRate = 0.f,
+		float Accel = 0.f,
+		float CurveFade = 0.f,
+		float HitRadius = 0.f,
+		bool bChill = false,
+		AActor* Homing = nullptr,
+		float HomingRate = 0.f,
+		float HomingMaxDur = 0.f);
+	bool IsHeavyPunisher() const;
+	bool IsFastSkirmisher() const;
+	FGameplayTag GetBossElementTag() const;
 	FLinearColor GetSpellColor() const;
 	void SyncBossStateToGameState();
 
