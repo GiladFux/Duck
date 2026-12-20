@@ -179,42 +179,6 @@ namespace DuckHudHelpers
 		return FString::Join(Hints, TEXT(" · "));
 	}
 
-	static FString BuildRelicSynergyChipLine(const UDuckRelicData* Relic)
-	{
-		if (!Relic) return TEXT("");
-		const FDuckSynergyContrib& Syn = Relic->Synergy;
-
-		bool bTrigger = Syn.WaveCount > 0 || Syn.DashCount > 0 || Syn.OrbitalCount > 0 || Syn.TriggerVolleyCount > 0;
-		if (!bTrigger)
-		{
-			for (const FDuckRelicProcDefinition& Proc : Relic->Procs)
-			{
-				if (Proc.ProcType == EDuckRelicProcType::RearStrike
-					|| Proc.ProcType == EDuckRelicProcType::AirRebound
-					|| Proc.ProcType == EDuckRelicProcType::HomingMissiles
-					|| Proc.ProcType == EDuckRelicProcType::ShardBurst
-					|| Proc.ProcType == EDuckRelicProcType::ImpactLaunch)
-				{
-					bTrigger = true;
-					break;
-				}
-			}
-		}
-
-		const bool bModifier = Syn.Pierce > 0.f || Syn.Bounces > 0.f || Syn.Splits > 0.f
-			|| Syn.Homing > 0.f || Syn.SizeBonus > 0.f || Syn.SpeedBonus > 0.f
-			|| Syn.BlastRadius > 0.f || Syn.Chill > 0.f || Syn.ReactionBonus > 0.f;
-
-		TArray<FString> Chips;
-		if (bTrigger) Chips.Add(TEXT("EXTRA ATTACK"));
-		if (bModifier || Syn.ElementFlags) Chips.Add(TEXT("ON PRIMARY"));
-		if ((Syn.ElementFlags & DuckSynergyElement::Fire) != 0) Chips.Add(TEXT("FIRE"));
-		if ((Syn.ElementFlags & DuckSynergyElement::Frost) != 0) Chips.Add(TEXT("FROST"));
-		if ((Syn.ElementFlags & DuckSynergyElement::Lightning) != 0) Chips.Add(TEXT("LIGHTNING"));
-		if ((Syn.ElementFlags & DuckSynergyElement::Arcane) != 0) Chips.Add(TEXT("ARCANE"));
-		return FString::Join(Chips, TEXT("  ·  "));
-	}
-
 	static FString BuildItemSummaryLine(const UDuckItemData* Item)
 	{
 		if (!Item) return TEXT("");
@@ -2949,9 +2913,22 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		else DrawItemEmblem(Choice.Item, IX, IY, Icon * S);
 		const float TextL = L + Icon + 12.f;
 		Label(Choice.Name, TextL, T + H * 0.5f - 10.f, W - Icon - 18.f, bGear ? 17.f : 14.f, ParchmentIvory());
-		const FString Info = Choice.Relic ? (Filter.Sort == DuckSandbox::ESort::Synergy
-			? DuckSandbox::TagLine(Choice.Tags) : DuckColors::GetRarityName(Choice.Rarity))
-			: Choice.Item->Category == EDuckItemCategory::Weapon ? TEXT("Weapon") : TEXT("Active equipment");
+		FString Info;
+		if (Choice.Relic)
+		{
+			if (Filter.Sort == DuckSandbox::ESort::Synergy)
+			{
+				Info = DuckSandbox::TagLine(Choice.Tags);
+			}
+			if (Info.IsEmpty())
+			{
+				Info = DuckColors::GetRarityName(Choice.Rarity);
+			}
+		}
+		else
+		{
+			Info = Choice.Item->Category == EDuckItemCategory::Weapon ? TEXT("Weapon") : TEXT("Active equipment");
+		}
 		Label(Info, TextL, T + H * 0.5f + 12.f, W - Icon - (bGear ? 104.f : 52.f), 12.f, Tint, EDuckTextStyle::BadgeCompact);
 		Label(Choice.Relic ? FString::Printf(TEXT("×%d"), Stacks) : bEquipped ? FString(TEXT("Equipped")) : FString(TEXT("Equip")), L + W - 10.f, T + H * 0.5f + 12.f,
 			80.f, 13.f, bEquipped || bHover ? BurnishedGold() : MutedStone(), EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right);
@@ -3052,9 +3029,10 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 	}
 
 	const FString MatchLabel = (Choices.Num() == 1) ? TEXT("1 match") : FString::Printf(TEXT("%d matches"), Choices.Num());
-	const FString Hint = PC->SandboxFeedback.IsEmpty() ?
-		FString::Printf(TEXT("%s   ·   %s   ·   AP = Attack Power   ·   [+] per extra copy   ·   Paused"), *MatchLabel,
-			bGear ? TEXT("Click to equip. Weapons change stats only.") : TEXT("Left click adds, right click removes. Any / All combines checked filters.")) : PC->SandboxFeedback;
+	const FString DefaultHint = bGear
+		? FString::Printf(TEXT("%s   ·   Click to equip (weapons change stats only)   ·   Paused"), *MatchLabel)
+		: FString::Printf(TEXT("%s   ·   LMB +1  ·  RMB -1   ·   Any/All filters   ·   AP = Attack Power   ·   [+] per extra copy   ·   Paused"), *MatchLabel);
+	const FString Hint = PC->SandboxFeedback.IsEmpty() ? DefaultHint : PC->SandboxFeedback;
 	Label(Hint, 24.f, 591.f, 1192.f, 14.f, PC->SandboxFeedback.IsEmpty() ? MutedStone() : BurnishedGold());
 	if (Button(24.f, 614.f, 156.f, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
 	if (Button(190.f, 614.f, 162.f, TEXT("Clear relics"))) PC->ClearSandboxRelics();

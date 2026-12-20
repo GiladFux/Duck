@@ -367,51 +367,58 @@ void Apply(const UDuckContentRegistry& Registry)
 		Row.Text(TEXT("DisplayName"), R->DisplayName);
 		Row.Text(TEXT("Description"), R->Description);
 		Row.Rarity(R->Rarity);
-		// Reset Synergy to clean defaults before INI load so removed keys never leave stale values; keep PIE undo on the whole struct.
-		FDuckSynergyContrib Syn{};
-		const FRow SynRow{*Equipment, Row.Section};
-		SynRow.Integer(TEXT("Synergy.WaveHitsRequired"), Syn.WaveHitsRequired);
-		SynRow.Integer(TEXT("Synergy.WaveCount"), Syn.WaveCount);
-		SynRow.Number(TEXT("Synergy.WaveCountPerExtraStack"), Syn.WaveCountPerExtraStack);
-		SynRow.Percent(TEXT("Synergy.WaveDamagePercent"), Syn.WaveDamage, 500.f);
-		SynRow.Percent(TEXT("Synergy.DamagePercentPerExtraStack"), Syn.DamagePerExtraStack, 500.f);
-		SynRow.Integer(TEXT("Synergy.DashCount"), Syn.DashCount);
-		SynRow.Number(TEXT("Synergy.DashCountPerExtraStack"), Syn.DashCountPerExtraStack);
-		SynRow.Percent(TEXT("Synergy.DashDamagePercent"), Syn.DashDamage, 500.f);
-		SynRow.Integer(TEXT("Synergy.OrbitalCount"), Syn.OrbitalCount);
-		SynRow.Number(TEXT("Synergy.OrbitalCountPerExtraStack"), Syn.OrbitalCountPerExtraStack);
-		SynRow.Percent(TEXT("Synergy.OrbitalDamagePercent"), Syn.OrbitalDamage, 500.f);
-		SynRow.Integer(TEXT("Synergy.TriggerVolleyCount"), Syn.TriggerVolleyCount);
-		SynRow.Number(TEXT("Synergy.TriggerVolleyPerExtraStack"), Syn.TriggerVolleyPerExtraStack);
-		SynRow.Number(TEXT("Synergy.Pierce"), Syn.Pierce);
-		SynRow.Number(TEXT("Synergy.PiercePerExtraStack"), Syn.PiercePerExtraStack);
-		SynRow.Number(TEXT("Synergy.Bounces"), Syn.Bounces);
-		SynRow.Number(TEXT("Synergy.BouncesPerExtraStack"), Syn.BouncesPerExtraStack);
-		SynRow.Number(TEXT("Synergy.Splits"), Syn.Splits);
-		SynRow.Number(TEXT("Synergy.SplitsPerExtraStack"), Syn.SplitsPerExtraStack);
-		SynRow.Number(TEXT("Synergy.Homing"), Syn.Homing);
-		SynRow.Number(TEXT("Synergy.HomingPerExtraStack"), Syn.HomingPerExtraStack);
-		SynRow.Percent(TEXT("Synergy.SizePercent"), Syn.SizeBonus, 500.f);
-		SynRow.Percent(TEXT("Synergy.SizePercentPerExtraStack"), Syn.SizeBonusPerExtraStack, 500.f);
-		SynRow.Percent(TEXT("Synergy.SpeedPercent"), Syn.SpeedBonus, 500.f);
-		SynRow.Percent(TEXT("Synergy.SpeedPercentPerExtraStack"), Syn.SpeedBonusPerExtraStack, 500.f);
-		SynRow.Number(TEXT("Synergy.BlastRadius"), Syn.BlastRadius);
-		SynRow.Number(TEXT("Synergy.BlastRadiusPerExtraStack"), Syn.BlastRadiusPerExtraStack);
-		SynRow.Number(TEXT("Synergy.Chill"), Syn.Chill);
-		SynRow.Number(TEXT("Synergy.ChillPerExtraStack"), Syn.ChillPerExtraStack);
-		SynRow.Percent(TEXT("Synergy.ReactionBonusPercent"), Syn.ReactionBonus, 500.f);
-		SynRow.Percent(TEXT("Synergy.ReactionBonusPercentPerExtraStack"), Syn.ReactionBonusPerExtraStack, 500.f);
-		SynRow.ElementFlags(TEXT("Synergy.Element"), Syn.ElementFlags);
-		Row.Set(R->Synergy, Syn);
-		auto& Stats = R->PassiveStatBonus;
-		Row.Percent(TEXT("CooldownReductionPercent"), Stats.CooldownReduction);
-		Row.Number(TEXT("MaxHealth"), Stats.MaxHealth);
-		Row.Percent(TEXT("CritChancePercent"), Stats.CritChance);
-		Row.Percent(TEXT("OutgoingDamagePercent"), Stats.DamageBonus, MAX_flt);
-		Row.Percent(TEXT("AttackSpeedPercent"), Stats.AttackSpeed, MAX_flt);
-		Row.Percent(TEXT("BonusGoldPercent"), Stats.GoldMultiplier, MAX_flt);
-		Row.Number(TEXT("AirJumps"), Stats.BonusJumps);
-		Row.Number(TEXT("MoveSpeed"), Stats.MoveSpeed);
+		if (Equipment->FindSection(Row.Section))
+		{
+			// Reset Synergy to clean defaults before INI load so removed keys never leave stale values; keep PIE undo on the whole struct.
+			FDuckSynergyContrib Syn{};
+			const FRow SynRow{*Equipment, Row.Section};
+			SynRow.Integer(TEXT("Synergy.WaveHitsRequired"), Syn.WaveHitsRequired);
+			SynRow.Integer(TEXT("Synergy.WaveCount"), Syn.WaveCount);
+			SynRow.Number(TEXT("Synergy.WaveCountPerExtraStack"), Syn.WaveCountPerExtraStack);
+			SynRow.Percent(TEXT("Synergy.WaveDamagePercent"), Syn.WaveDamage, 500.f);
+			SynRow.Percent(TEXT("Synergy.DamagePercentPerExtraStack"), Syn.DamagePerExtraStack, 500.f);
+			SynRow.Integer(TEXT("Synergy.DashCount"), Syn.DashCount);
+			SynRow.Number(TEXT("Synergy.DashCountPerExtraStack"), Syn.DashCountPerExtraStack);
+			SynRow.Percent(TEXT("Synergy.DashDamagePercent"), Syn.DashDamage, 500.f);
+			SynRow.Integer(TEXT("Synergy.OrbitalCount"), Syn.OrbitalCount);
+			SynRow.Number(TEXT("Synergy.OrbitalCountPerExtraStack"), Syn.OrbitalCountPerExtraStack);
+			SynRow.Percent(TEXT("Synergy.OrbitalDamagePercent"), Syn.OrbitalDamage, 500.f);
+			SynRow.Integer(TEXT("Synergy.TriggerVolleyCount"), Syn.TriggerVolleyCount);
+			SynRow.Number(TEXT("Synergy.TriggerVolleyPerExtraStack"), Syn.TriggerVolleyPerExtraStack);
+			SynRow.Percent(TEXT("Synergy.TriggerDamagePercent"), Syn.TriggerDamage, 500.f);
+			SynRow.Number(TEXT("Synergy.Pierce"), Syn.Pierce);
+			SynRow.Number(TEXT("Synergy.PiercePerExtraStack"), Syn.PiercePerExtraStack);
+			SynRow.Number(TEXT("Synergy.Bounces"), Syn.Bounces);
+			SynRow.Number(TEXT("Synergy.BouncesPerExtraStack"), Syn.BouncesPerExtraStack);
+			SynRow.Number(TEXT("Synergy.Splits"), Syn.Splits);
+			SynRow.Number(TEXT("Synergy.SplitsPerExtraStack"), Syn.SplitsPerExtraStack);
+			SynRow.Number(TEXT("Synergy.Homing"), Syn.Homing);
+			SynRow.Number(TEXT("Synergy.HomingPerExtraStack"), Syn.HomingPerExtraStack);
+			SynRow.Percent(TEXT("Synergy.SizePercent"), Syn.SizeBonus, 500.f);
+			SynRow.Percent(TEXT("Synergy.SizePercentPerExtraStack"), Syn.SizeBonusPerExtraStack, 500.f);
+			SynRow.Percent(TEXT("Synergy.SpeedPercent"), Syn.SpeedBonus, 500.f);
+			SynRow.Percent(TEXT("Synergy.SpeedPercentPerExtraStack"), Syn.SpeedBonusPerExtraStack, 500.f);
+			SynRow.Number(TEXT("Synergy.BlastRadius"), Syn.BlastRadius);
+			SynRow.Number(TEXT("Synergy.BlastRadiusPerExtraStack"), Syn.BlastRadiusPerExtraStack);
+			SynRow.Number(TEXT("Synergy.Chill"), Syn.Chill);
+			SynRow.Number(TEXT("Synergy.ChillPerExtraStack"), Syn.ChillPerExtraStack);
+			SynRow.Percent(TEXT("Synergy.ReactionBonusPercent"), Syn.ReactionBonus, 500.f);
+			SynRow.Percent(TEXT("Synergy.ReactionBonusPercentPerExtraStack"), Syn.ReactionBonusPerExtraStack, 500.f);
+			SynRow.ElementFlags(TEXT("Synergy.Element"), Syn.ElementFlags);
+			Row.Set(R->Synergy, Syn);
+			// Reset PassiveStatBonus to clean defaults before INI load so removed keys never leave stale asset stats; keep PIE undo on the whole struct.
+			FDuckStatBonus Stats{};
+			const FRow StatRow{*Equipment, Row.Section};
+			StatRow.Percent(TEXT("CooldownReductionPercent"), Stats.CooldownReduction);
+			StatRow.Number(TEXT("MaxHealth"), Stats.MaxHealth);
+			StatRow.Percent(TEXT("CritChancePercent"), Stats.CritChance);
+			StatRow.Percent(TEXT("OutgoingDamagePercent"), Stats.DamageBonus, MAX_flt);
+			StatRow.Percent(TEXT("AttackSpeedPercent"), Stats.AttackSpeed, MAX_flt);
+			StatRow.Percent(TEXT("BonusGoldPercent"), Stats.GoldMultiplier, MAX_flt);
+			StatRow.Number(TEXT("AirJumps"), Stats.BonusJumps);
+			StatRow.Number(TEXT("MoveSpeed"), Stats.MoveSpeed);
+			Row.Set(R->PassiveStatBonus, Stats);
+		}
 		// Each current relic has at most one trigger. Keep PIE undo on the whole array.
 		if (!R->Procs.IsEmpty())
 		{

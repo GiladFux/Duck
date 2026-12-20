@@ -1058,7 +1058,7 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
 
-	// 1. Windrunner Bell: Dash launches Crescent Waves!
+	// 1. Dash-wave relics: Dash launches Crescent Waves!
 	if (EventTag == DuckTags::Event_Combat_OnDodge && Profile.bHasDashTrigger)
 	{
 		FVector DashDir = Hero->LastDashDirection.GetSafeNormal2D();
@@ -1097,7 +1097,7 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 		TryLaunchReadyOrbitals(StartLoc, AimDir, CritTarget);
 	}
 
-	// 3. Swift Spool fallback for builds that only use non-primary abilities
+	// 3. Primary-wave OnHit fallback for builds that only use non-primary abilities
 	if (EventTag == DuckTags::Event_Combat_OnHit && Profile.bHasWaveTrigger &&
 		Payload && Payload->Target && Payload->EventMagnitude > 0.f &&
 		(Now - LastPrimaryAttackWaveTime) > 3.0)
@@ -1176,7 +1176,9 @@ void UDuckRelicComponent::ExecuteProc(
 				const FVector FeetLoc = OwnerChar->GetCharacterMovement()
 					? (OwnerChar->GetCharacterMovement()->GetActorFeetLocation() + FVector(0.f, 0.f, 28.f))
 					: (Origin - FVector(0.f, 0.f, 55.f));
-				const float WaveDmg = 0.85f + 0.30f * ExtraStacks;
+				const float WaveDmg = Syn.TriggerDamage > 0.f
+					? Syn.TriggerDamage + Syn.DamagePerExtraStack * ExtraStacks
+					: 0.85f + 0.30f * ExtraStacks;
 				LaunchSynergyVolley(
 					FeetLoc,
 					OwnerChar->GetActorForwardVector().GetSafeNormal2D(),
@@ -1441,12 +1443,15 @@ void UDuckRelicComponent::ExecuteProc(
 				FMath::FloorToInt(static_cast<float>(Syn.TriggerVolleyCount) + ExtraStacks * Syn.TriggerVolleyPerExtraStack),
 				1,
 				6);
+			const float SparkDmg = Syn.TriggerDamage > 0.f
+				? Syn.TriggerDamage + Syn.DamagePerExtraStack * ExtraStacks
+				: 0.75f + 0.25f * ExtraStacks;
 			LaunchSynergyVolley(
 				EffectOrigin + FVector(0.f, 0.f, 42.f),
 				OwnerChar->GetActorForwardVector().GetSafeNormal2D(),
 				SparkCount,
 				180.f,
-				0.75f + 0.25f * ExtraStacks,
+				SparkDmg,
 				EDuckProjectileStyle::Bolt,
 				1,
 				EDuckAttackOrigin::Kill,

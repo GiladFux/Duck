@@ -539,14 +539,14 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		};
 		auto Strike = [&]() { ASC->ApplyDamageToTarget(Targets[0], 10.f, 0.f, DuckTags::Damage_Physical); };
 		ClearProjectiles();
-		Give(TEXT("SwiftSpool"), 2);
+		Give(TEXT("ExecutionerSeal"), 2);
 		Give(TEXT("IronKnuckle"));
 		{
-			const FDuckSynergyProfile SpoolProfile = Relics->GetSynergyProfile();
-			Test.TestTrue(TEXT("SwiftSpool activates wave trigger"), SpoolProfile.bHasWaveTrigger);
-			Test.TestEqual(TEXT("SwiftSpool requires 3 hits"), SpoolProfile.WaveHitsRequired, 3);
-			Test.TestEqual(TEXT("Two SwiftSpools launch 2 waves"), SpoolProfile.WaveCount, 2);
-			Test.TestEqual(TEXT("One IronKnuckle grants 240cm blast radius"), SpoolProfile.BlastRadius, 240.f);
+			const FDuckSynergyProfile SealProfile = Relics->GetSynergyProfile();
+			Test.TestTrue(TEXT("ExecutionerSeal activates wave trigger"), SealProfile.bHasWaveTrigger);
+			Test.TestEqual(TEXT("ExecutionerSeal requires 3 hits"), SealProfile.WaveHitsRequired, 3);
+			Test.TestEqual(TEXT("Two ExecutionerSeals launch 2 waves"), SealProfile.WaveCount, 2);
+			Test.TestEqual(TEXT("One IronKnuckle grants 180cm blast radius"), SealProfile.BlastRadius, 180.f);
 		}
 		Strike();
 		Strike();
@@ -554,12 +554,12 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Strike();
 		{
 			const TArray<ADuckProjectile*> Waves = CollectFriendlyProjectiles();
-			Test.TestEqual(TEXT("Two spools launch 2 Crescent Waves on third hit"), Waves.Num(), 2);
+			Test.TestEqual(TEXT("Two ExecutionerSeals launch 2 Crescent Waves on third hit"), Waves.Num(), 2);
 			for (const ADuckProjectile* Wave : Waves)
 			{
-				Test.TestTrue(TEXT("Wave carries CrescentWave style, 240cm blast and Proc=0"),
+				Test.TestTrue(TEXT("Wave carries CrescentWave style, 180cm blast and Proc=0"),
 					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave
-					&& Wave->ExplosionRadius == 240.f
+					&& Wave->ExplosionRadius == 180.f
 					&& Wave->ProcCoefficient == 0.f);
 			}
 		}
@@ -568,7 +568,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Strike();
 		Test.TestEqual(TEXT("Pending hits below 3 spawn no waves"), CollectFriendlyProjectiles().Num(), 0);
 		Relics->ClearRelics();
-		Give(TEXT("SwiftSpool"));
+		Give(TEXT("ExecutionerSeal"));
 		Give(TEXT("IronKnuckle"));
 		Strike();
 		Test.TestEqual(TEXT("ClearRelics resets pending wave counter"), CollectFriendlyProjectiles().Num(), 0);
@@ -580,16 +580,24 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		for (bool bReverse : {false, true})
 		{
 			ClearProjectiles();
-			if (bReverse) Give(TEXT("WindrunnerBell"), 2);
+			if (bReverse)
+			{
+				Give(TEXT("GaleFan"));
+				Give(TEXT("WindrunnerBell"), 2);
+			}
 			Give(TEXT("GlacialHeart"));
 			Give(TEXT("VoltCoil"));
 			Give(TEXT("IronKnuckle"));
-			if (!bReverse) Give(TEXT("WindrunnerBell"), 2);
+			if (!bReverse)
+			{
+				Give(TEXT("WindrunnerBell"), 2);
+				Give(TEXT("GaleFan"));
+			}
 			const FDuckSynergyProfile Profile = Relics->GetSynergyProfile();
-			Test.TestTrue(TEXT("Bell activates dash trigger"), Profile.bHasDashTrigger && Profile.DashCount == 1);
+			Test.TestTrue(TEXT("GaleFan activates dash trigger with 2 crescents"), Profile.bHasDashTrigger && Profile.DashCount == 2);
 			Test.TestEqual(TEXT("Synergy Pierce count"), Profile.PierceCount, 1);
 			Test.TestEqual(TEXT("Synergy Bounce count"), Profile.BounceCount, 1);
-			Test.TestEqual(TEXT("Synergy Blast radius"), Profile.BlastRadius, 240.f);
+			Test.TestEqual(TEXT("Synergy Blast radius"), Profile.BlastRadius, 180.f);
 			Test.TestEqual(TEXT("Synergy Chill duration"), Profile.ChillDuration, 1.0f);
 			Test.TestEqual(TEXT("Synergy Frost+Lightning elements"), static_cast<int32>(Profile.ElementFlags),
 				static_cast<int32>(DuckSynergyElement::Frost | DuckSynergyElement::Lightning));
@@ -599,6 +607,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			}
 			else
 			{
+				Test.TestEqual(TEXT("Order-independent DashCount"), Profile.DashCount, ForwardProfile.DashCount);
 				Test.TestEqual(TEXT("Order-independent Pierce"), Profile.PierceCount, ForwardProfile.PierceCount);
 				Test.TestEqual(TEXT("Order-independent Bounce"), Profile.BounceCount, ForwardProfile.BounceCount);
 				Test.TestEqual(TEXT("Order-independent Blast"), Profile.BlastRadius, ForwardProfile.BlastRadius);
@@ -608,16 +617,18 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 
 			Hit(0, DuckTags::Event_Combat_OnDodge);
 			const TArray<ADuckProjectile*> DashWaves = CollectFriendlyProjectiles();
-			if (Test.TestEqual(FString::Printf(TEXT("Dash spawns 1 composed synergy wave (reverse=%d)"), bReverse), DashWaves.Num(), 1))
+			if (Test.TestEqual(FString::Printf(TEXT("Dash spawns 2 composed synergy waves (reverse=%d)"), bReverse), DashWaves.Num(), 2))
 			{
-				const ADuckProjectile* Wave = DashWaves[0];
-				Test.TestTrue(TEXT("Dash wave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
-				Test.TestEqual(TEXT("Dash wave pierce"), Wave->RemainingPierces, Profile.PierceCount);
-				Test.TestEqual(TEXT("Dash wave bounce"), Wave->RemainingBounces, Profile.BounceCount);
-				Test.TestEqual(TEXT("Dash wave blast"), Wave->ExplosionRadius, Profile.BlastRadius);
-				Test.TestEqual(TEXT("Dash wave chill"), Wave->ChillDuration, Profile.ChillDuration);
-				Test.TestEqual(TEXT("Dash wave elements"), static_cast<int32>(Wave->ReplicatedElementFlags), static_cast<int32>(Profile.ElementFlags));
-				Test.TestEqual(TEXT("Dash wave loop-safe Proc=0"), Wave->ProcCoefficient, 0.f);
+				for (const ADuckProjectile* Wave : DashWaves)
+				{
+					Test.TestTrue(TEXT("Dash wave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
+					Test.TestEqual(TEXT("Dash wave pierce"), Wave->RemainingPierces, Profile.PierceCount);
+					Test.TestEqual(TEXT("Dash wave bounce"), Wave->RemainingBounces, Profile.BounceCount);
+					Test.TestEqual(TEXT("Dash wave blast"), Wave->ExplosionRadius, Profile.BlastRadius);
+					Test.TestEqual(TEXT("Dash wave chill"), Wave->ChillDuration, Profile.ChillDuration);
+					Test.TestEqual(TEXT("Dash wave elements"), static_cast<int32>(Wave->ReplicatedElementFlags), static_cast<int32>(Profile.ElementFlags));
+					Test.TestEqual(TEXT("Dash wave loop-safe Proc=0"), Wave->ProcCoefficient, 0.f);
+				}
 			}
 			ClearProjectiles();
 			Relics->ClearRelics();
@@ -883,8 +894,13 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		CollectStats(Stats, Item->ConsumableTempBuff);
 		TestTrue(Item->ItemId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
 	}
+	int32 RarityCounts[5] = {0, 0, 0, 0, 0};
 	for (const UDuckRelicData* Relic : Registry->GetAllRelics())
 	{
+		if (static_cast<uint8>(Relic->Rarity) < UE_ARRAY_COUNT(RarityCounts))
+		{
+			++RarityCounts[static_cast<uint8>(Relic->Rarity)];
+		}
 		TSet<FName> Stats;
 		CollectStats(Stats, Relic->PassiveStatBonus);
 		const bool bEffect = !Relic->Procs.IsEmpty() || Relic->RelicId == TEXT("ExecutionerSeal");
@@ -901,6 +917,42 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		}
 		for (const auto& Proc : Relic->Procs) CollectStats(Stats, Proc.TempBuffStats);
 		TestTrue(Relic->RelicId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
+	}
+	TestEqual(TEXT("Relic catalog holds 31 relics"), Registry->GetAllRelics().Num(), 31);
+	TestEqual(TEXT("Common relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Common)], 10);
+	TestEqual(TEXT("Uncommon relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Uncommon)], 8);
+	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 7);
+	TestEqual(TEXT("Epic relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Epic)], 4);
+	TestEqual(TEXT("Legendary relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Legendary)], 2);
+	{
+		bool bAllRareOrBetter = true;
+		for (int32 Roll = 0; Roll < 50; ++Roll)
+		{
+			const UDuckRelicData* Pick = Registry->GetRandomRelic(true);
+			if (!Pick || Pick->Rarity < EDuckRarity::Rare)
+			{
+				bAllRareOrBetter = false;
+				break;
+			}
+		}
+		TestTrue(TEXT("GetRandomRelic(true) always returns Rare or better"), bAllRareOrBetter);
+
+		int32 CommonRolls = 0;
+		int32 LegendaryRolls = 0;
+		bool bAllValid = true;
+		for (int32 Roll = 0; Roll < 200; ++Roll)
+		{
+			const UDuckRelicData* Pick = Registry->GetRandomRelic(false);
+			if (!Pick)
+			{
+				bAllValid = false;
+				break;
+			}
+			if (Pick->Rarity == EDuckRarity::Common) ++CommonRolls;
+			else if (Pick->Rarity == EDuckRarity::Legendary) ++LegendaryRolls;
+		}
+		TestTrue(TEXT("GetRandomRelic(false) returns valid relics and weights Common above Legendary"),
+			bAllValid && CommonRolls > LegendaryRolls);
 	}
 	TestTrue(TEXT("Embark selected class zero"), Registry && PlayerState && PlayerState->GetSelectedClass() &&
 		PlayerState->GetSelectedClass() == Registry->GetClassByIndex(0));
@@ -1021,7 +1073,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		Relics->ClearRelics();
 		for (auto* R : UDuckContentRegistry::Get(Game)->GetAllRelics())
 		{
-			if (R->RelicId == TEXT("WindrunnerBell") || R->RelicId == TEXT("IronKnuckle") ||
+			if (R->RelicId == TEXT("GaleFan") || R->RelicId == TEXT("WindrunnerBell") || R->RelicId == TEXT("IronKnuckle") ||
 				R->RelicId == TEXT("VoltCoil") || R->RelicId == TEXT("GlacialHeart")) Relics->AddRelic(R);
 		}
 		return true;
@@ -1180,7 +1232,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 				Relic->RelicId == TEXT("VoltCoil")) PC->AdjustSandboxRelic(Relic, 1);
 		}
 		TestEqual(TEXT("Sandbox stacks after decrement"), Relics->GetTotalRelicCount(), 5);
-		TestEqual(TEXT("Sandbox live Synergy blast radius"), Relics->GetSynergyProfile().BlastRadius, 300.f);
+		TestEqual(TEXT("Sandbox live Synergy blast radius"), Relics->GetSynergyProfile().BlastRadius, 225.f);
 		TestTrue(TEXT("Sandbox passives updated"), FMath::IsNearlyEqual(PS->GetDuckAttributeSet()->GetDamageBonus(), 0.15f));
 	}, 0.15f));
 	SandboxShot(TEXT("sandbox-relics"));

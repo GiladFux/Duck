@@ -379,7 +379,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		AetherPrism->DisplayName = FText::FromString(TEXT("Aether Prism"));
 		AetherPrism->Description = FText::FromString(TEXT("Gain 8% Cooldown Reduction [+4% on the second stack, then smaller gains toward 24%]."));
 		AetherPrism->ShortGlyph = TEXT("AP");
-		AetherPrism->Rarity = EDuckRarity::Epic;
+		AetherPrism->Rarity = EDuckRarity::Legendary;
 		AetherPrism->AccentColor = FLinearColor(0.78f, 0.32f, 1.0f, 1.f);
 		AetherPrism->StackingMode = EDuckRelicStackingMode::Hyperbolic;
 		AetherPrism->PassiveStatBonus.CooldownReduction = 0.08f;
@@ -626,7 +626,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		TEXT("Kills within 5 m cut your next dash recharge by 0.8s [+0.4s per stack]."),
 		FLinearColor(1.f, 0.12f, 0.04f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::QuickStep,
 		0.8f, 0.4f, 500.f, 0.f);
-	AddEventRelic(TEXT("AnchorBell"), TEXT("Anchor Bell"), TEXT("AB"), EDuckRarity::Rare,
+	AddEventRelic(TEXT("AnchorBell"), TEXT("Anchor Bell"), TEXT("AB"), EDuckRarity::Uncommon,
 		TEXT("Crits from at least 8 m away pull non-boss enemies toward you at 12.5 m/s [+2.5 m/s per stack]. Recharges in 4s."),
 		FLinearColor(0.08f, 0.48f, 1.f), DuckTags::Event_Combat_OnCrit, EDuckRelicProcType::ReelIn,
 		1250.f, 250.f, 800.f, 4.f);
@@ -1067,17 +1067,56 @@ UDuckRelicData* UDuckContentRegistry::GetRandomRelic(bool bRareOrBetter) const
 {
 	if (Relics.Num() == 0) return nullptr;
 
-	TArray<UDuckRelicData*> Pool;
+	constexpr int32 TierCount = static_cast<int32>(EDuckRarity::Legendary) + 1;
+	TArray<UDuckRelicData*> Buckets[TierCount];
 	for (UDuckRelicData* R : Relics)
 	{
 		if (!R) continue;
-		if (!bRareOrBetter || R->Rarity >= EDuckRarity::Rare)
+		const int32 Tier = FMath::Clamp(static_cast<int32>(R->Rarity), 0, TierCount - 1);
+		Buckets[Tier].Add(R);
+	}
+
+	auto RollFromWeights = [&](const int32 (&Weights)[TierCount]) -> UDuckRelicData*
+	{
+		int32 TotalWeight = 0;
+		for (int32 Tier = 0; Tier < TierCount; ++Tier)
 		{
-			Pool.Add(R);
+			if (Buckets[Tier].Num() > 0 && Weights[Tier] > 0)
+			{
+				TotalWeight += Weights[Tier];
+			}
+		}
+		if (TotalWeight <= 0) return nullptr;
+
+		int32 Roll = FMath::RandRange(0, TotalWeight - 1);
+		for (int32 Tier = 0; Tier < TierCount; ++Tier)
+		{
+			if (Buckets[Tier].Num() == 0 || Weights[Tier] <= 0) continue;
+			if (Roll < Weights[Tier])
+			{
+				const TArray<UDuckRelicData*>& TierPool = Buckets[Tier];
+				return TierPool[FMath::RandRange(0, TierPool.Num() - 1)];
+			}
+			Roll -= Weights[Tier];
+		}
+		return nullptr;
+	};
+
+	static constexpr int32 NormalWeights[TierCount] = { 50, 28, 14, 6, 2 };
+	static constexpr int32 RarePlusWeights[TierCount] = { 0, 0, 64, 27, 9 };
+
+	if (UDuckRelicData* Pick = RollFromWeights(bRareOrBetter ? RarePlusWeights : NormalWeights))
+	{
+		return Pick;
+	}
+	if (bRareOrBetter)
+	{
+		if (UDuckRelicData* Fallback = RollFromWeights(NormalWeights))
+		{
+			return Fallback;
 		}
 	}
-	if (Pool.Num() == 0) Pool = Relics;
-	return Pool[FMath::RandRange(0, Pool.Num() - 1)];
+	return Relics[FMath::RandRange(0, Relics.Num() - 1)];
 }
 
 UDuckItemData* UDuckContentRegistry::GetRandomActiveItem(const UDuckItemData* Exclude) const

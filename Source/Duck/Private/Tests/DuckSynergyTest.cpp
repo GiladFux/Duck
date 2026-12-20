@@ -171,7 +171,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	// =========================================================================
 	{
 		const TArray<FName> ComboIds = {
-			TEXT("SwiftSpool"),
+			TEXT("ExecutionerSeal"),
+			TEXT("GaleFan"),
 			TEXT("WindrunnerBell"),
 			TEXT("VoltCoil"),
 			TEXT("GlacialHeart"),
@@ -230,47 +231,99 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	}
 
 	// =========================================================================
-	// 2. Stacking Evolution (SwiftSpool, IronKnuckle, AetherPrism)
+	// 2. Stacking Evolution (ExecutionerSeal, IronKnuckle, AetherPrism)
 	// =========================================================================
 	{
-		// SwiftSpool: 1 -> 2 -> 3 -> 5 -> 6 (cap at 5)
+		// ExecutionerSeal: 1 -> 2 -> 3 -> 5 -> 6 (cap at 5)
 		Relics->ClearRelics();
-		AddById(TEXT("SwiftSpool"), 1);
-		TestEqual(TEXT("SwiftSpool x1 WaveCount"), Relics->GetSynergyProfile().WaveCount, 1);
-		AddById(TEXT("SwiftSpool"), 1);
-		TestEqual(TEXT("SwiftSpool x2 WaveCount"), Relics->GetSynergyProfile().WaveCount, 2);
-		AddById(TEXT("SwiftSpool"), 1);
-		TestEqual(TEXT("SwiftSpool x3 WaveCount"), Relics->GetSynergyProfile().WaveCount, 3);
-		AddById(TEXT("SwiftSpool"), 2);
-		TestEqual(TEXT("SwiftSpool x5 WaveCount"), Relics->GetSynergyProfile().WaveCount, 5);
-		AddById(TEXT("SwiftSpool"), 1);
-		TestEqual(TEXT("SwiftSpool x6 caps WaveCount at 5"), Relics->GetSynergyProfile().WaveCount, 5);
+		AddById(TEXT("ExecutionerSeal"), 1);
+		TestEqual(TEXT("ExecutionerSeal x1 WaveCount"), Relics->GetSynergyProfile().WaveCount, 1);
+		AddById(TEXT("ExecutionerSeal"), 1);
+		TestEqual(TEXT("ExecutionerSeal x2 WaveCount"), Relics->GetSynergyProfile().WaveCount, 2);
+		AddById(TEXT("ExecutionerSeal"), 1);
+		TestEqual(TEXT("ExecutionerSeal x3 WaveCount"), Relics->GetSynergyProfile().WaveCount, 3);
+		AddById(TEXT("ExecutionerSeal"), 2);
+		TestEqual(TEXT("ExecutionerSeal x5 WaveCount"), Relics->GetSynergyProfile().WaveCount, 5);
+		AddById(TEXT("ExecutionerSeal"), 1);
+		TestEqual(TEXT("ExecutionerSeal x6 caps WaveCount at 5"), Relics->GetSynergyProfile().WaveCount, 5);
 
-		// IronKnuckle: 240 -> 300 -> 360 -> 450 cap
+		// IronKnuckle: 180 -> 225 -> 270 -> 360 -> 450 cap
 		Relics->ClearRelics();
 		AddById(TEXT("IronKnuckle"), 1);
-		TestEqual(TEXT("IronKnuckle x1 BlastRadius"), Relics->GetSynergyProfile().BlastRadius, 240.f);
+		TestEqual(TEXT("IronKnuckle x1 BlastRadius"), Relics->GetSynergyProfile().BlastRadius, 180.f);
 		AddById(TEXT("IronKnuckle"), 1);
-		TestEqual(TEXT("IronKnuckle x2 BlastRadius"), Relics->GetSynergyProfile().BlastRadius, 300.f);
+		TestEqual(TEXT("IronKnuckle x2 BlastRadius"), Relics->GetSynergyProfile().BlastRadius, 225.f);
 		AddById(TEXT("IronKnuckle"), 1);
-		TestEqual(TEXT("IronKnuckle x3 BlastRadius"), Relics->GetSynergyProfile().BlastRadius, 360.f);
+		TestEqual(TEXT("IronKnuckle x3 BlastRadius"), Relics->GetSynergyProfile().BlastRadius, 270.f);
 		AddById(TEXT("IronKnuckle"), 2);
-		TestEqual(TEXT("IronKnuckle x5 caps BlastRadius at 450cm"), Relics->GetSynergyProfile().BlastRadius, 450.f);
+		TestEqual(TEXT("IronKnuckle x5 BlastRadius"), Relics->GetSynergyProfile().BlastRadius, 360.f);
+		AddById(TEXT("IronKnuckle"), 2);
+		TestEqual(TEXT("IronKnuckle x7 caps BlastRadius at 450cm"), Relics->GetSynergyProfile().BlastRadius, 450.f);
 		AddById(TEXT("IronKnuckle"), 1);
-		TestEqual(TEXT("IronKnuckle x6 stays capped at 450cm"), Relics->GetSynergyProfile().BlastRadius, 450.f);
+		TestEqual(TEXT("IronKnuckle x8 stays capped at 450cm"), Relics->GetSynergyProfile().BlastRadius, 450.f);
 
-		// AetherPrism: 1 -> 2 -> 3 -> 5 -> 6 (cap at 5) + replicated hero orbital count sync
+		// AetherPrism (Legendary): 2 -> 3 -> 4 -> 5 -> 5 (cap at 5) + replicated hero orbital count sync
 		Relics->ClearRelics();
-		for (int32 Step = 1; Step <= 6; ++Step)
+		for (int32 Step = 1; Step <= 5; ++Step)
 		{
 			AddById(TEXT("AetherPrism"), 1);
-			const int32 Expected = FMath::Min(Step, 5);
+			const int32 Expected = FMath::Min(Step + 1, 5);
 			TestEqual(FString::Printf(TEXT("AetherPrism x%d OrbitalCount"), Step), Relics->GetSynergyProfile().OrbitalCount, Expected);
 			TestEqual(FString::Printf(TEXT("AetherPrism x%d ReadyOrbitalCount"), Step), Relics->GetReadyOrbitalCount(), Expected);
 			TestEqual(FString::Printf(TEXT("AetherPrism x%d Hero ReplicatedOrbitalCount"), Step), Hero->GetReplicatedOrbitalCount(), Expected);
 		}
 		Relics->ClearRelics();
 		TestEqual(TEXT("ClearRelics resets Hero ReplicatedOrbitalCount"), Hero->GetReplicatedOrbitalCount(), 0);
+
+		// Refined matrix synergy profile checks (SoulChalice, HourglassPearl, CrimsonFang, RiptideComb, GlassCrown, FoxMask)
+		AddById(TEXT("SoulChalice"), 1);
+		{
+			const FDuckSynergyProfile P = Relics->GetSynergyProfile();
+			TestEqual(TEXT("SoulChalice x1 OrbitalCount"), P.OrbitalCount, 2);
+			TestEqual(TEXT("SoulChalice x1 Frost element"), static_cast<int32>(P.ElementFlags), static_cast<int32>(DuckSynergyElement::Frost));
+			TestEqual(TEXT("SoulChalice x1 ReadyOrbitalCount"), Relics->GetReadyOrbitalCount(), 2);
+			TestEqual(TEXT("SoulChalice x1 Hero ReplicatedOrbitalCount"), Hero->GetReplicatedOrbitalCount(), 2);
+		}
+		AddById(TEXT("SoulChalice"), 3);
+		TestEqual(TEXT("SoulChalice x4 caps OrbitalCount at 5"), Relics->GetSynergyProfile().OrbitalCount, 5);
+		Relics->ClearRelics();
+
+		AddById(TEXT("HourglassPearl"), 1);
+		{
+			const FDuckSynergyProfile P = Relics->GetSynergyProfile();
+			TestEqual(TEXT("HourglassPearl x1 WaveCount"), P.WaveCount, 2);
+			TestEqual(TEXT("HourglassPearl x1 Frost element"), static_cast<int32>(P.ElementFlags), static_cast<int32>(DuckSynergyElement::Frost));
+		}
+		AddById(TEXT("HourglassPearl"), 2);
+		TestEqual(TEXT("HourglassPearl x3 WaveCount (2 + 2*0.5)"), Relics->GetSynergyProfile().WaveCount, 3);
+		Relics->ClearRelics();
+
+		AddById(TEXT("CrimsonFang"), 1);
+		TestEqual(TEXT("CrimsonFang has no elemental Synergy flag"), static_cast<int32>(Relics->GetSynergyProfile().ElementFlags), static_cast<int32>(DuckSynergyElement::None));
+		Relics->ClearRelics();
+
+		AddById(TEXT("RiptideComb"), 1);
+		{
+			const FDuckSynergyProfile P = Relics->GetSynergyProfile();
+			TestEqual(TEXT("RiptideComb x1 Frost element"), static_cast<int32>(P.ElementFlags), static_cast<int32>(DuckSynergyElement::Frost));
+			TestEqual(TEXT("RiptideComb has no DashCount"), P.DashCount, 0);
+			TestFalse(TEXT("RiptideComb has no Dash trigger"), P.bHasDashTrigger);
+			TestTrue(TEXT("RiptideComb adds no extra Chill duration"), FMath::IsNearlyZero(P.ChillDuration));
+		}
+		Relics->ClearRelics();
+
+		AddById(TEXT("GlassCrown"), 1);
+		{
+			const FDuckSynergyProfile P = Relics->GetSynergyProfile();
+			TestEqual(TEXT("GlassCrown x1 SplitCount"), P.SplitCount, 1);
+			TestTrue(TEXT("GlassCrown adds no SizeMultiplier"), FMath::IsNearlyEqual(P.SizeMultiplier, 1.f, 0.0001f));
+		}
+		Relics->ClearRelics();
+
+		AddById(TEXT("FoxMask"), 2);
+		TestEqual(TEXT("FoxMask x2 PierceCount (1 + 1)"), Relics->GetSynergyProfile().PierceCount, 2);
+		Relics->ClearRelics();
+		TestEqual(TEXT("ClearRelics after matrix checks resets Hero ReplicatedOrbitalCount"), Hero->GetReplicatedOrbitalCount(), 0);
 	}
 
 	TWeakObjectPtr<ADuckGameState> WeakState(State);
@@ -321,7 +374,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		DuckASC->AbilityInputTagPressed(DuckTags::Ability_Primary);
 		DuckASC->AbilityInputTagReleased(DuckTags::Ability_Primary);
 		const auto Shots = CollectFriendlyProjectiles(Game);
-		TestEqual(TEXT("One short wave without Swift Spool"), Shots.Num(), 1);
+		TestEqual(TEXT("One short wave without wave trigger"), Shots.Num(), 1);
 		for (auto* Shot : Shots)
 		{
 			TestTrue(TEXT("Wave velocity follows aim after deferred spawn"),
@@ -354,7 +407,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		ClearEnemies(Game);
 		RelicComp->ClearRelics();
 		for (const TPair<FName, int32>& Pair : TArray<TPair<FName, int32>>{
-			{TEXT("SwiftSpool"), 2}, {TEXT("GlacialHeart"), 1}, {TEXT("BriarMirror"), 1}, {TEXT("IronKnuckle"), 1}})
+			{TEXT("ExecutionerSeal"), 2}, {TEXT("GlacialHeart"), 1}, {TEXT("BriarMirror"), 1}, {TEXT("IronKnuckle"), 1}})
 		{
 			if (UDuckRelicData* Data = FindRelic(Reg, Pair.Key)) RelicComp->AddRelic(Data, Pair.Value);
 		}
@@ -379,7 +432,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Melee synergy wave uses CrescentWave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
 			TestTrue(TEXT("Melee synergy wave carries Frost element"), (Wave->ReplicatedElementFlags & DuckSynergyElement::Frost) != 0);
 			TestTrue(TEXT("Melee synergy wave inherits BriarMirror SplitCount >= 2"), Wave->SplitCount >= 2);
-			TestTrue(TEXT("Melee synergy wave inherits IronKnuckle BlastRadius >= 240"), Wave->ExplosionRadius >= 240.f);
+			TestTrue(TEXT("Melee synergy wave inherits IronKnuckle BlastRadius >= 180"), Wave->ExplosionRadius >= 180.f);
 			TestEqual(TEXT("Melee synergy wave enforces ProcCoefficient == 0 (no infinite loop)"), Wave->ProcCoefficient, 0.f);
 		}
 	}, 0.25f));
@@ -414,7 +467,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		ClearProjectiles(Game);
 		ClearEnemies(Game);
 		RelicComp->ClearRelics();
-		for (const FName& Id : {FName(TEXT("WindrunnerBell")), FName(TEXT("VoltCoil")), FName(TEXT("SunfireLantern")), FName(TEXT("BriarMirror"))})
+		for (const FName& Id : {FName(TEXT("GaleFan")), FName(TEXT("WindrunnerBell")), FName(TEXT("VoltCoil")), FName(TEXT("SunfireLantern")), FName(TEXT("BriarMirror"))})
 		{
 			if (UDuckRelicData* Data = FindRelic(Reg, Id)) RelicComp->AddRelic(Data, 1);
 		}
@@ -441,7 +494,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 				static_cast<int32>(Shot->ReplicatedElementFlags & ExpectedElements), static_cast<int32>(ExpectedElements));
 		}
 
-		// Dash triggers piercing Windrunner Bell Gale Blade Crescent Wave
+		// Dash triggers piercing Gale Fan Crescent Waves with Windrunner Bell Pierce
 		Pawn->LastDashDirection = Forward;
 		FGameplayEventData DodgeEvent;
 		DodgeEvent.EventTag = DuckTags::Event_Combat_OnDodge;
@@ -463,7 +516,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("Dash wave enforces ProcCoefficient == 0"), Proj->ProcCoefficient, 0.f);
 			}
 		}
-		TestTrue(TEXT("Strider dash spawns piercing Crescent Wave(s)"), DashWaveCount >= 1);
+		TestTrue(TEXT("Strider dash spawns piercing Gale Fan Crescent Waves"), DashWaveCount >= 2);
 	}, 0.25f));
 	QueueCapture(TEXT("ranged-lightning-fire.png"), 0.08f);
 
@@ -486,11 +539,11 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		ClearEnemies(Game);
 		RelicComp->ClearRelics();
 
-		if (UDuckRelicData* Prism = FindRelic(Reg, TEXT("AetherPrism"))) RelicComp->AddRelic(Prism, 3);
+		if (UDuckRelicData* Prism = FindRelic(Reg, TEXT("AetherPrism"))) RelicComp->AddRelic(Prism, 2);
 		if (UDuckRelicData* Frost = FindRelic(Reg, TEXT("GlacialHeart"))) RelicComp->AddRelic(Frost, 1);
 		if (UDuckRelicData* Fire = FindRelic(Reg, TEXT("SunfireLantern"))) RelicComp->AddRelic(Fire, 1);
 
-		TestEqual(TEXT("3x AetherPrism readies 3 orbitals"), RelicComp->GetReadyOrbitalCount(), 3);
+		TestEqual(TEXT("2x AetherPrism readies 3 orbitals"), RelicComp->GetReadyOrbitalCount(), 3);
 		TestEqual(TEXT("Hero replicates 3 ready orbitals"), Pawn->GetReplicatedOrbitalCount(), 3);
 
 		const FVector Forward = Pawn->GetActorForwardVector().GetSafeNormal2D();
@@ -699,8 +752,9 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		Controller->ClearSandboxRelics();
 
 		const TArray<TPair<FName, int32>> ShowcaseCombo = {
-			{TEXT("SwiftSpool"), 3},
-			{TEXT("AetherPrism"), 3},
+			{TEXT("ExecutionerSeal"), 3},
+			{TEXT("AetherPrism"), 2},
+			{TEXT("GaleFan"), 1},
 			{TEXT("GlacialHeart"), 2},
 			{TEXT("VoltCoil"), 2},
 			{TEXT("BriarMirror"), 2},

@@ -29,6 +29,7 @@ struct FDuckSynergyContrib
 
 	int32 TriggerVolleyCount = 0;
 	float TriggerVolleyPerExtraStack = 0.f;
+	float TriggerDamage = 0.f;
 
 	// Movement & Multiplication
 	float Pierce = 0.f;

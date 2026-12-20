@@ -135,9 +135,9 @@ namespace DuckCoopQA
 					{
 						if (Relic->RelicId == TEXT("IronKnuckle")) PS->GetRelicComponent()->AddRelic(Relic);
 					}
-					if (PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 240.f)
+					if (PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 180.f)
 					{
-						UE_LOG(LogTemp, Error, TEXT("DuckCoop expected 240cm Synergy blast radius for 1x IronKnuckle"));
+						UE_LOG(LogTemp, Error, TEXT("DuckCoop expected 180cm Synergy blast radius for 1x IronKnuckle"));
 					}
 					PS->GetInventoryComponent()->AddGold(100);
 					World->SpawnActor<ADuckLootChest>(PC->GetPawn()->GetActorLocation() + FVector(0, 80, 0), FRotator::ZeroRotator);
@@ -147,7 +147,7 @@ namespace DuckCoopQA
 			case EStep::Offer:
 			{
 				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("IronKnuckle")) != 1 ||
-					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 240.f) break;
+					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 180.f) break;
 				auto* Hero = Cast<ADuckPlayerCharacter>(PC->GetPawn());
 				FText Prompt;
 				int32 Cost = 0;
@@ -160,8 +160,8 @@ namespace DuckCoopQA
 			}
 			case EStep::Copy:
 				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("IronKnuckle")) != 2 ||
-					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 300.f) break;
-				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified chest copy and 300cm Synergy blast radius"));
+					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 225.f) break;
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified chest copy and 225cm Synergy blast radius"));
 				if (!bHost) PC->ServerRestartRun();
 				Step = EStep::Restart;
 				break;
