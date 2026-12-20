@@ -174,6 +174,9 @@ struct FRow
 void LoadRelicRules(const FConfigFile& File)
 {
 	Rules = FRelicRules{};
+	const FRow Synergy{File, TEXT("Synergy")};
+	Synergy.Number(TEXT("MeleeWaveDamagePercent"), Rules.MeleeWaveDamagePercent, 0, 100);
+	Synergy.Number(TEXT("MeleeWaveRange"), Rules.MeleeWaveRange, 100, 2000);
 	const FRow Seal{File, TEXT("Relic.ExecutionerSeal")};
 	Seal.Number(TEXT("BonusDamagePercent"), Rules.SealBonusPercent);
 	Seal.Number(TEXT("BonusDamagePercentPerExtraStack"), Rules.SealBonusPerExtraStack);

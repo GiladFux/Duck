@@ -1,43 +1,28 @@
 ---
 name: ue-tech-art-and-vfx
-description: >-
-  Use this skill when building or upgrading graphics, stylized materials,
-  Niagara VFX, PCG procedural levels, lighting/post-process, or UMG HUD widgets
-  in Unreal Engine 5.9 via unreal-mcp.
+description: Build Duck stylized materials, Niagara VFX, PCG, lighting, and UMG via UE MCP.
 ---
 
-# Unreal 5.9 Tech Art, VFX & PCG Workflow (`unreal-mcp`)
+# Unreal 5.9 Tech Art, VFX & PCG (`unreal-mcp`)
 
-## 1. Toolset Quick Map
-Always discover exact tool schemas first with `describe_toolsets` / `describe_tools` before calling `call_tool`:
-* **Materials**: `EditorToolset.MaterialToolset`, `EditorToolset.MaterialInstanceToolset`
-* **Niagara VFX**: `NiagaraToolsets.NiagaraToolset_System`, `NiagaraToolsets.NiagaraToolset_Component`
-* **Procedural World (PCG)**: `PCGEditor.PCGEditorSubsystem`
-* **Level & Lighting**: `EditorToolset.LevelToolset`, `EditorToolset.ActorToolset`, `EditorToolset.ObjectToolset`
-* **UI / HUD**: `UMGEditor.WidgetBlueprintEditorSubsystem`, `MVVMToolset.MVVMToolset`, `WidgetStaticAnalysisToolset.WidgetStaticAnalysisToolset`
-* **Batch Editor Python**: `editor_toolset.toolsets.python_scripting.PythonScriptingTools`
+## 1. Toolset Map
+Inspect schemas with `describe_toolsets` / `describe_tools` before `call_tool`:
+- **Materials**: `EditorToolset.MaterialToolset`, `EditorToolset.MaterialInstanceToolset`
+- **Niagara**: `NiagaraToolsets.NiagaraToolset_System`, `NiagaraToolsets.NiagaraToolset_Component`
+- **PCG**: `PCGEditor.PCGEditorSubsystem`
+- **Level/Lighting**: `EditorToolset.LevelToolset`, `EditorToolset.ActorToolset`, `EditorToolset.ObjectToolset`
+- **UI/HUD**: `UMGEditor.WidgetBlueprintEditorSubsystem`, `MVVMToolset.MVVMToolset`, `WidgetStaticAnalysisToolset.WidgetStaticAnalysisToolset`
+- **Batch Python**: `editor_toolset.toolsets.python_scripting.PythonScriptingTools` (pass `script` as `{"language":"Python","content":"..."}` and return result as last expression)
 
-## 2. Stylized Visual Direction for *Duck*
-* **Master Stylized Material (`/Game/Duck/Materials/M_DuckStylized`)**:
-  Expose consistent parameters so C++ (`ADuckCharacterBase`, `UDuckCombatJuiceComponent`) can drive effects dynamically:
-  * `BaseColor` (Vector4) — primary albedo tint
-  * `AccentColor` (Vector4) — rim / highlight tint
-  * `EmissiveColor` (Vector4) & `EmissiveIntensity` (Scalar) — glowing cores, telegraphs
-  * `HitFlash` (Scalar, `0..1`) — lerps emissive to bright white/red on damage hit!
-  * `DissolveAmount` (Scalar, `0..1`) — masked death dissolve with glowing edge
-* **Niagara VFX (`/Game/Duck/VFX/`)**:
-  Replace primitive sphere bursts with dedicated Niagara systems:
-  * `NS_HitImpact` (directional spark burst + shock ring)
-  * `NS_CritExplosion` (gold star flare + radial burst)
-  * `NS_DashTrail` (stylized feather/wind ribbon)
-  * `NS_BossTelegraph` (pulsing danger ring with fill-up timer)
-  * `NS_PortalSwirl` (vertical arcane vortex)
-  * `NS_RelicPickup` (ascending rarity beam + sparkles)
-* **PCG Procedural Islands (`/Game/Duck/PCG/`)**:
-  * Use `PCGEditorSubsystem` to scatter `SM_IslandRock`, `SM_RuinPillar`, and `SM_StylizedTree` around the island perimeter while keeping a clear playable navmesh radius around `StageSpawnCenter` and `BossArenaCenter`.
+## 2. Duck Visual Standards
+- **Master Material (`/Game/Duck/Materials/M_DuckStylized`)** — preserve parameters driven by `ADuckCharacterBase` / `UDuckCombatJuiceComponent`:
+  `BaseColor` (Vec4), `AccentColor` (Vec4), `EmissiveColor` (Vec4), `EmissiveIntensity` (Scalar), `HitFlash` (`0..1`, white/red hit lerp), `DissolveAmount` (`0..1`, masked death dissolve).
+- **Niagara VFX (`/Game/Duck/VFX/`)**:
+  `NS_HitImpact`, `NS_CritExplosion`, `NS_DashTrail`, `NS_BossTelegraph`, `NS_PortalSwirl`, `NS_RelicPickup`.
+- **PCG (`/Game/Duck/PCG/`)**:
+  Scatter `SM_IslandRock`, `SM_RuinPillar`, `SM_StylizedTree` along island perimeter via `PCGEditorSubsystem`, keeping clear navmesh around `StageSpawnCenter` and `BossArenaCenter`.
 
 ## 3. Verification
-After editing any Material, Niagara System, PCG Graph, or Level:
-1. Compile/save the asset.
-2. Check `Engine.LogSubsystem` for shader/material/Niagara warnings or errors.
-3. Capture a preview or viewport screenshot via `EditorToolset.EditorAppToolset` and visually verify framing, readability, and contrast.
+1. Compile and save modified assets.
+2. Check `Engine.LogSubsystem` for material/shader/Niagara warnings or errors.
+3. Capture a preview/viewport screenshot via `EditorToolset.EditorAppToolset` to verify framing, readability, and contrast.

@@ -6,6 +6,7 @@
 #include "InputCoreTypes.h"
 #include "GameplayTagContainer.h"
 #include "DuckTypes.h"
+#include "UI/DuckSandboxCatalog.h"
 #include "DuckPlayerController.generated.h"
 
 class ACameraActor;
@@ -50,6 +51,13 @@ public:
 	bool bSandboxImmortal = true;
 	int32 SandboxTab = 0;
 	FString SandboxFeedback;
+	DuckSandbox::FFilter SandboxFilters[2];
+	bool bSandboxSearching = false;
+	bool bSandboxLeftCtrlDown = false;
+	bool bSandboxRightCtrlDown = false;
+	bool bSandboxLeftAltDown = false;
+	bool bSandboxRightAltDown = false;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 	void EmbarkSandbox();
 	void ToggleSandboxPanel();
@@ -213,7 +221,14 @@ public:
 	UFUNCTION(Client, Unreliable)
 	void ClientNotifyItemRefused();
 
+	void NotifyElementalReaction(uint8 Elements);
+
 protected:
+	UFUNCTION(Client, Unreliable)
+	void ClientNotifyElementalReaction(uint8 Elements);
+
+	double NextReactionNoticeTime = 0.;
+
 	UPROPERTY() TObjectPtr<ACameraActor> MenuCameraActor;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> ShowcaseFill;
 	TWeakObjectPtr<UPrimitiveComponent> ShowcaseHiddenFlowers;

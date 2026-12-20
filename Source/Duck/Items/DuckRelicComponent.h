@@ -125,7 +125,8 @@ public:
 		uint8 Generation,
 		EDuckAttackOrigin AttackOrigin,
 		AActor* IgnoreOrPrimaryTarget = nullptr,
-		uint8 ExtraElements = DuckSynergyElement::None);
+		uint8 ExtraElements = DuckSynergyElement::None,
+		float MaxRange = 0.f);
 
 	/** Character-identity-aware hook called when primary melee/ranged attacks fire */
 	void NotifyPrimaryAttackFired(

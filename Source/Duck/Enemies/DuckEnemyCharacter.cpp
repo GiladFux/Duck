@@ -13,6 +13,7 @@
 #include "World/DuckLootPickup.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckPlayerController.h"
 #include "Core/DuckGameMode.h"
 #include "Items/DuckRelicComponent.h"
 #include "Boss/DuckBossPylon.h"
@@ -1475,6 +1476,17 @@ void ADuckEnemyCharacter::ApplyElementalSynergy(
 		return;
 	}
 	NextReactionPriority = static_cast<uint8>((SelectedReaction + 1) % 3);
+
+	// Report only the pair consumed by this reaction, even when all three primers are present.
+	if (auto* PC = Attacker ? Cast<ADuckPlayerController>(Attacker->GetController()) : nullptr)
+	{
+		constexpr uint8 Pairs[] = {
+			DuckSynergyElement::Frost | DuckSynergyElement::Fire,
+			DuckSynergyElement::Frost | DuckSynergyElement::Lightning,
+			DuckSynergyElement::Fire | DuckSynergyElement::Lightning
+		};
+		PC->NotifyElementalReaction(Pairs[SelectedReaction]);
+	}
 
 	// Reaction A: Frost + Fire -> Thermal Shatter!
 	if (SelectedReaction == 0)

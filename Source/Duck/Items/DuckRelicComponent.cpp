@@ -475,7 +475,7 @@ void UDuckRelicComponent::ResetProcState()
 	LastPrimaryAttackWaveTime = -10.0;
 	bSuppressNextAbilityUsedOrbital = false;
 	OrbitalRechargeTimer = 0.f;
-	ActiveSynergyProjectiles.Reset();
+	PruneSynergyProjectiles();
 	SyncOrbitalStateToHero(true);
 }
 
@@ -657,7 +657,8 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 	uint8 Generation,
 	EDuckAttackOrigin AttackOrigin,
 	AActor* IgnoreOrPrimaryTarget,
-	uint8 ExtraElements)
+	uint8 ExtraElements,
+	float MaxRange)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !BoundASC.IsValid() || !GetWorld() || Count <= 0 || DamageScale <= 0.f)
 	{
@@ -691,7 +692,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 	const float PerProjDamageScale = DamageScale / FMath::Pow(static_cast<float>(FMath::Max(1, Count)), 0.35f);
 
 	float BaseSpeed = 2250.f;
-	if (Style == EDuckProjectileStyle::CrescentWave) BaseSpeed = 1950.f;
+	if (Style == EDuckProjectileStyle::CrescentWave) BaseSpeed = 1600.f;
 	else if (Style == EDuckProjectileStyle::PrismOrb) BaseSpeed = 1850.f;
 	else if (Style == EDuckProjectileStyle::CrystalShard) BaseSpeed = 2400.f;
 	const float FinalSpeed = BaseSpeed * Profile.SpeedMultiplier;
@@ -713,7 +714,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 		HomingTarget = FindBestHomingTarget(Origin, SafeDir, bIgnoreTargetActor ? nullptr : IgnoreOrPrimaryTarget);
 	}
 
-	const bool bDropTrails = (Generation <= 1) && ColorProfile.LeavesElementalTrail();
+	const bool bDropTrails = MaxRange <= 0.f && (Generation <= 1) && ColorProfile.LeavesElementalTrail();
 	const int32 ProjSplits = (Generation < 2) ? Profile.SplitCount : 0;
 
 	for (int32 i = 0; i < SpawnCount; ++i)
@@ -727,8 +728,9 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 			}
 			else
 			{
-				const float T = static_cast<float>(i) / static_cast<float>(SpawnCount - 1);
-				YawOffset = FMath::Lerp(-FanHalfAngleDeg, FanHalfAngleDeg, T);
+				// Keep the first projectile on the reticle even with an even number of shots.
+				const int32 Lane = (i + 1) / 2;
+				YawOffset = (i % 2 ? 1.f : -1.f) * Lane * FanHalfAngleDeg / (SpawnCount / 2);
 			}
 		}
 
@@ -741,8 +743,13 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 		FVector SpawnLoc = Origin;
 		if (AttackOrigin == EDuckAttackOrigin::Orbital)
 		{
-			const float OrbitAng = (UE_TWO_PI * static_cast<float>(i)) / static_cast<float>(FMath::Max(1, SpawnCount));
-			SpawnLoc = Hero->GetActorLocation() + FVector(FMath::Cos(OrbitAng) * 90.f, FMath::Sin(OrbitAng) * 90.f, 45.f);
+			SpawnLoc = Hero->GetOrbitalLaunchLocation(i, SpawnCount);
+		}
+		else if (AttackOrigin == EDuckAttackOrigin::Ranged && !bRadial)
+		{
+			// Separate bonus bolts from the underlying shot, converging downrange.
+			SpawnLoc += FVector::UpVector * 48.f;
+			ShotRot = (Origin + ShotRot.Vector() * 900.f - SpawnLoc).Rotation();
 		}
 		else if (bRadial)
 		{
@@ -785,6 +792,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 				bDropTrails);
 
 			Proj->FinishSpawning(SpawnTransform);
+			if (MaxRange > 0.f && IsValid(Proj)) Proj->SetLifeSpan(MaxRange / FinalSpeed);
 			ActiveSynergyProjectiles.Add(Proj);
 		}
 	}
@@ -823,14 +831,18 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 	const int32 StampedBounces = (SafeVolley > 1)
 		? FMath::Min(Profile.BounceCount, 2)
 		: Profile.BounceCount;
-	const float BlastScale = (SafeVolley >= 3) ? 0.45f : 0.60f;
+	const float BlastScale = SafeVolley == 1 ? 1.f : (SafeVolley >= 3 ? 0.45f : 0.60f);
 
 	Projectile->RemainingPierces += Profile.PierceCount;
 	if (Profile.BlastRadius > 0.f)
 	{
-		Projectile->ExplosionRadius = FMath::Max(Projectile->ExplosionRadius, Profile.BlastRadius * BlastScale);
+		Projectile->ExplosionRadius = FMath::Sqrt(FMath::Square(Projectile->ExplosionRadius) + FMath::Square(Profile.BlastRadius * BlastScale));
 	}
-	if (Profile.ElementFlags != DuckSynergyElement::None)
+	uint8 Elements = Projectile->ReplicatedElementFlags | Profile.ElementFlags;
+	if (Projectile->ElementTag == DuckTags::Damage_Fire) Elements |= DuckSynergyElement::Fire;
+	else if (Projectile->ElementTag == DuckTags::Damage_Frost) Elements |= DuckSynergyElement::Frost;
+	else if (Projectile->ElementTag == DuckTags::Damage_Lightning) Elements |= DuckSynergyElement::Lightning;
+	else if (Profile.ElementFlags != DuckSynergyElement::None)
 	{
 		Projectile->ElementTag = Profile.GetDominantElementTag();
 	}
@@ -848,7 +860,7 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 	Projectile->ApplySynergyConfig(
 		Projectile->VisualStyle,
 		FMath::Max(Projectile->VisualScale, PartialScale),
-		Projectile->ReplicatedElementFlags | Profile.ElementFlags,
+		Elements,
 		0,
 		Projectile->RemainingBounces + StampedBounces,
 		FMath::Max(Projectile->SplitCount, StampedSplits),
@@ -876,13 +888,8 @@ void UDuckRelicComponent::NotifyPrimaryAttackFired(
 	}
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
-	if (!Profile.bHasWaveTrigger)
-	{
-		return;
-	}
-
 	LastPrimaryAttackWaveTime = GetWorld()->GetTimeSeconds();
-	if (++WaveAttackCounter >= Profile.WaveHitsRequired)
+	if (Profile.bHasWaveTrigger && ++WaveAttackCounter >= Profile.WaveHitsRequired)
 	{
 		WaveAttackCounter = 0;
 		const int32 Count = Profile.WaveCount;
@@ -899,6 +906,14 @@ void UDuckRelicComponent::NotifyPrimaryAttackFired(
 			Style,
 			0,
 			OriginType);
+	}
+	else if (bIsMelee && Profile.HasAnyModifier())
+	{
+		const auto& Rules = DuckBalance::RelicRules();
+		LaunchSynergyVolley(Origin, Direction, 1, 0.f,
+			BaseDamageScale * Rules.MeleeWaveDamagePercent * 0.01f,
+			EDuckProjectileStyle::CrescentWave, 0, EDuckAttackOrigin::Melee,
+			nullptr, DuckSynergyElement::None, Rules.MeleeWaveRange);
 	}
 }
 
@@ -1082,10 +1097,10 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 		TryLaunchReadyOrbitals(StartLoc, AimDir, CritTarget);
 	}
 
-	// 3. Swift Spool fallback for synthetic test hits (OptionalObject == nullptr) or pure non-primary ability builds
+	// 3. Swift Spool fallback for builds that only use non-primary abilities
 	if (EventTag == DuckTags::Event_Combat_OnHit && Profile.bHasWaveTrigger &&
 		Payload && Payload->Target && Payload->EventMagnitude > 0.f &&
-		(Payload->OptionalObject == nullptr || (Now - LastPrimaryAttackWaveTime) > 3.0))
+		(Now - LastPrimaryAttackWaveTime) > 3.0)
 	{
 		if (++WaveAttackCounter >= Profile.WaveHitsRequired)
 		{

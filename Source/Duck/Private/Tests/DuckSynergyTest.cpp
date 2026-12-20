@@ -2,10 +2,13 @@
 
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "GameFramework/ProjectileMovementComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/FileManager.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckProjectile.h"
+#include "Combat/DuckHazardZone.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
@@ -44,6 +47,11 @@ namespace DuckSynergyTestHelpers
 	static void ClearProjectiles(UWorld* World)
 	{
 		if (!World) return;
+		// Piercing projectiles leave live damage sources that otherwise prime later test targets.
+		for (TActorIterator<ADuckHazardZone> It(World); It; ++It)
+		{
+			if (It->IsFriendlyElementalTrail()) It->Destroy();
+		}
 		TArray<ADuckProjectile*> Existing;
 		for (TActorIterator<ADuckProjectile> It(World); It; ++It)
 		{
@@ -92,6 +100,9 @@ namespace DuckSynergyTestHelpers
 		if (Enemy)
 		{
 			Enemy->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
+			// Keep the target stationary and prevent AI abilities such as invulnerable burrowing.
+			if (AController* AI = Enemy->GetController()) AI->UnPossess();
+			Enemy->GetCharacterMovement()->DisableMovement();
 			if (UDuckAbilitySystemComponent* EnemyASC = Enemy->GetDuckASC())
 			{
 				EnemyASC->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), HealthOverride);
@@ -122,7 +133,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const FString OutputDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA/synergy-verify"));
+	const FString OutputDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / (TEXT("synergy-") + FGuid::NewGuid().ToString()));
 	IFileManager::Get().MakeDirectory(*OutputDir, true);
 
 	// Start a clean single-player run on Class 0 (Aegis, Melee) and suppress ambient spawns.
@@ -282,6 +293,49 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	};
 
 	// =========================================================================
+	// A single modifier-only attack must reach a real target beyond the melee overlap.
+	auto Target = MakeShared<TWeakObjectPtr<ADuckEnemyCharacter>>();
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Target]()
+	{
+		UWorld* Game = WeakState.IsValid() ? WeakState->GetWorld() : nullptr;
+		if (!TestNotNull(TEXT("Melee test world"), Game)) return;
+		auto* Controller = Cast<ADuckPlayerController>(Game->GetFirstPlayerController());
+		auto* PlayerState = Controller ? Controller->GetPlayerState<ADuckPlayerState>() : nullptr;
+		auto* Pawn = Controller ? Cast<ADuckPlayerCharacter>(Controller->GetPawn()) : nullptr;
+		auto* RelicComp = PlayerState ? PlayerState->GetRelicComponent() : nullptr;
+		auto* DuckASC = PlayerState ? PlayerState->GetDuckASC() : nullptr;
+		const auto* Reg = UDuckContentRegistry::Get(Game);
+		if (!Controller || !PlayerState || !Pawn || !RelicComp || !DuckASC || !Reg) return;
+
+		ClearProjectiles(Game);
+		ClearEnemies(Game);
+		RelicComp->ClearRelics();
+		for (FName Key : {FName(TEXT("GlacialHeart")), FName(TEXT("VoltCoil"))})
+		{
+			if (auto* Data = FindRelic(Reg, Key)) RelicComp->AddRelic(Data, 1);
+		}
+		const FVector Aim = Pawn->GetActorForwardVector().GetSafeNormal2D();
+		Controller->SetControlRotation(Aim.Rotation());
+		*Target = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Aim * 600.f);
+		DuckASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::Cooldown_Primary));
+		DuckASC->AbilityInputTagPressed(DuckTags::Ability_Primary);
+		DuckASC->AbilityInputTagReleased(DuckTags::Ability_Primary);
+		const auto Shots = CollectFriendlyProjectiles(Game);
+		TestEqual(TEXT("One short wave without Swift Spool"), Shots.Num(), 1);
+		for (auto* Shot : Shots)
+		{
+			TestTrue(TEXT("Wave velocity follows aim after deferred spawn"),
+				FVector::DotProduct(Shot->MovementComp->Velocity.GetSafeNormal(), Aim) > 0.99);
+		}
+	}, 0.25f));
+	QueueCapture(TEXT("first-swing.png"), 0.12f);
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Target]()
+	{
+		TestTrue(TEXT("First swing damages a target six metres away"),
+			Target->IsValid() && Target->Get()->GetDuckAttributeSet()->GetHealth() < 5000.f);
+	}, 0.40f));
+	QueueCapture(TEXT("first-impact.png"), 0.01f);
+
 	// 3A. Melee Character Identity (Aegis, Class 0) + melee-frost-wave.png
 	// =========================================================================
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState]()
@@ -525,6 +579,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		struct FTriElementRotationState
 		{
 			TWeakObjectPtr<ADuckEnemyCharacter> Target;
+			double NextHitTime = 0.0;
 			bool bSawShatter = false;
 			bool bSawSuperconduct = false;
 			bool bSawOverload = false;
@@ -564,6 +619,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			const float HPBefore = Target->GetDuckAttributeSet()->GetHealth();
 			const uint8 AllThree = DuckSynergyElement::Frost | DuckSynergyElement::Fire | DuckSynergyElement::Lightning;
 
+			RotationState->NextHitTime = Game->GetTimeSeconds() + 0.75;
 			Target->ApplyElementalSynergy(Pawn, DuckASC, AllThree, BaseAP, 1.5f, 0.25f);
 
 			const float HPAfter = Target->GetDuckAttributeSet()->GetHealth();
@@ -600,8 +656,20 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		};
 
 		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([FireTriElementStep]() { FireTriElementStep(0); }, 0.05f));
-		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([FireTriElementStep]() { FireTriElementStep(1); }, 0.75f));
-		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([FireTriElementStep]() { FireTriElementStep(2); }, 0.75f));
+		// Reaction cooldown and stun both run on the world clock, including during hit stop.
+		for (int32 Step = 1; Step <= 2; ++Step)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([WeakState, RotationState, FireTriElementStep, Step]()
+			{
+				if (!WeakState.IsValid() || WeakState->GetWorld()->GetTimeSeconds() < RotationState->NextHitTime) return false;
+				FireTriElementStep(Step);
+				return true;
+			}, [this]()
+			{
+				AddError(TEXT("Timed out waiting for reaction cooldown"));
+				return true;
+			}, 5.f));
+		}
 	}
 
 	// =========================================================================

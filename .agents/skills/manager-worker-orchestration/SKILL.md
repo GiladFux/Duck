@@ -1,46 +1,26 @@
 ---
 name: manager-worker-orchestration
-description: >-
-  Use this skill when tackling multi-domain game development tasks in Duck
-  (e.g., building a new feature, biome, boss, or polish pass across C++, Blender,
-  Unreal MCP visuals, and QA) using a Manager + Specialized Workers architecture.
+description: Coordinate multi-domain Duck work (C++, Blender, UE MCP, QA) with workers.
 ---
 
-# Manager + Workers Game Dev Architecture
+# Manager + Workers Architecture
 
-Use this orchestration pattern to keep contexts focused, parallelize independent workstreams, and maintain high quality across code, art, audio, and playtesting.
+Isolate parallel worktrees/editor sessions, give each shared interface or binary asset one owner, use one editor operator for builds/imports/PIE, and stop after 3 failed repairs.
 
-## Roles & Ownership Boundaries
+## Roles & Ownership
+1. **Manager (Main Agent)**: Plans vertical slice (`/plan` or `/grill-me`), assigns non-overlapping file/asset ownership, integrates cross-discipline interfaces (C++ / Material / Niagara param names), and verifies builds.
+2. **Gameplay C++ Engineer** (`invoke_subagent`, `TypeName: "self"`, `Role: "Gameplay C++ Engineer"`): Owns `Source/Duck/**` + `DuckEditor` build (replicated GAS abilities, components, `UPROPERTY` hooks; `roguelike-data-and-juice`).
+3. **Unreal Tech Artist** (`Role: "Unreal Tech Artist"`): Owns `/Game/Duck/{Materials,VFX,PCG,UI,Maps}/` via `unreal-mcp` (`ue-tech-art-and-vfx`).
+4. **3D & Asset Pipeline Artist** (`Role: "3D & Asset Pipeline Artist"`): Owns `Tools/{blender,audio}/**`, `AssetsStaging/**`, and imports to `/Game/Duck/{Meshes,Audio,Textures}/` (`blender-to-unreal-pipeline`, `image-generator`).
+5. **PIE QA & Balance Critic** (`Role: "PIE QA & Balance Critic"`): Owns PIE runs, `InputToolset`, `EditorAppToolset` captures, `LogSubsystem`, `PerfToolset`, and CSV telemetry audits (`visual-playtest-qa-loop`).
 
-1. **Manager (Coordinator — Main Agent)**
-   * Breaks user goals into a clear vertical slice or milestone plan (recommend `/plan` or `/grill-me` for major design choices).
-   * Assigns **non-overlapping file/asset ownership** so workers never overwrite each other.
-   * Integrates results, verifies builds, and resolves cross-discipline interfaces (e.g., C++ parameter names matching Material/Niagara parameter names).
+## Execution Primitives
+- **2–4 parallel domain tasks**: Fan out `invoke_subagent` workers, then run the QA Critic.
+- **N-item content scaling** (Relics, Enemies, Shrines): Use `run_workflow` with [Tools/workflows/batch_relic_pipeline.py](../../../Tools/workflows/batch_relic_pipeline.py).
+- **Long autonomous polish loop**: Suggest `/goal` or `/teamwork`.
 
-2. **Gameplay / C++ Worker (`invoke_subagent` with `TypeName: "self"`, `Role: "Gameplay C++ Engineer"`)**
-   * Owns: `Source/Duck/**` and C++ build verification.
-   * Deliverables: Replicated GAS abilities, components, `UPROPERTY` hooks for meshes/VFX/SFX, clean `DuckEditor` compile.
-
-3. **Tech Artist Worker (`invoke_subagent` with `TypeName: "self"`, `Role: "Unreal Tech Artist"`)**
-   * Owns: `/Game/Duck/{Materials,VFX,PCG,UI,Maps}/` via `unreal-mcp`.
-   * Deliverables: Master stylized materials, Niagara systems, PCG graphs, lighting/post-process, UMG HUD widgets.
-
-4. **3D & Asset Pipeline Worker (`invoke_subagent` with `TypeName: "self"`, `Role: "3D & Asset Pipeline Artist"`)**
-   * Owns: `Tools/blender/**`, `Tools/audio/**`, `AssetsStaging/**`, and asset imports to `/Game/Duck/{Meshes,Audio,Textures}/`.
-   * Deliverables: Stylized `.glb` meshes via Blender (`blender` MCP or headless `bpy`), relic/item icons via `image-generator`, `.wav` SFX, imported Unreal assets.
-
-5. **Playtester / QA Critic Worker (`invoke_subagent` with `TypeName: "self"`, `Role: "PIE QA & Balance Critic"`)**
-   * Owns: PIE execution, `InputToolset` testing, `EditorAppToolset` screenshots, `LogSubsystem` & `PerfToolset` inspection, and CSV telemetry audits.
-   * Deliverables: Concrete pass/fail report with screenshot critique, error logs, FPS/GPU bottlenecks, and fun/balance recommendations.
-
-## Choosing the Right Execution Primitive
-
-* **2–4 parallel domain tasks**: Launch specialized subagents via `invoke_subagent` in parallel, wait for completion, then run the QA Critic worker.
-* **Repetitive N-item content scaling** (e.g., 15 Relics, 10 Enemies, 8 Shrines): Use `run_workflow` with [Tools/workflows/batch_relic_pipeline.py](../../../Tools/workflows/batch_relic_pipeline.py) as the template.
-* **Long autonomous polish loop**: Recommend `/goal` or `/teamwork` to the user.
-
-## Handoff Contract Template
-When briefing a worker, ALWAYS include:
-1. **Owned paths/assets** (what they may create/edit).
-2. **Shared interface names** (exact C++ class names, Material scalar parameter names like `HitFlash`, `/Game/Duck/...` asset paths).
-3. **Verification gate** (what proves their work is done before reporting back).
+## Handoff Contract
+Every worker brief MUST specify:
+1. **Owned paths/assets** (allowed edits).
+2. **Shared interfaces** (exact C++ classes, material params like `HitFlash`, `/Game/Duck/...` paths).
+3. **Verification gate** (build, test, or capture proof required before reporting back).

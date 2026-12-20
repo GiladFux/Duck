@@ -74,9 +74,3 @@ Imported assets are already saved in [Content/Duck](../Content/Duck). Regenerate
 | Materials and Niagara | [build_field_materials.py](../Tools/unreal/build_field_materials.py) rebuilds the graphs of `M_FieldWind`, `M_CloudStep` and `M_GildedMote` in Unreal. It also tunes foliage and terrain instances. Preserve `HitFlash` on character material slots. Check `NS_DashBurst`, `NS_FootstepDust` and `NS_ArcaneBoltBurst` after edits. |
 | Sound | Run `python3 Tools/audio/generate_spell_sfx.py` and reimport the five WAVs into `/Game/Duck/Audio`. The cues are RuneCast, EmberCast, GaleCast, ShadowCast and RuneBreak with the `SFX_` prefix. `generate_enemy_sfx.py` does the same for HexBlast, MoonBlast and StoneSlam. |
 | UI | The atlas source is `AssetsStaging/Textures/Icons/T_AbilityEmblems.png`. Keep the cell order and verify the select screen and combat dock. Fonts live under `/Game/Duck/UI/Fonts`. |
-
-## MCP & Local Config Notes
-
-Local MCP definitions live in [.codex/config.toml](../.codex/config.toml). Update the Blender executable path on a different workstation.
-- **Unreal MCP:** `http://127.0.0.1:8000/mcp` (ModelContextProtocol + AllToolsets plugins). Probe with `list_toolsets`. For Python, pass `script` as `{"language":"Python","content":"..."}` and return the result as the last expression.
-- **Blender MCP:** `blender-mcp` at `127.0.0.1:9876`. Launch with `./Tools/blender/launch_blender_mcp.sh` and verify with `get_scene_info`.

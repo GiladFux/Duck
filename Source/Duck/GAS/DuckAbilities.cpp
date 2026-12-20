@@ -299,6 +299,12 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 		{
 			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
 			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
+			if (RelicComp)
+			{
+				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 64.f + FVector(0.f, 0.f, 32.f);
+				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
+				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
+			}
 			const float BaseAP = ASC->GetSet<UDuckAttributeSet>() ? ASC->GetSet<UDuckAttributeSet>()->GetAttackPower() : 25.f;
 
 			bool bHitAnyTarget = false;
@@ -345,12 +351,6 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 				}
 			}
 
-			if (RelicComp)
-			{
-				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 64.f + FVector(0.f, 0.f, 32.f);
-				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
-				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
-			}
 
 			if (bHitAnyTarget)
 			{
@@ -1111,6 +1111,12 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 		{
 			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
 			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
+			if (RelicComp)
+			{
+				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 60.f + FVector(0.f, 0.f, 28.f);
+				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
+				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
+			}
 			const float BaseAP = ASC->GetSet<UDuckAttributeSet>() ? ASC->GetSet<UDuckAttributeSet>()->GetAttackPower() : 25.f;
 
 			// Scoped +15% bonus crit chance for Shadow Flurry strikes
@@ -1152,12 +1158,6 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 				ASC->RemoveActiveGameplayEffect(CritHandle);
 			}
 
-			if (RelicComp)
-			{
-				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 60.f + FVector(0.f, 0.f, 28.f);
-				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
-				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
-			}
 
 			if (bHitAnyTarget)
 			{

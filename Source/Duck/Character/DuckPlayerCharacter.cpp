@@ -17,6 +17,7 @@
 #include "World/DuckReviveTotem.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Components/CapsuleComponent.h"
@@ -151,7 +152,7 @@ void ADuckPlayerCharacter::OnRep_OrbitalVisuals()
 		{
 			Comp->SetStaticMesh(PrismMesh);
 		}
-		Comp->SetRelativeScale3D(FVector(0.58f));
+		Comp->SetRelativeTransform(GetOrbitalPose(OrbitalMeshComps.Num()));
 		Comp->SetOwnerNoSee(bHiddenFromOwnCamera);
 		Comp->RegisterComponent();
 
@@ -160,72 +161,72 @@ void ADuckPlayerCharacter::OnRep_OrbitalVisuals()
 			const int32 NumSlots = FMath::Max(1, Comp->GetNumMaterials());
 			for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
 			{
-				if (UMaterialInstanceDynamic* Mid = Comp->CreateDynamicMaterialInstance(SlotIdx, EmissiveMat))
-				{
-					OrbitalMIDs.Add(Mid);
-				}
+				Comp->CreateDynamicMaterialInstance(SlotIdx, EmissiveMat);
 			}
 		}
 		OrbitalMeshComps.Add(Comp);
 	}
 
-	const bool bDead = IsDead();
-	const FLinearColor BrightColor = ReplicatedOrbitalColor * 3.8f + FLinearColor(0.45f, 0.35f, 0.65f, 1.f);
-	const FLinearColor RimColor = ReplicatedOrbitalColor * 2.8f;
-	for (int32 i = 0; i < OrbitalMeshComps.Num(); ++i)
+	// Bright center and a saturated, darker equatorial ring stay distinct in daylight.
+	const FLinearColor Core = ReplicatedOrbitalColor * 5.f + FLinearColor(1.0f, 0.92f, 0.84f, 0.f);
+	const FLinearColor Rim = ReplicatedOrbitalColor * ReplicatedOrbitalColor * 2.25f;
+	for (int32 Index = 0; Index < Desired; ++Index)
 	{
-		if (UStaticMeshComponent* Comp = OrbitalMeshComps[i])
+		UStaticMeshComponent* Comp = OrbitalMeshComps[Index];
+		for (int32 Slot = 0; Slot < Comp->GetNumMaterials(); ++Slot)
 		{
-			const bool bShow = !bDead && (Desired > 0) && (i < Desired);
-			Comp->SetVisibility(bShow, false);
-			Comp->SetOwnerNoSee(bHiddenFromOwnCamera);
-			if (bShow)
+			if (auto* Mid = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(Slot)))
 			{
-				const int32 NumSlots = Comp->GetNumMaterials();
-				for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
-				{
-					if (UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(SlotIdx)))
-					{
-						Mid->SetVectorParameterValue(TEXT("EmissiveColor"), SlotIdx == 0 ? BrightColor : RimColor);
-						Mid->SetVectorParameterValue(TEXT("Color"), ReplicatedOrbitalColor);
-					}
-				}
+				Mid->SetVectorParameterValue(TEXT("EmissiveColor"), Slot == 0 ? Core : Rim);
+				Mid->SetVectorParameterValue(TEXT("Color"), ReplicatedOrbitalColor);
 			}
 		}
 	}
+	UpdateOrbitalVisuals();
 }
 
-void ADuckPlayerCharacter::UpdateOrbitalVisuals(float DeltaTime)
+FTransform ADuckPlayerCharacter::GetOrbitalPose(int32 Index) const
 {
-	if (GetNetMode() == NM_DedicatedServer || OrbitalMeshComps.IsEmpty()) return;
+	// Fixed slots in star order keep existing prisms in place when another recharges.
+	// The server also evaluates this orbit without needing cosmetic mesh components.
+	const UWorld* World = GetWorld();
+	const AGameStateBase* State = World->GetGameState();
+	const double Time = State ? State->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
+	const double Angle = Time * 1.85 + Index * (UE_DOUBLE_TWO_PI * 2.0 / 5.0);
+	const double Side = FMath::Sin(Angle);
+	// Dip under the crosshair on the camera shoulder and rise over the opposite wing.
+	const FVector Location(70.0 * FMath::Cos(Angle), 94.0 * Side - 24.0,
+		54.0 - 34.0 * Side + 6.0 * FMath::Sin(3.4 * Time + Index));
+	const FRotator Rotation(14.0 * Side, FMath::RadiansToDegrees(Angle) * 1.5, 9.0 * FMath::Cos(Angle));
+	return FTransform(Rotation, Location, FVector(1.12));
+}
 
-	const int32 ActiveCount = FMath::Clamp(ReplicatedOrbitalCount, 0, OrbitalMeshComps.Num());
-	const bool bDead = IsDead();
-	if (ActiveCount <= 0 || bDead)
+FVector ADuckPlayerCharacter::GetOrbitalLaunchLocation(int32 Index, int32 Count) const
+{
+	if (Index < 0 || Index >= Count) return GetActorLocation();
+	return GetActorTransform().TransformPosition(GetOrbitalPose(Index).GetLocation());
+}
+
+void ADuckPlayerCharacter::UpdateOrbitalVisuals()
+{
+	const int32 ActiveCount = IsDead() ? 0 : ReplicatedOrbitalCount;
+	const bool bCheckAim = IsLocallyControlled() && FollowCamera;
+	for (int32 Index = 0; Index < OrbitalMeshComps.Num(); ++Index)
 	{
-		for (UStaticMeshComponent* Comp : OrbitalMeshComps)
+		UStaticMeshComponent* Comp = OrbitalMeshComps[Index];
+		const bool bShow = Index < ActiveCount;
+		if (bShow)
 		{
-			if (Comp && Comp->IsVisible())
+			Comp->SetRelativeTransform(GetOrbitalPose(Index));
+			if (bCheckAim)
 			{
-				Comp->SetVisibility(false, false);
+				// Camera lag or recoil can briefly put the reticle inside the usual orbit.
+				const FVector ToPrism = Comp->GetComponentLocation() - FollowCamera->GetComponentLocation();
+				const double Clearance = FVector::CrossProduct(ToPrism, FollowCamera->GetForwardVector()).SizeSquared();
+				Comp->SetOwnerNoSee(bHiddenFromOwnCamera || Clearance < FMath::Square(25.0));
 			}
 		}
-		return;
-	}
-
-	OrbitalOrbitPhase = FMath::Fmod(OrbitalOrbitPhase + DeltaTime * 2.4f, UE_TWO_PI);
-	const float Radius = 105.f;
-	const float BaseZ = 40.f;
-	for (int32 i = 0; i < ActiveCount; ++i)
-	{
-		UStaticMeshComponent* Comp = OrbitalMeshComps[i];
-		if (!Comp) continue;
-		if (!Comp->IsVisible()) Comp->SetVisibility(true, false);
-
-		const float Angle = OrbitalOrbitPhase + (UE_TWO_PI * static_cast<float>(i) / static_cast<float>(ActiveCount));
-		const float BobZ = FMath::Sin(OrbitalOrbitPhase * 2.0f + static_cast<float>(i) * 1.3f) * 12.f;
-		Comp->SetRelativeLocation(FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, BaseZ + BobZ));
-		Comp->SetRelativeRotation(FRotator(18.f * FMath::Sin(Angle), FMath::RadiansToDegrees(Angle) + 90.f, OrbitalOrbitPhase * 95.f));
+		if (Comp->IsVisible() != bShow) Comp->SetVisibility(bShow, false);
 	}
 }
 
@@ -730,7 +731,7 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 
 	if (GetNetMode() != NM_DedicatedServer && ReplicatedOrbitalCount > 0)
 	{
-		UpdateOrbitalVisuals(DeltaTime);
+		UpdateOrbitalVisuals();
 	}
 
 	if (HasAuthority() && !IsDead())

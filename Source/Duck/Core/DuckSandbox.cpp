@@ -18,6 +18,65 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckLootPickup.h"
 #include "EngineUtils.h"
+#include "InputKeyEventArgs.h"
+
+bool ADuckPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	const FKey& Key = Params.Key;
+	if (Params.Event == IE_Pressed || Params.Event == IE_Repeat)
+	{
+		if (Key == EKeys::LeftControl) bSandboxLeftCtrlDown = true;
+		else if (Key == EKeys::RightControl) bSandboxRightCtrlDown = true;
+		else if (Key == EKeys::LeftAlt) bSandboxLeftAltDown = true;
+		else if (Key == EKeys::RightAlt) bSandboxRightAltDown = true;
+	}
+	else if (Params.Event == IE_Released)
+	{
+		if (Key == EKeys::LeftControl) bSandboxLeftCtrlDown = false;
+		else if (Key == EKeys::RightControl) bSandboxRightCtrlDown = false;
+		else if (Key == EKeys::LeftAlt) bSandboxLeftAltDown = false;
+		else if (Key == EKeys::RightAlt) bSandboxRightAltDown = false;
+	}
+
+	// Capture typed letters before menu shortcuts (B, P) or ability bindings can fire.
+	if (bSandboxPanelOpen && ActiveMenuScreen == EDuckMenuScreen::None &&
+		(Params.Event == IE_Pressed || Params.Event == IE_Repeat))
+	{
+		const bool bCtrl = bSandboxLeftCtrlDown || bSandboxRightCtrlDown
+			|| IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
+		const bool bAlt = bSandboxLeftAltDown || bSandboxRightAltDown
+			|| IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt);
+		if (Key == EKeys::Slash || (bCtrl && !bAlt && Key == EKeys::F))
+		{
+			bSandboxSearching = true;
+			return true;
+		}
+		if (bSandboxSearching && !Key.IsMouseButton() && !Key.IsGamepadKey() && !Key.IsModifierKey())
+		{
+			FString& Text = SandboxFilters[SandboxTab].Query;
+			if (Key == EKeys::Escape || Key == EKeys::Enter || Key == EKeys::Tab)
+				bSandboxSearching = false;
+			else if (Key == EKeys::Delete || (bCtrl && Key == EKeys::BackSpace))
+				Text.Reset();
+			else if (Key == EKeys::BackSpace)
+				Text.LeftChopInline(1, EAllowShrinking::No);
+			else if (!bCtrl && !bAlt && Text.Len() < 48)
+			{
+				const FString Name = Key.GetFName().ToString();
+				if (Name.Len() == 1 && FChar::IsAlpha(Name[0])) Text += Name.ToLower();
+				else if (Key == EKeys::SpaceBar || Key == EKeys::Hyphen) Text += TEXT(" ");
+				else if (Key == EKeys::Apostrophe) Text += TEXT("'");
+				else
+				{
+					const FString Digit = Key.GetDisplayName(false).ToString();
+					if (Digit.Len() == 1 && FChar::IsDigit(Digit[0])) Text += Digit;
+				}
+			}
+			return true;
+		}
+	}
+	return Super::InputKey(Params);
+}
 
 bool ADuckPlayerController::IsSandbox() const
 {
@@ -33,6 +92,7 @@ void ADuckPlayerController::EmbarkSandbox()
 
 	bSandboxImmortal = true;
 	SandboxTab = 0;
+	for (auto& Filter : SandboxFilters) Filter = {};
 	ResetSandboxCombat();
 	ToggleSandboxPanel();
 }
@@ -40,6 +100,11 @@ void ADuckPlayerController::EmbarkSandbox()
 void ADuckPlayerController::ToggleSandboxPanel()
 {
 	if (!IsSandbox() || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	bSandboxSearching = false;
+	bSandboxLeftCtrlDown = false;
+	bSandboxRightCtrlDown = false;
+	bSandboxLeftAltDown = false;
+	bSandboxRightAltDown = false;
 	SandboxFeedback.Reset();
 	if (bSandboxPanelOpen)
 	{

@@ -113,6 +113,8 @@ public:
 
 	/** Server-authoritative update for orbiting Aether Prism visuals */
 	void SetReplicatedOrbitalState(int32 ReadyCount, FLinearColor Color);
+	/** Matches the ready prism on clients even if the charge count was just spent. */
+	FVector GetOrbitalLaunchLocation(int32 Index, int32 Count) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Synergy")
 	int32 GetReplicatedOrbitalCount() const { return ReplicatedOrbitalCount; }
@@ -136,10 +138,7 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> OrbitalMeshComps;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> OrbitalMIDs;
-
-	float OrbitalOrbitPhase = 0.f;
+	FTransform GetOrbitalPose(int32 Index) const;
 
 	int32 AirJumpsUsed = 0;
 	float TimeSinceGrounded = 0.f;
@@ -173,7 +172,7 @@ protected:
 	UFUNCTION()
 	void OnRep_OrbitalVisuals();
 
-	void UpdateOrbitalVisuals(float DeltaTime);
+	void UpdateOrbitalVisuals();
 
 	virtual float GetExtraForwardLeanDegrees() const override { return bIsSprinting ? -6.f : 0.f; }
 	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;

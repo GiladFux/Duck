@@ -167,7 +167,7 @@ void ADuckProjectile::CreateSpellVisuals()
 		Layer->SetCanEverAffectNavigation(false);
 		Layer->SetCastShadow(false);
 		Layer->SetStaticMesh(Mesh);
-		Layer->SetMaterial(0, Material);
+		for (int32 Slot = 0; Slot < Layer->GetNumMaterials(); ++Slot) Layer->SetMaterial(Slot, Material);
 		Layer->SetRelativeTransform(Transform);
 		Layer->RegisterComponent();
 		ExtraVisualLayers.Add(Layer);
@@ -176,6 +176,26 @@ void ADuckProjectile::CreateSpellVisuals()
 	UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
 	UMaterialInterface* Shield = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
 	UMaterialInterface* SlashMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckSlashArc.M_DuckSlashArc"));
+
+	// Each element gets a distinct trailing band so mixed attacks stay readable in flight.
+	auto AddBands = [&](UStaticMesh* Mesh, bool bWave)
+	{
+		if (!Emissive || !bFriendlyToPlayers || !Mesh) return;
+		int32 Index = 0;
+		auto AddBand = [&](FLinearColor Color)
+		{
+			auto* Mat = UMaterialInstanceDynamic::Create(Emissive, this);
+			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 2.2f);
+			const float Step = static_cast<float>(++Index);
+			const FVector Offset = bWave ? FVector(-36.f * Step, 0, 12.f * Step) : FVector(-44.f * Step, 0, 0);
+			const FVector Scale = bWave ? FVector(0.65f, 1.f - 0.14f * Step, 0.7f) : FVector(0.85f, 0.76f, 0.76f);
+			AddLayer(Mesh, Mat, FTransform(FQuat::Identity, Offset, Scale));
+		};
+		if (ReplicatedElementFlags & DuckSynergyElement::Fire) AddBand(FLinearColor(1.f, 0.05f, 0.002f));
+		if (ReplicatedElementFlags & DuckSynergyElement::Frost) AddBand(FLinearColor(0.002f, 0.42f, 1.f));
+		if (ReplicatedElementFlags & DuckSynergyElement::Lightning) AddBand(FLinearColor(0.45f, 0.01f, 1.f));
+		if (!Index && (bWave || ReplicatedElementFlags)) AddBand(FLinearColor(0.03f, 0.85f, 0.52f));
+	};
 
 	if (VisualStyle == EDuckProjectileStyle::CrescentWave)
 	{
@@ -189,6 +209,8 @@ void ADuckProjectile::CreateSpellVisuals()
 		if (WaveMesh)
 		{
 			MeshComp->SetStaticMesh(WaveMesh);
+			MeshComp->SetRelativeRotation(FRotator(18.f, 0.f, 14.f));
+			AddBands(WaveMesh, true);
 			MeshComp->SetRelativeScale3D(FVector(ClampedScale));
 		}
 		if (Emissive)
@@ -258,7 +280,7 @@ void ADuckProjectile::CreateSpellVisuals()
 		if (ShardMesh)
 		{
 			MeshComp->SetStaticMesh(ShardMesh);
-			MeshComp->SetRelativeScale3D(FVector(1.15f, 0.65f, 0.65f) * ClampedScale);
+			MeshComp->SetRelativeScale3D(FVector(1.25f, 0.92f, 0.92f) * ClampedScale);
 		}
 		if (Emissive)
 		{
@@ -278,7 +300,8 @@ void ADuckProjectile::CreateSpellVisuals()
 	if (BoltMesh)
 	{
 		MeshComp->SetStaticMesh(BoltMesh);
-		MeshComp->SetRelativeScale3D(FVector(ClampedScale));
+		AddBands(BoltMesh, false);
+		MeshComp->SetRelativeScale3D(FVector(ClampedScale * (ReplicatedElementFlags ? 1.35f : 1.f)));
 	}
 	if (Emissive)
 	{
@@ -399,7 +422,9 @@ void ADuckProjectile::ApplyColorToMesh()
 	const FLinearColor Hue = DisplayColor * DisplayColor;
 	if (CoreMaterial)
 	{
-		const FLinearColor Heart = DisplayColor * 4.2f + FLinearColor(2.4f, 2.1f, 1.6f);
+		const FLinearColor Heart = bFriendlyToPlayers && (ReplicatedElementFlags || VisualStyle != EDuckProjectileStyle::Bolt)
+			? Hue * 3.4f + FLinearColor(0.12f, 0.12f, 0.12f)
+			: DisplayColor * 4.2f + FLinearColor(2.4f, 2.1f, 1.6f);
 		CoreMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), Heart);
 	}
 	if (FinMaterial)
@@ -452,6 +477,8 @@ void ADuckProjectile::ConfigureProjectile(
 	{
 		MovementComp->InitialSpeed = InSpeed;
 		MovementComp->MaxSpeed = InSpeed * 1.2f;
+		// Deferred spawning initializes movement later. This velocity is already in world space.
+		MovementComp->bInitialVelocityInLocalSpace = false;
 		MovementComp->Velocity = GetActorForwardVector() * InSpeed;
 	}
 

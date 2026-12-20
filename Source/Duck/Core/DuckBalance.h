@@ -9,6 +9,8 @@ namespace DuckBalance
 	// Rules that do not belong to a generic stat or triggered effect.
 	struct FRelicRules
 	{
+		float MeleeWaveDamagePercent = 28.f;
+		float MeleeWaveRange = 800.f;
 		float SealBonusPercent = 40.f;
 		float SealBonusPerExtraStack = 20.f;
 		float SealThresholdPercent = 35.f;

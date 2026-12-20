@@ -941,6 +941,11 @@ void ADuckPlayerController::ClearSoloPause()
 void ADuckPlayerController::OpenMainMenu()
 {
 	bSandboxPanelOpen = false;
+	bSandboxSearching = false;
+	bSandboxLeftCtrlDown = false;
+	bSandboxRightCtrlDown = false;
+	bSandboxLeftAltDown = false;
+	bSandboxRightAltDown = false;
 	CancelRebind();
 	ClearSoloPause();
 	LeaveShowcase();
@@ -999,6 +1004,11 @@ void ADuckPlayerController::OpenOptionsFromMenu(EDuckMenuScreen ReturnTo)
 void ADuckPlayerController::CloseMenusToGameplay()
 {
 	bSandboxPanelOpen = false;
+	bSandboxSearching = false;
+	bSandboxLeftCtrlDown = false;
+	bSandboxRightCtrlDown = false;
+	bSandboxLeftAltDown = false;
+	bSandboxRightAltDown = false;
 	CancelRebind();
 	ClearSoloPause();
 	LeaveShowcase();
@@ -1605,6 +1615,24 @@ void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 			Inv->SetActiveItem(TestItem);
 			ClientNotifyItemAcquired(TestItem);
 		}
+	}
+}
+
+void ADuckPlayerController::NotifyElementalReaction(uint8 Elements)
+{
+	if (!HasAuthority() || !GetWorld()) return;
+	// A single blast can trigger reactions on an entire pack. Limit traffic per attacker.
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextReactionNoticeTime) return;
+	NextReactionNoticeTime = Now + 0.65;
+	ClientNotifyElementalReaction(Elements);
+}
+
+void ADuckPlayerController::ClientNotifyElementalReaction_Implementation(uint8 Elements)
+{
+	if (ADuckHUD* DuckHUD = Cast<ADuckHUD>(GetHUD()))
+	{
+		DuckHUD->ShowElementalReaction(Elements);
 	}
 }
 
