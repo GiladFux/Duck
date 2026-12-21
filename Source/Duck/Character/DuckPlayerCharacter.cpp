@@ -104,6 +104,8 @@ void ADuckPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckPlayerCharacter, bIsSprinting);
+	DOREPLIFETIME(ADuckPlayerCharacter, bStealthCloaked);
+	DOREPLIFETIME(ADuckPlayerCharacter, LowGravityHoverRemaining);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashCharges);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashRechargeTimer);
 	DOREPLIFETIME(ADuckPlayerCharacter, ReplicatedOrbitalCount);
@@ -235,13 +237,30 @@ void ADuckPlayerCharacter::ApplyEffectiveMoveSpeed(float BaseMoveSpeed)
 	CachedBaseMoveSpeed = FMath::Max(180.f, BaseMoveSpeed);
 	if (GetCharacterMovement())
 	{
-		GetCharacterMovement()->MaxWalkSpeed = CachedBaseMoveSpeed * (bIsSprinting ? 1.30f : 1.0f);
+		const float SprintMult = bIsSprinting ? 1.30f : 1.0f;
+		const float StealthMult = bStealthCloaked ? 1.45f : 1.0f;
+		GetCharacterMovement()->MaxWalkSpeed = CachedBaseMoveSpeed * SprintMult * StealthMult;
 	}
 }
 
 void ADuckPlayerCharacter::OnRep_IsSprinting()
 {
 	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
+}
+
+void ADuckPlayerCharacter::OnRep_StealthCloak()
+{
+	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
+	if (GetNetMode() == NM_DedicatedServer) return;
+
+	if (CustomStylizedMesh)
+	{
+		CustomStylizedMesh->SetCastShadow(!bStealthCloaked);
+	}
+	if (bStealthCloaked && GetWorld())
+	{
+		ADuckVfxBurst::SpawnBurst(GetWorld(), GetActorLocation(), FLinearColor(0.22f, 0.88f, 1.0f, 1.f), 18.f, 130.f, 0.28f, EDuckVfxShape::ShockwaveRing);
+	}
 }
 
 void ADuckPlayerCharacter::ToggleSprint()
@@ -312,10 +331,83 @@ bool ADuckPlayerCharacter::ConsumeDashCharge()
 	return true;
 }
 
+void ADuckPlayerCharacter::RestoreOneDashCharge()
+{
+	DashCharges = FMath::Min(MaxDashCharges, DashCharges + 1);
+	if (DashCharges >= MaxDashCharges)
+	{
+		DashRechargeTimer = 0.f;
+	}
+}
+
 void ADuckPlayerCharacter::RefillDashCharges()
 {
 	DashCharges = MaxDashCharges;
 	DashRechargeTimer = 0.f;
+}
+
+void ADuckPlayerCharacter::MarkGrappleSlingshot()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		LastGrappleTime = World->GetTimeSeconds();
+	}
+}
+
+bool ADuckPlayerCharacter::HasRecentGrappleMomentum(float WindowSeconds) const
+{
+	const UWorld* World = GetWorld();
+	return World && (World->GetTimeSeconds() - LastGrappleTime) <= static_cast<double>(WindowSeconds);
+}
+
+void ADuckPlayerCharacter::ActivateStealthCloak(float Duration)
+{
+	if (!HasAuthority()) return;
+	StealthCloakRemaining = FMath::Max(StealthCloakRemaining, Duration);
+	bGuaranteedNextCrit = true;
+	const bool bWasCloaked = bStealthCloaked;
+	bStealthCloaked = true;
+	if (!bWasCloaked)
+	{
+		OnRep_StealthCloak();
+	}
+	else
+	{
+		ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
+	}
+}
+
+bool ADuckPlayerCharacter::ConsumeGuaranteedNextCrit()
+{
+	if (!bGuaranteedNextCrit)
+	{
+		return false;
+	}
+	bGuaranteedNextCrit = false;
+	return true;
+}
+
+void ADuckPlayerCharacter::ActivateLowGravityHover(float Duration)
+{
+	LowGravityHoverRemaining = FMath::Max(LowGravityHoverRemaining, Duration);
+}
+
+bool ADuckPlayerCharacter::TryConsumePhantomChainReset()
+{
+	if (!HasAuthority()) return false;
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if ((Now - PhantomChainWindowStart) > 4.0)
+	{
+		PhantomChainWindowStart = Now;
+		PhantomChainResetsUsed = 0;
+	}
+	if (PhantomChainResetsUsed >= 2)
+	{
+		return false;
+	}
+	++PhantomChainResetsUsed;
+	RestoreOneDashCharge();
+	return true;
 }
 
 void ADuckPlayerCharacter::AdvanceDashRecharge(float Seconds)
@@ -337,6 +429,17 @@ void ADuckPlayerCharacter::ResetSandboxMovement()
 	CancelSprint();
 	RefillDashCharges();
 	LastDashDirection = FVector::ZeroVector;
+	LastGrappleTime = -100.0;
+	StealthCloakRemaining = 0.f;
+	bGuaranteedNextCrit = false;
+	LowGravityHoverRemaining = 0.f;
+	PhantomChainWindowStart = -100.0;
+	PhantomChainResetsUsed = 0;
+	if (bStealthCloaked)
+	{
+		bStealthCloaked = false;
+		OnRep_StealthCloak();
+	}
 	JumpBufferRemaining = 0.f;
 	AirJumpsUsed = 0;
 	if (auto* Movement = GetCharacterMovement())
@@ -440,10 +543,12 @@ void ADuckPlayerCharacter::InitAbilityActorInfoFromPlayerState()
 
 void ADuckPlayerCharacter::RefreshVisualsFromClass()
 {
-	LocomotionGait = EDuckLocomotionGait::HeroBiped;
 	const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
 	const UDuckCharacterClassData* ClassData = PS ? PS->GetSelectedClass() : nullptr;
 	const FString ClassId = ClassData ? ClassData->ClassId.ToString() : FString();
+	LocomotionGait = (ClassId == TEXT("PyreSeer"))
+		? EDuckLocomotionGait::OracleLevitate
+		: EDuckLocomotionGait::HeroBiped;
 	const bool bHasPortrait = ClassData && TryApplyCustomMesh(
 		FString::Printf(TEXT("/Game/Duck/Meshes/SM_DuckHero_%s.SM_DuckHero_%s"), *ClassId, *ClassId), 1.f);
 	if (!bHasPortrait)
@@ -544,9 +649,9 @@ void ADuckPlayerCharacter::RefreshEquippedWeaponVisual()
 	{
 		if (SetCustomWeaponMesh(
 			TEXT("/Game/Duck/Meshes/SM_Weapon_SolarStaff.SM_Weapon_SolarStaff"),
-			FVector(18.f, 44.f, 54.f),
-			FRotator(24.f, -12.f, -10.f),
-			0.92f))
+			FVector(20.f, 54.f, 50.f),
+			FRotator(-12.f, 10.f, 22.f),
+			0.88f))
 		{
 			// Glowing solar orb tip on the staff
 			SetWeaponMuzzle(FVector(12.f, 0.f, 118.f));
@@ -556,9 +661,9 @@ void ADuckPlayerCharacter::RefreshEquippedWeaponVisual()
 	{
 		if (SetCustomWeaponMesh(
 			TEXT("/Game/Duck/Meshes/SM_Weapon_GroveHalberd.SM_Weapon_GroveHalberd"),
-			FVector(18.f, 44.f, 54.f),
-			FRotator(30.f, -16.f, -14.f),
-			0.92f))
+			FVector(20.f, 54.f, 48.f),
+			FRotator(-14.f, 18.f, 24.f),
+			0.88f))
 		{
 			// Emerald grove blade tip
 			SetWeaponMuzzle(FVector(16.f, 0.f, 112.f));
@@ -637,8 +742,20 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			JumpBufferRemaining = FMath::Max(0.f, JumpBufferRemaining - DeltaTime);
 		}
 
-		// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending
-		MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
+		if (LowGravityHoverRemaining > 0.f)
+		{
+			LowGravityHoverRemaining = FMath::Max(0.f, LowGravityHoverRemaining - DeltaTime);
+		}
+
+		// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending (Solaris Ion Ascent hovers at 0.42x)
+		if (LowGravityHoverRemaining > 0.f && bFalling)
+		{
+			MoveComp->GravityScale = 0.42f;
+		}
+		else
+		{
+			MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
+		}
 
 		// Auto-cancel sprint when stopping or no longer moving forward/diagonally
 		if (bIsSprinting && IsLocallyControlled())
@@ -663,6 +780,17 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 	if (HasAuthority() || IsLocallyControlled())
 	{
 		AdvanceDashRecharge(DeltaTime);
+	}
+
+	// Ricochet Shadow-Cloak stealth timer (server-authoritative)
+	if (HasAuthority() && bStealthCloaked)
+	{
+		StealthCloakRemaining = FMath::Max(0.f, StealthCloakRemaining - DeltaTime);
+		if (StealthCloakRemaining <= 0.f)
+		{
+			bStealthCloaked = false;
+			OnRep_StealthCloak();
+		}
 	}
 
 	// Smooth camera punch spring, trauma micro-shake, FOV punch, and downed framing pull-back
@@ -791,6 +919,7 @@ void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
 	AirJumpsUsed = 0;
 	TimeSinceGrounded = 0.f;
 	bCanCoyoteJump = true;
+	LowGravityHoverRemaining = 0.f;
 	TriggerLandingDip();
 	if (CombatJuice)
 	{
@@ -1030,6 +1159,15 @@ void ADuckPlayerCharacter::HandleOutOfHealth(AActor* InstigatorActor, AActor* Ca
 void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 {
 	if (!HasAuthority() || IsDead()) return;
+
+	StealthCloakRemaining = 0.f;
+	bGuaranteedNextCrit = false;
+	LowGravityHoverRemaining = 0.f;
+	if (bStealthCloaked)
+	{
+		bStealthCloaked = false;
+		OnRep_StealthCloak();
+	}
 
 	if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
 	{

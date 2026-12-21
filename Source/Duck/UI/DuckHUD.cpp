@@ -11,6 +11,7 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckAbilities.h"
+#include "GAS/DuckSignatures.h"
 #include "UObject/ConstructorHelpers.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
@@ -290,25 +291,25 @@ namespace DuckHudHelpers
 		if (!C) return TEXT("");
 		const FString IdLower = C->ClassId.ToString().ToLower();
 		const FString NameLower = C->DisplayName.ToString().ToLower();
-		if (IdLower.Contains(TEXT("strider")) || NameLower.Contains(TEXT("strider")))
+		if (IdLower.Contains(TEXT("aegis")) || IdLower.Contains(TEXT("ironbeak")) || NameLower.Contains(TEXT("aegis")) || NameLower.Contains(TEXT("ironbeak")))
 		{
-			return TEXT("Agile ranged skirmisher · Arcane bolts, rail volley & turret");
+			return TEXT("Juggernaut grappler · Rocket punches, plasma grapple, jet pilebunker & tesla pylon");
 		}
-		if (IdLower.Contains(TEXT("aegis")) || NameLower.Contains(TEXT("aegis")))
+		if (IdLower.Contains(TEXT("strider")) || IdLower.Contains(TEXT("ricochet")) || NameLower.Contains(TEXT("strider")) || NameLower.Contains(TEXT("ricochet")))
 		{
-			return TEXT("Heavy melee vanguard · Sweeping cleave, shockwave & leap slam");
+			return TEXT("Cyborg desperado · Scatterburst, bouncing glaive, stealth smoke & kill-reset deadeye");
 		}
-		if (IdLower.Contains(TEXT("pyre")) || NameLower.Contains(TEXT("pyre")))
+		if (IdLower.Contains(TEXT("pyre")) || IdLower.Contains(TEXT("solaris")) || NameLower.Contains(TEXT("pyre")) || NameLower.Contains(TEXT("solaris")))
 		{
-			return TEXT("Ember spellblade · Explosive firebolts, solar pillar & supernova");
+			return TEXT("Astral gravity mage · Fire/frost salvo, black hole well, ion ascent & starfall");
 		}
-		if (IdLower.Contains(TEXT("umbra")) || NameLower.Contains(TEXT("umbra")))
+		if (IdLower.Contains(TEXT("umbra")) || IdLower.Contains(TEXT("vex")) || NameLower.Contains(TEXT("umbra")) || NameLower.Contains(TEXT("vex")))
 		{
-			return TEXT("Shadow assassin · +1 Air Jump, rapid flurry, daggers & eclipse blink");
+			return TEXT("Phantom scythe-reaper · +1 Air Jump, reave, boomerang scythe, chain-dash & omnislash");
 		}
-		if (IdLower.Contains(TEXT("verdant")) || NameLower.Contains(TEXT("verdant")))
+		if (IdLower.Contains(TEXT("verdant")) || IdLower.Contains(TEXT("bramble")) || NameLower.Contains(TEXT("verdant")) || NameLower.Contains(TEXT("bramble")))
 		{
-			return TEXT("Grove mystic · Homing thorns, healing cyclone & sanctuary spire");
+			return TEXT("Bio-alchemist beast · Acid leech volley, caustic heal mortar, feral leap & epidemic");
 		}
 		return C->RoleTitle.ToString();
 	}
@@ -323,25 +324,42 @@ namespace DuckHudHelpers
 	{
 		if (!CDO) return nullptr;
 
-		// Row-major order in T_AbilityEmblems. Resolve the most specific class
-		// first so a derived projectile never inherits the wrong spell artwork.
+		// Row-major order in T_AbilityEmblems (5 columns x 5 rows, 1280x1280).
+		// Resolve the most specific class first so derived projectile & SHIFT dash abilities
+		// always resolve before UGA_DuckProjectileAttack / UGA_DuckDash fallbacks.
 		static const TMap<const UClass*, FAbilityPresentation> Entries = {
-			{UGA_DuckMeleeCombo::StaticClass(), {0, TEXT("Three sweeping strikes")}},
-			{UGA_DuckAoEBlast::StaticClass(), {1, TEXT("Stun foes and gain a barrier")}},
-			{UGA_DuckDash::StaticClass(), {2, TEXT("Evade attacks · Two charges")}},
-			{UGA_DuckLeapSlam::StaticClass(), {3, TEXT("Leap and shatter the ground")}},
-			{UGA_DuckProjectileAttack::StaticClass(), {4, TEXT("Rapid arcane bolts")}},
-			{UGA_DuckChronoRail::StaticClass(), {5, TEXT("Piercing lightning volley")}},
-			{UGA_DuckDeployTurret::StaticClass(), {6, TEXT("Summon a crystal sentry")}},
-			{UGA_DuckFirebolt::StaticClass(), {7, TEXT("Explodes on impact")}},
-			{UGA_DuckSolarEruption::StaticClass(), {8, TEXT("Raise a pillar of fire")}},
-			{UGA_DuckSupernovaRing::StaticClass(), {9, TEXT("Firestorm, barrier and haste")}},
-			{UGA_DuckShadowFlurry::StaticClass(), {10, TEXT("Three strikes · High crit chance")}},
-			{UGA_DuckShadowFan::StaticClass(), {11, TEXT("A fan of piercing daggers")}},
-			{UGA_DuckEclipseBlink::StaticClass(), {12, TEXT("Blink and strike from shadow")}},
-			{UGA_DuckThornLance::StaticClass(), {13, TEXT("Thorns that seek their mark")}},
-			{UGA_DuckGaleCyclone::StaticClass(), {14, TEXT("Repel foes and restore health")}},
-			{UGA_DuckSanctuaryTotem::StaticClass(), {15, TEXT("Heal allies and strike foes")}}
+			// Row 0 — IRONBEAK (Aegis)
+			{UGA_DuckMeleeCombo::StaticClass(),          {0,  TEXT("Second punch pulls into uppercut")}},
+			{UGA_DuckAoEBlast::StaticClass(),            {1,  TEXT("Plasma grapple slingshot")}},
+			{UGA_DuckOverdrivePilebunker::StaticClass(), {2,  TEXT("Velocity-scaled armored jet ram")}},
+			{UGA_DuckLeapSlam::StaticClass(),            {3,  TEXT("Midair grappleable tesla pylon")}},
+			{UGA_DuckBulwark::StaticClass(),            {4, TEXT("Release a barrier shockwave")}},
+			// Row 1 — RICOCHET (Strider)
+			{UGA_DuckProjectileAttack::StaticClass(),    {5,  TEXT("Pause 0.9s for a piercing slug")}},
+			{UGA_DuckChronoRail::StaticClass(),          {6,  TEXT("6-bounce scaling energy chakram")}},
+			{UGA_DuckSmokebombVanish::StaticClass(),     {7,  TEXT("Stun smoke, stealth & auto-crit")}},
+			{UGA_DuckDeployTurret::StaticClass(),        {8,  TEXT("Execution beam · Resets on kill")}},
+			{UGA_DuckCrossfire::StaticClass(),          {9, TEXT("Fire crossing volleys")}},
+			// Row 2 — SOLARIS (PyreSeer)
+			{UGA_DuckFirebolt::StaticClass(),            {10, TEXT("Fourth salvo fires a frost comet")}},
+			{UGA_DuckSolarEruption::StaticClass(),       {11, TEXT("Pulling gravity black hole")}},
+			{UGA_DuckIonAscent::StaticClass(),           {12, TEXT("Blazing rocket-launch hover")}},
+			{UGA_DuckSupernovaRing::StaticClass(),       {13, TEXT("Orbital meteor & solar beam")}},
+			{UGA_DuckBinaryStars::StaticClass(),        {14, TEXT("Orbiting fire and ice")}},
+			// Row 3 — VEX (UmbraBlade)
+			{UGA_DuckShadowFlurry::StaticClass(),        {15, TEXT("Backstep and spin finisher")}},
+			{UGA_DuckShadowFan::StaticClass(),           {16, TEXT("Hovering boomerang saw-scythe")}},
+			{UGA_DuckPhantomChainDash::StaticClass(),    {17, TEXT("Blink-slash · Resets on hit")}},
+			{UGA_DuckEclipseBlink::StaticClass(),        {18, TEXT("7-strike invulnerable omnislash")}},
+			{UGA_DuckDeathMark::StaticClass(),          {19, TEXT("Mark for delayed execution")}},
+			// Row 4 — BRAMBLE (VerdantWarden)
+			{UGA_DuckThornLance::StaticClass(),          {20, TEXT("Seeking spores split across foes")}},
+			{UGA_DuckGaleCyclone::StaticClass(),         {21, TEXT("Dual acid-burn & ally-heal pool")}},
+			{UGA_DuckFeralSporeLeap::StaticClass(),      {22, TEXT("Predatory acid-slam monster leap")}},
+			{UGA_DuckSanctuaryTotem::StaticClass(),      {23, TEXT("12-target contagion & team heal")}},
+			{UGA_DuckBriarPatch::StaticClass(),         {24, TEXT("Root foes in thorn traps")}},
+			// Base fallback if UGA_DuckDash is ever queried directly
+			{UGA_DuckDash::StaticClass(),                {2,  TEXT("Evade attacks · Two charges")}}
 		};
 		for (const UClass* Class = CDO->GetClass(); Class; Class = Class->GetSuperClass())
 		{
@@ -717,26 +735,26 @@ UTexture2D* ADuckHUD::GetPortraitForClass(const UDuckCharacterClassData* Cls)
 	{
 		const FString IdLower = Cls->ClassId.ToString().ToLower();
 		const FString NameLower = Cls->DisplayName.ToString().ToLower();
-		if (IdLower.Contains(TEXT("pyre")) || NameLower.Contains(TEXT("pyre")))
+		if (IdLower.Contains(TEXT("pyre")) || IdLower.Contains(TEXT("solaris")) || NameLower.Contains(TEXT("pyre")) || NameLower.Contains(TEXT("solaris")))
 		{
 			if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_PyreSeer.T_UI_Portrait_PyreSeer"))) return Tex;
 			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Aegis.T_UI_Portrait_Aegis"));
 		}
-		if (IdLower.Contains(TEXT("umbra")) || NameLower.Contains(TEXT("umbra")))
+		if (IdLower.Contains(TEXT("umbra")) || IdLower.Contains(TEXT("vex")) || NameLower.Contains(TEXT("umbra")) || NameLower.Contains(TEXT("vex")))
 		{
 			if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_UmbraBlade.T_UI_Portrait_UmbraBlade"))) return Tex;
 			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Strider.T_UI_Portrait_Strider"));
 		}
-		if (IdLower.Contains(TEXT("verdant")) || NameLower.Contains(TEXT("verdant")))
+		if (IdLower.Contains(TEXT("verdant")) || IdLower.Contains(TEXT("bramble")) || NameLower.Contains(TEXT("verdant")) || NameLower.Contains(TEXT("bramble")))
 		{
 			if (UTexture2D* Tex = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_VerdantWarden.T_UI_Portrait_VerdantWarden"))) return Tex;
 			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Strider.T_UI_Portrait_Strider"));
 		}
-		if (IdLower.Contains(TEXT("strider")) || NameLower.Contains(TEXT("strider")) || NameLower.Contains(TEXT("ranger")))
+		if (IdLower.Contains(TEXT("strider")) || IdLower.Contains(TEXT("ricochet")) || NameLower.Contains(TEXT("strider")) || NameLower.Contains(TEXT("ricochet")) || NameLower.Contains(TEXT("ranger")))
 		{
 			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Strider.T_UI_Portrait_Strider"));
 		}
-		if (IdLower.Contains(TEXT("aegis")) || NameLower.Contains(TEXT("aegis")) || NameLower.Contains(TEXT("vanguard")))
+		if (IdLower.Contains(TEXT("aegis")) || IdLower.Contains(TEXT("ironbeak")) || NameLower.Contains(TEXT("aegis")) || NameLower.Contains(TEXT("ironbeak")) || NameLower.Contains(TEXT("vanguard")))
 		{
 			return LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_Portrait_Aegis.T_UI_Portrait_Aegis"));
 		}
@@ -948,10 +966,13 @@ bool ADuckHUD::DrawAbilityEmblem(const UDuckGameplayAbility* AbilityCDO, float X
 	const auto* Entry = AbilityPresentation(AbilityCDO);
 	if (!Entry || !AbilityEmblems || Size <= 0.f) return false;
 
-	constexpr float Inset = 0.003f; // Keep filtering inside each cell.
-	constexpr float Span = 0.25f - 2.f * Inset;
-	DrawTexture(AbilityEmblems, X, Y, Size, Size, (Entry->Cell % 4) * 0.25f + Inset,
-		(Entry->Cell / 4) * 0.25f + Inset, Span, Span, Tint);
+	constexpr float Inset = 0.003f;
+	constexpr int32 Columns = 5;
+	constexpr float Step = 1.f / Columns;
+	constexpr float Span = Step - 2.f * Inset;
+	const float U = (Entry->Cell % Columns) * Step + Inset;
+	const float V = (Entry->Cell / Columns) * Step + Inset;
+	DrawTexture(AbilityEmblems, X, Y, Size, Size, U, V, Span, Span, Tint);
 	return true;
 }
 
@@ -1341,8 +1362,8 @@ float ADuckHUD::GetAbilityDockTopY() const
 
 float ADuckHUD::GetAbilityDockLeftX() const
 {
-	// Four 72px ability tiles are centred on screen; the 60px [Q] slot sits 24px to their left
-	const float AbilitiesW = 4.f * 72.f + 3.f * 14.f;
+	// Five 72px ability tiles are centred on screen; the 60px [Q] slot sits 24px to their left
+	const float AbilitiesW = 5.f * 72.f + 4.f * 14.f;
 	return (Canvas->ClipX - AbilitiesW) * 0.5f - 24.f - 60.f;
 }
 
@@ -1682,6 +1703,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 	const FString SecondaryKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Secondary)  : TEXT("RMB");
 	const FString UtilityKey   = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Dash)       : TEXT("SHIFT");
 	const FString SpecialKey   = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Special)    : TEXT("R");
+	const FString SignatureKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Signature)  : TEXT("F");
 	const FString ActiveKey    = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::ActiveItem) : TEXT("Q");
 
 	struct FSlotInfo
@@ -1695,7 +1717,8 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		{ Cls->PrimaryAbility,   PrimaryKey,   DuckTags::Cooldown_Primary },
 		{ Cls->SecondaryAbility, SecondaryKey, DuckTags::Cooldown_Secondary },
 		{ Cls->UtilityAbility,   UtilityKey,   DuckTags::Cooldown_Utility },
-		{ Cls->SpecialAbility,   SpecialKey,   DuckTags::Cooldown_Special }
+		{ Cls->SpecialAbility,   SpecialKey,   DuckTags::Cooldown_Special },
+		{ Cls->SignatureAbility, SignatureKey, DuckTags::Cooldown_Signature }
 	};
 
 	const float TileSize = 72.f;
@@ -1800,14 +1823,26 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		const float DashRechDur = bIsDashSlot ? PlayerChar->GetDashRechargeDuration() : 2.0f;
 
 		float Rem = 0.f, Total = 0.f;
-		// Sub-second cooldowns (primary fire) would only flicker; Dash slot uses its 2-charge pool
+		// Sub-second cooldowns (primary fire / anti-spam lockouts) would only flicker; Utility slot tracks both its 2-charge pool and any >=1s ASC cooldown
 		bool bOnCD = false;
 		float CdFrac = 0.f;
 		if (bIsDashSlot)
 		{
-			bOnCD = (DashCharges <= 0 && DashRechRem > 0.01f);
-			Rem = DashRechRem;
-			Total = DashRechDur;
+			const bool bChargeEmpty = (DashCharges <= 0 && DashRechRem > 0.01f);
+			float AscRem = 0.f, AscTotal = 0.f;
+			const bool bAscCD = ASC->GetCooldownRemainingForTag(Slots[i].CdTag, AscRem, AscTotal) && AscTotal >= 1.f;
+			if (bChargeEmpty && (!bAscCD || DashRechRem >= AscRem))
+			{
+				bOnCD = true;
+				Rem = DashRechRem;
+				Total = DashRechDur;
+			}
+			else if (bAscCD)
+			{
+				bOnCD = true;
+				Rem = AscRem;
+				Total = AscTotal;
+			}
 			CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
 		}
 		else
@@ -1818,7 +1853,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 
 		DrawAbilityIconTile(CDO, X, TileY, TileSize, Accent, CdFrac);
 
-		// Subtle recharge progress bar along bottom edge when partially recharging (e.g. 1/2 Dash charges)
+		// Subtle recharge progress bar along bottom edge when partially recharging (e.g. 1/2 Utility charges)
 		if (bIsDashSlot && DashCharges > 0 && DashCharges < MaxDashCharges && DashRechDur > 0.f)
 		{
 			const float FillFrac = FMath::Clamp(1.f - (DashRechRem / DashRechDur), 0.f, 1.f);
@@ -1826,7 +1861,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 			DrawRect(Accent, X + 3.f, TileY + TileSize - 6.f, (TileSize - 6.f) * FillFrac, 3.f);
 		}
 
-		// Dash charge count badge in bottom-right corner of the [SHIFT] tile
+		// Utility charge count badge in bottom-right corner of the [SHIFT] tile
 		if (bIsDashSlot)
 		{
 			const float BadgeSz = 22.f;
@@ -1851,7 +1886,14 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		if (CDO)
 		{
 			FString Sub = FString::Printf(TEXT("[%s]"), *Slots[i].Key);
-			if (CDO->BaseCooldown >= 1.f) Sub += FString::Printf(TEXT("  ·  %.1fs cooldown"), CDO->GetEffectiveCooldown(ASC));
+			if (CDO->BaseCooldown >= 1.f)
+			{
+				Sub += FString::Printf(TEXT("  ·  %.1fs cooldown"), CDO->GetEffectiveCooldown(ASC));
+			}
+			else if (bIsDashSlot && MaxDashCharges > 1)
+			{
+				Sub += FString::Printf(TEXT("  ·  %d charges (%.1fs)"), MaxDashCharges, DashRechDur);
+			}
 			FDuckHudHoverTarget& Target = AddHoverTarget(X, TileY, TileSize, CDO->AbilityDisplayName.ToString(), Sub, CDO->GetFormattedDescription().ToString(), Accent);
 			Target.KeyBadgeW = KeyW;
 		}
@@ -3816,7 +3858,7 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 		DrawFittedText(StatLine1, JadeVital(0.96f), CX + 12.f, StatY, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 		DrawFittedText(StatLine2, BurnishedGold(0.94f), CX + 12.f, StatY + 20.f, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 
-		// Ability Kit (4 compact rows)
+		// Ability kit
 		float AbY = StatY + 48.f;
 		DrawInkRule(CX + 12.f, AbY, CardW - 24.f, AgedGold(0.45f), false);
 		AbY += 10.f;
@@ -3830,13 +3872,14 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 			{ C->PrimaryAbility,   DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Primary)   : TEXT("LMB") },
 			{ C->SecondaryAbility, DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Secondary) : TEXT("RMB") },
 			{ C->UtilityAbility,   DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Dash)      : TEXT("SHIFT") },
-			{ C->SpecialAbility,   DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Special)   : TEXT("R") }
+			{ C->SpecialAbility,   DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Special)   : TEXT("R") },
+			{ C->SignatureAbility, DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Signature) : TEXT("F") }
 		};
 
 		const float BtnH = 34.f;
 		const float BtnY = CardY + CardH - BtnH - 12.f;
 		const float KitAvailH = FMath::Max(160.f, (BtnY - 10.f) - AbY);
-		const float KitRowH = FMath::Clamp(KitAvailH / 4.f, 40.f, 58.f);
+		const float KitRowH = FMath::Clamp(KitAvailH / Kit.Num(), 32.f, 58.f);
 
 		for (int32 k = 0; k < Kit.Num(); ++k)
 		{
@@ -3857,7 +3900,7 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 			if (CDO)
 			{
 				DrawFittedText(FString::Printf(TEXT("[%s] %s"), *Kit[k].Key, *CDO->AbilityDisplayName.ToString()), ParchmentIvory(1.f), TextX, KY + 3.f, TextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-				DrawFittedText(GetAbilityShortTag(CDO), MutedStone(0.95f), TextX, KY + 20.f, TextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
+				if (RowBoxH >= 35.f) DrawFittedText(GetAbilityShortTag(CDO), MutedStone(0.95f), TextX, KY + 20.f, TextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 			}
 		}
 
@@ -4138,21 +4181,21 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 
 	// Reserve the same three lines for lore and for a hovered ability's full effect.
 	const TSubclassOf<UDuckGameplayAbility> Kit[] = {
-		Hero->PrimaryAbility, Hero->SecondaryAbility, Hero->UtilityAbility, Hero->SpecialAbility
+		Hero->PrimaryAbility, Hero->SecondaryAbility, Hero->UtilityAbility, Hero->SpecialAbility, Hero->SignatureAbility
 	};
 	FString Detail = Hero->Description.ToString();
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Kit)); ++I)
 	{
 		const UDuckGameplayAbility* Ability = Kit[I] ? Kit[I]->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
 		if (!Ability) continue;
-		const float CY = 322.f + 87.f * I;
-		const float IconSize = 74.f;
+		const float CY = 312.f + 70.f * I;
+		const float IconSize = 60.f;
 		const float IconY = CY - IconSize * 0.5f;
-		const bool bHover = Hover(Left - 6.f, CY - 43.f, InnerW + 12.f, 86.f);
+		const bool bHover = Hover(Left - 6.f, CY - 35.f, InnerW + 12.f, 70.f);
 		if (bHover)
 		{
 			Detail = Ability->GetFormattedDescription().ToString();
-			DrawHorizontalFadeRect((Left - 6.f) * S, (CY - 42.f) * S, (InnerW + 12.f) * S, 84.f * S, AgedGold(0.19f), AgedGold(0.02f));
+			DrawHorizontalFadeRect((Left - 6.f) * S, (CY - 34.f) * S, (InnerW + 12.f) * S, 68.f * S, AgedGold(0.19f), AgedGold(0.02f));
 		}
 		DrawRect(InkRecessed(), Left * S, IconY * S, IconSize * S, IconSize * S);
 		DrawAbilityEmblem(Ability, Left * S, IconY * S, IconSize * S);
@@ -4163,9 +4206,10 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 			EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		Lettering(GetAbilityShortTag(Ability), TextX, CY + 14.f, TextW, 14.f, Parchment, EDuckTextAlign::Left);
 		const EDuckBindableAction KitActions[] = {
-			EDuckBindableAction::Primary, EDuckBindableAction::Secondary, EDuckBindableAction::Dash, EDuckBindableAction::Special
+			EDuckBindableAction::Primary, EDuckBindableAction::Secondary, EDuckBindableAction::Dash, EDuckBindableAction::Special, EDuckBindableAction::Signature
 		};
-		const FString BoundKey = (I >= 0 && I < 4) ? PC->GetBoundKeyLabel(KitActions[I]) : Ability->ShortKeyLabel;
+		static_assert(UE_ARRAY_COUNT(KitActions) == UE_ARRAY_COUNT(Kit));
+		const FString BoundKey = PC->GetBoundKeyLabel(KitActions[I]);
 		Lettering(BoundKey, Right, CY - 14.f, 60.f, 14.f, Gold, EDuckTextAlign::Right);
 		if (Ability->BaseCooldown >= 1.f)
 		{
@@ -4173,7 +4217,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		}
 		if (I > 0)
 		{
-			DrawRect(AgedGold(0.18f), TextX * S, (CY - 43.5f) * S, (Right - TextX) * S, Hairline);
+			DrawRect(AgedGold(0.18f), TextX * S, (CY - 35.f) * S, (Right - TextX) * S, Hairline);
 		}
 	}
 
@@ -4572,7 +4616,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		constexpr float ColW = 354.f;
 		constexpr float HeaderY = 172.f;
 		constexpr float FirstRowY = 212.f;
-		constexpr float RowStep = 46.f;
+		constexpr float RowStep = 42.f;
 
 		// Center vertical divider between Left (Movement/Utility) and Right (Combat/Menus) columns
 		DrawRect(AgedGold(0.24f), X + MidX * S, Y + 164.f * S, Hairline, 356.f * S);

@@ -7,6 +7,7 @@
 #include "Enemies/DuckEnemyData.h"
 #include "Stage/DuckStageThemeData.h"
 #include "GAS/DuckAbilities.h"
+#include "GAS/DuckSignatures.h"
 #include "GAS/DuckGameplayTags.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/GameInstance.h"
@@ -655,23 +656,19 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* Aegis = NewObject<UDuckCharacterClassData>(this, TEXT("Class_Aegis"));
 		Aegis->ClassId = TEXT("Aegis");
-		Aegis->DisplayName = FText::FromString(TEXT("Aegis Vanguard"));
-		Aegis->RoleTitle = FText::FromString(TEXT("Storm Vanguard"));
-		Aegis->Description = FText::FromString(TEXT("Heavy melee juggernaut with a 3-hit Storm Cleave combo, stunning Aegis Shockwave, Phase Dash, and Skybreaker Leap Slam."));
-		Aegis->PrimaryColor = FLinearColor(0.92f, 0.45f, 0.14f, 1.f);
-		Aegis->AccentColor = FLinearColor(1.0f, 0.86f, 0.22f, 1.f);
-		Aegis->CharacterScale = 1.12f;
+		Aegis->DisplayName = FText::FromString(TEXT("IRONBEAK"));
+		Aegis->RoleTitle = FText::FromString(TEXT("Juggernaut Grappler"));
+		Aegis->Description = FText::FromString(TEXT("Armored mech-brawler with hydraulic Rocket Knuckles (+12 Barrier per hit), Plasma Tether Hook slingshot, Overdrive Pilebunker jet-charge, and hovering Thunder Pylons."));
+		Aegis->PrimaryColor = FLinearColor(0.88f, 0.46f, 0.14f, 1.f);
+		Aegis->AccentColor = FLinearColor(0.20f, 0.88f, 1.0f, 1.f);
+		Aegis->CharacterScale = 1.16f;
 		Aegis->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_ThundercladBlade.SM_Weapon_ThundercladBlade");
-		Aegis->BaseMaxHealth = 220.f;
-		Aegis->BaseMaxShield = 65.f;
-		Aegis->BaseAttackPower = 28.f;
+		Aegis->BaseMaxHealth = 240.f;
+		Aegis->BaseMaxShield = 80.f;
+		Aegis->BaseAttackPower = 30.f;
 		Aegis->BaseAttackSpeed = 1.0f;
 		Aegis->BaseCritChance = 0.10f;
-		Aegis->BaseMoveSpeed = 620.f;
-		Aegis->PrimaryAbility = UGA_DuckMeleeCombo::StaticClass();
-		Aegis->SecondaryAbility = UGA_DuckAoEBlast::StaticClass();
-		Aegis->UtilityAbility = UGA_DuckDash::StaticClass();
-		Aegis->SpecialAbility = UGA_DuckLeapSlam::StaticClass();
+		Aegis->BaseMoveSpeed = 630.f;
 		Aegis->StartingWeapon = ThunderSword ? ThunderSword : (Items.Num() > 1 ? Items[1].Get() : nullptr);
 		Classes.Add(Aegis);
 	}
@@ -680,23 +677,19 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* Strider = NewObject<UDuckCharacterClassData>(this, TEXT("Class_Strider"));
 		Strider->ClassId = TEXT("Strider");
-		Strider->DisplayName = FText::FromString(TEXT("Strider Ranger"));
-		Strider->RoleTitle = FText::FromString(TEXT("Arcane Ranger"));
-		Strider->Description = FText::FromString(TEXT("Agile ranged skirmisher with rapid Arcane Bolts, piercing Chrono-Rail, Phase Dash, and an autonomous Rift Sentinel Turret."));
-		Strider->PrimaryColor = FLinearColor(0.14f, 0.72f, 0.96f, 1.f);
-		Strider->AccentColor = FLinearColor(0.35f, 1.0f, 0.92f, 1.f);
-		Strider->CharacterScale = 1.0f;
+		Strider->DisplayName = FText::FromString(TEXT("RICOCHET"));
+		Strider->RoleTitle = FText::FromString(TEXT("Cyborg Desperado"));
+		Strider->Description = FText::FromString(TEXT("High-tempo gunslinger firing 5-pellet Scatterburst crits, ramping Ricochet Glaives, Stealth Smokebombs, and kill-resetting Deadeye Mark rail-beams."));
+		Strider->PrimaryColor = FLinearColor(0.14f, 0.78f, 0.98f, 1.f);
+		Strider->AccentColor = FLinearColor(1.0f, 0.76f, 0.18f, 1.f);
+		Strider->CharacterScale = 0.98f;
 		Strider->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_StarforgedCarbine.SM_Weapon_StarforgedCarbine");
-		Strider->BaseMaxHealth = 145.f;
-		Strider->BaseMaxShield = 45.f;
-		Strider->BaseAttackPower = 24.f;
-		Strider->BaseAttackSpeed = 1.10f;
-		Strider->BaseCritChance = 0.15f;
-		Strider->BaseMoveSpeed = 660.f;
-		Strider->PrimaryAbility = UGA_DuckProjectileAttack::StaticClass();
-		Strider->SecondaryAbility = UGA_DuckChronoRail::StaticClass();
-		Strider->UtilityAbility = UGA_DuckDash::StaticClass();
-		Strider->SpecialAbility = UGA_DuckDeployTurret::StaticClass();
+		Strider->BaseMaxHealth = 140.f;
+		Strider->BaseMaxShield = 40.f;
+		Strider->BaseAttackPower = 26.f;
+		Strider->BaseAttackSpeed = 1.12f;
+		Strider->BaseCritChance = 0.20f;
+		Strider->BaseMoveSpeed = 685.f;
 		Strider->StartingWeapon = StarCarbine ? StarCarbine : (Items.Num() > 0 ? Items[0].Get() : nullptr);
 		Classes.Add(Strider);
 	}
@@ -705,23 +698,20 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* PyreSeer = NewObject<UDuckCharacterClassData>(this, TEXT("Class_PyreSeer"));
 		PyreSeer->ClassId = TEXT("PyreSeer");
-		PyreSeer->DisplayName = FText::FromString(TEXT("Pyre Seer"));
-		PyreSeer->RoleTitle = FText::FromString(TEXT("Ember Spellblade"));
-		PyreSeer->Description = FText::FromString(TEXT("Sun-sworn pyromancer commanding explosive Ember Firebolts, volcanic Solar Eruptions, and a scorching Supernova Ring."));
-		PyreSeer->PrimaryColor = FLinearColor(1.0f, 0.42f, 0.12f, 1.f);
-		PyreSeer->AccentColor = FLinearColor(1.0f, 0.85f, 0.28f, 1.f);
-		PyreSeer->CharacterScale = 1.02f;
+		PyreSeer->DisplayName = FText::FromString(TEXT("SOLARIS"));
+		PyreSeer->RoleTitle = FText::FromString(TEXT("Astral Gravity Mage"));
+		PyreSeer->Description = FText::FromString(TEXT("Levitating cosmic caster weaving alternating Fire & Frost Tri-Star Salvos, Black Hole Singularity Wells, low-gravity Ion Ascent bursts, and Starfall Cataclysm meteor showers."));
+		PyreSeer->PrimaryColor = FLinearColor(1.0f, 0.52f, 0.14f, 1.f);
+		PyreSeer->AccentColor = FLinearColor(0.58f, 0.32f, 1.0f, 1.f);
+		PyreSeer->CharacterScale = 1.04f;
 		PyreSeer->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_SolarStaff.SM_Weapon_SolarStaff");
-		PyreSeer->BaseMaxHealth = 150.f;
-		PyreSeer->BaseMaxShield = 55.f;
-		PyreSeer->BaseAttackPower = 30.f;
+		PyreSeer->BaseMaxHealth = 145.f;
+		PyreSeer->BaseMaxShield = 75.f;
+		PyreSeer->BaseAttackPower = 32.f;
 		PyreSeer->BaseAttackSpeed = 1.05f;
-		PyreSeer->BaseCritChance = 0.15f;
-		PyreSeer->BaseMoveSpeed = 640.f;
-		PyreSeer->PrimaryAbility = UGA_DuckFirebolt::StaticClass();
-		PyreSeer->SecondaryAbility = UGA_DuckSolarEruption::StaticClass();
-		PyreSeer->UtilityAbility = UGA_DuckDash::StaticClass();
-		PyreSeer->SpecialAbility = UGA_DuckSupernovaRing::StaticClass();
+		PyreSeer->BaseCritChance = 0.14f;
+		PyreSeer->BaseMoveSpeed = 650.f;
+		PyreSeer->BaseBonusJumps = 1.f;
 		PyreSeer->StartingWeapon = SolarStaff;
 		Classes.Add(PyreSeer);
 	}
@@ -730,24 +720,20 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* UmbraBlade = NewObject<UDuckCharacterClassData>(this, TEXT("Class_UmbraBlade"));
 		UmbraBlade->ClassId = TEXT("UmbraBlade");
-		UmbraBlade->DisplayName = FText::FromString(TEXT("Umbra Blade"));
-		UmbraBlade->RoleTitle = FText::FromString(TEXT("Shadow Assassin"));
-		UmbraBlade->Description = FText::FromString(TEXT("Lethal dusk-walker gifted with an innate double-jump, rapid Shadow Flurry combos, piercing Shadow Fans, and Eclipse Blink."));
-		UmbraBlade->PrimaryColor = FLinearColor(0.58f, 0.24f, 0.96f, 1.f);
-		UmbraBlade->AccentColor = FLinearColor(0.86f, 0.90f, 1.0f, 1.f);
-		UmbraBlade->CharacterScale = 0.96f;
+		UmbraBlade->DisplayName = FText::FromString(TEXT("VEX"));
+		UmbraBlade->RoleTitle = FText::FromString(TEXT("Phantom Scythe-Reaper"));
+		UmbraBlade->Description = FText::FromString(TEXT("Lethal shadow-reaper wielding life-leeching Reaper's Reave arcs, hovering Boomerang Whirling Scythes, resettable Phantom Chain-Dashes, and Eviscerate Omnislash."));
+		UmbraBlade->PrimaryColor = FLinearColor(0.58f, 0.20f, 0.96f, 1.f);
+		UmbraBlade->AccentColor = FLinearColor(0.94f, 0.78f, 1.0f, 1.f);
+		UmbraBlade->CharacterScale = 0.94f;
 		UmbraBlade->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_VoidfangEdge.SM_Weapon_VoidfangEdge");
-		UmbraBlade->BaseMaxHealth = 130.f;
-		UmbraBlade->BaseMaxShield = 35.f;
-		UmbraBlade->BaseAttackPower = 27.f;
-		UmbraBlade->BaseAttackSpeed = 1.25f;
-		UmbraBlade->BaseCritChance = 0.24f;
-		UmbraBlade->BaseMoveSpeed = 700.f;
+		UmbraBlade->BaseMaxHealth = 135.f;
+		UmbraBlade->BaseMaxShield = 40.f;
+		UmbraBlade->BaseAttackPower = 29.f;
+		UmbraBlade->BaseAttackSpeed = 1.28f;
+		UmbraBlade->BaseCritChance = 0.26f;
+		UmbraBlade->BaseMoveSpeed = 735.f;
 		UmbraBlade->BaseBonusJumps = 1.f;
-		UmbraBlade->PrimaryAbility = UGA_DuckShadowFlurry::StaticClass();
-		UmbraBlade->SecondaryAbility = UGA_DuckShadowFan::StaticClass();
-		UmbraBlade->UtilityAbility = UGA_DuckDash::StaticClass();
-		UmbraBlade->SpecialAbility = UGA_DuckEclipseBlink::StaticClass();
 		UmbraBlade->StartingWeapon = Voidfang;
 		Classes.Add(UmbraBlade);
 	}
@@ -756,38 +742,68 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* Verdant = NewObject<UDuckCharacterClassData>(this, TEXT("Class_VerdantWarden"));
 		Verdant->ClassId = TEXT("VerdantWarden");
-		Verdant->DisplayName = FText::FromString(TEXT("Verdant Warden"));
-		Verdant->RoleTitle = FText::FromString(TEXT("Grove Mystic"));
-		Verdant->Description = FText::FromString(TEXT("Ancient sanctuary keeper wielding homing Thorn Lances, restorative Gale Cyclones, and a healing Sanctuary Spire."));
-		Verdant->PrimaryColor = FLinearColor(0.16f, 0.84f, 0.50f, 1.f);
-		Verdant->AccentColor = FLinearColor(0.96f, 0.80f, 0.30f, 1.f);
-		Verdant->CharacterScale = 1.06f;
+		Verdant->DisplayName = FText::FromString(TEXT("BRAMBLE"));
+		Verdant->RoleTitle = FText::FromString(TEXT("Bio-Alchemist Beast"));
+		Verdant->Description = FText::FromString(TEXT("Predatory bio-alchemist firing leeching Venom Spore-Volleys, dual Toxic/Healing Caustic Mortars, slamming Feral Spore-Leaps, and team-healing Epidemic Blooms."));
+		Verdant->PrimaryColor = FLinearColor(0.18f, 0.86f, 0.42f, 1.f);
+		Verdant->AccentColor = FLinearColor(0.72f, 1.0f, 0.22f, 1.f);
+		Verdant->CharacterScale = 1.10f;
 		Verdant->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_GroveHalberd.SM_Weapon_GroveHalberd");
-		Verdant->BaseMaxHealth = 195.f;
-		Verdant->BaseMaxShield = 75.f;
-		Verdant->BaseAttackPower = 23.f;
-		Verdant->BaseAttackSpeed = 1.05f;
+		Verdant->BaseMaxHealth = 215.f;
+		Verdant->BaseMaxShield = 60.f;
+		Verdant->BaseAttackPower = 25.f;
+		Verdant->BaseAttackSpeed = 1.08f;
 		Verdant->BaseCritChance = 0.12f;
-		Verdant->BaseMoveSpeed = 635.f;
-		Verdant->PrimaryAbility = UGA_DuckThornLance::StaticClass();
-		Verdant->SecondaryAbility = UGA_DuckGaleCyclone::StaticClass();
-		Verdant->UtilityAbility = UGA_DuckDash::StaticClass();
-		Verdant->SpecialAbility = UGA_DuckSanctuaryTotem::StaticClass();
+		Verdant->BaseMoveSpeed = 645.f;
 		Verdant->StartingWeapon = GroveHalberd;
 		Classes.Add(Verdant);
 	}
 
-	// Deterministic contract sort order: 0=Aegis, 1=Strider, 2=PyreSeer, 3=UmbraBlade, 4=VerdantWarden
-	auto GetClassSortRank = [](const UDuckCharacterClassData& C) -> int32
+	// The roster order is the class-selection and replication contract. Resolve the
+	// same kit for scanned assets and built-in fallbacks on every peer.
+	using FSlot = TSubclassOf<UDuckGameplayAbility>;
+	struct FKit
 	{
-		const FName Id = C.ClassId;
-		if (Id == FName(TEXT("Aegis")))         return 0;
-		if (Id == FName(TEXT("Strider")))       return 1;
-		if (Id == FName(TEXT("PyreSeer")))      return 2;
-		if (Id == FName(TEXT("UmbraBlade")))    return 3;
-		if (Id == FName(TEXT("VerdantWarden"))) return 4;
-		return 100;
+		FName Id;
+		UDuckItemData* Weapon;
+		FSlot Primary, Secondary, Utility, Special, Signature;
 	};
+	const FKit Kits[] = {
+		{ TEXT("Aegis"), ThunderSword, UGA_DuckMeleeCombo::StaticClass(), UGA_DuckAoEBlast::StaticClass(),
+			UGA_DuckOverdrivePilebunker::StaticClass(), UGA_DuckLeapSlam::StaticClass(), UGA_DuckBulwark::StaticClass() },
+		{ TEXT("Strider"), StarCarbine, UGA_DuckProjectileAttack::StaticClass(), UGA_DuckChronoRail::StaticClass(),
+			UGA_DuckSmokebombVanish::StaticClass(), UGA_DuckDeployTurret::StaticClass(), UGA_DuckCrossfire::StaticClass() },
+		{ TEXT("PyreSeer"), SolarStaff, UGA_DuckFirebolt::StaticClass(), UGA_DuckSolarEruption::StaticClass(),
+			UGA_DuckIonAscent::StaticClass(), UGA_DuckSupernovaRing::StaticClass(), UGA_DuckBinaryStars::StaticClass() },
+		{ TEXT("UmbraBlade"), Voidfang, UGA_DuckShadowFlurry::StaticClass(), UGA_DuckShadowFan::StaticClass(),
+			UGA_DuckPhantomChainDash::StaticClass(), UGA_DuckEclipseBlink::StaticClass(), UGA_DuckDeathMark::StaticClass() },
+		{ TEXT("VerdantWarden"), GroveHalberd, UGA_DuckThornLance::StaticClass(), UGA_DuckGaleCyclone::StaticClass(),
+			UGA_DuckFeralSporeLeap::StaticClass(), UGA_DuckSanctuaryTotem::StaticClass(), UGA_DuckBriarPatch::StaticClass() }
+	};
+	auto GetClassSortRank = [&](const UDuckCharacterClassData& C) -> int32
+	{
+		for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(Kits)); ++Index)
+			if (C.ClassId == Kits[Index].Id) return Index;
+		return int32(UE_ARRAY_COUNT(Kits));
+	};
+	auto ResolveSlot = [](FSlot& Slot, FSlot Expected)
+	{
+		// Keep authored subclasses with custom tuning, but replace stale or empty slots.
+		if (!Slot || !Slot->IsChildOf(Expected.Get())) Slot = Expected;
+	};
+	for (UDuckCharacterClassData* Cls : Classes)
+	{
+		if (!Cls) continue;
+		const int32 Index = GetClassSortRank(*Cls);
+		if (Index == int32(UE_ARRAY_COUNT(Kits))) continue;
+		const FKit& Kit = Kits[Index];
+		ResolveSlot(Cls->PrimaryAbility, Kit.Primary);
+		ResolveSlot(Cls->SecondaryAbility, Kit.Secondary);
+		ResolveSlot(Cls->UtilityAbility, Kit.Utility);
+		ResolveSlot(Cls->SpecialAbility, Kit.Special);
+		ResolveSlot(Cls->SignatureAbility, Kit.Signature);
+		if (!Cls->StartingWeapon) Cls->StartingWeapon = Kit.Weapon;
+	}
 	Classes.Sort([&](const UDuckCharacterClassData& A, const UDuckCharacterClassData& B)
 	{
 		const int32 RankA = GetClassSortRank(A);

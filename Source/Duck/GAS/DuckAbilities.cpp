@@ -35,23 +35,198 @@ namespace
 		}
 		return nullptr;
 	}
+
+	bool IsValidCombatTarget(const AActor* Actor)
+	{
+		if (!IsValid(Actor)) return false;
+		if (const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Actor))
+		{
+			return !Enemy->IsDead() && !Enemy->IsBurrowed();
+		}
+		if (const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Actor))
+		{
+			return Pylon->IsPylonActive();
+		}
+		return false;
+	}
+
+	bool IsTargetDeadOrInactive(const AActor* Actor)
+	{
+		if (!IsValid(Actor)) return true;
+		if (const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Actor))
+		{
+			if (Enemy->IsDead()) return true;
+			if (const UDuckAttributeSet* AS = Enemy->GetDuckAttributeSet())
+			{
+				return AS->GetHealth() <= 0.f;
+			}
+			return false;
+		}
+		if (const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Actor))
+		{
+			return !Pylon->IsPylonActive();
+		}
+		return true;
+	}
+
+	float GetCharacterAttackPower(const UDuckAbilitySystemComponent* ASC, float Fallback = 25.f)
+	{
+		if (ASC)
+		{
+			if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
+			{
+				return FMath::Max(1.f, AS->GetAttackPower());
+			}
+		}
+		return Fallback;
+	}
+
+	FVector ResolveDashDirection(ADuckPlayerCharacter* Char, const FVector& AimFallbackDir)
+	{
+		if (!Char || !Char->GetCharacterMovement()) return FVector::ForwardVector;
+		FVector Dir = Char->GetPendingMovementInputVector().GetSafeNormal2D();
+		if (Dir.IsNearlyZero())
+		{
+			Dir = Char->GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+		}
+		if (Dir.IsNearlyZero())
+		{
+			Dir = AimFallbackDir.GetSafeNormal2D();
+		}
+		if (Dir.IsNearlyZero())
+		{
+			Dir = Char->GetActorForwardVector().GetSafeNormal2D();
+		}
+		return Dir.IsNearlyZero() ? FVector::ForwardVector : Dir;
+	}
+
+	void EmitDodgeCombatEvent(ADuckPlayerCharacter* Char)
+	{
+		if (!Char || !Char->HasAuthority()) return;
+		FGameplayEventData DodgePayload;
+		DodgePayload.EventTag = DuckTags::Event_Combat_OnDodge;
+		DodgePayload.Instigator = Char;
+		DodgePayload.Target = Char;
+		UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Char, DuckTags::Event_Combat_OnDodge, DodgePayload);
+		if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
+		{
+			RelicComp->SetSuppressNextAbilityUsedOrbital(true);
+		}
+	}
+
+	AActor* FindAimedCombatTarget(UWorld* World, const FVector& StartLoc, const FVector& AimDir, float MaxRange, float MinDot = 0.65f, const TArray<AActor*>* Claimed = nullptr)
+	{
+		if (!World) return nullptr;
+		AActor* Best = nullptr;
+		float BestScore = FLT_MAX;
+
+		auto EvaluateCandidate = [&](AActor* Cand)
+		{
+			if (Claimed && Claimed->Contains(Cand)) return;
+			const FVector Delta = (Cand->GetActorLocation() + FVector(0.f, 0.f, 50.f)) - StartLoc;
+			const float Dist = Delta.Size();
+			if (Dist > MaxRange || Dist < 10.f) return;
+			const float Dot = FVector::DotProduct(Delta / Dist, AimDir);
+			if (Dot < MinDot) return;
+			const float Score = Dist * (1.28f - Dot);
+			if (Score < BestScore && (!Claimed || !World->LineTraceTestByObjectType(StartLoc, Cand->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))))
+			{
+				BestScore = Score;
+				Best = Cand;
+			}
+		};
+
+		for (TActorIterator<ADuckBossPylon> It(World); It; ++It)
+		{
+			if (*It && (*It)->IsPylonActive()) EvaluateCandidate(*It);
+		}
+		for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
+		{
+			if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed()) EvaluateCandidate(*It);
+		}
+		return Best;
+	}
+
+	FVector ResolveAimedGroundPoint(UWorld* World, AActor* IgnoredActor, const FVector& StartLoc, const FVector& AimDir, float MaxRange, float FallbackDist)
+	{
+		if (!World) return StartLoc + AimDir * FallbackDist;
+
+		const FVector TraceEnd = StartLoc + AimDir * MaxRange;
+		FCollisionQueryParams Params;
+		if (IgnoredActor) Params.AddIgnoredActor(IgnoredActor);
+
+		TArray<FHitResult> PawnHits;
+		if (World->LineTraceMultiByObjectType(PawnHits, StartLoc, TraceEnd, FCollisionObjectQueryParams(ECC_Pawn), Params))
+		{
+			for (const FHitResult& PH : PawnHits)
+			{
+				if (IsValidCombatTarget(PH.GetActor()))
+				{
+					return PH.GetActor()->GetActorLocation();
+				}
+			}
+		}
+
+		FHitResult WorldHit;
+		if (World->LineTraceSingleByObjectType(WorldHit, StartLoc, TraceEnd, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			return WorldHit.ImpactPoint;
+		}
+
+		const FVector FlatAim = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
+		const FVector BaseOrigin = IgnoredActor ? IgnoredActor->GetActorLocation() : StartLoc;
+		return BaseOrigin + (FlatAim.IsNearlyZero() ? FVector::ForwardVector : FlatAim) * FMath::Min(MaxRange, FallbackDist);
+	}
+
+	FVector FindTerrainSafePoint(UWorld* World, ADuckCharacterBase* Char, const FVector& DesiredLoc, const FVector& FallbackLoc)
+	{
+		if (!World || !Char) return FallbackLoc;
+
+		const float CapHH = Char->GetCapsuleComponent() ? Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.f;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(Char);
+
+		FVector OutLoc = DesiredLoc;
+		FHitResult GroundHit;
+		if (World->LineTraceSingleByObjectType(
+			GroundHit,
+			DesiredLoc + FVector(0.f, 0.f, 650.f),
+			DesiredLoc - FVector(0.f, 0.f, 900.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic),
+			Params))
+		{
+			if (GroundHit.ImpactPoint.Z >= ADuckWorldBuilder::MinLandZ)
+			{
+				OutLoc.Z = GroundHit.ImpactPoint.Z + CapHH + 6.f;
+				return OutLoc;
+			}
+		}
+		return FallbackLoc;
+	}
 }
 
 // ============================================================
-// UGA_DuckProjectileAttack
+// HERO 1 (Strider -> RICOCHET) PRIMARY: SCATTERBURST
 // ============================================================
 UGA_DuckProjectileAttack::UGA_DuckProjectileAttack()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Arcane Bolt"));
-	AbilityHudLabel = FText::FromString(TEXT("Bolt"));
-	AbilityDescription = FText::FromString(TEXT("Fire a fast arcane bolt for {Damage} attack power. Fire rate scales with Attack Speed."));
+	AbilityDisplayName = FText::FromString(TEXT("Scatterburst"));
+	AbilityHudLabel = FText::FromString(TEXT("Scatter"));
+	AbilityDescription = FText::FromString(TEXT("Fire {Count} pellets for {Damage} AP each. Pause 0.9 s between shots to fire one piercing slug instead. Back attacks and cloaked shots always crit."));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
-	BaseCooldown = 0.24f;
+	BaseCooldown = 0.42f;
 	bScaleCooldownWithAttackSpeed = true;
+	AttackPowerScale = 0.42f;
+	ProjectileSpeed = 3400.f;
+	ProjectileCount = 5;
+	SpreadDegrees = 11.f;
+	PierceCount = 0;
+	ExplosionRadius = 0.f;
+	ProcCoefficient = 0.45f;
 	ElementTag = DuckTags::Damage_Arcane;
-	AbilityAccentColor = FLinearColor(0.18f, 0.90f, 1.0f, 1.f);
+	AbilityAccentColor = FLinearColor(1.0f, 0.76f, 0.22f, 1.f);
 }
 
 void UGA_DuckProjectileAttack::AddDescriptionArguments(FFormatNamedArguments& Args) const
@@ -74,78 +249,77 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 	}
 
 	AActor* Avatar = GetAvatarActorFromActorInfo();
-	if (Avatar && Avatar->HasAuthority())
+	if (Avatar && Avatar->HasAuthority() && Avatar->GetWorld())
 	{
 		FVector StartLoc;
 		const FVector AimDir = GetAimDirection(StartLoc);
 		const FRotator BaseRot = AimDir.Rotation();
 
-		AActor* InitialHomingTarget = nullptr;
-		if (bHoming && Avatar->GetWorld())
-		{
-			float BestScore = FLT_MAX;
-			auto EvaluateCandidate = [&](AActor* Cand)
-			{
-				const FVector Delta = (Cand->GetActorLocation() + FVector(0.f, 0.f, 50.f)) - StartLoc;
-				const float Dist = Delta.Size();
-				if (Dist > 2600.f || Dist < 10.f) return;
-				const float Dot = FVector::DotProduct(Delta / Dist, AimDir);
-				if (Dot < 0.65f) return;
-				// Prefer targets closest to crosshair ray
-				const float Score = Dist * (1.25f - Dot);
-				if (Score < BestScore)
-				{
-					BestScore = Score;
-					InitialHomingTarget = Cand;
-				}
-			};
-
-			for (TActorIterator<ADuckBossPylon> It(Avatar->GetWorld()); It; ++It)
-			{
-				if (*It && (*It)->IsPylonActive()) EvaluateCandidate(*It);
-			}
-			for (TActorIterator<ADuckEnemyCharacter> It(Avatar->GetWorld()); It; ++It)
-			{
-				if (*It && !(*It)->IsDead() && !It->IsBurrowed()) EvaluateCandidate(*It);
-			}
-		}
-
-		const int32 SafeProjectileCount = FMath::Max(1, ProjectileCount);
+		AActor* InitialHomingTarget = bHoming ? FindAimedCombatTarget(Avatar->GetWorld(), StartLoc, AimDir, 2600.f, 0.65f) : nullptr;
+		const int32 Pellets = FMath::Max(1, ProjectileCount);
 		UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Avatar);
+
+		ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Avatar);
+		const bool bIsScatterburst = (GetClass() == UGA_DuckProjectileAttack::StaticClass());
+		const double Now = Avatar->GetWorld()->GetTimeSeconds();
+		const bool bSlug = bIsScatterburst && LastScatterTime >= 0. && Now - LastScatterTime >= .90;
+		LastScatterTime = Now;
+		const int32 SafeProjectileCount = bSlug ? 1 : Pellets;
+		const float DamagePerShot = AttackPowerScale * (bSlug ? Pellets : 1);
+		const bool bCloakOrQueuedCrit = PlayerChar && (PlayerChar->IsStealthCloaked() || PlayerChar->ConsumeGuaranteedNextCrit());
+
+		// Clamp volley attenuation to <= 3 so multi-pellet Scatterburst retains BriarMirror SplitCount >= 2 for synergy parity
+		const int32 StampVolleySize = FMath::Min(SafeProjectileCount, 3);
+
 		for (int32 i = 0; i < SafeProjectileCount; ++i)
 		{
 			float YawOffset = 0.f;
+			float PitchOffset = 0.f;
 			if (SafeProjectileCount > 1)
 			{
 				const float Step = SpreadDegrees / FMath::Max(1, SafeProjectileCount - 1);
 				YawOffset = -SpreadDegrees * 0.5f + Step * i;
+				// Subtle diamond stagger on outer/inner pellets for crisp shotgun silhouette
+				PitchOffset = (i % 2 == 0) ? 0.8f : -0.8f;
 			}
-			const FRotator ShotRot = BaseRot + FRotator(0.f, YawOffset, 0.f);
+			const FRotator ShotRot = BaseRot + FRotator(PitchOffset, YawOffset, 0.f);
 			const FTransform SpawnTransform(ShotRot, StartLoc);
 
 			if (ADuckProjectile* Proj = Avatar->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
 				ADuckProjectile::StaticClass(), SpawnTransform, Avatar, Cast<APawn>(Avatar),
 				ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 			{
+				const FLinearColor PelletCol = (bSlug || (bIsScatterburst && i % 2 == 1))
+					? FLinearColor(0.22f, 0.94f, 1.0f, 1.f)
+					: AbilityAccentColor;
+
 				Proj->ConfigureProjectile(
 					Avatar,
 					0.f,
-					AttackPowerScale,
-					ProjectileSpeed,
-					AbilityAccentColor,
+					DamagePerShot,
+					bSlug ? ProjectileSpeed * 1.65f : ProjectileSpeed,
+					PelletCol,
 					true,
 					ElementTag,
-					ProcCoefficient,
-					PierceCount,
+					bSlug ? 1.f : ProcCoefficient,
+					PierceCount + (bSlug ? 3 : 0),
 					ExplosionRadius,
 					InitialHomingTarget);
+
+				if (bIsScatterburst)
+				{
+					Proj->VisualStyle = EDuckProjectileStyle::CrystalShard;
+					Proj->VisualScale = bSlug ? 1.7f : 0.92f;
+					Proj->bBackstabCrit = true;
+					Proj->bGuaranteedCrit = bCloakOrQueuedCrit;
+				}
 				if (bHoming)
 				{
 					Proj->HomingTurnRate = HomingStrength;
 				}
 				if (RelicComp)
 				{
-					RelicComp->StampRangedProjectile(Proj, SafeProjectileCount);
+					RelicComp->StampRangedProjectile(Proj, StampVolleySize);
 				}
 				Proj->FinishSpawning(SpawnTransform);
 			}
@@ -153,18 +327,17 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 
 		if (RelicComp && AbilityInputTag == DuckTags::Ability_Primary)
 		{
-			RelicComp->NotifyPrimaryAttackFired(StartLoc, AimDir, false, AttackPowerScale, nullptr);
+			RelicComp->NotifyPrimaryAttackFired(StartLoc, AimDir, false, DamagePerShot * SafeProjectileCount, nullptr);
 			RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 		}
 
 		if (ADuckCharacterBase* Char = GetDuckCharacter())
 		{
-			Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.18f, AbilityAccentColor);
-			Char->MulticastMuzzleFlash(StartLoc, BaseRot, AbilityAccentColor, ProjectileCount > 1 ? 0.5f : 0.28f);
-			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+			Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.22f, AbilityAccentColor);
+			Char->MulticastMuzzleFlash(StartLoc, BaseRot, (bSlug || bCloakOrQueuedCrit) ? FLinearColor(0.24f, 0.96f, 1.0f, 1.f) : AbilityAccentColor, 0.56f);
+			if (PlayerChar)
 			{
-				const bool bHeavyRail = (ProjectileCount > 1 || ExplosionRadius > 10.f);
-				PlayerChar->ClientPunchCamera(-AimDir, bHeavyRail ? 12.f : 4.5f, bHeavyRail ? 0.14f : 0.08f, bHeavyRail ? -2.2f : -0.6f);
+				PlayerChar->ClientPunchCamera(-AimDir, bSlug ? 16.f : 9.5f, 0.12f, bSlug ? -2.6f : -1.6f);
 			}
 		}
 
@@ -173,69 +346,136 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 
 	if (ADuckCharacterBase* Char = GetDuckCharacter())
 	{
-		// Play once per cast, even when the spell creates several bolts.
-		const TCHAR* CastSound = TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast");
-		if (IsA<UGA_DuckFirebolt>())
-		{
-			CastSound = TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast");
-		}
-		else if (IsA<UGA_DuckThornLance>())
-		{
-			CastSound = TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast");
-		}
-		else if (IsA<UGA_DuckShadowFan>())
-		{
-			CastSound = TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast");
-		}
-		Char->PlayAttackPulseWithSound(AbilityAccentColor, CastSound, 0.56f, 0.035f);
+		Char->PlayAttackPulseWithSound(AbilityAccentColor, TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast"), 0.64f, 0.05f);
 	}
 
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
 // ============================================================
-// UGA_DuckChronoRail
+// HERO 1 (Strider -> RICOCHET) SECONDARY: RICOCHET GLAIVE
 // ============================================================
 UGA_DuckChronoRail::UGA_DuckChronoRail()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Chrono-Rail"));
-	AbilityHudLabel = FText::FromString(TEXT("Rail"));
-	AbilityDescription = FText::FromString(TEXT("Fire a {Count}-bolt lightning volley. Each bolt deals {Damage} attack power, explodes on impact and pierces up to {Pierce} enemies."));
+	AbilityDisplayName = FText::FromString(TEXT("Ricochet Glaive"));
+	AbilityHudLabel = FText::FromString(TEXT("Glaive"));
+	AbilityDescription = FText::FromString(TEXT("Throw a spinning neon-cyan chakram for {Damage} AP that ricochets up to {Bounces} times within 11.5 m, gaining +{Ramp} compounding damage per bounce."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
-	BaseCooldown = 3.2f;
+	BaseCooldown = 3.8f;
 	bScaleCooldownWithAttackSpeed = false;
-	AttackPowerScale = 2.4f;
-	ProjectileSpeed = 4200.f;
-	ProjectileCount = 3;
-	SpreadDegrees = 10.f;
-	PierceCount = 4;
-	ExplosionRadius = 150.f;
-	ProcCoefficient = 1.0f;
+	AttackPowerScale = 1.45f;
+	ProjectileSpeed = 2400.f;
+	ProjectileCount = 1;
+	SpreadDegrees = 0.f;
+	PierceCount = 0;
+	ExplosionRadius = 0.f;
+	ProcCoefficient = 0.85f;
+	bHoming = true;
+	HomingStrength = 5.5f;
 	ElementTag = DuckTags::Damage_Lightning;
-	AbilityAccentColor = FLinearColor(0.68f, 0.35f, 1.0f, 1.f);
+	AbilityAccentColor = FLinearColor(0.16f, 0.96f, 1.0f, 1.f);
+}
+
+void UGA_DuckChronoRail::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Bounces"), GlaiveBounces);
+	Args.Add(TEXT("Ramp"), FText::AsPercent(GlaiveBounceRamp));
+}
+
+void UGA_DuckChronoRail::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	if (Char && Char->HasAuthority() && Char->GetWorld())
+	{
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, 2600.f);
+		const FRotator BaseRot = AimDir.Rotation();
+		AActor* InitialTarget = FindAimedCombatTarget(Char->GetWorld(), StartLoc, AimDir, 2400.f, 0.60f);
+
+		ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char);
+		const bool bForceCrit = PlayerChar && (PlayerChar->IsStealthCloaked() || PlayerChar->ConsumeGuaranteedNextCrit());
+
+		const FTransform SpawnTransform(BaseRot, StartLoc);
+		if (ADuckProjectile* Glaive = Char->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
+			ADuckProjectile::StaticClass(), SpawnTransform, Char, Char,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Glaive->ConfigureProjectile(
+				Char,
+				0.f,
+				AttackPowerScale,
+				ProjectileSpeed,
+				AbilityAccentColor,
+				true,
+				DuckTags::Damage_Lightning,
+				ProcCoefficient,
+				0,
+				0.f,
+				InitialTarget);
+
+			Glaive->VisualStyle = EDuckProjectileStyle::CrescentWave;
+			Glaive->VisualScale = 1.25f;
+			Glaive->bSpinHorizontal = true;
+			Glaive->RemainingBounces = GlaiveBounces;
+			Glaive->BounceRange = GlaiveBounceRange;
+			Glaive->BounceDamageRamp = GlaiveBounceRamp;
+			Glaive->HomingTurnRate = HomingStrength;
+			Glaive->ReplicatedElementFlags |= DuckSynergyElement::Lightning;
+			Glaive->bGuaranteedCrit = bForceCrit;
+
+			if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
+			{
+				RelicComp->StampRangedProjectile(Glaive, 1);
+			}
+			Glaive->FinishSpawning(SpawnTransform);
+		}
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.28f, AbilityAccentColor);
+		Char->MulticastMuzzleFlash(StartLoc, BaseRot, AbilityAccentColor, 0.55f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_EnergyWaveSlash.SFX_EnergyWaveSlash")), StartLoc, 0.80f, 1.18f);
+		if (PlayerChar)
+		{
+			PlayerChar->ClientPunchCamera(-AimDir, 10.f, 0.13f, -1.5f);
+		}
+		BroadcastAbilityUsedEvent();
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
 // ============================================================
-// UGA_DuckMeleeCombo
+// HERO 0 (Aegis -> IRONBEAK) PRIMARY: ROCKET KNUCKLE
 // ============================================================
 UGA_DuckMeleeCombo::UGA_DuckMeleeCombo()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Storm Cleave"));
-	AbilityHudLabel = FText::FromString(TEXT("Cleave"));
-	AbilityDescription = FText::FromString(TEXT("Swing a 3-hit sweeping combo for {Damage} attack power per hit. The third hit is wider, deals {FinisherBonus} more damage and launches enemies."));
+	AbilityDisplayName = FText::FromString(TEXT("Rocket Knuckle"));
+	AbilityHudLabel = FText::FromString(TEXT("Knuckle"));
+	AbilityDescription = FText::FromString(TEXT("Punch for 110%, 120%, then 195% AP. Gain {Barrier} barrier per hit. The second punch reels in smaller foes for a launching uppercut."));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
-	BaseCooldown = 0.38f;
+	BaseCooldown = 0.36f;
 	bScaleCooldownWithAttackSpeed = true;
-	AbilityAccentColor = FLinearColor(1.0f, 0.65f, 0.15f, 1.f);
+	AbilityAccentColor = FLinearColor(1.0f, 0.56f, 0.14f, 1.f);
 }
 
 void UGA_DuckMeleeCombo::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(BaseAttackScale));
+	Args.Add(TEXT("Barrier"), FMath::RoundToInt(ScrapBarrierPerHit));
 	Args.Add(TEXT("FinisherBonus"), FText::AsPercent(FinisherDamageMultiplier - 1.f));
 }
 
@@ -253,24 +493,25 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 
 	ADuckCharacterBase* Char = GetDuckCharacter();
 	UDuckAbilitySystemComponent* ASC = GetDuckASC();
-	if (Char)
+	if (Char && Char->GetWorld())
 	{
 		const double Now = Char->GetWorld()->GetTimeSeconds();
-		ComboStep = (Now - LastSwingTime < 1.25) ? ((ComboStep + 1) % 3) : 0;
+		ComboStep = (Now - LastSwingTime < 1.30) ? ((ComboStep + 1) % 3) : 0;
 		LastSwingTime = Now;
 
 		const bool bFinisher = (ComboStep == 2);
-		const float Scale = BaseAttackScale * (bFinisher ? FinisherDamageMultiplier : 1.0f);
-		const float Radius = CleaveRadius * (bFinisher ? 1.35f : 1.0f);
-		const FLinearColor Color = bFinisher ? FLinearColor(1.0f, 0.88f, 0.25f, 1.f) : AbilityAccentColor;
+		const float Scale = (ComboStep == 0) ? 1.10f : (ComboStep == 1 ? 1.20f : 1.95f);
+		const float Radius = bFinisher ? ShockConeRadius : (ComboStep == 1 ? CleaveRadius * 1.35f : CleaveRadius);
+		const FLinearColor Color = bFinisher ? FLinearColor(1.0f, 0.78f, 0.16f, 1.f) : AbilityAccentColor;
 
 		FVector StartLoc;
 		const FVector AimDir = GetAimDirection(StartLoc);
 		const FVector FlatDir = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
-		const FVector CleaveCenter = Char->GetActorLocation() + FlatDir * CleaveForwardOffset + FVector(0.f, 0.f, 20.f);
+		const FVector SafeDir = FlatDir.IsNearlyZero() ? Char->GetActorForwardVector().GetSafeNormal2D() : FlatDir;
+		const FVector CleaveCenter = Char->GetActorLocation() + SafeDir * (bFinisher ? 185.f : CleaveForwardOffset) + FVector(0.f, 0.f, 20.f);
 
-		// Small forward lunge for responsive combat feel
-		Char->LaunchCharacter(FlatDir * (bFinisher ? 520.f : 260.f), false, false);
+		// Heavy hydraulic piston lunge
+		Char->LaunchCharacter(SafeDir * (bFinisher ? 560.f : 290.f), false, false);
 		Char->PlayAttackPulse(Color);
 
 		if (Char->HasAuthority())
@@ -278,20 +519,20 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 			const EDuckAnimAction SwingAction = (ComboStep == 0)
 				? EDuckAnimAction::MeleeSwing1
 				: (ComboStep == 1 ? EDuckAnimAction::MeleeSwing2 : EDuckAnimAction::MeleeSwing3);
-			const float SwingDur = bFinisher ? 0.46f : 0.34f;
+			const float SwingDur = bFinisher ? 0.44f : 0.32f;
 			Char->MulticastPlayAnimAction(SwingAction, SwingDur, Color);
 
-			// Aligned curved melee blade arcs:
-			// Swing 1: horizontal right-to-left | Swing 2: upward diagonal reverse | Swing 3: vertical heavy overhead slam + shockwave
-			const float SlashRoll = (ComboStep == 0) ? -12.f : (ComboStep == 1 ? 28.f : 86.f);
-			const bool bReverseSweep = (ComboStep == 1);
-			const FRotator SlashRot(0.f, FlatDir.Rotation().Yaw, SlashRoll);
-			const FVector SlashOrigin = Char->GetActorLocation() + FlatDir * 64.f + FVector(0.f, 0.f, bFinisher ? 32.f : 16.f);
-			Char->MulticastSpawnSlashArc(SlashOrigin, SlashRot, Color, Radius, bFinisher ? 0.28f : 0.22f, bReverseSweep);
+			const float SlashRoll = (ComboStep == 0) ? -10.f : (ComboStep == 1 ? 18.f : 84.f);
+			const FRotator SlashRot(0.f, SafeDir.Rotation().Yaw, SlashRoll);
+			const FVector SlashOrigin = Char->GetActorLocation() + SafeDir * 68.f + FVector(0.f, 0.f, bFinisher ? 34.f : 18.f);
+			Char->MulticastSpawnSlashArc(SlashOrigin, SlashRot, Color, Radius, bFinisher ? 0.28f : 0.20f, ComboStep == 1);
+
 			if (bFinisher)
 			{
-				Char->MulticastSpawnVfx(CleaveCenter, Color, 28.f, Radius * 1.15f, 0.34f, EDuckVfxShape::ShockwaveRing);
-				Char->MulticastSpawnNiagara(CleaveCenter, SlashRot, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
+				Char->MulticastSpawnVfx(CleaveCenter, Color, 32.f, Radius * 1.15f, 0.36f, EDuckVfxShape::ShockwaveRing);
+				Char->MulticastSpawnNiagara(CleaveCenter, SlashRot, FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), 1.35f);
+				Char->MulticastSpawnNiagara(CleaveCenter, SlashRot, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.20f);
+				Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam")), CleaveCenter, 0.85f, 1.08f);
 			}
 		}
 
@@ -301,11 +542,11 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
 			if (RelicComp)
 			{
-				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 64.f + FVector(0.f, 0.f, 32.f);
-				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
+				const FVector WaveOrigin = Char->GetActorLocation() + SafeDir * 64.f + FVector(0.f, 0.f, 32.f);
+				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, SafeDir, true, Scale, nullptr);
 				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 			}
-			const float BaseAP = ASC->GetSet<UDuckAttributeSet>() ? ASC->GetSet<UDuckAttributeSet>()->GetAttackPower() : 25.f;
+			const float BaseAP = GetCharacterAttackPower(ASC, 30.f);
 
 			bool bHitAnyTarget = false;
 			TArray<FOverlapResult> Overlaps;
@@ -324,13 +565,16 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 				for (const FOverlapResult& Res : Overlaps)
 				{
 					AActor* Target = Res.GetActor();
-					if (!Target || HitSet.Contains(Target)) continue;
-					const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-					if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
+					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 
+					if (Char->GetWorld()->LineTraceTestByObjectType(Char->GetActorLocation(), Target->GetActorLocation(),
+						FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
 					HitSet.Add(Target);
 					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
+
+					// Signature Mechanic (Scrap Barrier): +12 Barrier per enemy hit!
+					ASC->GrantTemporaryShield(ScrapBarrierPerHit);
 
 					if (SynProfile.ElementFlags != DuckSynergyElement::None)
 					{
@@ -340,28 +584,42 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 						}
 					}
 
-					if (bFinisher)
+					if (ComboStep == 1)
 					{
-						if (ACharacter* TargetChar = Cast<ACharacter>(Target))
+						auto* Foe = Cast<ADuckEnemyCharacter>(Target);
+						if (Foe && !Foe->IsDead() && !Foe->IsBoss())
 						{
-							const FVector PushDir = (Target->GetActorLocation() - Char->GetActorLocation()).GetSafeNormal2D();
-							TargetChar->LaunchCharacter(PushDir * 600.f + FVector(0.f, 0.f, 220.f), false, false);
+							const FVector Hook = Char->GetActorLocation() + SafeDir * 155.f;
+							const FVector Pull = Hook - Foe->GetActorLocation();
+							const FVector Force = Pull.GetSafeNormal2D() * FMath::Min(Pull.Size2D() * 4., 950.);
+							Foe->LaunchCharacter(Force + FVector(0,0,115), true, true);
+							Char->MulticastSpawnBeam(Hook, Foe->GetActorLocation(), Color, 10.f, .18f);
+						}
+					}
+					else if (bFinisher)
+					{
+						if (ADuckEnemyCharacter* EnemyTarget = Cast<ADuckEnemyCharacter>(Target))
+						{
+							if (!EnemyTarget->IsBoss())
+							{
+								const FVector PushDir = (Target->GetActorLocation() - Char->GetActorLocation()).GetSafeNormal2D();
+								const FVector LaunchDir = PushDir.IsNearlyZero() ? SafeDir : PushDir;
+								EnemyTarget->LaunchCharacter(LaunchDir * 780.f + FVector(0.f, 0.f, 300.f), false, false);
+							}
 						}
 					}
 				}
 			}
 
-
 			if (bHitAnyTarget)
 			{
-				// Attacker-side asymmetric Wukong hitstop (0.036s finisher / 0.018s light)
 				if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
 				{
 					Juice->TriggerAsymmetricHitstop(bFinisher, true);
 				}
 				if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 				{
-					PlayerChar->ClientPunchCamera(FlatDir, bFinisher ? 22.f : 11.f, bFinisher ? 0.22f : 0.12f, bFinisher ? -4.0f : -1.5f);
+					PlayerChar->ClientPunchCamera(SafeDir, bFinisher ? 24.f : 12.f, bFinisher ? 0.22f : 0.12f, bFinisher ? -4.2f : -1.6f);
 				}
 			}
 			else if (bFinisher)
@@ -380,7 +638,7 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 }
 
 // ============================================================
-// UGA_DuckDash (2 charges, predicted directional burst)
+// BASE UTILITY: UGA_DuckDash (2-charge pool & OnDodge contract)
 // ============================================================
 UGA_DuckDash::UGA_DuckDash()
 {
@@ -390,7 +648,7 @@ UGA_DuckDash::UGA_DuckDash()
 	ShortKeyLabel = TEXT("SHIFT");
 	AbilityInputTag = DuckTags::Ability_Utility;
 	CooldownTag = DuckTags::Cooldown_Utility;
-	BaseCooldown = 0.25f; // Anti-spam lockout; real limit is the 2-charge pool on ADuckPlayerCharacter
+	BaseCooldown = 0.25f;
 	AbilityAccentColor = FLinearColor(0.35f, 1.0f, 0.85f, 1.f);
 }
 
@@ -425,17 +683,7 @@ void UGA_DuckDash::ActivateAbility(
 		return;
 	}
 
-	// At input time a new direction may be pending. The server instead receives
-	// movement acceleration for remote players, not their local input vector.
-	FVector DashDir = Char->GetPendingMovementInputVector().GetSafeNormal2D();
-	if (DashDir.IsNearlyZero())
-	{
-		DashDir = Char->GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
-	}
-	if (DashDir.IsNearlyZero())
-	{
-		DashDir = Char->GetActorForwardVector().GetSafeNormal2D();
-	}
+	const FVector DashDir = ResolveDashDirection(Char, Char->GetActorForwardVector());
 	Char->BeginPhaseDash(DashDir, DashSpeed, DashDuration);
 
 	if (Char->HasAuthority())
@@ -449,16 +697,7 @@ void UGA_DuckDash::ActivateAbility(
 		{
 			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
 			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, DashDuration, 1.0f);
-
-			FGameplayEventData DodgePayload;
-			DodgePayload.EventTag = DuckTags::Event_Combat_OnDodge;
-			DodgePayload.Instigator = Char;
-			DodgePayload.Target = Char;
-			UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Char, DuckTags::Event_Combat_OnDodge, DodgePayload);
-			if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
-			{
-				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
-			}
+			EmitDodgeCombatEvent(Char);
 			BroadcastAbilityUsedEvent();
 		}
 	}
@@ -467,18 +706,693 @@ void UGA_DuckDash::ActivateAbility(
 }
 
 // ============================================================
-// UGA_DuckAoEBlast
+// HERO 0 (IRONBEAK) SHIFT: OVERDRIVE PILEBUNKER
+// ============================================================
+UGA_DuckOverdrivePilebunker::UGA_DuckOverdrivePilebunker()
+{
+	AbilityDisplayName = FText::FromString(TEXT("Overdrive Pilebunker"));
+	AbilityHudLabel = FText::FromString(TEXT("Bunker"));
+	AbilityDescription = FText::FromString(TEXT("Blazing armored jet-charge plowing through foes for {Damage} AP Lightning ({Empowered} AP within 1.5s of Tether Hook!), stunning for 1.0s. Uses Dash charges."));
+	DashSpeed = 3050.f;
+	DashDuration = 0.24f;
+	InvulnDuration = 0.42f;
+	AbilityAccentColor = FLinearColor(1.0f, 0.62f, 0.14f, 1.f);
+}
+
+void UGA_DuckOverdrivePilebunker::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(BaseDamageScale));
+	Args.Add(TEXT("Empowered"), FText::AsPercent(GrappleEmpoweredScale));
+}
+
+void UGA_DuckOverdrivePilebunker::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	if (!Char || !Char->GetCharacterMovement() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	FVector DummyStart;
+	const FVector AimDir = GetAimDirection(DummyStart);
+	const FVector DashDir = ResolveDashDirection(Char, AimDir);
+	Char->BeginPhaseDash(DashDir, DashSpeed, DashDuration);
+
+	if (Char->HasAuthority())
+	{
+		CleanupPilebunkerTimer();
+		Char->ConsumeDashCharge();
+
+		bActiveEmpowered = Char->HasRecentGrappleMomentum(1.5f);
+		ActiveDamageScale = bActiveEmpowered ? GrappleEmpoweredScale : BaseDamageScale;
+		PilebunkerHitActors.Reset();
+		PilebunkerPrevLoc = Char->GetActorLocation();
+		PilebunkerDir = DashDir;
+		PilebunkerElapsed = 0.f;
+
+		const FLinearColor ChargeCol = bActiveEmpowered
+			? FLinearColor(0.22f, 0.94f, 1.0f, 1.f)
+			: AbilityAccentColor;
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, DashDuration + 0.08f, ChargeCol);
+		Char->MulticastSpawnNiagara(Char->GetActorLocation(), DashDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), bActiveEmpowered ? 1.55f : 1.25f);
+		Char->MulticastSpawnColoredNiagara(Char->GetActorLocation(), DashDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_LightningStrikeBurst.NS_LightningStrikeBurst")), bActiveEmpowered ? 1.4f : 1.0f, ChargeCol);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc")), Char->GetActorLocation(), 0.90f, bActiveEmpowered ? 1.18f : 0.95f);
+		Char->ClientPunchCamera(DashDir, bActiveEmpowered ? 22.f : 14.f, 0.18f, bActiveEmpowered ? 9.0f : 5.5f);
+
+		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
+		{
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
+			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, DashDuration, 1.0f);
+			EmitDodgeCombatEvent(Char);
+			BroadcastAbilityUsedEvent();
+		}
+
+		// Immediate sweep + server multi-tick sweep along the full jet-charge path
+		TickPilebunkerSweep();
+		Char->GetWorldTimerManager().SetTimer(PilebunkerTimerHandle, this, &UGA_DuckOverdrivePilebunker::TickPilebunkerSweep, 0.03f, true);
+		return;
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+void UGA_DuckOverdrivePilebunker::TickPilebunkerSweep()
+{
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	UDuckAbilitySystemComponent* ASC = GetDuckASC();
+	if (!IsActive() || !Char || !Char->HasAuthority() || !Char->GetWorld() || !ASC || Char->IsDead())
+	{
+		CleanupPilebunkerTimer();
+		if (IsActive())
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+		}
+		return;
+	}
+
+	const FVector CurLoc = Char->GetActorLocation();
+	const FLinearColor ArcCol = bActiveEmpowered
+		? FLinearColor(0.24f, 0.95f, 1.0f, 1.f)
+		: FLinearColor(1.0f, 0.72f, 0.18f, 1.f);
+
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(Char);
+
+	TArray<AActor*> NewlyHit;
+	TArray<FHitResult> SweepHits;
+	if (Char->GetWorld()->SweepMultiByObjectType(
+		SweepHits,
+		PilebunkerPrevLoc,
+		CurLoc + PilebunkerDir * 65.f,
+		FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_Pawn),
+		FCollisionShape::MakeSphere(SweepRadius),
+		Params))
+	{
+		for (const FHitResult& Hit : SweepHits)
+		{
+			AActor* Target = Hit.GetActor();
+			if (!Target || PilebunkerHitActors.Contains(Target) || !IsValidCombatTarget(Target)) continue;
+			PilebunkerHitActors.Add(Target);
+			NewlyHit.Add(Target);
+		}
+	}
+
+	TArray<FOverlapResult> Overlaps;
+	if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, CurLoc, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(SweepRadius), Params))
+	{
+		for (const FOverlapResult& Res : Overlaps)
+		{
+			AActor* Target = Res.GetActor();
+			if (!Target || PilebunkerHitActors.Contains(Target) || !IsValidCombatTarget(Target)) continue;
+			PilebunkerHitActors.Add(Target);
+			NewlyHit.Add(Target);
+		}
+	}
+
+	const FVector SideVec = FVector::CrossProduct(FVector::UpVector, PilebunkerDir).GetSafeNormal2D();
+	for (AActor* Target : NewlyHit)
+	{
+		ASC->ApplyDamageToTarget(Target, 0.f, ActiveDamageScale, DuckTags::Damage_Lightning, 1.0f, Char, nullptr);
+
+		const FVector ImpactLoc = Target->GetActorLocation() + FVector(0.f, 0.f, 45.f);
+		Char->MulticastSpawnColoredNiagara(ImpactLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_LightningStrikeBurst.NS_LightningStrikeBurst")), bActiveEmpowered ? 1.45f : 1.10f, ArcCol);
+		Char->MulticastSpawnLightningArc(CurLoc + FVector(0.f, 0.f, 40.f), ImpactLoc, ArcCol, bActiveEmpowered ? 18.f : 13.f, 0.28f);
+		if (bActiveEmpowered)
+		{
+			Char->MulticastSpawnVfx(ImpactLoc, ArcCol, 28.f, 280.f, 0.34f, EDuckVfxShape::ShockwaveRing);
+		}
+
+		if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
+		{
+			if (!Enemy->IsBoss())
+			{
+				const float SideSign = (FVector::DotProduct(Target->GetActorLocation() - CurLoc, SideVec) >= 0.f) ? 1.f : -1.f;
+				const FVector KnockDir = (SideVec * SideSign * 0.75f + PilebunkerDir * 0.65f).GetSafeNormal2D();
+				Enemy->LaunchCharacter(KnockDir * 820.f + FVector(0.f, 0.f, 300.f), false, false);
+				if (UDuckAbilitySystemComponent* TargetASC = Enemy->GetDuckASC())
+				{
+					TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
+				}
+			}
+		}
+	}
+
+	if (NewlyHit.Num() > 0)
+	{
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam")), CurLoc, 0.90f, bActiveEmpowered ? 1.15f : 1.0f);
+		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
+		{
+			Juice->TriggerAsymmetricHitstop(bActiveEmpowered, true);
+		}
+	}
+
+	PilebunkerPrevLoc = CurLoc;
+	PilebunkerElapsed += 0.03f;
+	if (PilebunkerElapsed >= DashDuration)
+	{
+		CleanupPilebunkerTimer();
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UGA_DuckOverdrivePilebunker::CleanupPilebunkerTimer()
+{
+	if (ADuckCharacterBase* Char = GetDuckCharacter())
+	{
+		Char->GetWorldTimerManager().ClearTimer(PilebunkerTimerHandle);
+	}
+	PilebunkerHitActors.Reset();
+}
+
+void UGA_DuckOverdrivePilebunker::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	CleanupPilebunkerTimer();
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+// ============================================================
+// HERO 1 (RICOCHET) SHIFT: SMOKEBOMB VANISH
+// ============================================================
+UGA_DuckSmokebombVanish::UGA_DuckSmokebombVanish()
+{
+	AbilityDisplayName = FText::FromString(TEXT("Smokebomb Vanish"));
+	AbilityHudLabel = FText::FromString(TEXT("Smoke"));
+	AbilityDescription = FText::FromString(TEXT("Detonate a 4.8 m Flash-Smoke Bomb ({Damage} AP + 1.2s stun), vault cleanly, and enter {Cloak}s Shadow-Cloak (+45% Move Speed & guaranteed crit on next attack). Uses Dash charges."));
+	DashSpeed = 2350.f;
+	DashDuration = 0.16f;
+	InvulnDuration = 0.40f;
+	AbilityAccentColor = FLinearColor(0.24f, 0.92f, 1.0f, 1.f);
+}
+
+void UGA_DuckSmokebombVanish::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(SmokeDamageScale));
+	Args.Add(TEXT("Cloak"), FMath::RoundToInt(CloakDuration));
+}
+
+void UGA_DuckSmokebombVanish::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	if (!Char || !Char->GetCharacterMovement() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	const FVector TakeoffLoc = Char->GetActorLocation();
+	const FVector DashDir = ResolveDashDirection(Char, Char->GetActorForwardVector());
+	Char->BeginPhaseDash(DashDir, DashSpeed, DashDuration);
+
+	if (Char->HasAuthority() && Char->GetWorld())
+	{
+		Char->ConsumeDashCharge();
+		Char->ActivateStealthCloak(CloakDuration);
+		Char->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, DashDuration + 0.08f, AbilityAccentColor);
+		Char->MulticastSpawnVfx(TakeoffLoc, FLinearColor(0.32f, 0.88f, 1.0f, 1.f), 32.f, SmokeRadius, 0.44f, EDuckVfxShape::ShockwaveRing);
+		Char->MulticastSpawnColoredNiagara(TakeoffLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst")), 1.25f, FLinearColor(0.30f, 0.86f, 1.0f, 1.f));
+		Char->MulticastSpawnNiagara(TakeoffLoc, DashDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.35f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_MoonBlast.SFX_MoonBlast")), TakeoffLoc, 0.85f, 1.18f);
+
+		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
+		{
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
+			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, DashDuration, 1.0f);
+
+			// Flash-Smoke detonation at takeoff: 85% AP + 1.2s stun on non-boss foes
+			TArray<FOverlapResult> Overlaps;
+			FCollisionQueryParams QParams;
+			QParams.AddIgnoredActor(Char);
+			if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, TakeoffLoc, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(SmokeRadius), QParams))
+			{
+				TSet<AActor*> HitSet;
+				for (const FOverlapResult& Res : Overlaps)
+				{
+					AActor* Target = Res.GetActor();
+					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
+					HitSet.Add(Target);
+					ASC->ApplyDamageToTarget(Target, 0.f, SmokeDamageScale, DuckTags::Damage_Arcane, 0.65f, Char, nullptr);
+					if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
+					{
+						if (!Enemy->IsBoss())
+						{
+							if (UDuckAbilitySystemComponent* TargetASC = Enemy->GetDuckASC())
+							{
+								TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
+							}
+						}
+					}
+				}
+			}
+
+			EmitDodgeCombatEvent(Char);
+			BroadcastAbilityUsedEvent();
+		}
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+// ============================================================
+// HERO 2 (SOLARIS) SHIFT: ION ASCENT
+// ============================================================
+UGA_DuckIonAscent::UGA_DuckIonAscent()
+{
+	AbilityDisplayName = FText::FromString(TEXT("Ion Ascent"));
+	AbilityHudLabel = FText::FromString(TEXT("Ascent"));
+	AbilityDescription = FText::FromString(TEXT("Detonate a 4.4 m solar thruster blast beneath you ({Damage} AP Fire + knockback), rocketing skyward with 0.45s invulnerability and 2.2s low-gravity hover. Uses Dash charges."));
+	DashSpeed = 950.f;
+	DashDuration = 0.25f;
+	InvulnDuration = 0.45f;
+	AbilityAccentColor = FLinearColor(1.0f, 0.58f, 0.16f, 1.f);
+}
+
+void UGA_DuckIonAscent::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(BlastDamageScale));
+}
+
+void UGA_DuckIonAscent::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	if (!Char || !Char->GetCharacterMovement() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	const FVector TakeoffLoc = Char->GetActorLocation();
+	const FVector MoveDir = ResolveDashDirection(Char, Char->GetActorForwardVector());
+	Char->LastDashDirection = MoveDir;
+
+	// Rocket Solaris skyward with low-gravity hover so she rains spells from above
+	Char->LaunchCharacter(MoveDir * ForwardVelocity + FVector(0.f, 0.f, UpwardVelocity), true, true);
+	Char->ActivateLowGravityHover(HoverDuration);
+	if (Char->IsLocallyControlled())
+	{
+		Char->PunchCamera(FVector::UpVector, 14.f, 0.16f, 6.0f);
+	}
+
+	if (Char->HasAuthority() && Char->GetWorld())
+	{
+		Char->ConsumeDashCharge();
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.42f, AbilityAccentColor);
+		Char->MulticastSpawnVfx(TakeoffLoc, AbilityAccentColor, 34.f, BlastRadius, 0.44f, EDuckVfxShape::ShockwaveRing);
+		Char->MulticastSpawnColoredNiagara(TakeoffLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_FireNovaBurst.NS_FireNovaBurst")), 1.30f, AbilityAccentColor);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_FireBurst.SFX_FireBurst")), TakeoffLoc, 0.92f, 1.06f);
+
+		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
+		{
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
+			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, 0.30f, 1.0f);
+
+			TArray<FOverlapResult> Overlaps;
+			FCollisionQueryParams QParams;
+			QParams.AddIgnoredActor(Char);
+			if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, TakeoffLoc, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(BlastRadius), QParams))
+			{
+				TSet<AActor*> HitSet;
+				for (const FOverlapResult& Res : Overlaps)
+				{
+					AActor* Target = Res.GetActor();
+					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
+					HitSet.Add(Target);
+					ASC->ApplyDamageToTarget(Target, 0.f, BlastDamageScale, DuckTags::Damage_Fire, 0.85f, Char, nullptr);
+					if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
+					{
+						if (!Enemy->IsBoss())
+						{
+							const FVector Push = (Target->GetActorLocation() - TakeoffLoc).GetSafeNormal2D();
+							Enemy->LaunchCharacter((Push.IsNearlyZero() ? MoveDir : Push) * 780.f + FVector(0.f, 0.f, 280.f), false, false);
+						}
+					}
+				}
+			}
+
+			EmitDodgeCombatEvent(Char);
+			BroadcastAbilityUsedEvent();
+		}
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+// ============================================================
+// HERO 3 (VEX) SHIFT: PHANTOM CHAIN-DASH
+// ============================================================
+UGA_DuckPhantomChainDash::UGA_DuckPhantomChainDash()
+{
+	AbilityDisplayName = FText::FromString(TEXT("Phantom Chain-Dash"));
+	AbilityHudLabel = FText::FromString(TEXT("Phantom"));
+	AbilityDescription = FText::FromString(TEXT("Warp 10.5 m through shadow with 0.42s invulnerability, slicing every foe along the path for {Damage} AP. Hitting any foe restores 1 Dash charge (up to 2 resets per 4s)."));
+	DashSpeed = 3200.f;
+	DashDuration = 0.14f;
+	InvulnDuration = 0.42f;
+	AbilityAccentColor = FLinearColor(0.76f, 0.28f, 1.0f, 1.f);
+}
+
+void UGA_DuckPhantomChainDash::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(SliceDamageScale));
+}
+
+void UGA_DuckPhantomChainDash::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	if (!Char || !Char->GetCharacterMovement() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	FVector DummyStart;
+	const FVector AimDir = GetAimDirection(DummyStart);
+	const FVector WarpDir = ResolveDashDirection(Char, AimDir);
+	Char->LastDashDirection = WarpDir;
+
+	if (Char->IsLocallyControlled())
+	{
+		Char->PunchCamera(WarpDir, 14.f, 0.15f, 7.5f);
+	}
+
+	if (Char->HasAuthority() && Char->GetWorld())
+	{
+		Char->ConsumeDashCharge();
+
+		const FVector Origin = Char->GetActorLocation();
+		const float CapR = Char->GetCapsuleComponent() ? Char->GetCapsuleComponent()->GetScaledCapsuleRadius() : 42.f;
+		const float CapHH = Char->GetCapsuleComponent() ? Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.f;
+		FVector DestLoc = Origin + WarpDir * WarpDistance;
+
+		FCollisionQueryParams SweepParams;
+		SweepParams.AddIgnoredActor(Char);
+		FHitResult WallHit;
+		if (Char->GetWorld()->SweepSingleByObjectType(
+			WallHit,
+			Origin + FVector(0.f, 0.f, 36.f),
+			DestLoc + FVector(0.f, 0.f, 36.f),
+			FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_WorldStatic),
+			FCollisionShape::MakeCapsule(CapR, CapHH * 0.85f),
+			SweepParams))
+		{
+			DestLoc = WallHit.Location - WarpDir * 35.f;
+		}
+		DestLoc = FindTerrainSafePoint(Char->GetWorld(), Char, DestLoc, Origin);
+
+		Char->SetActorLocation(DestLoc, false, nullptr, ETeleportType::TeleportPhysics);
+		if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
+		{
+			MoveComp->Velocity.Z = FMath::Max(MoveComp->Velocity.Z, 0.0);
+		}
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::MeleeSwing2, 0.28f, AbilityAccentColor);
+		Char->MulticastSpawnNiagara(Origin, WarpDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.25f);
+		Char->MulticastSpawnBeam(Origin + FVector(0.f, 0.f, 24.f), DestLoc + FVector(0.f, 0.f, 24.f), AbilityAccentColor, 22.f, 0.34f);
+		Char->MulticastSpawnBeam(Origin + FVector(0.f, 0.f, 24.f), DestLoc + FVector(0.f, 0.f, 24.f), FLinearColor(0.95f, 0.88f, 1.0f, 1.f), 8.f, 0.22f);
+		Char->MulticastSpawnSlashArc(DestLoc + FVector(0.f, 0.f, 20.f), FRotator(0.f, WarpDir.Rotation().Yaw, -14.f), AbilityAccentColor, 240.f, 0.22f, false);
+		Char->MulticastSpawnNiagara(DestLoc, WarpDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), 1.15f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast")), DestLoc, 0.86f, 1.16f);
+
+		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
+		{
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
+			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, 0.18f, 1.0f);
+
+			bool bHitAnyEnemy = false;
+			TArray<FHitResult> LineHits;
+			if (Char->GetWorld()->SweepMultiByObjectType(
+				LineHits,
+				Origin,
+				DestLoc,
+				FQuat::Identity,
+				FCollisionObjectQueryParams(ECC_Pawn),
+				FCollisionShape::MakeSphere(SliceRadius),
+				SweepParams))
+			{
+				TSet<AActor*> HitSet;
+				for (const FHitResult& Hit : LineHits)
+				{
+					AActor* Target = Hit.GetActor();
+					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
+					HitSet.Add(Target);
+					bHitAnyEnemy = true;
+					ASC->ApplyDamageToTarget(Target, 0.f, SliceDamageScale, DuckTags::Damage_Arcane, 0.85f, Char, &Hit);
+				}
+			}
+
+			// Signature Mechanic (Chain Reset): hitting at least 1 enemy restores 1 dash charge (max 2 resets per 4s)
+			if (bHitAnyEnemy && Char->TryConsumePhantomChainReset())
+			{
+				Char->MulticastSpawnVfx(DestLoc, FLinearColor(0.94f, 0.86f, 1.0f, 1.f), 18.f, 200.f, 0.30f, EDuckVfxShape::ShockwaveRing);
+				Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_ReviveChime.SFX_ReviveChime")), DestLoc, 0.72f, 1.32f);
+			}
+
+			EmitDodgeCombatEvent(Char);
+			BroadcastAbilityUsedEvent();
+		}
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+// ============================================================
+// HERO 4 (BRAMBLE) SHIFT: FERAL SPORE-LEAP
+// ============================================================
+UGA_DuckFeralSporeLeap::UGA_DuckFeralSporeLeap()
+{
+	AbilityDisplayName = FText::FromString(TEXT("Feral Spore-Leap"));
+	AbilityHudLabel = FText::FromString(TEXT("Leap"));
+	AbilityDescription = FText::FromString(TEXT("Bound forward in a predatory parabolic leap with 0.50s invulnerability, slamming down for {Damage} AP Acid (4.6 m), 0.9s stun, and a 3.5s corrosive pool. Uses Dash charges."));
+	DashSpeed = 1250.f;
+	DashDuration = 0.45f;
+	InvulnDuration = 0.50f;
+	AbilityAccentColor = FLinearColor(0.42f, 0.98f, 0.30f, 1.f);
+}
+
+void UGA_DuckFeralSporeLeap::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(SlamDamageScale));
+}
+
+void UGA_DuckFeralSporeLeap::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	if (!Char || !Char->GetCharacterMovement() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	FVector DummyStart;
+	const FVector AimDir = GetAimDirection(DummyStart);
+	const FVector LeapDir = ResolveDashDirection(Char, AimDir);
+	Char->LastDashDirection = LeapDir;
+
+	// Parabolic monster leap
+	Char->LaunchCharacter(LeapDir * LeapForwardSpeed + FVector(0.f, 0.f, LeapUpSpeed), true, true);
+
+	if (Char->HasAuthority() && Char->GetWorld())
+	{
+		CleanupLeapBindings();
+		bSlamExecuted = false;
+		LeapStartTime = Char->GetWorld()->GetTimeSeconds();
+
+		Char->ConsumeDashCharge();
+		Char->MulticastPlayAnimAction(EDuckAnimAction::LeapSlamAir, 0.68f, AbilityAccentColor);
+		Char->MulticastSpawnNiagara(Char->GetActorLocation(), LeapDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.25f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_JumpPop.SFX_JumpPop")), Char->GetActorLocation(), 0.90f, 0.78f);
+
+		if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
+		{
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
+			ASC->ApplyTimedTagEffect(DuckTags::State_Dashing, 0.45f, 1.0f);
+			EmitDodgeCombatEvent(Char);
+			BroadcastAbilityUsedEvent();
+		}
+
+		LandedDelegateHandle = Char->OnPlayerLanded.AddUObject(this, &UGA_DuckFeralSporeLeap::HandleLeapLanded);
+		Char->GetWorldTimerManager().SetTimer(SafetySlamTimerHandle, this, &UGA_DuckFeralSporeLeap::ExecuteSporeSlam, 0.95f, false);
+		return;
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+void UGA_DuckFeralSporeLeap::HandleLeapLanded(const FHitResult& Hit)
+{
+	if (bSlamExecuted) return;
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	const double Now = (Char && Char->GetWorld()) ? Char->GetWorld()->GetTimeSeconds() : LeapStartTime + 1.0;
+	if ((Now - LeapStartTime) < 0.12)
+	{
+		return;
+	}
+	ExecuteSporeSlam();
+}
+
+void UGA_DuckFeralSporeLeap::ExecuteSporeSlam()
+{
+	if (bSlamExecuted) return;
+	bSlamExecuted = true;
+	CleanupLeapBindings();
+
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	UDuckAbilitySystemComponent* ASC = GetDuckASC();
+	if (Char && Char->HasAuthority() && ASC && Char->GetWorld() && !Char->IsDead())
+	{
+		const FVector Origin = Char->GetActorLocation();
+		const float AP = GetCharacterAttackPower(ASC, 25.f);
+
+		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 36.f, SlamRadius, 0.44f, EDuckVfxShape::ShockwaveRing);
+		Char->MulticastSpawnColoredNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst")), 1.40f, AbilityAccentColor);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam")), Origin, 0.95f, 0.92f);
+		Char->ClientPunchCamera(FVector::DownVector, 22.f, 0.22f, -3.5f);
+		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
+		{
+			Juice->TriggerSquashStretch(FVector(1.26f, 1.26f, 0.74f), 14.f);
+		}
+
+		TArray<FOverlapResult> Overlaps;
+		FCollisionQueryParams QParams;
+		QParams.AddIgnoredActor(Char);
+		if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, Origin, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(SlamRadius), QParams))
+		{
+			TSet<AActor*> HitSet;
+			for (const FOverlapResult& Res : Overlaps)
+			{
+				AActor* Target = Res.GetActor();
+				if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
+				HitSet.Add(Target);
+				ASC->ApplyDamageToTarget(Target, 0.f, SlamDamageScale, DuckTags::Damage_Arcane, 0.90f, Char, nullptr);
+				if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
+				{
+					if (!Enemy->IsBoss())
+					{
+						if (UDuckAbilitySystemComponent* TargetASC = Enemy->GetDuckASC())
+						{
+							TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
+						}
+					}
+				}
+			}
+		}
+
+		// Spawn 3.5s corrosive bio-acid pool on landing
+		FActorSpawnParameters PoolParams;
+		PoolParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ADuckHazardZone* AcidPool = Char->GetWorld()->SpawnActor<ADuckHazardZone>(Origin, FRotator::ZeroRotator, PoolParams))
+		{
+			AcidPool->VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+			AcidPool->TickDamageRatio = 1.0f;
+			AcidPool->ConfigureHazard(
+				Char,
+				320.f,
+				0.05f,
+				PoolDuration,
+				AP * 0.55f,
+				false,
+				true,
+				FLinearColor(0.32f, 0.98f, 0.34f, 1.f),
+				DuckTags::Damage_Arcane,
+				true);
+		}
+	}
+
+	if (IsActive())
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UGA_DuckFeralSporeLeap::CleanupLeapBindings()
+{
+	if (ADuckCharacterBase* Char = GetDuckCharacter())
+	{
+		Char->GetWorldTimerManager().ClearTimer(SafetySlamTimerHandle);
+		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+		{
+			if (LandedDelegateHandle.IsValid())
+			{
+				PlayerChar->OnPlayerLanded.Remove(LandedDelegateHandle);
+				LandedDelegateHandle.Reset();
+			}
+		}
+	}
+}
+
+void UGA_DuckFeralSporeLeap::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	CleanupLeapBindings();
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+// ============================================================
+// HERO 0 (Aegis -> IRONBEAK) SECONDARY: TETHER HOOK
 // ============================================================
 UGA_DuckAoEBlast::UGA_DuckAoEBlast()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Aegis Shockwave"));
-	AbilityHudLabel = FText::FromString(TEXT("Shock"));
-	AbilityDescription = FText::FromString(TEXT("Release a shockwave for {Damage} attack power that knocks back and stuns nearby enemies. Grants you {Barrier} barrier."));
+	AbilityDisplayName = FText::FromString(TEXT("Tether Hook"));
+	AbilityHudLabel = FText::FromString(TEXT("Grapple"));
+	AbilityDescription = FText::FromString(TEXT("Fire a 24 m Plasma Tether Hook at Thunder Pylons, foes, or terrain to slingshot through the air with +{Barrier} Barrier, 0.45s invulnerability, and 1.5s Grapple Momentum (empowers Pilebunker to 400% AP)."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
-	BaseCooldown = 4.5f;
-	AbilityAccentColor = FLinearColor(1.0f, 0.78f, 0.15f, 1.f);
+	BaseCooldown = 4.2f;
+	ShieldAmount = 25.f;
+	AbilityAccentColor = FLinearColor(0.22f, 0.92f, 1.0f, 1.f);
 }
 
 void UGA_DuckAoEBlast::AddDescriptionArguments(FFormatNamedArguments& Args) const
@@ -499,82 +1413,147 @@ void UGA_DuckAoEBlast::ActivateAbility(
 		return;
 	}
 
-	ADuckCharacterBase* Char = GetDuckCharacter();
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
 	UDuckAbilitySystemComponent* ASC = GetDuckASC();
-	if (Char)
+	if (Char && Char->HasAuthority() && ASC && Char->GetWorld())
 	{
-		const FVector Origin = Char->GetActorLocation();
-		if (Char->HasAuthority())
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, GrappleRange);
+		const FVector TraceEnd = StartLoc + AimDir * GrappleRange;
+		const FVector CharLoc = Char->GetActorLocation();
+
+		bool bFoundAnchor = false;
+		bool bSmallGroundedEnemy = false;
+		FVector AnchorPoint = StartLoc + AimDir * 1400.f;
+		AActor* HookedCombatActor = nullptr;
+
+		// 1. Highest priority: Ironbeak's active hovering Thunder Pylons near the crosshair!
+		float BestPylonScore = FLT_MAX;
+		for (TActorIterator<ADuckTurretActor> It(Char->GetWorld()); It; ++It)
 		{
-			Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.38f, AbilityAccentColor);
-			Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 35.f, BlastRadius, 0.42f, EDuckVfxShape::ShockwaveRing);
-			Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
-			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+			ADuckTurretActor* Pylon = *It;
+			if (!Pylon || !Pylon->IsThunderPylon()) continue;
+			const FVector PylonAnchor = Pylon->GetActorLocation() + FVector(0.f, 0.f, 90.f);
+			const FVector Delta = PylonAnchor - StartLoc;
+			const float Dist = Delta.Size();
+			if (Dist < 120.f || Dist > GrappleRange) continue;
+			const float Dot = FVector::DotProduct(Delta / Dist, AimDir);
+			const float PerpDist = FVector::CrossProduct(Delta, AimDir).Size();
+			if (Dot > 0.72f && PerpDist <= 280.f)
 			{
-				PlayerChar->ClientPunchCamera(FVector::DownVector, 18.f, 0.20f, -3.5f);
-			}
-		}
-
-		if (Char->HasAuthority() && ASC)
-		{
-			// Grant defensive barrier on cast
-			ASC->GrantTemporaryShield(ShieldAmount);
-
-			TArray<FOverlapResult> Overlaps;
-			FCollisionQueryParams QParams;
-			QParams.AddIgnoredActor(Char);
-
-			if (Char->GetWorld()->OverlapMultiByChannel(
-				Overlaps,
-				Origin,
-				FQuat::Identity,
-				ECC_Pawn,
-				FCollisionShape::MakeSphere(BlastRadius),
-				QParams))
-			{
-				TSet<AActor*> HitSet;
-				for (const FOverlapResult& Res : Overlaps)
+				const float Score = PerpDist + Dist * 0.15f;
+				if (Score < BestPylonScore)
 				{
-					AActor* Target = Res.GetActor();
-					if (!Target || HitSet.Contains(Target)) continue;
-					const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-					if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-
-					HitSet.Add(Target);
-					ASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, DuckTags::Damage_Lightning, 1.0f, Char, nullptr);
-
-					if (ACharacter* TargetChar = Cast<ACharacter>(Target))
-					{
-						const FVector Push = (Target->GetActorLocation() - Origin).GetSafeNormal2D();
-						TargetChar->LaunchCharacter(Push * KnockbackStrength + FVector(0.f, 0.f, 340.f), false, false);
-					}
-					if (UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target)))
-					{
-						TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
-					}
+					BestPylonScore = Score;
+					AnchorPoint = PylonAnchor;
+					bFoundAnchor = true;
 				}
 			}
-
-			BroadcastAbilityUsedEvent();
 		}
+
+		// 2. Next priority: Enemies, Bosses, or Boss Pylons along the crosshair sweep
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(Char);
+		if (!bFoundAnchor)
+		{
+			TArray<FHitResult> PawnHits;
+			if (Char->GetWorld()->SweepMultiByObjectType(
+				PawnHits,
+				StartLoc,
+				TraceEnd,
+				FQuat::Identity,
+				FCollisionObjectQueryParams(ECC_Pawn),
+				FCollisionShape::MakeSphere(95.f),
+				Params))
+			{
+				for (const FHitResult& PH : PawnHits)
+				{
+					AActor* Target = PH.GetActor();
+					if (!IsValidCombatTarget(Target)) continue;
+					HookedCombatActor = Target;
+					AnchorPoint = Target->GetActorLocation() + FVector(0.f, 0.f, 55.f);
+					bFoundAnchor = true;
+
+					const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target);
+					const bool bGrounded = Char->GetCharacterMovement() && !Char->GetCharacterMovement()->IsFalling();
+					const float DistToTarget = FVector::Dist(CharLoc, AnchorPoint);
+					bSmallGroundedEnemy = (Enemy && !Enemy->IsBoss() && bGrounded && DistToTarget <= EnemyCloseRange);
+					break;
+				}
+			}
+		}
+
+		// 3. Solid terrain, walls, or pillars
+		if (!bFoundAnchor)
+		{
+			FHitResult WorldHit;
+			if (Char->GetWorld()->LineTraceSingleByObjectType(WorldHit, StartLoc, TraceEnd, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+			{
+				AnchorPoint = WorldHit.ImpactPoint;
+				bFoundAnchor = true;
+			}
+		}
+
+		// Spawn visible glowing Plasma Grapple Line + anchor burst
+		const FLinearColor PlasmaCyan(0.20f, 0.94f, 1.0f, 1.f);
+		Char->MulticastSpawnBeam(StartLoc, AnchorPoint, PlasmaCyan, 16.f, 0.40f);
+		Char->MulticastSpawnLightningArc(StartLoc, AnchorPoint, FLinearColor(1.0f, 0.72f, 0.22f, 1.f), 11.f, 0.30f);
+		Char->MulticastSpawnVfx(AnchorPoint, PlasmaCyan, 22.f, 155.f, 0.32f, EDuckVfxShape::ShockwaveRing);
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.32f, PlasmaCyan);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc")), StartLoc, 0.88f, 1.15f);
+
+		if (HookedCombatActor)
+		{
+			ASC->ApplyDamageToTarget(HookedCombatActor, 0.f, AttackPowerScale, DuckTags::Damage_Lightning, 0.65f, Char, nullptr);
+		}
+
+		const FVector ToAnchor = (AnchorPoint - CharLoc).GetSafeNormal();
+		const FVector LaunchDir = ToAnchor.IsNearlyZero() ? AimDir : ToAnchor;
+
+		if (bFoundAnchor)
+		{
+			if (bSmallGroundedEnemy)
+			{
+				// Close grounded non-boss enemy: crisp horizontal-arc grapple launch
+				Char->LaunchCharacter(LaunchDir * 2100.f + FVector(0.f, 0.f, 340.f), true, true);
+			}
+			else
+			{
+				// Thunder Pylon, Boss, terrain/pillar, or airborne grapple: high-altitude slingshot!
+				Char->LaunchCharacter(LaunchDir * 2300.f + FVector(0.f, 0.f, 420.f), true, true);
+			}
+			ASC->GrantTemporaryShield(ShieldAmount);
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 0.45f, 1.0f);
+			Char->MarkGrappleSlingshot();
+			Char->ClientPunchCamera(LaunchDir, 18.f, 0.20f, 6.5f);
+		}
+		else
+		{
+			// Open sky fallback tug so the press always feels responsive
+			Char->LaunchCharacter(AimDir * 1350.f + FVector(0.f, 0.f, 280.f), true, true);
+			ASC->GrantTemporaryShield(ShieldAmount * 0.6f);
+			Char->ClientPunchCamera(AimDir, 10.f, 0.14f, 3.5f);
+		}
+
+		BroadcastAbilityUsedEvent();
 	}
 
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
 // ============================================================
-// UGA_DuckLeapSlam
+// HERO 0 (Aegis -> IRONBEAK) SPECIAL: THUNDER PYLON
 // ============================================================
 UGA_DuckLeapSlam::UGA_DuckLeapSlam()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Skybreaker Slam"));
-	AbilityHudLabel = FText::FromString(TEXT("Slam"));
-	AbilityDescription = FText::FromString(TEXT("Leap forward and slam the ground for {Damage} attack power in a large area. You are invulnerable during the leap."));
+	AbilityDisplayName = FText::FromString(TEXT("Thunder Pylon"));
+	AbilityHudLabel = FText::FromString(TEXT("Pylon"));
+	AbilityDescription = FText::FromString(TEXT("Launch a hovering Magnetic Tesla Pylon 9.5 m ahead for 12s, zapping up to 5 foes within 15 m for {Damage} AP Lightning every 0.45s. Serves as a midair Tether Hook anchor."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
-	BaseCooldown = 8.5f;
-	AbilityAccentColor = FLinearColor(1.0f, 0.35f, 0.12f, 1.f);
+	BaseCooldown = 12.0f;
+	AbilityAccentColor = FLinearColor(0.18f, 0.90f, 1.0f, 1.f);
 }
 
 void UGA_DuckLeapSlam::AddDescriptionArguments(FFormatNamedArguments& Args) const
@@ -595,82 +1574,79 @@ void UGA_DuckLeapSlam::ActivateAbility(
 	}
 
 	ADuckCharacterBase* Char = GetDuckCharacter();
-	if (Char)
+	if (Char && Char->HasAuthority() && Char->GetWorld())
 	{
 		FVector StartLoc;
-		const FVector AimDir = GetAimDirection(StartLoc);
-		PendingSlamDir = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
-		bSlamImpactExecuted = false;
-		LeapStartTime = Char->GetWorld() ? Char->GetWorld()->GetTimeSeconds() : 0.0;
+		const FVector AimDir = GetAimDirection(StartLoc, DeployDistance + 400.f);
+		const FVector FlatDir = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
+		const FVector Dir = FlatDir.IsNearlyZero() ? Char->GetActorForwardVector().GetSafeNormal2D() : FlatDir;
 
-		Char->LaunchCharacter(PendingSlamDir * 1050.f + FVector(0.f, 0.f, 700.f), true, true);
-		if (Char->HasAuthority())
+		FVector TargetXY = Char->GetActorLocation() + Dir * DeployDistance;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(Char);
+		FHitResult WallHit;
+		if (Char->GetWorld()->LineTraceSingleByObjectType(
+			WallHit,
+			Char->GetActorLocation() + FVector(0.f, 0.f, 60.f),
+			TargetXY + FVector(0.f, 0.f, 60.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic),
+			Params))
 		{
-			Char->MulticastPlayAnimAction(EDuckAnimAction::LeapSlamAir, 0.72f, AbilityAccentColor);
-			Char->MulticastSpawnNiagara(Char->GetActorLocation(), PendingSlamDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.25f);
+			TargetXY = WallHit.ImpactPoint - Dir * 85.f;
 		}
 
-		if (Char->HasAuthority())
+		// Sample terrain ground height and hover at +320 cm above ground
+		float BaseZ = Char->GetActorLocation().Z - 85.f;
+		ADuckWorldBuilder* WB = nullptr;
+		if (TActorIterator<ADuckWorldBuilder> It(Char->GetWorld()); It)
 		{
-			if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
-			{
-				ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 1.05f, 1.0f);
-			}
-
-			// Bind to actual Landed event + fast downward plunge after apex + 1.05s fallback safety timer
-			if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
-			{
-				LandedDelegateHandle = PlayerChar->OnPlayerLanded.AddUObject(this, &UGA_DuckLeapSlam::HandlePlayerLanded);
-			}
-			Char->GetWorldTimerManager().SetTimer(ApexPlungeTimerHandle, this, &UGA_DuckLeapSlam::TriggerApexPlunge, 0.26f, false);
-			Char->GetWorldTimerManager().SetTimer(SlamTimerHandle, this, &UGA_DuckLeapSlam::ExecuteSlamImpact, 1.05f, false);
-			BroadcastAbilityUsedEvent();
-			return;
+			WB = *It;
 		}
+		if (WB)
+		{
+			const float GroundZ = WB->SampleGroundZ(FVector2D(TargetXY.X, TargetXY.Y), BaseZ);
+			if (GroundZ >= ADuckWorldBuilder::MinLandZ)
+			{
+				BaseZ = GroundZ;
+			}
+		}
+		else
+		{
+			FHitResult GroundHit;
+			if (Char->GetWorld()->LineTraceSingleByObjectType(
+				GroundHit,
+				TargetXY + FVector(0.f, 0.f, 700.f),
+				TargetXY - FVector(0.f, 0.f, 900.f),
+				FCollisionObjectQueryParams(ECC_WorldStatic),
+				Params))
+			{
+				BaseZ = GroundHit.ImpactPoint.Z;
+			}
+		}
+
+		const FVector PylonLoc(TargetXY.X, TargetXY.Y, BaseZ + HoverHeight);
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.Instigator = Char;
+		SpawnParams.Owner = Char;
+		if (ADuckTurretActor* Pylon = Char->GetWorld()->SpawnActor<ADuckTurretActor>(PylonLoc, FRotator::ZeroRotator, SpawnParams))
+		{
+			Pylon->ConfigureAsThunderPylon();
+		}
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.36f, AbilityAccentColor);
+		Char->MulticastSpawnBeam(StartLoc, PylonLoc, AbilityAccentColor, 18.f, 0.38f);
+		Char->MulticastSpawnLightningArc(StartLoc, PylonLoc, FLinearColor(0.65f, 0.96f, 1.0f, 1.f), 14.f, 0.30f);
+		Char->MulticastSpawnColoredNiagara(PylonLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_LightningStrikeBurst.NS_LightningStrikeBurst")), 1.40f, AbilityAccentColor);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_PylonShatter.SFX_PylonShatter")), PylonLoc, 0.85f, 1.24f);
+		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+		{
+			PlayerChar->ClientPunchCamera(-Dir, 12.f, 0.16f, -1.8f);
+		}
+		BroadcastAbilityUsedEvent();
 	}
 
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
-}
-
-void UGA_DuckLeapSlam::TriggerApexPlunge()
-{
-	if (bSlamImpactExecuted) return;
-	if (ADuckCharacterBase* Char = GetDuckCharacter())
-	{
-		if (Char->GetCharacterMovement() && Char->GetCharacterMovement()->IsFalling())
-		{
-			Char->LaunchCharacter(PendingSlamDir * 460.f + FVector(0.f, 0.f, -1350.f), false, true);
-		}
-	}
-}
-
-void UGA_DuckLeapSlam::HandlePlayerLanded(const FHitResult& Hit)
-{
-	if (bSlamImpactExecuted) return;
-	ADuckCharacterBase* Char = GetDuckCharacter();
-	const double Now = (Char && Char->GetWorld()) ? Char->GetWorld()->GetTimeSeconds() : LeapStartTime + 1.0;
-	if ((Now - LeapStartTime) < 0.10)
-	{
-		return;
-	}
-	ExecuteSlamImpact();
-}
-
-void UGA_DuckLeapSlam::CleanupLeapSlamBindings()
-{
-	if (ADuckCharacterBase* Char = GetDuckCharacter())
-	{
-		Char->GetWorldTimerManager().ClearTimer(ApexPlungeTimerHandle);
-		Char->GetWorldTimerManager().ClearTimer(SlamTimerHandle);
-		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
-		{
-			if (LandedDelegateHandle.IsValid())
-			{
-				PlayerChar->OnPlayerLanded.Remove(LandedDelegateHandle);
-				LandedDelegateHandle.Reset();
-			}
-		}
-	}
 }
 
 void UGA_DuckLeapSlam::EndAbility(
@@ -680,88 +1656,28 @@ void UGA_DuckLeapSlam::EndAbility(
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
-	CleanupLeapSlamBindings();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-void UGA_DuckLeapSlam::ExecuteSlamImpact()
-{
-	if (bSlamImpactExecuted) return;
-	bSlamImpactExecuted = true;
-	CleanupLeapSlamBindings();
-
-	ADuckCharacterBase* Char = GetDuckCharacter();
-	UDuckAbilitySystemComponent* ASC = GetDuckASC();
-	if (Char && Char->HasAuthority() && ASC)
-	{
-		const FVector Origin = Char->GetActorLocation();
-		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 40.f, SlamRadius, 0.48f, EDuckVfxShape::ShockwaveRing);
-		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.35f);
-		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact")), 1.15f);
-		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
-		{
-			PlayerChar->ClientPunchCamera(FVector::DownVector, 28.f, 0.28f, -4.5f);
-		}
-		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
-		{
-			Juice->TriggerSquashStretch(FVector(1.28f, 1.28f, 0.72f), 14.f);
-		}
-
-		TArray<FOverlapResult> Overlaps;
-		FCollisionQueryParams QParams;
-		QParams.AddIgnoredActor(Char);
-
-		if (Char->GetWorld()->OverlapMultiByChannel(
-			Overlaps,
-			Origin,
-			FQuat::Identity,
-			ECC_Pawn,
-			FCollisionShape::MakeSphere(SlamRadius),
-			QParams))
-		{
-			TSet<AActor*> HitSet;
-			for (const FOverlapResult& Res : Overlaps)
-			{
-				AActor* Target = Res.GetActor();
-				if (!Target || HitSet.Contains(Target)) continue;
-				const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-				if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-
-				HitSet.Add(Target);
-				ASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, DuckTags::Damage_Fire, 1.0f, Char, nullptr);
-
-				if (ACharacter* TargetChar = Cast<ACharacter>(Target))
-				{
-					const FVector Push = (Target->GetActorLocation() - Origin).GetSafeNormal2D();
-					TargetChar->LaunchCharacter(Push * 750.f + FVector(0.f, 0.f, 450.f), false, false);
-				}
-			}
-		}
-	}
-
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
-}
-
 // ============================================================
-// UGA_DuckDeployTurret
+// HERO 1 (Strider -> RICOCHET) SPECIAL: DEADEYE MARK
 // ============================================================
 UGA_DuckDeployTurret::UGA_DuckDeployTurret()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Rift Sentinel"));
-	AbilityHudLabel = FText::FromString(TEXT("Sentinel"));
-	AbilityDescription = FText::FromString(TEXT("Deploy a crystal turret that fires at nearby enemies for {Damage} attack power per shot. Lasts {Duration} seconds."));
+	AbilityDisplayName = FText::FromString(TEXT("Deadeye Mark"));
+	AbilityHudLabel = FText::FromString(TEXT("Deadeye"));
+	AbilityDescription = FText::FromString(TEXT("Fire an instant 55 m penetrating golden rail-beam for {Damage} AP guaranteed-crit Lightning (+up to {Exec} AP by missing HP). Killing ANY foe resets all cooldowns and Dash charges."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
-	BaseCooldown = 11.0f;
-	AbilityAccentColor = FLinearColor(0.20f, 0.95f, 1.0f, 1.f);
+	BaseCooldown = 9.0f;
+	AbilityAccentColor = FLinearColor(1.0f, 0.78f, 0.16f, 1.f);
 }
 
 void UGA_DuckDeployTurret::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
-	const ADuckTurretActor* Turret = GetDefault<ADuckTurretActor>();
-	Args.Add(TEXT("Damage"), FText::AsPercent(Turret->AttackPowerScale));
-	Args.Add(TEXT("Duration"), FMath::RoundToInt(Turret->Lifetime));
+	Args.Add(TEXT("Damage"), FText::AsPercent(BaseDamageScale));
+	Args.Add(TEXT("Exec"), FText::AsPercent(MaxMissingHpBonusScale));
 }
 
 void UGA_DuckDeployTurret::ActivateAbility(
@@ -776,17 +1692,107 @@ void UGA_DuckDeployTurret::ActivateAbility(
 		return;
 	}
 
-	ADuckCharacterBase* Char = GetDuckCharacter();
-	if (Char && Char->HasAuthority())
+	ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter());
+	UDuckAbilitySystemComponent* ASC = GetDuckASC();
+	if (Char && Char->HasAuthority() && ASC && Char->GetWorld())
 	{
-		const FVector SpawnLoc = Char->GetActorLocation() + Char->GetActorForwardVector() * 180.f;
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-		Params.Instigator = Char;
-		Params.Owner = Char;
-		Char->GetWorld()->SpawnActor<ADuckTurretActor>(SpawnLoc, FRotator::ZeroRotator, Params);
-		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.36f, AbilityAccentColor);
-		Char->MulticastSpawnNiagara(SpawnLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst")), 1.0f);
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, BeamRange);
+		FVector BeamEnd = StartLoc + AimDir * BeamRange;
+
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(Char);
+
+		FHitResult WallHit;
+		if (Char->GetWorld()->LineTraceSingleByObjectType(WallHit, StartLoc, BeamEnd, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			BeamEnd = WallHit.ImpactPoint;
+		}
+
+		// Consume queued stealth crit if present; Deadeye itself always crits
+		Char->ConsumeGuaranteedNextCrit();
+
+		FDuckStatBonus GuaranteedCrit;
+		GuaranteedCrit.CritChance = 1.0f;
+		const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(GuaranteedCrit, 1.0f, -1.f);
+
+		bool bGotKill = false;
+		bool bHitAny = false;
+		TArray<FHitResult> PiercedHits;
+		if (Char->GetWorld()->SweepMultiByObjectType(
+			PiercedHits,
+			StartLoc,
+			BeamEnd,
+			FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_Pawn),
+			FCollisionShape::MakeSphere(62.f),
+			Params))
+		{
+			TSet<AActor*> HitSet;
+			for (const FHitResult& Hit : PiercedHits)
+			{
+				AActor* Target = Hit.GetActor();
+				if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
+				HitSet.Add(Target);
+				bHitAny = true;
+
+				const bool bWasAlive = !IsTargetDeadOrInactive(Target);
+				float MissingHpFrac = 0.f;
+				if (const ADuckCharacterBase* TargetChar = Cast<ADuckCharacterBase>(Target))
+				{
+					if (const UDuckAttributeSet* TargetAS = TargetChar->GetDuckAttributeSet())
+					{
+						const float MaxHP = FMath::Max(1.f, TargetAS->GetMaxHealth());
+						MissingHpFrac = FMath::Clamp(1.f - (TargetAS->GetHealth() / MaxHP), 0.f, 1.f);
+					}
+				}
+				const float FinalScale = BaseDamageScale + (MissingHpFrac * MaxMissingHpBonusScale);
+
+				ASC->ApplyDamageToTarget(Target, 0.f, FinalScale, DuckTags::Damage_Lightning, 1.0f, Char, &Hit);
+				Char->MulticastSpawnNiagara(Target->GetActorLocation() + FVector(0.f, 0.f, 45.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.35f);
+
+				if (bWasAlive && IsTargetDeadOrInactive(Target))
+				{
+					bGotKill = true;
+				}
+			}
+		}
+
+		if (CritHandle.IsValid())
+		{
+			ASC->RemoveActiveGameplayEffect(CritHandle);
+		}
+
+		// Thick penetrating golden-amber Rail-Beam + white incandescent core
+		Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.36f, AbilityAccentColor);
+		Char->MulticastSpawnBeam(StartLoc, BeamEnd, FLinearColor(1.0f, 0.78f, 0.16f, 1.f), 26.f, 0.38f);
+		Char->MulticastSpawnBeam(StartLoc, BeamEnd, FLinearColor(1.0f, 0.98f, 0.88f, 1.f), 10.f, 0.24f);
+		Char->MulticastSpawnNiagara(BeamEnd, AimDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.25f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact")), StartLoc, 1.0f, 1.14f);
+		Char->ClientPunchCamera(-AimDir, 24.f, 0.22f, -4.5f);
+		if (bHitAny)
+		{
+			if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
+			{
+				Juice->TriggerAsymmetricHitstop(true, true);
+			}
+		}
+
+		// Signature Mechanic (Lights Out Kill Reset): clear ALL ability cooldown tags + refill ALL dash charges!
+		if (bGotKill)
+		{
+			FGameplayTagContainer CooldownsToClear;
+			CooldownsToClear.AddTag(DuckTags::Cooldown_Primary);
+			CooldownsToClear.AddTag(DuckTags::Cooldown_Secondary);
+			CooldownsToClear.AddTag(DuckTags::Cooldown_Utility);
+			CooldownsToClear.AddTag(DuckTags::Cooldown_Special);
+			ASC->RemoveActiveEffectsWithGrantedTags(CooldownsToClear);
+			Char->RefillDashCharges();
+
+			Char->MulticastSpawnVfx(Char->GetActorLocation(), FLinearColor(1.0f, 0.88f, 0.18f, 1.f), 24.f, 340.f, 0.44f, EDuckVfxShape::ShockwaveRing);
+			Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_ReviveChime.SFX_ReviveChime")), Char->GetActorLocation(), 0.95f, 1.26f);
+		}
+
 		BroadcastAbilityUsedEvent();
 	}
 
@@ -794,45 +1800,159 @@ void UGA_DuckDeployTurret::ActivateAbility(
 }
 
 // ============================================================
-// 1. UGA_DuckFirebolt (Pyre Seer Primary — Explosive Ember Bolt)
+// HERO 2 (PyreSeer -> SOLARIS) PRIMARY: TRI-STAR SALVO
 // ============================================================
 UGA_DuckFirebolt::UGA_DuckFirebolt()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Ember Firebolt"));
-	AbilityHudLabel = FText::FromString(TEXT("Ember"));
-	AbilityDescription = FText::FromString(TEXT("Hurl a blazing ember bolt that explodes on impact for {Damage} attack power in a fiery splash."));
+	AbilityDisplayName = FText::FromString(TEXT("Tri-Star Salvo"));
+	AbilityHudLabel = FText::FromString(TEXT("Salvo"));
+	AbilityDescription = FText::FromString(TEXT("Alternate fire and frost volleys for {TotalDamage} AP and Thermal Shatter. Every fourth cast condenses into a piercing frost comet with a 3 m blast."));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
-	BaseCooldown = 0.32f;
+	BaseCooldown = 0.38f;
 	bScaleCooldownWithAttackSpeed = true;
-	AttackPowerScale = 0.95f;
-	ProjectileSpeed = 2100.f;
-	ProjectileCount = 1;
-	ExplosionRadius = 240.f;
-	ProcCoefficient = 0.90f;
+	AttackPowerScale = 0.35f;
+	ProjectileSpeed = 2350.f;
+	ProjectileCount = 3;
+	SpreadDegrees = 28.f;
+	ExplosionRadius = 160.f;
+	ProcCoefficient = 0.50f;
 	ElementTag = DuckTags::Damage_Fire;
-	AbilityAccentColor = FLinearColor(1.0f, 0.44f, 0.12f, 1.f);
+	AbilityAccentColor = FLinearColor(1.0f, 0.50f, 0.14f, 1.f);
+}
+
+void UGA_DuckFirebolt::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("TotalDamage"), FText::AsPercent(AttackPowerScale * FMath::Max(1, ProjectileCount)));
+	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+}
+
+void UGA_DuckFirebolt::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	const bool bFrostSalvo = SalvoStep % 2 == 1;
+	const bool bComet = SalvoStep == 3;
+	SalvoStep = (SalvoStep + 1) % 4;
+
+	const FLinearColor SalvoCol = bFrostSalvo
+		? FLinearColor(0.24f, 0.88f, 1.0f, 1.f)
+		: FLinearColor(1.0f, 0.48f, 0.12f, 1.f);
+	const FGameplayTag SalvoElem = bFrostSalvo ? DuckTags::Damage_Frost : DuckTags::Damage_Fire;
+	const uint8 SalvoElemFlag = bFrostSalvo ? DuckSynergyElement::Frost : DuckSynergyElement::Fire;
+
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	if (Char && Char->HasAuthority() && Char->GetWorld())
+	{
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, 3200.f);
+		const FRotator BaseRot = AimDir.Rotation();
+		UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
+
+		// 3 curving astral orbs: left pincer, straight center, right pincer converging onto the crosshair!
+		static constexpr float YawOffsets[3] = {-14.f, 0.f, 14.f};
+		static constexpr float CurveRates[3] = {28.f, 0.f, -28.f};
+
+		const int32 Stars = bComet ? 1 : 3;
+		const float SalvoDamage = AttackPowerScale * FMath::Max(1, ProjectileCount);
+		for (int32 i = 0; i < Stars; ++i)
+		{
+			const FRotator ShotRot = BaseRot + FRotator(0.f, bComet ? 0.f : YawOffsets[i], 0.f);
+			const FTransform SpawnTransform(ShotRot, StartLoc);
+
+			if (ADuckProjectile* Orb = Char->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
+				ADuckProjectile::StaticClass(), SpawnTransform, Char, Char,
+				ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Orb->ConfigureProjectile(
+					Char,
+					0.f,
+					SalvoDamage / Stars,
+					bComet ? 3600.f : ProjectileSpeed,
+					SalvoCol,
+					true,
+					SalvoElem,
+					bComet ? 1.f : ProcCoefficient,
+					bComet ? 2 : 0,
+					bComet ? 300.f : ExplosionRadius,
+					nullptr);
+
+				Orb->VisualStyle = bComet ? EDuckProjectileStyle::CrystalShard : EDuckProjectileStyle::PrismOrb;
+				Orb->VisualScale = bComet ? 2.1f : 0.96f;
+				Orb->LateralCurveRate = bComet ? 0.f : CurveRates[i];
+				Orb->CurveFadeDuration = 0.55f;
+				Orb->ReplicatedElementFlags |= SalvoElemFlag;
+				if (bFrostSalvo)
+				{
+					Orb->ChillDuration = FMath::Max(Orb->ChillDuration, 2.2f);
+				}
+
+				if (RelicComp)
+				{
+					RelicComp->StampRangedProjectile(Orb, Stars);
+				}
+				Orb->FinishSpawning(SpawnTransform);
+			}
+		}
+
+		if (RelicComp)
+		{
+			RelicComp->NotifyPrimaryAttackFired(StartLoc, AimDir, false, SalvoDamage, nullptr);
+			RelicComp->SetSuppressNextAbilityUsedOrbital(true);
+		}
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.22f, SalvoCol);
+		Char->MulticastMuzzleFlash(StartLoc, BaseRot, SalvoCol, bComet ? .94f : .52f);
+		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+		{
+			PlayerChar->ClientPunchCamera(-AimDir, 6.5f, 0.10f, -0.9f);
+		}
+		BroadcastAbilityUsedEvent();
+	}
+
+	if (Char)
+	{
+		const TCHAR* SoundPath = bFrostSalvo
+			? TEXT("/Game/Duck/Audio/SFX_RuneCast.SFX_RuneCast")
+			: TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast");
+		Char->PlayAttackPulseWithSound(SalvoCol, SoundPath, 0.58f, 0.05f);
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
 // ============================================================
-// 2. UGA_DuckSolarEruption (Pyre Seer Secondary — Aimed Volcanic Pillar)
+// HERO 2 (PyreSeer -> SOLARIS) SECONDARY: SINGULARITY WELL
 // ============================================================
 UGA_DuckSolarEruption::UGA_DuckSolarEruption()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Solar Eruption"));
-	AbilityHudLabel = FText::FromString(TEXT("Erupt"));
-	AbilityDescription = FText::FromString(TEXT("Call down a fast volcanic pillar at your aim point, erupting after 0.55s for {Damage} attack power."));
+	AbilityDisplayName = FText::FromString(TEXT("Singularity Well"));
+	AbilityHudLabel = FText::FromString(TEXT("Gravity"));
+	AbilityDescription = FText::FromString(TEXT("Cast a 5.6 m Black Hole Vortex for 3.8s that pulls foes inward while pulsing {Damage} AP Arcane every 0.45s, culminating in a {Implosion} AP implosion."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
-	BaseCooldown = 5.5f;
-	AbilityAccentColor = FLinearColor(1.0f, 0.56f, 0.14f, 1.f);
+	BaseCooldown = 6.5f;
+	MaxCastRange = 2200.f;
+	EruptionRadius = 560.f;
+	TelegraphDuration = 0.25f;
+	AttackPowerScale = 0.65f;
+	AbilityAccentColor = FLinearColor(0.56f, 0.20f, 1.0f, 1.f);
 }
 
 void UGA_DuckSolarEruption::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Implosion"), FText::AsPercent(FinalImplosionScale));
 }
 
 void UGA_DuckSolarEruption::ActivateAbility(
@@ -853,83 +1973,32 @@ void UGA_DuckSolarEruption::ActivateAbility(
 	{
 		FVector StartLoc;
 		const FVector AimDir = GetAimDirection(StartLoc, MaxCastRange);
-		const FVector TraceEnd = StartLoc + AimDir * MaxCastRange;
-
-		FCollisionQueryParams Params;
-		Params.AddIgnoredActor(Char);
-
-		FVector TargetLoc = TraceEnd;
-		bool bFoundPoint = false;
-
-		// Prefer aimed enemy or active boss pylon first
-		TArray<FHitResult> PawnHits;
-		if (Char->GetWorld()->LineTraceMultiByObjectType(PawnHits, StartLoc, TraceEnd, FCollisionObjectQueryParams(ECC_Pawn), Params))
-		{
-			for (const FHitResult& PH : PawnHits)
-			{
-				const ADuckEnemyCharacter* E = Cast<ADuckEnemyCharacter>(PH.GetActor());
-				const ADuckBossPylon* P = Cast<ADuckBossPylon>(PH.GetActor());
-				if ((E && !E->IsDead()) || (P && P->IsPylonActive()))
-				{
-					TargetLoc = PH.GetActor()->GetActorLocation();
-					bFoundPoint = true;
-					break;
-				}
-			}
-		}
-
-		// Otherwise snap to aimed terrain / WorldStatic surface
-		if (!bFoundPoint)
-		{
-			FHitResult WorldHit;
-			if (Char->GetWorld()->LineTraceSingleByObjectType(WorldHit, StartLoc, TraceEnd, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
-			{
-				TargetLoc = WorldHit.ImpactPoint;
-				bFoundPoint = true;
-			}
-			else
-			{
-				// Project maximum cast point down to ground
-				const FVector FlatEnd = Char->GetActorLocation() + FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal() * FMath::Min(MaxCastRange, 1400.f);
-				TargetLoc = FlatEnd;
-			}
-		}
-
-		float AttackPower = 30.f;
-		if (ASC)
-		{
-			if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
-			{
-				AttackPower = FMath::Max(1.f, AS->GetAttackPower());
-			}
-		}
+		const FVector TargetLoc = ResolveAimedGroundPoint(Char->GetWorld(), Char, StartLoc, AimDir, MaxCastRange, 1450.f);
+		const float AP = GetCharacterAttackPower(ASC, 32.f);
 
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (ADuckHazardZone* Pillar = Char->GetWorld()->SpawnActor<ADuckHazardZone>(TargetLoc, FRotator::ZeroRotator, SpawnParams))
+		if (ADuckHazardZone* Well = Char->GetWorld()->SpawnActor<ADuckHazardZone>(TargetLoc, FRotator::ZeroRotator, SpawnParams))
 		{
-			Pillar->ConfigureHazard(
+			Well->ConfigureGravityWell(
 				Char,
 				EruptionRadius,
 				TelegraphDuration,
-				0.f,
-				AttackPower * AttackPowerScale,
-				false, // never damages allies
-				true,  // damages enemies & active pylons
-				AbilityAccentColor,
-				DuckTags::Damage_Fire);
+				ActiveDuration,
+				AP * AttackPowerScale,
+				AP * FinalImplosionScale,
+				GravityPullStrength,
+				PulseInterval,
+				AbilityAccentColor);
 		}
 
-		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.36f, AbilityAccentColor);
-		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
-		{
-			Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_ShrineActivate.SFX_ShrineActivate"), Char->GetActorLocation(), 0.78f, 1.15f, 0.08f);
-		}
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.38f, AbilityAccentColor);
+		Char->MulticastSpawnBeam(StartLoc, TargetLoc + FVector(0.f, 0.f, 40.f), AbilityAccentColor, 14.f, 0.34f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast")), Char->GetActorLocation(), 0.84f, 1.04f);
 		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 		{
-			PlayerChar->ClientPunchCamera(-AimDir, 8.f, 0.12f, -1.2f);
+			PlayerChar->ClientPunchCamera(-AimDir, 10.f, 0.14f, -1.6f);
 		}
-
 		BroadcastAbilityUsedEvent();
 	}
 
@@ -937,25 +2006,29 @@ void UGA_DuckSolarEruption::ActivateAbility(
 }
 
 // ============================================================
-// 3. UGA_DuckSupernovaRing (Pyre Seer Special — Blazing Firestorm + Shield + Haste)
+// HERO 2 (PyreSeer -> SOLARIS) SPECIAL: STARFALL CATACLYSM
 // ============================================================
 UGA_DuckSupernovaRing::UGA_DuckSupernovaRing()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Supernova Ring"));
-	AbilityHudLabel = FText::FromString(TEXT("Nova"));
-	AbilityDescription = FText::FromString(TEXT("Detonate a {Radius}m solar firestorm for {Damage} attack power with knockback, gaining +{Barrier} Barrier and +25% Attack & Move Speed for 5s."));
+	AbilityDisplayName = FText::FromString(TEXT("Starfall Cataclysm"));
+	AbilityHudLabel = FText::FromString(TEXT("Starfall"));
+	AbilityDescription = FText::FromString(TEXT("Gain +{Barrier} Barrier, fire a piercing {Beam} AP Solar Star-Beam, and call down 8 staggered Sky-Strike Star-Meteors ({Damage} AP Fire each) around your target point."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
-	BaseCooldown = 14.0f;
-	AbilityAccentColor = FLinearColor(1.0f, 0.68f, 0.18f, 1.f);
+	BaseCooldown = 13.5f;
+	NovaRadius = 580.f;
+	AttackPowerScale = 1.75f;
+	ShieldGrant = 40.f;
+	BuffDuration = 1.8f;
+	AbilityAccentColor = FLinearColor(1.0f, 0.74f, 0.18f, 1.f);
 }
 
 void UGA_DuckSupernovaRing::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Beam"), FText::AsPercent(StarBeamScale));
 	Args.Add(TEXT("Barrier"), FMath::RoundToInt(ShieldGrant));
-	Args.Add(TEXT("Radius"), FMath::RoundToInt(NovaRadius / 100.f));
 }
 
 void UGA_DuckSupernovaRing::ActivateAbility(
@@ -972,89 +2045,182 @@ void UGA_DuckSupernovaRing::ActivateAbility(
 
 	ADuckCharacterBase* Char = GetDuckCharacter();
 	UDuckAbilitySystemComponent* ASC = GetDuckASC();
-	if (Char && Char->HasAuthority() && ASC)
+	if (Char && Char->HasAuthority() && ASC && Char->GetWorld())
 	{
-		const FVector Origin = Char->GetActorLocation();
-		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.48f, AbilityAccentColor);
-		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 45.f, NovaRadius, 0.48f, EDuckVfxShape::ShockwaveRing);
-		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.50f);
-		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact")), 1.15f);
+		CleanupStarfallTimer();
 
-		// Grant +45 Shield + +25% Attack Speed & Move Speed for 5s
+		// 1. Grant +40 Barrier
 		ASC->GrantTemporaryShield(ShieldGrant);
-		FDuckStatBonus SolarBuff;
-		SolarBuff.AttackSpeed = 0.25f;
-		float BaseSpd = 640.f;
-		if (const UDuckAttributeSet* AS = ASC->GetSet<UDuckAttributeSet>())
+		CachedStarfallAP = GetCharacterAttackPower(ASC, 32.f);
+
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, 3800.f);
+		StarfallCenter = ResolveAimedGroundPoint(Char->GetWorld(), Char, StartLoc, AimDir, 2400.f, 1200.f);
+
+		// 2. Fire piercing Solar Star-Beam (210% AP Fire) along aim direction
+		FVector BeamEnd = StartLoc + AimDir * 3800.f;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(Char);
+		FHitResult WallHit;
+		if (Char->GetWorld()->LineTraceSingleByObjectType(WallHit, StartLoc, BeamEnd, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
 		{
-			BaseSpd = AS->GetMoveSpeed();
+			BeamEnd = WallHit.ImpactPoint;
 		}
-		SolarBuff.MoveSpeed = BaseSpd * 0.25f;
-		ASC->ApplyStatBonusesEffect(SolarBuff, 1.0f, BuffDuration);
 
-		bool bHitAny = false;
-		TArray<FOverlapResult> Overlaps;
-		FCollisionQueryParams QParams;
-		QParams.AddIgnoredActor(Char);
-
-		if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, Origin, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(NovaRadius), QParams))
+		TArray<FHitResult> BeamHits;
+		if (Char->GetWorld()->SweepMultiByObjectType(
+			BeamHits,
+			StartLoc,
+			BeamEnd,
+			FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_Pawn),
+			FCollisionShape::MakeSphere(92.f),
+			Params))
 		{
 			TSet<AActor*> HitSet;
-			for (const FOverlapResult& Res : Overlaps)
+			for (const FHitResult& Hit : BeamHits)
 			{
-				AActor* Target = Res.GetActor();
-				if (!Target || HitSet.Contains(Target)) continue;
-				const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-				if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-
+				AActor* Target = Hit.GetActor();
+				if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 				HitSet.Add(Target);
-				bHitAny = true;
-				ASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, DuckTags::Damage_Fire, 1.0f, Char, nullptr);
-
-				if (ACharacter* TargetChar = Cast<ACharacter>(Target))
-				{
-					const FVector Push = (Target->GetActorLocation() - Origin).GetSafeNormal2D();
-					TargetChar->LaunchCharacter(Push * 920.f + FVector(0.f, 0.f, 340.f), false, false);
-				}
+				ASC->ApplyDamageToTarget(Target, 0.f, StarBeamScale, DuckTags::Damage_Fire, 0.85f, Char, &Hit);
 			}
 		}
 
-		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
-		{
-			Juice->TriggerSquashStretch(FVector(1.24f, 1.24f, 0.78f), 14.f);
-			Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), Origin, 0.95f, 0.96f, 0.08f);
-			if (bHitAny) Juice->TriggerAsymmetricHitstop(true, true);
-		}
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.50f, AbilityAccentColor);
+		Char->MulticastSpawnBeam(StartLoc, BeamEnd, FLinearColor(1.0f, 0.78f, 0.22f, 1.f), 32.f, 0.44f);
+		Char->MulticastSpawnBeam(StartLoc, BeamEnd, FLinearColor(1.0f, 0.98f, 0.90f, 1.f), 12.f, 0.30f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_FireBurst.SFX_FireBurst")), Char->GetActorLocation(), 0.96f, 0.92f);
 		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 		{
-			PlayerChar->ClientPunchCamera(FVector::DownVector, 24.f, 0.24f, 4.5f);
+			PlayerChar->ClientPunchCamera(-AimDir, 20.f, 0.22f, 4.0f);
 		}
 
 		BroadcastAbilityUsedEvent();
+
+		// 3. Call down 8 staggered Sky-Strike Star-Meteors over 1.8s
+		MeteorsSpawned = 0;
+		SpawnNextStarMeteor();
+		if (MeteorsSpawned < MeteorCount)
+		{
+			const float Interval = BuffDuration / FMath::Max(1, MeteorCount);
+			Char->GetWorldTimerManager().SetTimer(StarfallTimerHandle, this, &UGA_DuckSupernovaRing::SpawnNextStarMeteor, Interval, true);
+			return;
+		}
 	}
 
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
+void UGA_DuckSupernovaRing::SpawnNextStarMeteor()
+{
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	if (!IsActive() || !Char || !Char->HasAuthority() || !Char->GetWorld() || Char->IsDead())
+	{
+		CleanupStarfallTimer();
+		if (IsActive())
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+		}
+		return;
+	}
+
+	const int32 Idx = MeteorsSpawned++;
+	// Golden-angle spiral around StarfallCenter with gentle enemy snapping so meteors crush packs
+	const float AngleRad = Idx * 2.3999632f;
+	const float RingDist = (Idx == 0) ? 0.f : FMath::Lerp(180.f, NovaRadius, static_cast<float>(Idx) / static_cast<float>(FMath::Max(1, MeteorCount - 1)));
+	FVector DropLoc = StarfallCenter + FVector(FMath::Cos(AngleRad) * RingDist, FMath::Sin(AngleRad) * RingDist, 0.f);
+
+	// Snap odd meteors toward a nearby living enemy inside the cataclysm zone
+	if (Idx % 2 == 1)
+	{
+		TArray<AActor*> NearbyTargets;
+		const float ZoneRadSq = FMath::Square(NovaRadius + 150.f);
+		for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
+		{
+			ADuckEnemyCharacter* Enemy = *It;
+			if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed()) continue;
+			if ((StarfallCenter - Enemy->GetActorLocation()).SizeSquared2D() <= ZoneRadSq)
+			{
+				NearbyTargets.Add(Enemy);
+			}
+		}
+		if (NearbyTargets.Num() > 0)
+		{
+			DropLoc = NearbyTargets[Idx % NearbyTargets.Num()]->GetActorLocation();
+		}
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (ADuckHazardZone* Meteor = Char->GetWorld()->SpawnActor<ADuckHazardZone>(DropLoc, FRotator::ZeroRotator, SpawnParams))
+	{
+		Meteor->BlastSound = FName(TEXT("/Game/Duck/Audio/SFX_FireBurst.SFX_FireBurst"));
+		Meteor->BlastVolume = 0.72f;
+		Meteor->BlastPitch = FMath::FRandRange(0.92f, 1.12f);
+		Meteor->ConfigureHazard(
+			Char,
+			MeteorRadius,
+			0.42f,
+			0.f,
+			CachedStarfallAP * AttackPowerScale,
+			false,
+			true,
+			FLinearColor(1.0f, 0.72f, 0.18f, 1.f),
+			DuckTags::Damage_Fire);
+		Meteor->ConfigureBossStyle(EDuckHazardVisualStyle::SkyStrike, false, 0.f);
+	}
+
+	if (MeteorsSpawned >= MeteorCount)
+	{
+		CleanupStarfallTimer();
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UGA_DuckSupernovaRing::CleanupStarfallTimer()
+{
+	if (ADuckCharacterBase* Char = GetDuckCharacter())
+	{
+		Char->GetWorldTimerManager().ClearTimer(StarfallTimerHandle);
+	}
+}
+
+void UGA_DuckSupernovaRing::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	CleanupStarfallTimer();
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
 // ============================================================
-// 4. UGA_DuckShadowFlurry (Umbra Blade Primary — Fast 3-Hit Violet Combo)
+// HERO 3 (UmbraBlade -> VEX) PRIMARY: REAPER'S REAVE
 // ============================================================
 UGA_DuckShadowFlurry::UGA_DuckShadowFlurry()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Shadow Flurry"));
-	AbilityHudLabel = FText::FromString(TEXT("Flurry"));
-	AbilityDescription = FText::FromString(TEXT("Rapid 3-hit shadow-blade combo (95% / 105% / 155% AP) with +15% bonus crit chance and agile forward lunges."));
+	AbilityDisplayName = FText::FromString(TEXT("Reaper's Reave"));
+	AbilityHudLabel = FText::FromString(TEXT("Reave"));
+	AbilityDescription = FText::FromString(TEXT("Reave for 95%, 110%, then 165% AP (+{Crit} crit). Spin on hit 3, leech {Leech} HP per foe and fire a {Wave} AP wave. Hold back to leap away on the spin."));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
-	BaseCooldown = 0.30f;
+	BaseCooldown = 0.28f;
 	bScaleCooldownWithAttackSpeed = true;
-	AbilityAccentColor = FLinearColor(0.62f, 0.26f, 1.0f, 1.f);
+	StrikeRadius = 295.f;
+	ForwardOffset = 155.f;
+	BonusCritChance = 0.15f;
+	AbilityAccentColor = FLinearColor(0.68f, 0.22f, 1.0f, 1.f);
 }
 
 void UGA_DuckShadowFlurry::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
 	Args.Add(TEXT("Crit"), FText::AsPercent(BonusCritChance));
+	Args.Add(TEXT("Wave"), FText::AsPercent(FinisherWaveScale));
+	Args.Add(TEXT("Leech"), FMath::RoundToInt(FinisherLeechPerHit));
 }
 
 void UGA_DuckShadowFlurry::ActivateAbility(
@@ -1071,23 +2237,32 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 
 	ADuckCharacterBase* Char = GetDuckCharacter();
 	UDuckAbilitySystemComponent* ASC = GetDuckASC();
-	if (Char)
+	if (Char && Char->GetWorld())
 	{
 		const double Now = Char->GetWorld()->GetTimeSeconds();
-		ComboStep = (Now - LastSwingTime < 1.15) ? ((ComboStep + 1) % 3) : 0;
+		ComboStep = (Now - LastSwingTime < 1.20) ? ((ComboStep + 1) % 3) : 0;
 		LastSwingTime = Now;
 
 		const bool bFinisher = (ComboStep == 2);
-		const float Scale = (ComboStep == 0) ? 0.95f : (ComboStep == 1 ? 1.05f : 1.55f);
-		const float Radius = StrikeRadius * (bFinisher ? 1.25f : 1.0f);
-		const FLinearColor Color = bFinisher ? FLinearColor(0.86f, 0.60f, 1.0f, 1.f) : AbilityAccentColor;
+		const float Scale = (ComboStep == 0) ? 0.95f : (ComboStep == 1 ? 1.10f : 1.65f);
+		const float Radius = StrikeRadius * (bFinisher ? 1.14f : 1.0f);
+		const FLinearColor Color = bFinisher ? FLinearColor(0.88f, 0.56f, 1.0f, 1.f) : AbilityAccentColor;
 
 		FVector StartLoc;
 		const FVector AimDir = GetAimDirection(StartLoc);
 		const FVector FlatDir = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
-		const FVector StrikeCenter = Char->GetActorLocation() + FlatDir * ForwardOffset + FVector(0.f, 0.f, 20.f);
+		const FVector SafeDir = FlatDir.IsNearlyZero() ? Char->GetActorForwardVector().GetSafeNormal2D() : FlatDir;
+		const FVector StrikeCenter = Char->GetActorLocation() + SafeDir * (bFinisher ? 0.f : ForwardOffset) + FVector(0.f, 0.f, 20.f);
 
-		Char->LaunchCharacter(FlatDir * (bFinisher ? 460.f : 290.f), false, false);
+		const FVector Input = Char->GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+		if (bFinisher && FVector::DotProduct(Input, SafeDir) < -.45f)
+		{
+			Char->LaunchCharacter(-SafeDir * 1060.f + FVector(0,0,200), true, true);
+		}
+		else
+		{
+			Char->LaunchCharacter(SafeDir * (bFinisher ? 490.f : 310.f), false, false);
+		}
 		Char->PlayAttackPulse(Color);
 
 		if (Char->HasAuthority())
@@ -1097,13 +2272,13 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 				: (ComboStep == 1 ? EDuckAnimAction::MeleeSwing2 : EDuckAnimAction::MeleeSwing3);
 			Char->MulticastPlayAnimAction(SwingAction, bFinisher ? 0.34f : 0.24f, Color);
 
-			const float SlashRoll = (ComboStep == 0) ? -22.f : (ComboStep == 1 ? 26.f : 82.f);
-			const FRotator SlashRot(0.f, FlatDir.Rotation().Yaw, SlashRoll);
-			const FVector SlashOrigin = Char->GetActorLocation() + FlatDir * 60.f + FVector(0.f, 0.f, 20.f);
-			Char->MulticastSpawnSlashArc(SlashOrigin, SlashRot, Color, Radius, bFinisher ? 0.24f : 0.17f, ComboStep == 1);
+			const float SlashRoll = (ComboStep == 0) ? -18.f : (ComboStep == 1 ? 22.f : 0.f);
+			const FRotator SlashRot(0.f, SafeDir.Rotation().Yaw, SlashRoll);
+			const FVector SlashOrigin = Char->GetActorLocation() + SafeDir * 64.f + FVector(0.f, 0.f, 22.f);
+			Char->MulticastSpawnSlashArc(SlashOrigin, SlashRot, Color, Radius, bFinisher ? 0.26f : 0.18f, ComboStep == 1);
 			if (bFinisher)
 			{
-				Char->MulticastSpawnSlashArc(SlashOrigin, FRotator(0.f, FlatDir.Rotation().Yaw, -82.f), FLinearColor(0.90f, 0.92f, 1.0f, 1.f), Radius * 0.95f, 0.22f, true);
+				Char->MulticastSpawnSlashArc(StrikeCenter - SafeDir * 64.f, FRotator(0.f, SafeDir.Rotation().Yaw + 180.f, 0.f), FLinearColor(0.94f, 0.90f, 1.0f, 1.f), Radius * 0.96f, 0.24f, true);
 			}
 		}
 
@@ -1113,13 +2288,12 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
 			if (RelicComp)
 			{
-				const FVector WaveOrigin = Char->GetActorLocation() + FlatDir * 60.f + FVector(0.f, 0.f, 28.f);
-				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, FlatDir, true, Scale, nullptr);
+				const FVector WaveOrigin = Char->GetActorLocation() + SafeDir * 64.f + FVector(0.f, 0.f, 28.f);
+				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, SafeDir, true, Scale, nullptr);
 				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 			}
-			const float BaseAP = ASC->GetSet<UDuckAttributeSet>() ? ASC->GetSet<UDuckAttributeSet>()->GetAttackPower() : 25.f;
+			const float BaseAP = GetCharacterAttackPower(ASC, 29.f);
 
-			// Scoped +15% bonus crit chance for Shadow Flurry strikes
 			FDuckStatBonus FlurryCrit;
 			FlurryCrit.CritChance = BonusCritChance;
 			const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(FlurryCrit, 1.0f, -1.f);
@@ -1135,13 +2309,19 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 				for (const FOverlapResult& Res : Overlaps)
 				{
 					AActor* Target = Res.GetActor();
-					if (!Target || HitSet.Contains(Target)) continue;
-					const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-					if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
+					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 
+					if (Char->GetWorld()->LineTraceTestByObjectType(Char->GetActorLocation(), Target->GetActorLocation(),
+						FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
 					HitSet.Add(Target);
 					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
+
+					if (bFinisher)
+					{
+						// Hit 3 Soul-Leech: +6 HP per enemy hit
+						ASC->ApplyHealToSelf(FinisherLeechPerHit);
+					}
 
 					if (SynProfile.ElementFlags != DuckSynergyElement::None)
 					{
@@ -1158,6 +2338,40 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 				ASC->RemoveActiveGameplayEffect(CritHandle);
 			}
 
+			// Hit 3 releases a short-range piercing violet Crescent Wave (110% AP, 1900 cm/s, LifeSpan = 0.55s)
+			if (bFinisher)
+			{
+				const FVector WaveSpawn = Char->GetActorLocation() + SafeDir * 72.f + FVector(0.f, 0.f, 26.f);
+				const FTransform WaveTransform(SafeDir.Rotation(), WaveSpawn);
+				if (ADuckProjectile* Crescent = Char->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
+					ADuckProjectile::StaticClass(), WaveTransform, Char, Char,
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+				{
+					Crescent->InitialLifeSpan = 0.55f;
+					Crescent->ConfigureProjectile(
+						Char,
+						0.f,
+						FinisherWaveScale,
+						1900.f,
+						FLinearColor(0.76f, 0.30f, 1.0f, 1.f),
+						true,
+						DuckTags::Damage_Arcane,
+						0.45f,
+						5,
+						0.f,
+						nullptr);
+					Crescent->VisualStyle = EDuckProjectileStyle::CrescentWave;
+					Crescent->VisualScale = 1.15f;
+					Crescent->BioLeechHeal = FinisherLeechPerHit;
+					Crescent->BioLeechChilledHeal = FinisherLeechPerHit;
+					if (RelicComp)
+					{
+						RelicComp->StampRangedProjectile(Crescent, 1);
+					}
+					Crescent->FinishSpawning(WaveTransform);
+				}
+				Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_EnergyWaveSlash.SFX_EnergyWaveSlash")), WaveSpawn, 0.72f, 1.22f);
+			}
 
 			if (bHitAnyTarget)
 			{
@@ -1168,7 +2382,7 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 				}
 				if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 				{
-					PlayerChar->ClientPunchCamera(FlatDir, bFinisher ? 15.f : 7.5f, bFinisher ? 0.16f : 0.09f, bFinisher ? -2.4f : -0.8f);
+					PlayerChar->ClientPunchCamera(SafeDir, bFinisher ? 16.f : 8.f, bFinisher ? 0.16f : 0.09f, bFinisher ? -2.6f : -0.9f);
 				}
 			}
 
@@ -1180,47 +2394,118 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 }
 
 // ============================================================
-// 5. UGA_DuckShadowFan (Umbra Blade Secondary — 5-Dagger Piercing Fan)
+// HERO 3 (UmbraBlade -> VEX) SECONDARY: WHIRLING SCYTHE
 // ============================================================
 UGA_DuckShadowFan::UGA_DuckShadowFan()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Shadow Fan"));
-	AbilityHudLabel = FText::FromString(TEXT("Daggers"));
-	AbilityDescription = FText::FromString(TEXT("Fan out {Count} piercing shadow daggers in a wide arc. Each dagger deals {Damage} attack power and pierces {Pierce} foes."));
+	AbilityDisplayName = FText::FromString(TEXT("Whirling Scythe"));
+	AbilityHudLabel = FText::FromString(TEXT("Whirl"));
+	AbilityDescription = FText::FromString(TEXT("Hurl a giant Boomerang Void-Scythe 12.5 m forward ({Damage} AP) that hovers shredding foes ({Saw} AP every 0.22s for 1.15s), then flies back slicing everything in its path."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
-	BaseCooldown = 4.5f;
+	BaseCooldown = 5.0f;
 	bScaleCooldownWithAttackSpeed = false;
-	AttackPowerScale = 0.78f;
-	ProjectileSpeed = 2500.f;
-	ProjectileCount = 5;
-	SpreadDegrees = 36.f; // Exact -18, -9, 0, +9, +18 deg spread!
-	PierceCount = 2;
+	AttackPowerScale = 1.15f;
+	ProjectileSpeed = 2250.f;
+	ProjectileCount = 1;
+	SpreadDegrees = 0.f;
+	PierceCount = 0;
 	ExplosionRadius = 0.f;
-	ProcCoefficient = 0.65f;
+	ProcCoefficient = 0.70f;
 	ElementTag = DuckTags::Damage_Arcane;
-	AbilityAccentColor = FLinearColor(0.68f, 0.30f, 1.0f, 1.f);
+	AbilityAccentColor = FLinearColor(0.74f, 0.26f, 1.0f, 1.f);
+}
+
+void UGA_DuckShadowFan::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Saw"), FText::AsPercent(SawDamageScale));
+}
+
+void UGA_DuckShadowFan::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	if (Char && Char->HasAuthority() && Char->GetWorld())
+	{
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, 1600.f);
+		const FRotator ThrowRot = AimDir.Rotation();
+		const FTransform SpawnTransform(ThrowRot, StartLoc);
+
+		if (ADuckProjectile* Scythe = Char->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
+			ADuckProjectile::StaticClass(), SpawnTransform, Char, Char,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Scythe->ConfigureProjectile(
+				Char,
+				0.f,
+				AttackPowerScale,
+				ProjectileSpeed,
+				AbilityAccentColor,
+				true,
+				DuckTags::Damage_Arcane,
+				ProcCoefficient,
+				0,
+				0.f,
+				nullptr);
+
+			Scythe->VisualStyle = EDuckProjectileStyle::CrescentWave;
+			Scythe->VisualScale = 1.65f;
+			Scythe->ConfigureBoomerang(ReturnDelay, HoverDuration, SawTickInterval, SawDamageScale, SawRadius, 2400.f);
+
+			if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
+			{
+				RelicComp->StampRangedProjectile(Scythe, 1);
+			}
+			Scythe->FinishSpawning(SpawnTransform);
+		}
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::MeleeSwing1, 0.34f, AbilityAccentColor);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast")), StartLoc, 0.88f, 1.04f);
+		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+		{
+			PlayerChar->ClientPunchCamera(AimDir, 12.f, 0.14f, 2.2f);
+		}
+		BroadcastAbilityUsedEvent();
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
 // ============================================================
-// 6. UGA_DuckEclipseBlink (Umbra Blade Special — Shadow Blink + Crescent Slash-Nova)
+// HERO 3 (UmbraBlade -> VEX) SPECIAL: EVISCERATE OMNISLASH
 // ============================================================
 UGA_DuckEclipseBlink::UGA_DuckEclipseBlink()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Eclipse Blink"));
-	AbilityHudLabel = FText::FromString(TEXT("Eclipse"));
-	AbilityDescription = FText::FromString(TEXT("Blink forward through shadow with 0.5s invulnerability, detonating a guaranteed-crit crescent slash-nova for {Damage} attack power on arrival."));
+	AbilityDisplayName = FText::FromString(TEXT("Eviscerate Omnislash"));
+	AbilityHudLabel = FText::FromString(TEXT("Slash"));
+	AbilityDescription = FText::FromString(TEXT("Become invulnerable for 1.45s and chain 7 rapid teleporting shadow strikes ({PerStrike} AP guaranteed-crit each, {Total} AP total) darting across foes within 15 m."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
-	BaseCooldown = 12.0f;
-	AbilityAccentColor = FLinearColor(0.76f, 0.34f, 1.0f, 1.f);
+	BaseCooldown = 12.5f;
+	BlinkDistance = 1500.f;
+	NovaRadius = 210.f;
+	AttackPowerScale = 0.95f;
+	InvulnDuration = 1.45f;
+	AbilityAccentColor = FLinearColor(0.82f, 0.30f, 1.0f, 1.f);
 }
 
 void UGA_DuckEclipseBlink::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
-	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("PerStrike"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Total"), FText::AsPercent(AttackPowerScale * StrikeCount));
 }
 
 void UGA_DuckEclipseBlink::ActivateAbility(
@@ -1239,145 +2524,356 @@ void UGA_DuckEclipseBlink::ActivateAbility(
 	UDuckAbilitySystemComponent* ASC = GetDuckASC();
 	if (Char && Char->HasAuthority() && ASC && Char->GetWorld())
 	{
+		CleanupOmnislashTimer();
+
 		FVector StartLoc;
-		const FVector AimDir = GetAimDirection(StartLoc);
-		const FVector FlatDir = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
+		const FVector AimDir = GetAimDirection(StartLoc, BlinkDistance);
 		const FVector Origin = Char->GetActorLocation();
+		SafeReturnOrigin = Origin;
 
-		Char->MulticastSpawnNiagara(Origin, FlatDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.25f);
+		// Lock onto aimed target first, otherwise nearest combat target within 1500 cm
+		AActor* LockedTarget = FindAimedCombatTarget(Char->GetWorld(), StartLoc, AimDir, BlinkDistance, 0.50f);
+		if (!LockedTarget)
+		{
+			float BestDistSq = FMath::Square(BlinkDistance);
+			for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
+			{
+				if (*It && (*It)->IsPylonActive())
+				{
+					const float D2 = FVector::DistSquared(Origin, (*It)->GetActorLocation());
+					if (D2 < BestDistSq) { BestDistSq = D2; LockedTarget = *It; }
+				}
+			}
+			for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
+			{
+				if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed())
+				{
+					const float D2 = FVector::DistSquared(Origin, (*It)->GetActorLocation());
+					if (D2 < BestDistSq) { BestDistSq = D2; LockedTarget = *It; }
+				}
+			}
+		}
+
+		PrimaryTarget = LockedTarget;
+		const FVector FlatAim = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
+		OmnislashAnchor = LockedTarget
+			? LockedTarget->GetActorLocation()
+			: (Origin + (FlatAim.IsNearlyZero() ? Char->GetActorForwardVector().GetSafeNormal2D() : FlatAim) * 450.f);
+
 		ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, InvulnDuration, 1.0f);
-
-		// Safe capsule sweep forward along FlatDir stopping cleanly before solid walls
-		const float CapR = Char->GetCapsuleComponent() ? Char->GetCapsuleComponent()->GetScaledCapsuleRadius() : 42.f;
-		const float CapHH = Char->GetCapsuleComponent() ? Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.f;
-		FVector DestLoc = Origin + FlatDir * BlinkDistance;
-
-		FCollisionQueryParams SweepParams;
-		SweepParams.AddIgnoredActor(Char);
-		FHitResult SweepHit;
-		if (Char->GetWorld()->SweepSingleByObjectType(
-			SweepHit,
-			Origin + FVector(0.f, 0.f, 36.f),
-			DestLoc + FVector(0.f, 0.f, 36.f),
-			FQuat::Identity,
-			FCollisionObjectQueryParams(ECC_WorldStatic),
-			FCollisionShape::MakeCapsule(CapR, CapHH * 0.85f),
-			SweepParams))
-		{
-			DestLoc = SweepHit.Location - FlatDir * 35.f;
-		}
-
-		// Snap arrival cleanly to terrain so blinking across hills never clips under the ground
-		FHitResult GroundHit;
-		if (Char->GetWorld()->LineTraceSingleByObjectType(
-			GroundHit,
-			DestLoc + FVector(0.f, 0.f, 650.f),
-			DestLoc - FVector(0.f, 0.f, 900.f),
-			FCollisionObjectQueryParams(ECC_WorldStatic),
-			SweepParams))
-		{
-			if (GroundHit.ImpactPoint.Z >= ADuckWorldBuilder::MinLandZ)
-			{
-				DestLoc.Z = GroundHit.ImpactPoint.Z + CapHH + 6.f;
-			}
-		}
-
-		Char->SetActorLocation(DestLoc, false, nullptr, ETeleportType::TeleportPhysics);
-		Char->MulticastPlayAnimAction(EDuckAnimAction::MeleeSwing3, 0.40f, AbilityAccentColor);
-		Char->MulticastSpawnNiagara(DestLoc, FlatDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.35f);
-		Char->MulticastSpawnNiagara(DestLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.25f);
-		Char->MulticastSpawnVfx(DestLoc, AbilityAccentColor, 36.f, NovaRadius, 0.38f, EDuckVfxShape::ShockwaveRing);
-		Char->MulticastSpawnSlashArc(DestLoc + FVector(0.f, 0.f, 24.f), FRotator(0.f, FlatDir.Rotation().Yaw, -12.f), AbilityAccentColor, NovaRadius, 0.28f, false);
-		Char->MulticastSpawnSlashArc(DestLoc + FVector(0.f, 0.f, 24.f), FRotator(0.f, FlatDir.Rotation().Yaw + 180.f, 12.f), FLinearColor(0.92f, 0.94f, 1.0f, 1.f), NovaRadius * 0.92f, 0.28f, true);
-
-		// Guaranteed-crit crescent slash-nova via temporary +100% CritChance around the damage loop
-		FDuckStatBonus GuaranteedCrit;
-		GuaranteedCrit.CritChance = 1.0f;
-		const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(GuaranteedCrit, 1.0f, -1.f);
-
-		bool bHitAny = false;
-		TArray<FOverlapResult> Overlaps;
-		FCollisionQueryParams QParams;
-		QParams.AddIgnoredActor(Char);
-		if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, DestLoc, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(NovaRadius), QParams))
-		{
-			TSet<AActor*> HitSet;
-			for (const FOverlapResult& Res : Overlaps)
-			{
-				AActor* Target = Res.GetActor();
-				if (!Target || HitSet.Contains(Target)) continue;
-				const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-				if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-
-				HitSet.Add(Target);
-				bHitAny = true;
-				ASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, DuckTags::Damage_Arcane, 1.0f, Char, nullptr);
-			}
-		}
-
-		if (CritHandle.IsValid())
-		{
-			ASC->RemoveActiveGameplayEffect(CritHandle);
-		}
-
-		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
-		{
-			Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), DestLoc, 0.95f, 1.18f, 0.06f);
-			if (bHitAny) Juice->TriggerAsymmetricHitstop(true, true);
-		}
-		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
-		{
-			PlayerChar->ClientPunchCamera(FlatDir, 22.f, 0.22f, 7.5f);
-		}
+		StrikesRemaining = FMath::Max(1, StrikeCount);
+		StrikeIndex = 0;
 
 		BroadcastAbilityUsedEvent();
+
+		ExecuteNextOmnislashStrike();
+		if (StrikesRemaining > 0 && IsActive())
+		{
+			Char->GetWorldTimerManager().SetTimer(OmnislashTimerHandle, this, &UGA_DuckEclipseBlink::ExecuteNextOmnislashStrike, StrikeInterval, true);
+			return;
+		}
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+void UGA_DuckEclipseBlink::ExecuteNextOmnislashStrike()
+{
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	UDuckAbilitySystemComponent* ASC = GetDuckASC();
+	if (!IsActive() || !Char || !Char->HasAuthority() || !ASC || !Char->GetWorld() || Char->IsDead())
+	{
+		CleanupOmnislashTimer();
+		if (IsActive())
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+		}
+		return;
+	}
+
+	// Collect live targets around OmnislashAnchor (1500 cm arena search)
+	TArray<AActor*> LiveTargets;
+	const float SearchSq = FMath::Square(BlinkDistance);
+	for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
+	{
+		if (*It && (*It)->IsPylonActive() && FVector::DistSquared(OmnislashAnchor, (*It)->GetActorLocation()) <= SearchSq)
+		{
+			LiveTargets.Add(*It);
+		}
+	}
+	for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
+	{
+		if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed() && FVector::DistSquared(OmnislashAnchor, (*It)->GetActorLocation()) <= SearchSq)
+		{
+			LiveTargets.Add(*It);
+		}
+	}
+
+	AActor* StrikeTarget = nullptr;
+	if (LiveTargets.Num() > 0)
+	{
+		if (StrikeIndex == 0 && PrimaryTarget.IsValid() && IsValidCombatTarget(PrimaryTarget.Get()))
+		{
+			StrikeTarget = PrimaryTarget.Get();
+		}
+		else
+		{
+			StrikeTarget = LiveTargets[StrikeIndex % LiveTargets.Num()];
+		}
+		OmnislashAnchor = StrikeTarget->GetActorLocation();
+	}
+
+	const FVector PrevLoc = Char->GetActorLocation();
+	const float Angle = StrikeIndex * 2.3999632f; // Golden-angle crisscross around target
+	const FVector FlankOffset(FMath::Cos(Angle) * 145.f, FMath::Sin(Angle) * 145.f, 0.f);
+	const FVector DesiredPos = FindTerrainSafePoint(Char->GetWorld(), Char, OmnislashAnchor + FlankOffset, SafeReturnOrigin);
+	const FVector ToAnchor = (OmnislashAnchor - DesiredPos).GetSafeNormal2D();
+
+	Char->SetActorLocation(DesiredPos, false, nullptr, ETeleportType::TeleportPhysics);
+	if (!ToAnchor.IsNearlyZero())
+	{
+		Char->SetActorRotation(ToAnchor.Rotation());
+	}
+
+	const bool bFinalStrike = (StrikesRemaining <= 1);
+	const FVector SlashCenter = StrikeTarget ? (StrikeTarget->GetActorLocation() + FVector(0.f, 0.f, 36.f)) : (OmnislashAnchor + FVector(0.f, 0.f, 36.f));
+	const FLinearColor Violet(0.80f, 0.28f, 1.0f, 1.f);
+	const FLinearColor Silver(0.95f, 0.92f, 1.0f, 1.f);
+
+	const EDuckAnimAction SwingAnim = (StrikeIndex % 3 == 0) ? EDuckAnimAction::MeleeSwing1 : ((StrikeIndex % 3 == 1) ? EDuckAnimAction::MeleeSwing2 : EDuckAnimAction::MeleeSwing3);
+	Char->MulticastPlayAnimAction(SwingAnim, StrikeInterval + 0.08f, Violet);
+	Char->MulticastSpawnBeam(PrevLoc + FVector(0.f, 0.f, 32.f), DesiredPos + FVector(0.f, 0.f, 32.f), Violet, 18.f, 0.28f);
+	Char->MulticastSpawnBeam(PrevLoc + FVector(0.f, 0.f, 32.f), SlashCenter, Silver, 10.f, 0.22f);
+	Char->MulticastSpawnSlashArc(SlashCenter, FRotator(0.f, FMath::RadiansToDegrees(Angle), (StrikeIndex % 2 == 0) ? 28.f : -32.f), Violet, NovaRadius * 1.15f, 0.22f, StrikeIndex % 2 == 1);
+	Char->MulticastSpawnSlashArc(SlashCenter, FRotator(0.f, FMath::RadiansToDegrees(Angle) + 90.f, -24.f), Silver, NovaRadius, 0.20f, StrikeIndex % 2 == 0);
+	Char->MulticastSpawnNiagara(SlashCenter, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), 1.10f);
+	Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), SlashCenter, 0.85f, 1.12f + StrikeIndex * 0.06f);
+
+	// Guaranteed-crit strike (95% AP) hitting primary target + close cleave
+	FDuckStatBonus GuaranteedCrit;
+	GuaranteedCrit.CritChance = 1.0f;
+	const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(GuaranteedCrit, 1.0f, -1.f);
+
+	TSet<AActor*> HitSet;
+	if (StrikeTarget)
+	{
+		HitSet.Add(StrikeTarget);
+		ASC->ApplyDamageToTarget(StrikeTarget, 0.f, AttackPowerScale, DuckTags::Damage_Arcane, 0.70f, Char, nullptr);
+	}
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams QParams;
+	QParams.AddIgnoredActor(Char);
+	if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, SlashCenter, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(NovaRadius), QParams))
+	{
+		for (const FOverlapResult& Res : Overlaps)
+		{
+			AActor* Cand = Res.GetActor();
+			if (!Cand || HitSet.Contains(Cand) || !IsValidCombatTarget(Cand)) continue;
+			HitSet.Add(Cand);
+			ASC->ApplyDamageToTarget(Cand, 0.f, AttackPowerScale * 0.85f, DuckTags::Damage_Arcane, 0.45f, Char, nullptr);
+		}
+	}
+
+	if (CritHandle.IsValid())
+	{
+		ASC->RemoveActiveGameplayEffect(CritHandle);
+	}
+
+	if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+	{
+		PlayerChar->ClientPunchCamera(ToAnchor.IsNearlyZero() ? FVector::ForwardVector : ToAnchor, bFinalStrike ? 20.f : 9.f, bFinalStrike ? 0.20f : 0.09f, bFinalStrike ? 6.0f : 1.5f);
+	}
+
+	++StrikeIndex;
+	--StrikesRemaining;
+
+	if (StrikesRemaining <= 0)
+	{
+		Char->MulticastSpawnVfx(SlashCenter, Violet, 34.f, 340.f, 0.36f, EDuckVfxShape::ShockwaveRing);
+		Char->MulticastSpawnNiagara(SlashCenter, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.35f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact")), SlashCenter, 0.95f, 1.20f);
+		CleanupOmnislashTimer();
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UGA_DuckEclipseBlink::CleanupOmnislashTimer()
+{
+	if (ADuckCharacterBase* Char = GetDuckCharacter())
+	{
+		Char->GetWorldTimerManager().ClearTimer(OmnislashTimerHandle);
+	}
+	PrimaryTarget.Reset();
+}
+
+void UGA_DuckEclipseBlink::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	CleanupOmnislashTimer();
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+// ============================================================
+// HERO 4 (VerdantWarden -> BRAMBLE) PRIMARY: VENOM SPORE-VOLLEY
+// ============================================================
+UGA_DuckThornLance::UGA_DuckThornLance()
+{
+	AbilityDisplayName = FText::FromString(TEXT("Venom Spore-Volley"));
+	AbilityHudLabel = FText::FromString(TEXT("Venom"));
+	AbilityDescription = FText::FromString(TEXT("Spit {Count} homing spores ({Damage} AP each). They spread across foes or swarm a lone target. Hits slow and heal {Heal} HP, or {BlightHeal} HP against slowed foes."));
+	ShortKeyLabel = TEXT("LMB");
+	AbilityInputTag = DuckTags::Ability_Primary;
+	CooldownTag = DuckTags::Cooldown_Primary;
+	BaseCooldown = 0.36f;
+	bScaleCooldownWithAttackSpeed = true;
+	AttackPowerScale = 0.48f;
+	ProjectileSpeed = 2100.f;
+	ProjectileCount = 3;
+	SpreadDegrees = 12.f;
+	ExplosionRadius = 120.f;
+	bHoming = true;
+	HomingStrength = 3.5f;
+	ProcCoefficient = 0.55f;
+	ElementTag = DuckTags::Damage_Arcane;
+	AbilityAccentColor = FLinearColor(0.32f, 0.96f, 0.36f, 1.f);
+}
+
+void UGA_DuckThornLance::AddDescriptionArguments(FFormatNamedArguments& Args) const
+{
+	Args.Add(TEXT("Count"), FMath::Max(1, ProjectileCount));
+	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
+	Args.Add(TEXT("Heal"), FMath::RoundToInt(BioLeechHeal));
+	Args.Add(TEXT("BlightHeal"), FMath::RoundToInt(BioLeechBlightedHeal));
+}
+
+void UGA_DuckThornLance::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	if (Char && Char->HasAuthority() && Char->GetWorld())
+	{
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, 2600.f);
+		const FRotator BaseRot = AimDir.Rotation();
+		TArray<AActor*> Claimed;
+		AActor* InitialTarget = FindAimedCombatTarget(Char->GetWorld(), StartLoc, AimDir, 2400.f, 0.62f, &Claimed);
+		if (InitialTarget) Claimed.Add(InitialTarget);
+		UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
+		const int32 Count = FMath::Max(1, ProjectileCount);
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			const float Step = (Count > 1) ? (SpreadDegrees / static_cast<float>(Count - 1)) : 0.f;
+			const float YawOff = (Count > 1) ? (-SpreadDegrees * 0.5f + Step * i) : 0.f;
+			AActor* Focus = InitialTarget;
+			if (i != Count / 2 && InitialTarget)
+			{
+				const FVector SideAim = AimDir.RotateAngleAxis(YawOff * 3.f, FVector::UpVector);
+				if (AActor* Other = FindAimedCombatTarget(Char->GetWorld(), StartLoc, SideAim, 2400.f, .76f, &Claimed))
+				{
+					Focus = Other;
+					Claimed.Add(Other);
+				}
+			}
+			const FRotator Direction = Focus ? (Focus->GetActorLocation()-StartLoc).Rotation() : BaseRot;
+			const FRotator ShotRot = Direction + FRotator(i == Count/2 ? 0.f : 7.f, YawOff * 1.6f, 0.f);
+			const FTransform SpawnTransform(ShotRot, StartLoc);
+
+			if (ADuckProjectile* Glob = Char->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
+				ADuckProjectile::StaticClass(), SpawnTransform, Char, Char,
+				ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				const FLinearColor GlobCol = (i == 1)
+					? FLinearColor(0.68f, 1.0f, 0.24f, 1.f)
+					: AbilityAccentColor;
+
+				Glob->ConfigureProjectile(
+					Char,
+					0.f,
+					AttackPowerScale,
+					ProjectileSpeed,
+					GlobCol,
+					true,
+					ElementTag,
+					ProcCoefficient,
+					0,
+					ExplosionRadius,
+					Focus);
+
+				Glob->VisualStyle = EDuckProjectileStyle::PrismOrb;
+				Glob->VisualScale = 0.84f;
+				Glob->HomingTurnRate = HomingStrength;
+				Glob->bChillOnHit = true;
+				Glob->BioLeechHeal = BioLeechHeal;
+				Glob->BioLeechChilledHeal = BioLeechBlightedHeal;
+
+				if (RelicComp)
+				{
+					RelicComp->StampRangedProjectile(Glob, Count);
+				}
+				Glob->FinishSpawning(SpawnTransform);
+			}
+		}
+
+		if (RelicComp)
+		{
+			RelicComp->NotifyPrimaryAttackFired(StartLoc, AimDir, false, AttackPowerScale * Count, nullptr);
+			RelicComp->SetSuppressNextAbilityUsedOrbital(true);
+		}
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.22f, AbilityAccentColor);
+		Char->MulticastMuzzleFlash(StartLoc, BaseRot, AbilityAccentColor, 0.48f);
+		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
+		{
+			PlayerChar->ClientPunchCamera(-AimDir, 6.f, 0.10f, -0.8f);
+		}
+		BroadcastAbilityUsedEvent();
+	}
+
+	if (Char)
+	{
+		Char->PlayAttackPulseWithSound(AbilityAccentColor, TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"), 0.58f, 0.06f);
 	}
 
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
 // ============================================================
-// 7. UGA_DuckThornLance (Verdant Warden Primary — Homing Emerald Spirit Bolts)
-// ============================================================
-UGA_DuckThornLance::UGA_DuckThornLance()
-{
-	AbilityDisplayName = FText::FromString(TEXT("Thorn Lance"));
-	AbilityHudLabel = FText::FromString(TEXT("Thorn"));
-	AbilityDescription = FText::FromString(TEXT("Launch emerald spirit lances for {Damage} attack power that curve smoothly toward enemies and active boss pylons."));
-	ShortKeyLabel = TEXT("LMB");
-	AbilityInputTag = DuckTags::Ability_Primary;
-	CooldownTag = DuckTags::Cooldown_Primary;
-	BaseCooldown = 0.30f;
-	bScaleCooldownWithAttackSpeed = true;
-	AttackPowerScale = 0.92f;
-	ProjectileSpeed = 1850.f;
-	ProjectileCount = 1;
-	bHoming = true;
-	HomingStrength = 6.5f;
-	ProcCoefficient = 1.0f;
-	ElementTag = DuckTags::Damage_Arcane;
-	AbilityAccentColor = FLinearColor(0.18f, 0.90f, 0.52f, 1.f);
-}
-
-// ============================================================
-// 8. UGA_DuckGaleCyclone (Verdant Warden Secondary — Wind Cyclone + Self-Heal + Haste)
+// HERO 4 (VerdantWarden -> BRAMBLE) SECONDARY: CAUSTIC MORTAR
 // ============================================================
 UGA_DuckGaleCyclone::UGA_DuckGaleCyclone()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Gale Cyclone"));
-	AbilityHudLabel = FText::FromString(TEXT("Cyclone"));
-	AbilityDescription = FText::FromString(TEXT("Unleash an emerald gale for {Damage} attack power with heavy knockback, restoring {Heal} HP and granting brief wind haste."));
+	AbilityDisplayName = FText::FromString(TEXT("Caustic Mortar"));
+	AbilityHudLabel = FText::FromString(TEXT("Mortar"));
+	AbilityDescription = FText::FromString(TEXT("Launch a Bio-Spore Mortar (19 m range) detonating into a 5.5s dual pool (4.4 m) that dissolves foes ({Damage} AP + Blight slow) while restoring +{Heal} HP and +{Barrier} Barrier to allies every 0.5s."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
-	BaseCooldown = 6.0f;
-	AbilityAccentColor = FLinearColor(0.22f, 0.94f, 0.62f, 1.f);
+	BaseCooldown = 5.8f;
+	CycloneRadius = 440.f;
+	AttackPowerScale = 0.75f;
+	HealAmount = 14.f;
+	AbilityAccentColor = FLinearColor(0.30f, 0.98f, 0.40f, 1.f);
 }
 
 void UGA_DuckGaleCyclone::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
 	Args.Add(TEXT("Heal"), FMath::RoundToInt(HealAmount));
+	Args.Add(TEXT("Barrier"), FMath::RoundToInt(AllyShieldPerTick));
 }
 
 void UGA_DuckGaleCyclone::ActivateAbility(
@@ -1394,54 +2890,35 @@ void UGA_DuckGaleCyclone::ActivateAbility(
 
 	ADuckCharacterBase* Char = GetDuckCharacter();
 	UDuckAbilitySystemComponent* ASC = GetDuckASC();
-	if (Char && Char->HasAuthority() && ASC)
+	if (Char && Char->HasAuthority() && Char->GetWorld())
 	{
-		const FVector Origin = Char->GetActorLocation();
-		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.38f, AbilityAccentColor);
-		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 30.f, CycloneRadius, 0.44f, EDuckVfxShape::ShockwaveRing);
-		Char->MulticastSpawnNiagara(Origin, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst")), 1.35f);
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, MaxCastRange);
+		const FVector TargetLoc = ResolveAimedGroundPoint(Char->GetWorld(), Char, StartLoc, AimDir, MaxCastRange, 1300.f);
+		const float AP = GetCharacterAttackPower(ASC, 25.f);
 
-		// Restore +28 HP and grant brief 3s grove haste
-		ASC->ApplyHealToSelf(HealAmount);
-		FDuckStatBonus HasteBuff;
-		HasteBuff.MoveSpeed = 125.f;
-		HasteBuff.AttackSpeed = 0.20f;
-		ASC->ApplyStatBonusesEffect(HasteBuff, 1.0f, 3.0f);
-
-		TArray<FOverlapResult> Overlaps;
-		FCollisionQueryParams QParams;
-		QParams.AddIgnoredActor(Char);
-
-		if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, Origin, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(CycloneRadius), QParams))
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ADuckHazardZone* Pool = Char->GetWorld()->SpawnActor<ADuckHazardZone>(TargetLoc, FRotator::ZeroRotator, SpawnParams))
 		{
-			TSet<AActor*> HitSet;
-			for (const FOverlapResult& Res : Overlaps)
-			{
-				AActor* Target = Res.GetActor();
-				if (!Target || HitSet.Contains(Target)) continue;
-				const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-				if (!Target->IsA<ADuckEnemyCharacter>() && !(Pylon && Pylon->IsPylonActive())) continue;
-
-				HitSet.Add(Target);
-				ASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, DuckTags::Damage_Arcane, 0.85f, Char, nullptr);
-
-				if (ACharacter* TargetChar = Cast<ACharacter>(Target))
-				{
-					const FVector Push = (Target->GetActorLocation() - Origin).GetSafeNormal2D();
-					TargetChar->LaunchCharacter(Push * 960.f + FVector(0.f, 0.f, 320.f), false, false);
-				}
-			}
+			Pool->ConfigureHealingToxicPool(
+				Char,
+				CycloneRadius,
+				TelegraphDelay,
+				PoolDuration,
+				AP * AttackPowerScale,
+				HealAmount,
+				AllyShieldPerTick,
+				AbilityAccentColor);
 		}
 
-		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
-		{
-			Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_ReviveChime.SFX_ReviveChime"), Origin, 0.72f, 1.12f, 0.06f);
-		}
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.36f, AbilityAccentColor);
+		Char->MulticastSpawnBeam(StartLoc, TargetLoc + FVector(0.f, 0.f, 24.f), AbilityAccentColor, 14.f, 0.32f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast")), Char->GetActorLocation(), 0.85f, 0.88f);
 		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 		{
-			PlayerChar->ClientPunchCamera(FVector::UpVector, 14.f, 0.16f, 3.0f);
+			PlayerChar->ClientPunchCamera(-AimDir, 9.f, 0.14f, -1.2f);
 		}
-
 		BroadcastAbilityUsedEvent();
 	}
 
@@ -1449,23 +2926,25 @@ void UGA_DuckGaleCyclone::ActivateAbility(
 }
 
 // ============================================================
-// 9. UGA_DuckSanctuaryTotem (Verdant Warden Special — Emerald Sanctuary Spire)
+// HERO 4 (VerdantWarden -> BRAMBLE) SPECIAL: EPIDEMIC BLOOM
 // ============================================================
 UGA_DuckSanctuaryTotem::UGA_DuckSanctuaryTotem()
 {
-	AbilityDisplayName = FText::FromString(TEXT("Sanctuary Spire"));
-	AbilityHudLabel = FText::FromString(TEXT("Spire"));
-	AbilityDescription = FText::FromString(TEXT("Summon an emerald Sanctuary Spire that zaps foes and pulses +12 HP and +10 Barrier every 1.5s to nearby allies."));
+	AbilityDisplayName = FText::FromString(TEXT("Epidemic Bloom"));
+	AbilityHudLabel = FText::FromString(TEXT("Epidemic"));
+	AbilityDescription = FText::FromString(TEXT("Burst-heal yourself and allies within 18 m (+{Heal} HP, +{Barrier} Barrier) while unleashing a Living Contagion chaining across up to 12 foes ({Damage} AP + Blight slow + corrosive spore pools)."));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
-	BaseCooldown = 16.0f;
-	AbilityAccentColor = FLinearColor(0.20f, 0.92f, 0.56f, 1.f);
+	BaseCooldown = 14.0f;
+	AbilityAccentColor = FLinearColor(0.22f, 0.98f, 0.48f, 1.f);
 }
 
 void UGA_DuckSanctuaryTotem::AddDescriptionArguments(FFormatNamedArguments& Args) const
 {
-	Args.Add(TEXT("Duration"), 15);
+	Args.Add(TEXT("Damage"), FText::AsPercent(ChainDamageScale));
+	Args.Add(TEXT("Heal"), FMath::RoundToInt(AllyHealAmount));
+	Args.Add(TEXT("Barrier"), FMath::RoundToInt(AllyBarrierAmount));
 }
 
 void UGA_DuckSanctuaryTotem::ActivateAbility(
@@ -1481,25 +2960,203 @@ void UGA_DuckSanctuaryTotem::ActivateAbility(
 	}
 
 	ADuckCharacterBase* Char = GetDuckCharacter();
-	if (Char && Char->HasAuthority() && Char->GetWorld())
+	UDuckAbilitySystemComponent* ASC = GetDuckASC();
+	if (Char && Char->HasAuthority() && ASC && Char->GetWorld())
 	{
-		const FVector SpawnLoc = Char->GetActorLocation() + Char->GetActorForwardVector() * 190.f;
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-		Params.Instigator = Char;
-		Params.Owner = Char;
-		if (ADuckTurretActor* Spire = Char->GetWorld()->SpawnActor<ADuckTurretActor>(SpawnLoc, FRotator::ZeroRotator, Params))
+		CleanupEpidemicTimer();
+		const FVector Origin = Char->GetActorLocation();
+		CachedEpidemicAP = GetCharacterAttackPower(ASC, 25.f);
+
+		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.46f, AbilityAccentColor);
+		Char->MulticastSpawnVfx(Origin, AbilityAccentColor, 34.f, 420.f, 0.48f, EDuckVfxShape::ShockwaveRing);
+		Char->MulticastSpawnNiagara(Origin + FVector(0.f, 0.f, 36.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive")), 1.45f);
+		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_ReviveChime.SFX_ReviveChime")), Origin, 0.95f, 1.02f);
+
+		// 1. Burst-heal Bramble and all living teammates within 1800 cm (+45 HP, +35 Barrier)
+		const float HealRangeSq = FMath::Square(AllyHealRange);
+		for (TActorIterator<ADuckPlayerCharacter> It(Char->GetWorld()); It; ++It)
 		{
-			Spire->ConfigureAsSanctuarySpire();
+			ADuckPlayerCharacter* Ally = *It;
+			if (!Ally || Ally->IsDead()) continue;
+			if (FVector::DistSquared(Origin, Ally->GetActorLocation()) <= HealRangeSq)
+			{
+				if (UDuckAbilitySystemComponent* AllyASC = Ally->GetDuckASC())
+				{
+					AllyASC->ApplyHealToSelf(AllyHealAmount);
+					AllyASC->GrantTemporaryShield(AllyBarrierAmount);
+				}
+				if (Ally != Char)
+				{
+					Char->MulticastSpawnBeam(Origin + FVector(0.f, 0.f, 45.f), Ally->GetActorLocation() + FVector(0.f, 0.f, 45.f), AbilityAccentColor, 16.f, 0.45f);
+				}
+				Char->MulticastSpawnVfx(Ally->GetActorLocation(), AbilityAccentColor, 20.f, 145.f, 0.42f, EDuckVfxShape::PillarBeam);
+			}
 		}
-		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.38f, AbilityAccentColor);
-		Char->MulticastSpawnNiagara(SpawnLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive")), 1.25f);
-		if (UDuckCombatJuiceComponent* Juice = Char->GetCombatJuice())
+
+		if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(Char))
 		{
-			Juice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_ReviveChime.SFX_ReviveChime"), SpawnLoc, 0.85f, 1.04f, 0.06f);
+			PlayerChar->ClientPunchCamera(FVector::UpVector, 15.f, 0.18f, 3.5f);
 		}
+
 		BroadcastAbilityUsedEvent();
+
+		// 2. Find initial Contagion target within 1600 cm (preferring aimed foe, else nearest)
+		FVector StartLoc;
+		const FVector AimDir = GetAimDirection(StartLoc, InitialRange);
+		AActor* PatientZero = FindAimedCombatTarget(Char->GetWorld(), StartLoc, AimDir, InitialRange, 0.55f);
+		if (!PatientZero)
+		{
+			float BestDistSq = FMath::Square(InitialRange);
+			for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
+			{
+				if (*It && (*It)->IsPylonActive())
+				{
+					const float D2 = FVector::DistSquared(Origin, (*It)->GetActorLocation());
+					if (D2 < BestDistSq) { BestDistSq = D2; PatientZero = *It; }
+				}
+			}
+			for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
+			{
+				if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed())
+				{
+					const float D2 = FVector::DistSquared(Origin, (*It)->GetActorLocation());
+					if (D2 < BestDistSq) { BestDistSq = D2; PatientZero = *It; }
+				}
+			}
+		}
+
+		if (PatientZero)
+		{
+			EpidemicHitActors.Reset();
+			EpidemicJumpsRemaining = FMath::Max(1, MaxChainTargets);
+			EpidemicPoolsSpawned = 0;
+			EpidemicLastLoc = Origin + FVector(0.f, 0.f, 45.f);
+
+			// Hit Patient Zero immediately
+			EpidemicHitActors.Add(PatientZero);
+			--EpidemicJumpsRemaining;
+			const FVector ZeroPos = PatientZero->GetActorLocation() + FVector(0.f, 0.f, 50.f);
+			Char->MulticastSpawnLightningArc(EpidemicLastLoc, ZeroPos, AbilityAccentColor, 18.f, 0.34f);
+			ASC->ApplyDamageToTarget(PatientZero, 0.f, ChainDamageScale, DuckTags::Damage_Arcane, 0.85f, Char, nullptr);
+			if (UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PatientZero)))
+			{
+				TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+				TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.8f, 0.60f);
+			}
+			FActorSpawnParameters PoolParams;
+			PoolParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (ADuckHazardZone* SporePool = Char->GetWorld()->SpawnActor<ADuckHazardZone>(PatientZero->GetActorLocation(), FRotator::ZeroRotator, PoolParams))
+			{
+				SporePool->VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+				SporePool->TickDamageRatio = 1.0f;
+				SporePool->ConfigureHazard(Char, 220.f, 0.05f, 2.5f, CachedEpidemicAP * 0.42f, false, true, FLinearColor(0.26f, 0.98f, 0.44f, 1.f), DuckTags::Damage_Arcane, true);
+				++EpidemicPoolsSpawned;
+			}
+			EpidemicLastLoc = ZeroPos;
+
+			if (EpidemicJumpsRemaining > 0)
+			{
+				Char->GetWorldTimerManager().SetTimer(EpidemicTimerHandle, this, &UGA_DuckSanctuaryTotem::ExecuteNextEpidemicJump, 0.09f, true);
+				return;
+			}
+		}
 	}
 
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+void UGA_DuckSanctuaryTotem::ExecuteNextEpidemicJump()
+{
+	ADuckCharacterBase* Char = GetDuckCharacter();
+	UDuckAbilitySystemComponent* ASC = GetDuckASC();
+	if (!IsActive() || !Char || !Char->HasAuthority() || !ASC || !Char->GetWorld() || Char->IsDead() || EpidemicJumpsRemaining <= 0)
+	{
+		CleanupEpidemicTimer();
+		if (IsActive())
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+		}
+		return;
+	}
+
+	AActor* NextTarget = nullptr;
+	float BestDistSq = FMath::Square(ChainRange);
+
+	for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
+	{
+		ADuckBossPylon* Pylon = *It;
+		if (!Pylon || !Pylon->IsPylonActive() || EpidemicHitActors.Contains(Pylon)) continue;
+		const float D2 = FVector::DistSquared(EpidemicLastLoc, Pylon->GetActorLocation());
+		if (D2 < BestDistSq) { BestDistSq = D2; NextTarget = Pylon; }
+	}
+	for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
+	{
+		ADuckEnemyCharacter* Enemy = *It;
+		if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed() || EpidemicHitActors.Contains(Enemy)) continue;
+		const float D2 = FVector::DistSquared(EpidemicLastLoc, Enemy->GetActorLocation());
+		if (D2 < BestDistSq) { BestDistSq = D2; NextTarget = Enemy; }
+	}
+
+	if (!NextTarget)
+	{
+		CleanupEpidemicTimer();
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+		return;
+	}
+
+	EpidemicHitActors.Add(NextTarget);
+	--EpidemicJumpsRemaining;
+
+	const FVector TargetPos = NextTarget->GetActorLocation() + FVector(0.f, 0.f, 50.f);
+	Char->MulticastSpawnLightningArc(EpidemicLastLoc, TargetPos, AbilityAccentColor, 16.f, 0.30f);
+	Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc")), TargetPos, 0.56f, 0.86f);
+	ASC->ApplyDamageToTarget(NextTarget, 0.f, ChainDamageScale, DuckTags::Damage_Arcane, 0.50f, Char, nullptr);
+
+	if (UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(NextTarget)))
+	{
+		TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+		TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.8f, 0.60f);
+	}
+
+	// Spawn brief 2.5s corrosive spore pools under chained foes (capped at 6 pools for rock-solid framerate)
+	if (EpidemicPoolsSpawned < 6)
+	{
+		FActorSpawnParameters PoolParams;
+		PoolParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ADuckHazardZone* SporePool = Char->GetWorld()->SpawnActor<ADuckHazardZone>(NextTarget->GetActorLocation(), FRotator::ZeroRotator, PoolParams))
+		{
+			SporePool->VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+			SporePool->TickDamageRatio = 1.0f;
+			SporePool->ConfigureHazard(Char, 220.f, 0.05f, 2.5f, CachedEpidemicAP * 0.42f, false, true, FLinearColor(0.26f, 0.98f, 0.44f, 1.f), DuckTags::Damage_Arcane, true);
+			++EpidemicPoolsSpawned;
+		}
+	}
+
+	EpidemicLastLoc = TargetPos;
+
+	if (EpidemicJumpsRemaining <= 0)
+	{
+		CleanupEpidemicTimer();
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UGA_DuckSanctuaryTotem::CleanupEpidemicTimer()
+{
+	if (ADuckCharacterBase* Char = GetDuckCharacter())
+	{
+		Char->GetWorldTimerManager().ClearTimer(EpidemicTimerHandle);
+	}
+	EpidemicHitActors.Reset();
+}
+
+void UGA_DuckSanctuaryTotem::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	CleanupEpidemicTimer();
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

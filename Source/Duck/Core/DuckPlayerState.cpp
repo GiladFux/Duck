@@ -78,8 +78,21 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	SelectedClass = NewClass;
 	SelectedClassId = NewClass->ClassId;
 
-	// Clear existing class abilities and grant the new class kit
+	// Clear existing class abilities and stale cooldown tags from the previous champion
 	AbilitySystemComponent->ClearAllAbilities();
+	{
+		FGameplayTagContainer CooldownsToClear;
+		CooldownsToClear.AddTag(DuckTags::Cooldown_Primary);
+		CooldownsToClear.AddTag(DuckTags::Cooldown_Secondary);
+		CooldownsToClear.AddTag(DuckTags::Cooldown_Utility);
+		CooldownsToClear.AddTag(DuckTags::Cooldown_Special);
+		CooldownsToClear.AddTag(DuckTags::Cooldown_Signature);
+		AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(CooldownsToClear);
+	}
+	if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(GetPawn()))
+	{
+		PlayerChar->RefillDashCharges();
+	}
 
 	auto GrantWithTag = [&](TSubclassOf<UDuckGameplayAbility> AbilityClass, const FGameplayTag& InputTag)
 	{
@@ -93,6 +106,7 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	GrantWithTag(NewClass->SecondaryAbility, DuckTags::Ability_Secondary);
 	GrantWithTag(NewClass->UtilityAbility, DuckTags::Ability_Utility);
 	GrantWithTag(NewClass->SpecialAbility, DuckTags::Ability_Special);
+	GrantWithTag(NewClass->SignatureAbility, DuckTags::Ability_Signature);
 
 	// Replacing a class must update existing GAS aggregators. Raw Init calls
 	// leave the old base cached when gear or relic modifiers are reapplied.

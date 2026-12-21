@@ -37,6 +37,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_HealingSanctuary, Category = "Turret")
 	bool bHealingSanctuary = false;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_HealingSanctuary, Category = "Turret")
+	bool bThunderPylon = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
+	int32 MaxZapTargets = 5;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
 	float HealPulseInterval = 1.5f;
 
@@ -50,6 +56,8 @@ public:
 	float SanctuaryShieldAmount = 10.f;
 
 	void ConfigureAsSanctuarySpire();
+	void ConfigureAsThunderPylon();
+	bool IsThunderPylon() const { return bThunderPylon; }
 
 protected:
 	float FireTimer = 0.f;
@@ -62,6 +70,10 @@ protected:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastSanctuaryPulse();
 
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastThunderZap(FVector Origin, const TArray<FVector>& TargetPoints);
+
 	void ApplyTurretMaterials();
 	AActor* FindBestTarget() const;
+	TArray<AActor*> FindThunderTargets(int32 MaxCount) const;
 };

@@ -57,6 +57,7 @@ namespace
 		case EDuckBindableAction::Primary:      return EKeys::LeftMouseButton;
 		case EDuckBindableAction::Secondary:    return EKeys::RightMouseButton;
 		case EDuckBindableAction::Special:      return EKeys::R;
+		case EDuckBindableAction::Signature:      return EKeys::F;
 		case EDuckBindableAction::ActiveItem:   return EKeys::Q;
 		case EDuckBindableAction::Interact:     return EKeys::E;
 		case EDuckBindableAction::Inventory:    return EKeys::Tab;
@@ -79,6 +80,7 @@ namespace
 		case EDuckBindableAction::Primary:      return TEXT("Primary");
 		case EDuckBindableAction::Secondary:    return TEXT("Secondary");
 		case EDuckBindableAction::Special:      return TEXT("Special");
+		case EDuckBindableAction::Signature:      return TEXT("Signature");
 		case EDuckBindableAction::ActiveItem:   return TEXT("ActiveItem");
 		case EDuckBindableAction::Interact:     return TEXT("Interact");
 		case EDuckBindableAction::Inventory:    return TEXT("Inventory");
@@ -208,6 +210,7 @@ FString ADuckPlayerController::GetBindableActionDisplayName(EDuckBindableAction 
 	case EDuckBindableAction::Primary:      return TEXT("Primary Attack");
 	case EDuckBindableAction::Secondary:    return TEXT("Secondary Skill");
 	case EDuckBindableAction::Special:      return TEXT("Special Ability");
+	case EDuckBindableAction::Signature:      return TEXT("Signature Ability");
 	case EDuckBindableAction::ActiveItem:   return TEXT("Active Item");
 	case EDuckBindableAction::Interact:     return TEXT("Interact");
 	case EDuckBindableAction::Inventory:    return TEXT("Inventory");
@@ -230,6 +233,7 @@ FString ADuckPlayerController::GetGamepadBindLabel(EDuckBindableAction Action)
 	case EDuckBindableAction::Primary:      return TEXT("RT");
 	case EDuckBindableAction::Secondary:    return TEXT("LT");
 	case EDuckBindableAction::Special:      return TEXT("RB");
+	case EDuckBindableAction::Signature:      return TEXT("D-Pad Right");
 	case EDuckBindableAction::ActiveItem:   return TEXT("Y / D-Up");
 	case EDuckBindableAction::Interact:     return TEXT("X / Square");
 	case EDuckBindableAction::Inventory:    return TEXT("View");
@@ -333,6 +337,7 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	IA_Secondary = MakeAction(TEXT("IA_DuckSecondary"), EInputActionValueType::Boolean);
 	IA_Utility = MakeAction(TEXT("IA_DuckUtility"), EInputActionValueType::Boolean);
 	IA_Special = MakeAction(TEXT("IA_DuckSpecial"), EInputActionValueType::Boolean);
+	IA_Signature = MakeAction(TEXT("IA_DuckSignature"), EInputActionValueType::Boolean);
 	IA_Interact = MakeAction(TEXT("IA_DuckInteract"), EInputActionValueType::Boolean);
 	IA_ActiveItem = MakeAction(TEXT("IA_DuckActiveItem"), EInputActionValueType::Boolean);
 	IA_HoldInventory = MakeAction(TEXT("IA_DuckInv"), EInputActionValueType::Boolean);
@@ -390,6 +395,7 @@ void ADuckPlayerController::RebuildInputMappings()
 	DefaultIMC->MapKey(IA_Secondary, GetBoundKey(EDuckBindableAction::Secondary));
 	DefaultIMC->MapKey(IA_Utility, GetBoundKey(EDuckBindableAction::Dash));
 	DefaultIMC->MapKey(IA_Special, GetBoundKey(EDuckBindableAction::Special));
+	DefaultIMC->MapKey(IA_Signature, GetBoundKey(EDuckBindableAction::Signature));
 	DefaultIMC->MapKey(IA_ActiveItem, GetBoundKey(EDuckBindableAction::ActiveItem));
 	DefaultIMC->MapKey(IA_Interact, GetBoundKey(EDuckBindableAction::Interact));
 	DefaultIMC->MapKey(IA_HoldInventory, GetBoundKey(EDuckBindableAction::Inventory));
@@ -445,6 +451,7 @@ void ADuckPlayerController::RebuildInputMappings()
 	DefaultIMC->MapKey(IA_Primary, EKeys::Gamepad_RightTrigger);
 	DefaultIMC->MapKey(IA_Secondary, EKeys::Gamepad_LeftTrigger);
 	DefaultIMC->MapKey(IA_Special, EKeys::Gamepad_RightShoulder);
+	DefaultIMC->MapKey(IA_Signature, EKeys::Gamepad_DPad_Right);
 	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Gamepad_DPad_Up);
 	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Gamepad_FaceButton_Top);
 	DefaultIMC->MapKey(IA_Interact, EKeys::Gamepad_FaceButton_Left);
@@ -661,13 +668,13 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		int32 SizeX = 0, SizeY = 0;
 		GetViewportSize(SizeX, SizeY);
 		const float Aspect = SizeX > 0 && SizeY > 0 ? float(SizeX) / SizeY : 16.f / 9.f;
-		const float Height = FMath::Max(278.f, 415.f / Aspect) * Scale * (1.1f - 0.1f * Ease);
+		const float Height = FMath::Max(314.f, 464.f / Aspect) * Scale * (1.1f - 0.1f * Ease);
 		const float Width = Height * Aspect;
-		const float Distance = 510.f * Scale;
+		const float Distance = 545.f * Scale;
 		const double Yaw = SightDir.Rotation().Yaw;
 		TargetCamRot = FRotator(-11.f, Yaw + 6.f * (1.f - Ease), 0.f);
 		const FRotationMatrix Axes(TargetCamRot);
-		const FVector Torso = HeroLoc - FVector::UpVector * (20.f * Scale);
+		const FVector Torso = HeroLoc - FVector::UpVector * (10.f * Scale);
 		// Leave space on the left for the raised bracer and equipment.
 		TargetCamLoc = Torso - Axes.GetUnitAxis(EAxis::X) * Distance
 			+ Axes.GetUnitAxis(EAxis::Y) * (0.15f * Width)
@@ -1229,6 +1236,7 @@ void ADuckPlayerController::SetupInputComponent()
 		EIC->BindAction(IA_Secondary, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Secondary));
 		EIC->BindAction(IA_Utility, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Utility));
 		EIC->BindAction(IA_Special, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Special));
+		EIC->BindAction(IA_Signature, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Signature));
 
 		EIC->BindAction(IA_Interact, ETriggerEvent::Started, this, &ADuckPlayerController::HandleInteract);
 		EIC->BindAction(IA_ActiveItem, ETriggerEvent::Started, this, &ADuckPlayerController::HandleActiveItem);
@@ -1314,7 +1322,7 @@ void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 	if (bShowInventoryOverlay && (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary)) return;
 
 	// Attacking/casting cancels sprint (RoR2 style!)
-	if (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary || InputTag == DuckTags::Ability_Special)
+	if (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary || InputTag == DuckTags::Ability_Special || InputTag == DuckTags::Ability_Signature)
 	{
 		if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 		{

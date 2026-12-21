@@ -143,6 +143,71 @@ void ADuckHazardZone::ConfigureBossStyle(
 	}
 }
 
+void ADuckHazardZone::ConfigureGravityWell(
+	AActor* InInstigator,
+	float InRadius,
+	float InTelegraphDuration,
+	float InActiveDuration,
+	float InPulseDamage,
+	float InFinalImplosionDamage,
+	float InPullStrength,
+	float InPulseInterval,
+	FLinearColor InColor)
+{
+	bGravityPull = true;
+	GravityPullStrength = FMath::Max(100.f, InPullStrength);
+	TickInterval = FMath::Max(0.15f, InPulseInterval);
+	TickDamageRatio = 1.0f;
+	FinalImplosionDamage = FMath::Max(0.f, InFinalImplosionDamage);
+	VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+	BlastSound = FName(TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast"));
+	BlastVolume = 0.85f;
+	BlastPitch = 0.92f;
+	ConfigureHazard(
+		InInstigator,
+		InRadius,
+		InTelegraphDuration,
+		InActiveDuration,
+		InPulseDamage,
+		false,
+		true,
+		InColor,
+		DuckTags::Damage_Arcane,
+		false);
+}
+
+void ADuckHazardZone::ConfigureHealingToxicPool(
+	AActor* InInstigator,
+	float InRadius,
+	float InTelegraphDuration,
+	float InActiveDuration,
+	float InEnemyDamagePerTick,
+	float InAllyHealPerTick,
+	float InAllyShieldPerTick,
+	FLinearColor InColor)
+{
+	bHealsAllies = true;
+	AllyHealPerTick = FMath::Max(0.f, InAllyHealPerTick);
+	AllyShieldPerTick = FMath::Max(0.f, InAllyShieldPerTick);
+	TickInterval = 0.5f;
+	TickDamageRatio = 1.0f;
+	VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+	BlastSound = FName(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"));
+	BlastVolume = 0.78f;
+	BlastPitch = 0.88f;
+	ConfigureHazard(
+		InInstigator,
+		InRadius,
+		InTelegraphDuration,
+		InActiveDuration,
+		InEnemyDamagePerTick,
+		false,
+		true,
+		InColor,
+		DuckTags::Damage_Arcane,
+		true);
+}
+
 void ADuckHazardZone::BeginPlay()
 {
 	Super::BeginPlay();
@@ -306,23 +371,98 @@ void ADuckHazardZone::Tick(float DeltaTime)
 
 		if (HasAuthority())
 		{
-			TickDamageTimer += DeltaTime;
-			if (TickDamageTimer >= 0.5f)
+			if (bGravityPull)
 			{
-				TickDamageTimer = 0.f;
-				TriggerImpactDamage(DamageAmount * 0.45f, false);
+				GravityPullTimer += DeltaTime;
+				if (GravityPullTimer >= 0.16f)
+				{
+					GravityPullTimer = 0.f;
+					PullEnemiesInward();
+				}
+			}
+
+			TickDamageTimer += DeltaTime;
+			const float SafeTickInterval = FMath::Max(0.15f, TickInterval);
+			if (TickDamageTimer >= SafeTickInterval)
+			{
+				TickDamageTimer -= SafeTickInterval;
+				TriggerImpactDamage(DamageAmount * TickDamageRatio, false);
 			}
 
 			if (Elapsed >= TelegraphDuration + ActiveDuration)
 			{
+				if (FinalImplosionDamage > 0.f && !bFinalImplosionDone)
+				{
+					bFinalImplosionDone = true;
+					TriggerImpactDamage(FinalImplosionDamage, false);
+					MulticastFinalImplosionVfx();
+					SetActorHiddenInGame(true);
+					SetActorTickEnabled(false);
+					SetLifeSpan(0.6f);
+					return;
+				}
 				Destroy();
 			}
 		}
 	}
 }
 
+void ADuckHazardZone::PullEnemiesInward()
+{
+	if (!HasAuthority() || !GetWorld()) return;
+
+	const FVector Origin = GetActorLocation();
+	const float RadSq = Radius * Radius;
+	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		ADuckEnemyCharacter* Enemy = *It;
+		if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed() || Enemy->IsBoss()) continue;
+		const FVector Delta = Origin - Enemy->GetActorLocation();
+		if (Delta.SizeSquared2D() > RadSq || FMath::Abs(Delta.Z) > 360.f) continue;
+
+		const float Dist2D = Delta.Size2D();
+		if (Dist2D > 45.f)
+		{
+			const FVector PullDir(Delta.X / Dist2D, Delta.Y / Dist2D, 0.f);
+			const float PullSpeed = FMath::Min(GravityPullStrength, Dist2D * 3.2f);
+			Enemy->LaunchCharacter(PullDir * PullSpeed + FVector(0.f, 0.f, 95.f), true, false);
+		}
+	}
+}
+
 void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 {
+	if (bHealsAllies && GetWorld())
+	{
+		const FVector Origin = GetActorLocation();
+		const float RadSq = Radius * Radius;
+		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			ADuckPlayerCharacter* Ally = *It;
+			if (!Ally || Ally->IsDead()) continue;
+			const FVector Delta = Ally->GetActorLocation() - Origin;
+			if (Delta.SizeSquared2D() <= RadSq && FMath::Abs(Delta.Z) <= 260.f)
+			{
+				if (UDuckAbilitySystemComponent* AllyASC = Ally->GetDuckASC())
+				{
+					if (AllyHealPerTick > 0.f)
+					{
+						AllyASC->ApplyHealToSelf(AllyHealPerTick);
+					}
+					if (AllyShieldPerTick > 0.f)
+					{
+						AllyASC->GrantTemporaryShield(AllyShieldPerTick);
+					}
+				}
+			}
+		}
+	}
+
+	if (bInitialDetonation && bGravityPull)
+	{
+		PullEnemiesInward();
+	}
+
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(this);
@@ -474,4 +614,21 @@ void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Vol
 		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 20.f, Radius * 1.08f, 0.36f, EDuckVfxShape::ShockwaveRing);
 		break;
 	}
+}
+
+void ADuckHazardZone::MulticastFinalImplosionVfx_Implementation()
+{
+	if (GetNetMode() == NM_DedicatedServer || !GetWorld()) return;
+	const FVector ImpactLoc = GetActorLocation() + FVector(0.f, 0.f, 18.f);
+	ADuckVfxBurst::SpawnColoredNiagaraEffect(
+		GetWorld(),
+		TEXT("/Game/Duck/VFX/NS_VoidImplosionBurst.NS_VoidImplosionBurst"),
+		ImpactLoc,
+		FRotator::ZeroRotator,
+		FVector(FMath::Clamp(Radius / 280.f, 1.0f, 2.2f)),
+		ZoneColor,
+		TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion"));
+	ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, Radius * 0.95f, 35.f, 0.36f, EDuckVfxShape::ShockwaveRing);
+	ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, FLinearColor(0.88f, 0.55f, 1.f, 1.f), 28.f, Radius * 1.15f, 0.42f, EDuckVfxShape::ImpactWave);
+	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast"), ImpactLoc, 0.95f, 0.82f);
 }

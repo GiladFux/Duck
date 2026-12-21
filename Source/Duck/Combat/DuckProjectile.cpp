@@ -78,6 +78,7 @@ void ADuckProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckProjectile, VisualStyle);
 	DOREPLIFETIME(ADuckProjectile, VisualScale);
 	DOREPLIFETIME(ADuckProjectile, ReplicatedElementFlags);
+	DOREPLIFETIME(ADuckProjectile, bSpinHorizontal);
 }
 
 void ADuckProjectile::BeginPlay()
@@ -561,6 +562,97 @@ void ADuckProjectile::ConfigureBossTrajectory(
 	OnRep_VisualStyle();
 }
 
+void ADuckProjectile::ConfigureBoomerang(
+	float InReturnDelay,
+	float InHoverDuration,
+	float InSawTickInterval,
+	float InSawDamageScale,
+	float InSawRadius,
+	float InReturnSpeed)
+{
+	bBoomerangMode = true;
+	bSpinHorizontal = true;
+	BoomerangPhase = 0;
+	BoomerangPhaseElapsed = 0.f;
+	BoomerangReturnDelay = FMath::Max(0.10f, InReturnDelay);
+	BoomerangHoverDuration = FMath::Max(0.10f, InHoverDuration);
+	BoomerangSawTickInterval = FMath::Max(0.08f, InSawTickInterval);
+	BoomerangSawTickTimer = 0.f;
+	BoomerangSawDamageScale = FMath::Max(0.1f, InSawDamageScale);
+	BoomerangSawRadius = FMath::Max(60.f, InSawRadius);
+	BoomerangReturnSpeed = FMath::Max(800.f, InReturnSpeed);
+
+	const float TotalLife = BoomerangReturnDelay + BoomerangHoverDuration + 2.4f;
+	InitialLifeSpan = TotalLife;
+	if (HasActorBegunPlay())
+	{
+		SetLifeSpan(TotalLife);
+	}
+}
+
+void ADuckProjectile::EnterBoomerangHover()
+{
+	BoomerangPhase = 1;
+	BoomerangPhaseElapsed = 0.f;
+	BoomerangSawTickTimer = 0.f;
+	if (MovementComp)
+	{
+		MovementComp->StopMovementImmediately();
+	}
+	ExecuteBoomerangSawPulse();
+}
+
+void ADuckProjectile::ExecuteBoomerangSawPulse()
+{
+	if (!HasAuthority() || !GetWorld()) return;
+
+	AActor* InstigatorActor = GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner();
+	ADuckCharacterBase* AttackerChar = Cast<ADuckCharacterBase>(InstigatorActor);
+	UDuckAbilitySystemComponent* SourceASC = Cast<UDuckAbilitySystemComponent>(
+		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstigatorActor));
+
+	const FVector Center = GetActorLocation();
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams QParams;
+	QParams.AddIgnoredActor(this);
+	if (InstigatorActor) QParams.AddIgnoredActor(InstigatorActor);
+
+	if (GetWorld()->OverlapMultiByChannel(Overlaps, Center, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(BoomerangSawRadius), QParams))
+	{
+		TSet<AActor*> HitSet;
+		for (const FOverlapResult& Res : Overlaps)
+		{
+			AActor* Target = Res.GetActor();
+			if (!Target || HitSet.Contains(Target)) continue;
+			const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target);
+			const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
+			if (!((Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) || (Pylon && Pylon->IsPylonActive()))) continue;
+
+			HitSet.Add(Target);
+			if (SourceASC)
+			{
+				SourceASC->ApplyDamageToTarget(Target, 0.f, BoomerangSawDamageScale, ElementTag, 0.35f, this, nullptr);
+			}
+			if (ReplicatedElementFlags != DuckSynergyElement::None)
+			{
+				if (ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Target))
+				{
+					const float BaseAP = (SourceASC && SourceASC->GetSet<UDuckAttributeSet>())
+						? FMath::Max(1.f, SourceASC->GetSet<UDuckAttributeSet>()->GetAttackPower()) : 25.f;
+					EnemyVictim->ApplyElementalSynergy(AttackerChar, SourceASC, ReplicatedElementFlags, BaseAP, ChillDuration, ReactionBonus);
+				}
+			}
+		}
+	}
+
+	if (AttackerChar)
+	{
+		const FRotator SpinRot(0.f, FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-18.f, 18.f));
+		AttackerChar->MulticastSpawnSlashArc(Center, SpinRot, ResolveDisplayColor(), BoomerangSawRadius, 0.19f, false);
+		AttackerChar->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), Center, 0.55f, FMath::FRandRange(1.18f, 1.32f));
+	}
+}
+
 void ADuckProjectile::AddIgnoredAlreadyHitActor(AActor* Actor)
 {
 	if (Actor)
@@ -575,7 +667,11 @@ void ADuckProjectile::Tick(float DeltaTime)
 
 	if (MeshComp && GetNetMode() != NM_DedicatedServer)
 	{
-		if (bSpinRoll)
+		if (bSpinHorizontal)
+		{
+			MeshComp->AddLocalRotation(FRotator(0.f, 760.f * DeltaTime, 0.f));
+		}
+		else if (bSpinRoll)
 		{
 			MeshComp->AddLocalRotation(FRotator(0.f, 0.f, 430.f * DeltaTime));
 		}
@@ -589,6 +685,68 @@ void ADuckProjectile::Tick(float DeltaTime)
 	{
 		TestHitAgainstPlayers(26.f);
 		if (IsActorBeingDestroyed()) return;
+	}
+
+	if (HasAuthority() && bBoomerangMode)
+	{
+		BoomerangPhaseElapsed += DeltaTime;
+		if (BoomerangPhase == 0)
+		{
+			if (BoomerangPhaseElapsed >= BoomerangReturnDelay)
+			{
+				EnterBoomerangHover();
+			}
+		}
+		else if (BoomerangPhase == 1)
+		{
+			BoomerangSawTickTimer += DeltaTime;
+			if (BoomerangSawTickTimer >= BoomerangSawTickInterval)
+			{
+				BoomerangSawTickTimer -= BoomerangSawTickInterval;
+				ExecuteBoomerangSawPulse();
+			}
+			if (BoomerangPhaseElapsed >= BoomerangHoverDuration)
+			{
+				BoomerangPhase = 2;
+				BoomerangPhaseElapsed = 0.f;
+				AlreadyHitActors.Reset();
+				if (CollisionComp)
+				{
+					CollisionComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+				}
+				if (MovementComp)
+				{
+					if (!MovementComp->UpdatedComponent && CollisionComp)
+					{
+						MovementComp->SetUpdatedComponent(CollisionComp);
+					}
+					MovementComp->SetComponentTickEnabled(true);
+					MovementComp->MaxSpeed = FMath::Max(MovementComp->MaxSpeed, BoomerangReturnSpeed * 1.2f);
+				}
+			}
+		}
+		else if (BoomerangPhase == 2)
+		{
+			AActor* OwnerActor = GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner();
+			if (!IsValid(OwnerActor) || BoomerangPhaseElapsed >= 1.8f)
+			{
+				Destroy();
+				return;
+			}
+			const FVector TargetPos = OwnerActor->GetActorLocation() + FVector(0.f, 0.f, 45.f);
+			const FVector ToOwner = TargetPos - GetActorLocation();
+			const float Dist = ToOwner.Size();
+			if (Dist <= 115.f)
+			{
+				MulticastSpawnImpactVfx(TargetPos, 85.f, false);
+				Destroy();
+				return;
+			}
+			if (MovementComp && Dist > KINDA_SMALL_NUMBER)
+			{
+				MovementComp->Velocity = (ToOwner / Dist) * BoomerangReturnSpeed;
+			}
+		}
 	}
 
 	if (HasAuthority())
@@ -759,6 +917,11 @@ void ADuckProjectile::OnSphereOverlap(
 		return;
 	}
 
+	if (bBoomerangMode && BoomerangPhase == 1)
+	{
+		return;
+	}
+
 	if (AlreadyHitActors.Contains(OtherActor))
 	{
 		return;
@@ -807,6 +970,16 @@ void ADuckProjectile::OnSphereHit(
 		if (IsActorBeingDestroyed()) return;
 	}
 
+	if (bBoomerangMode)
+	{
+		if (BoomerangPhase == 0)
+		{
+			SetActorLocation(GetActorLocation() + Hit.ImpactNormal * 24.f, false, nullptr, ETeleportType::TeleportPhysics);
+			EnterBoomerangHover();
+		}
+		return;
+	}
+
 	HandleImpact(nullptr, Hit);
 	Destroy();
 }
@@ -817,6 +990,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 
 	AActor* InstigatorActor = GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner();
 	ADuckCharacterBase* AttackerChar = Cast<ADuckCharacterBase>(InstigatorActor);
+	ADuckPlayerCharacter* AttackerPlayer = Cast<ADuckPlayerCharacter>(InstigatorActor);
 	UDuckAbilitySystemComponent* SourceASC = Cast<UDuckAbilitySystemComponent>(
 		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstigatorActor));
 	float BaseAP = 25.f;
@@ -827,6 +1001,57 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 			BaseAP = FMath::Max(1.f, AS->GetAttackPower());
 		}
 	}
+
+	bool bForceCrit = bGuaranteedCrit;
+	if (!bForceCrit && bFriendlyToPlayers && HitActor)
+	{
+		if (AttackerPlayer && AttackerPlayer->ConsumeGuaranteedNextCrit())
+		{
+			bForceCrit = true;
+		}
+		else if (bBackstabCrit)
+		{
+			if (AttackerPlayer && AttackerPlayer->IsStealthCloaked())
+			{
+				bForceCrit = true;
+			}
+			else
+			{
+				const FVector RefOrigin = AttackerChar ? AttackerChar->GetActorLocation() : ImpactLoc;
+				const FVector AttackDir2D = (HitActor->GetActorLocation() - RefOrigin).GetSafeNormal2D();
+				const FVector VictimFwd2D = HitActor->GetActorForwardVector().GetSafeNormal2D();
+				if (!AttackDir2D.IsNearlyZero() && !VictimFwd2D.IsNearlyZero() && FVector::DotProduct(AttackDir2D, VictimFwd2D) > 0.25f)
+				{
+					bForceCrit = true;
+				}
+			}
+		}
+	}
+
+	FActiveGameplayEffectHandle ForcedCritHandle;
+	if (bForceCrit && SourceASC)
+	{
+		FDuckStatBonus CritBonus;
+		CritBonus.CritChance = 1.0f;
+		ForcedCritHandle = SourceASC->ApplyStatBonusesEffect(CritBonus, 1.0f, -1.f);
+	}
+
+	auto ApplyBioLeechAndFriendlyChill = [&](AActor* Victim)
+	{
+		if (!bFriendlyToPlayers || !Victim) return;
+		UDuckAbilitySystemComponent* VictimASC = Cast<UDuckAbilitySystemComponent>(
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim));
+		const bool bWasChilled = VictimASC && VictimASC->HasMatchingGameplayTag(DuckTags::State_Chilled);
+		if (BioLeechHeal > 0.f && SourceASC)
+		{
+			SourceASC->ApplyHealToSelf(bWasChilled ? FMath::Max(BioLeechHeal, BioLeechChilledHeal) : BioLeechHeal);
+		}
+		if (bChillOnHit && VictimASC)
+		{
+			VictimASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+			VictimASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f, 0.62f);
+		}
+	};
 
 	auto ApplyElementalPrime = [&](AActor* Victim)
 	{
@@ -876,6 +1101,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				{
 					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult);
 				}
+				ApplyBioLeechAndFriendlyChill(HitActor);
 				ApplyElementalPrime(HitActor);
 			}
 		}
@@ -915,6 +1141,15 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 					{
 						ApplyElementalPrime(Candidate);
 					}
+					if (bFriendlyToPlayers && bChillOnHit)
+					{
+						if (UDuckAbilitySystemComponent* CandASC = Cast<UDuckAbilitySystemComponent>(
+							UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Candidate)))
+						{
+							CandASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+							CandASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.0f, 0.65f);
+						}
+					}
 				}
 			}
 		}
@@ -927,12 +1162,18 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		{
 			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult);
 		}
+		ApplyBioLeechAndFriendlyChill(HitActor);
 		ApplyElementalPrime(HitActor);
 		MulticastSpawnImpactVfx(ImpactLoc, 65.f, false);
 	}
 	else
 	{
 		MulticastSpawnImpactVfx(ImpactLoc, 50.f, false);
+	}
+
+	if (ForcedCritHandle.IsValid() && SourceASC)
+	{
+		SourceASC->RemoveActiveGameplayEffect(ForcedCritHandle);
 	}
 
 	// 2. Split / Refract into Crystal Shards on first enemy impact (Generation < 2)
@@ -1012,45 +1253,71 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		}
 	}
 
-	// 3. Pierce first, then Ricochet / Bounce when pierces are exhausted
+	// 3. Boomerang passes through, else Pierce first, then Ricochet / Bounce when pierces are exhausted
 	if (HitActor)
 	{
+		if (bBoomerangMode)
+		{
+			return;
+		}
 		if (RemainingPierces > 0)
 		{
 			RemainingPierces--;
 		}
 		else if (bFriendlyToPlayers && RemainingBounces > 0 && MovementComp && GetWorld())
 		{
-			AActor* NextTarget = nullptr;
-			float BestDistSq = FMath::Square(BounceRange);
+			auto FindNextBounceTarget = [&](bool bAllowRehit) -> AActor*
+			{
+				AActor* Best = nullptr;
+				float BestDistSq = FMath::Square(BounceRange);
 
-			for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-			{
-				ADuckBossPylon* Pylon = *It;
-				if (!Pylon || !Pylon->IsPylonActive() || AlreadyHitActors.Contains(Pylon)) continue;
-				const float DistSq = FVector::DistSquared(ImpactLoc, Pylon->GetActorLocation());
-				if (DistSq < BestDistSq)
+				for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 				{
-					BestDistSq = DistSq;
-					NextTarget = Pylon;
+					ADuckBossPylon* Pylon = *It;
+					if (!Pylon || !Pylon->IsPylonActive() || Pylon == HitActor) continue;
+					if (!bAllowRehit && AlreadyHitActors.Contains(Pylon)) continue;
+					const float DistSq = FVector::DistSquared(ImpactLoc, Pylon->GetActorLocation());
+					if (DistSq < BestDistSq)
+					{
+						BestDistSq = DistSq;
+						Best = Pylon;
+					}
 				}
-			}
-			for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
-			{
-				ADuckEnemyCharacter* Enemy = *It;
-				if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed() || AlreadyHitActors.Contains(Enemy)) continue;
-				if (Enemy->GetDuckASC() && Enemy->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable)) continue;
-				const float DistSq = FVector::DistSquared(ImpactLoc, Enemy->GetActorLocation());
-				if (DistSq < BestDistSq)
+				for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 				{
-					BestDistSq = DistSq;
-					NextTarget = Enemy;
+					ADuckEnemyCharacter* Enemy = *It;
+					if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed() || Enemy == HitActor) continue;
+					if (!bAllowRehit && AlreadyHitActors.Contains(Enemy)) continue;
+					if (Enemy->GetDuckASC() && Enemy->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable)) continue;
+					const float DistSq = FVector::DistSquared(ImpactLoc, Enemy->GetActorLocation());
+					if (DistSq < BestDistSq)
+					{
+						BestDistSq = DistSq;
+						Best = Enemy;
+					}
+				}
+				return Best;
+			};
+
+			AActor* NextTarget = FindNextBounceTarget(false);
+			if (!NextTarget && BounceDamageRamp > 0.f)
+			{
+				// Glaive-style chakrams can ping-pong back to other foes in small packs
+				NextTarget = FindNextBounceTarget(true);
+				if (NextTarget)
+				{
+					AlreadyHitActors.Remove(NextTarget);
 				}
 			}
 
 			if (NextTarget)
 			{
 				RemainingBounces--;
+				if (BounceDamageRamp > 0.f)
+				{
+					AttackPowerScale *= (1.f + BounceDamageRamp);
+					FlatDamage *= (1.f + BounceDamageRamp);
+				}
 				const FVector TargetAim = NextTarget->GetActorLocation() + FVector(0.f, 0.f, 45.f);
 				const FVector BounceDir = (TargetAim - ImpactLoc).GetSafeNormal();
 				const float Speed = FMath::Max(1600.f, MovementComp->Velocity.Size());

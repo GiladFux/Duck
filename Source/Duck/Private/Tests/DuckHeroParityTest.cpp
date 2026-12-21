@@ -11,6 +11,8 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GAS/DuckAbilities.h"
+#include "GAS/DuckAbilitySystemComponent.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckItemData.h"
 #include "UnrealClient.h"
@@ -25,7 +27,8 @@ namespace
 		int32 Index = 0;
 		int32 Step = 0;
 		double ReadyAt = 0.0;
-		double Timeout = FPlatformTime::Seconds() + 120.0;
+		double Timeout = FPlatformTime::Seconds() + 180.0;
+		bool bVerifiedRosterAbilities = false;
 		FString Directory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DuckQA/hero-parity")));
 		FString LastShot;
 	};
@@ -60,10 +63,42 @@ bool FDuckHeroParityCommand::Update()
 	if (!Hero || !PS || !GS || !Registry) return false;
 
 	static const TCHAR* Classes[] = {TEXT("Aegis"), TEXT("Strider"), TEXT("PyreSeer"), TEXT("UmbraBlade"), TEXT("VerdantWarden")};
+	static const TCHAR* DisplayNames[] = {TEXT("IRONBEAK"), TEXT("RICOCHET"), TEXT("SOLARIS"), TEXT("VEX"), TEXT("BRAMBLE")};
 	static const TCHAR* Weapons[] = {TEXT("ThundercladBlade"), TEXT("StarforgedCarbine"), TEXT("SolarStaff"), TEXT("VoidfangEdge"), TEXT("GroveHalberd")};
 	const int32 Index = State->Index;
 	const auto* Expected = Registry->GetClassByIndex(Index);
 	if (!Test->TestNotNull(TEXT("Class registered"), Expected)) return true;
+
+	if (!State->bVerifiedRosterAbilities)
+	{
+		State->bVerifiedRosterAbilities = true;
+		TSet<UClass*> UniqueAbilities;
+		for (int32 ClassIdx = 0; ClassIdx < UE_ARRAY_COUNT(Classes); ++ClassIdx)
+		{
+			const UDuckCharacterClassData* Cls = Registry->GetClassByIndex(ClassIdx);
+			if (!Test->TestNotNull(FString::Printf(TEXT("Roster class %d exists"), ClassIdx), Cls)) continue;
+			Test->TestEqual(FString::Printf(TEXT("Roster class %d ClassId"), ClassIdx), Cls->ClassId, FName(Classes[ClassIdx]));
+			Test->TestEqual(FString::Printf(TEXT("Roster class %d DisplayName"), ClassIdx), Cls->DisplayName.ToString(), FString(DisplayNames[ClassIdx]));
+			Test->TestNotNull(FString::Printf(TEXT("%s PrimaryAbility"), Classes[ClassIdx]), Cls->PrimaryAbility.Get());
+			Test->TestNotNull(FString::Printf(TEXT("%s SecondaryAbility"), Classes[ClassIdx]), Cls->SecondaryAbility.Get());
+			Test->TestNotNull(FString::Printf(TEXT("%s UtilityAbility"), Classes[ClassIdx]), Cls->UtilityAbility.Get());
+			Test->TestNotNull(FString::Printf(TEXT("%s SpecialAbility"), Classes[ClassIdx]), Cls->SpecialAbility.Get());
+			Test->TestNotNull(FString::Printf(TEXT("%s SignatureAbility"), Classes[ClassIdx]), Cls->SignatureAbility.Get());
+			if (Cls->UtilityAbility)
+			{
+				Test->TestTrue(FString::Printf(TEXT("%s Utility inherits UGA_DuckDash"), Classes[ClassIdx]),
+					Cls->UtilityAbility->IsChildOf(UGA_DuckDash::StaticClass()));
+				Test->TestTrue(FString::Printf(TEXT("%s Utility is bespoke (not base UGA_DuckDash)"), Classes[ClassIdx]),
+					Cls->UtilityAbility.Get() != UGA_DuckDash::StaticClass());
+			}
+			if (Cls->PrimaryAbility)   UniqueAbilities.Add(Cls->PrimaryAbility.Get());
+			if (Cls->SecondaryAbility) UniqueAbilities.Add(Cls->SecondaryAbility.Get());
+			if (Cls->UtilityAbility)   UniqueAbilities.Add(Cls->UtilityAbility.Get());
+			if (Cls->SpecialAbility)   UniqueAbilities.Add(Cls->SpecialAbility.Get());
+			if (Cls->SignatureAbility)   UniqueAbilities.Add(Cls->SignatureAbility.Get());
+		}
+		Test->TestEqual(TEXT("All 5 heroes have 25 distinct ability classes"), UniqueAbilities.Num(), 25);
+	}
 
 	if (!State->LastShot.IsEmpty())
 	{
@@ -88,6 +123,7 @@ bool FDuckHeroParityCommand::Update()
 			? PC->ActiveMenuScreen == EDuckMenuScreen::CharacterSelect
 			: PC->ActiveMenuScreen == EDuckMenuScreen::None && GS->StagePhase == EDuckStagePhase::Exploring);
 		Test->TestTrue(Label + TEXT(" class"), Expected->ClassId == FName(Classes[Index]) && PS->GetSelectedClass() == Expected);
+		Test->TestEqual(Label + TEXT(" display name"), Expected->DisplayName.ToString(), FString(DisplayNames[Index]));
 		Test->TestTrue(Label + TEXT(" scale"), Hero->GetActorScale3D().Equals(FVector(Expected->CharacterScale), 0.001));
 		Test->TestTrue(Label + TEXT(" equipped"), Expected->StartingWeapon && PS->GetInventoryComponent()
 			&& PS->GetInventoryComponent()->EquippedWeapon == Expected->StartingWeapon);
@@ -120,6 +156,32 @@ bool FDuckHeroParityCommand::Update()
 		State->ReadyAt = World->GetTimeSeconds() + 1.25;
 		break;
 	case 4:
+	case 5:
+	case 6:
+	case 7:
+	case 8:
+	{
+		UDuckAbilitySystemComponent* ASC = PS->GetDuckASC();
+		if (Test->TestNotNull(FString(Classes[Index]) + TEXT(" ASC"), ASC))
+		{
+			TSubclassOf<UGameplayAbility> TargetAbility = nullptr;
+			const TCHAR* SlotName = TEXT("");
+			switch (State->Step)
+			{
+			case 4: TargetAbility = Expected->PrimaryAbility;   SlotName = TEXT("LMB");   break;
+			case 5: TargetAbility = Expected->SecondaryAbility; SlotName = TEXT("RMB");   break;
+			case 6: TargetAbility = Expected->UtilityAbility;   SlotName = TEXT("SHIFT"); break;
+			case 8: TargetAbility = Expected->SignatureAbility; SlotName = TEXT("F"); break;
+			case 7: TargetAbility = Expected->SpecialAbility;   SlotName = TEXT("R");     break;
+			default: break;
+			}
+			const bool bActivated = TargetAbility && ASC->TryActivateAbilityByClass(TargetAbility, true);
+			Test->TestTrue(FString::Printf(TEXT("%s %s (%s) activated"), Classes[Index], SlotName, *GetNameSafe(TargetAbility.Get())), bActivated);
+		}
+		State->ReadyAt = World->GetTimeSeconds() + (State->Step == 8 ? 2.3 : (State->Step == 7 ? 1.3 : 0.25));
+		break;
+	}
+	case 9:
 		if (++State->Index == UE_ARRAY_COUNT(Classes)) return true;
 		PC->ServerReturnToMainMenu();
 		State->ReadyAt = World->GetTimeSeconds() + 0.5;

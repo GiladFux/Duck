@@ -73,6 +73,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Abilities")
 	TSubclassOf<UDuckGameplayAbility> SpecialAbility;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Abilities")
+	TSubclassOf<UDuckGameplayAbility> SignatureAbility;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Loadout")
 	TObjectPtr<UDuckItemData> StartingWeapon;
 

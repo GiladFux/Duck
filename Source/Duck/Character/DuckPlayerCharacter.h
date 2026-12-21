@@ -79,11 +79,25 @@ public:
 	float GetDashRechargeDuration() const;
 
 	bool ConsumeDashCharge();
+	void RestoreOneDashCharge();
 	void RefillDashCharges();
 	void ResetSandboxMovement();
 	void AdvanceDashRecharge(float Seconds);
 	FVector LastDashDirection = FVector::ZeroVector;
 	void BeginPhaseDash(const FVector& Direction, float Speed, float Duration);
+
+	// Hero-specific kit runtime state (Ironbeak Grapple, Ricochet Stealth/Crit, Solaris Hover, Vex Chain-Dash)
+	void MarkGrappleSlingshot();
+	bool HasRecentGrappleMomentum(float WindowSeconds = 1.5f) const;
+
+	void ActivateStealthCloak(float Duration);
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool IsStealthCloaked() const { return bStealthCloaked; }
+	bool HasGuaranteedNextCrit() const { return bGuaranteedNextCrit; }
+	bool ConsumeGuaranteedNextCrit();
+
+	void ActivateLowGravityHover(float Duration);
+	bool TryConsumePhantomChainReset();
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	AActor* FindFocusedInteractable(FText& OutPrompt, int32& OutCost) const;
@@ -123,6 +137,12 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_IsSprinting, BlueprintReadOnly, Category = "Movement")
 	bool bIsSprinting = false;
 
+	UPROPERTY(ReplicatedUsing = OnRep_StealthCloak, BlueprintReadOnly, Category = "Combat")
+	bool bStealthCloaked = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Movement")
+	float LowGravityHoverRemaining = 0.f;
+
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Movement")
 	int32 DashCharges = MaxDashCharges;
 
@@ -146,6 +166,11 @@ protected:
 	bool bCanCoyoteJump = true;
 	float CachedBaseMoveSpeed = 640.f;
 	float SprintGraceTimer = 0.f;
+	double LastGrappleTime = -100.0;
+	float StealthCloakRemaining = 0.f;
+	bool bGuaranteedNextCrit = false;
+	double PhantomChainWindowStart = -100.0;
+	int32 PhantomChainResetsUsed = 0;
 
 	bool bASCInitialized = false;
 
@@ -168,6 +193,9 @@ protected:
 
 	UFUNCTION()
 	void OnRep_IsSprinting();
+
+	UFUNCTION()
+	void OnRep_StealthCloak();
 
 	UFUNCTION()
 	void OnRep_OrbitalVisuals();

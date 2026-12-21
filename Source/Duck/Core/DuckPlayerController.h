@@ -34,6 +34,7 @@ enum class EDuckBindableAction : uint8
 	Interact,
 	Inventory,
 	ClassMenu,
+	Signature,
 	MAX UMETA(Hidden)
 };
 
@@ -260,6 +261,7 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_Secondary;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Utility;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Special;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Signature;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Interact;
 	UPROPERTY() TObjectPtr<UInputAction> IA_ActiveItem;
 	UPROPERTY() TObjectPtr<UInputAction> IA_HoldInventory;

@@ -60,6 +60,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
 	float KnockbackStrength = 0.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Gravity")
+	bool bGravityPull = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Gravity")
+	float GravityPullStrength = 980.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Gravity")
+	float TickInterval = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Gravity")
+	float TickDamageRatio = 0.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Gravity")
+	float FinalImplosionDamage = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Support")
+	bool bHealsAllies = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Support")
+	float AllyHealPerTick = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Support")
+	float AllyShieldPerTick = 0.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ZoneVisuals, Category = "Hazard")
 	EDuckHazardVisualStyle VisualStyle = EDuckHazardVisualStyle::Standard;
 
@@ -106,6 +130,27 @@ public:
 		float InChillDuration,
 		float InReactionBonus);
 
+	void ConfigureGravityWell(
+		AActor* InInstigator,
+		float InRadius,
+		float InTelegraphDuration,
+		float InActiveDuration,
+		float InPulseDamage,
+		float InFinalImplosionDamage,
+		float InPullStrength,
+		float InPulseInterval,
+		FLinearColor InColor);
+
+	void ConfigureHealingToxicPool(
+		AActor* InInstigator,
+		float InRadius,
+		float InTelegraphDuration,
+		float InActiveDuration,
+		float InEnemyDamagePerTick,
+		float InAllyHealPerTick,
+		float InAllyShieldPerTick,
+		FLinearColor InColor);
+
 protected:
 	// Clients need the visual choice, not the server's damage rules.
 	UPROPERTY(ReplicatedUsing = OnRep_ZoneVisuals, BlueprintReadOnly, Category = "Hazard")
@@ -125,8 +170,10 @@ protected:
 
 	float Elapsed = 0.f;
 	float TickDamageTimer = 0.f;
+	float GravityPullTimer = 0.f;
 	float PoolPulseTimer = 0.f;
 	bool bHasDetonated = false;
+	bool bFinalImplosionDone = false;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> OuterMID;
@@ -135,7 +182,11 @@ protected:
 	TObjectPtr<UMaterialInstanceDynamic> InnerMID;
 
 	void TriggerImpactDamage(float Amount, bool bInitialDetonation = false);
+	void PullEnemiesInward();
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastDetonateVfx(FName Sound, float Volume, float Pitch);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastFinalImplosionVfx();
 };

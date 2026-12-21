@@ -93,6 +93,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
 	float HomingMaxDuration = 0.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Projectile|Hero")
+	bool bSpinHorizontal = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Hero")
+	float BounceDamageRamp = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Hero")
+	bool bGuaranteedCrit = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Hero")
+	bool bBackstabCrit = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Hero")
+	float BioLeechHeal = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Hero")
+	float BioLeechChilledHeal = 0.f;
+
 	// Server-side composable synergy runtime fields
 	uint8 SynergyGeneration = 0; // Hard cap: max 2
 	int32 RemainingBounces = 0;
@@ -144,6 +162,14 @@ public:
 		float InHomingMaxDuration = 0.f,
 		float InMaxSpeed = 3800.f);
 
+	void ConfigureBoomerang(
+		float InReturnDelay = 0.55f,
+		float InHoverDuration = 1.15f,
+		float InSawTickInterval = 0.22f,
+		float InSawDamageScale = 0.68f,
+		float InSawRadius = 215.f,
+		float InReturnSpeed = 2400.f);
+
 	void AddIgnoredAlreadyHitActor(AActor* Actor);
 
 protected:
@@ -164,6 +190,21 @@ protected:
 	bool bIsConfigured = false;
 	bool bSpinRoll = true;
 	bool bTumblePrism = false;
+
+	// Boomerang sawblade state (Vex Whirling Scythe)
+	bool bBoomerangMode = false;
+	uint8 BoomerangPhase = 0; // 0 = Outward, 1 = Hover Shred, 2 = Return
+	float BoomerangPhaseElapsed = 0.f;
+	float BoomerangReturnDelay = 0.55f;
+	float BoomerangHoverDuration = 1.15f;
+	float BoomerangSawTickInterval = 0.22f;
+	float BoomerangSawTickTimer = 0.f;
+	float BoomerangSawDamageScale = 0.68f;
+	float BoomerangSawRadius = 215.f;
+	float BoomerangReturnSpeed = 2400.f;
+
+	void EnterBoomerangHover();
+	void ExecuteBoomerangSawPulse();
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> ExtraVisualLayers;

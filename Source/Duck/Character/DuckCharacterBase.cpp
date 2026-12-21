@@ -1,4 +1,5 @@
 #include "Character/DuckCharacterBase.h"
+#include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckTelemetrySubsystem.h"
@@ -524,6 +525,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 	SmoothedMoveAlpha = FMath::FInterpTo(SmoothedMoveAlpha, bFalling ? 0.f : RawMoveAlpha, DeltaTime, 12.f);
 
 	const bool bSurging = IsGaitSurging();
+	const bool bIsHeroRig = IsA<ADuckPlayerCharacter>();
 
 	if (ActiveAnimAction != EDuckAnimAction::DeathFall)
 	{
@@ -770,23 +772,52 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 
 		case EDuckLocomotionGait::OracleLevitate:
 		{
-			// Void Oracle: eerie silent levitation (zero walking bob!) + dual tilted gyroscopic runic rings
-			RigLoc.Z += 36.f + FMath::Sin(GaitAnimTime * 1.9f) * 14.f;
-			RigRot.Pitch -= 12.f * SmoothedMoveAlpha;
+			if (bIsHeroRig)
+			{
+				// In Character Select, let the showcase choreography own Solaris's exact framing and wing pose.
+				if (ShowcaseClass.IsNone())
+				{
+					// Solaris: serene astral levitation with tucked feet and radiant floating wings
+					const float FloatWave = FMath::Sin(GaitAnimTime * 2.3f);
+					const float WingWave = FMath::Sin(GaitAnimTime * 3.1f);
+					RigLoc.Z += 26.f + FloatWave * 10.f;
+					RigRot.Pitch -= 11.f * SmoothedMoveAlpha;
+					RigRot.Roll += FMath::Cos(GaitAnimTime * 1.7f) * 4.5f;
 
-			const float RingSpeed = bSurging ? (52.f * 4.5f) : 52.f;
-			OracleOuterYaw = FMath::Fmod(OracleOuterYaw + DeltaTime * RingSpeed, 360.f);
-			OracleOuterRoll = FMath::Fmod(OracleOuterRoll + DeltaTime * RingSpeed * 0.7f, 360.f);
-			OracleInnerYaw = FMath::Fmod(OracleInnerYaw + DeltaTime * RingSpeed * 1.35f, 360.f);
-			OracleInnerRoll = FMath::Fmod(OracleInnerRoll + DeltaTime * RingSpeed * 0.9f, 360.f);
+					PartL1Loc.Z += 7.f;
+					PartR1Loc.Z += 5.f;
+					PartL1Rot.Pitch -= 24.f + FloatWave * 5.f;
+					PartR1Rot.Pitch -= 28.f - FloatWave * 5.f;
 
-			PartL1Rot.Pitch += 22.f;
-			PartL1Rot.Yaw += OracleOuterYaw;
-			PartL1Rot.Roll += OracleOuterRoll;
+					PartL2Rot.Roll -= 26.f + WingWave * 10.f;
+					PartR2Rot.Roll += 26.f + WingWave * 10.f;
+					PartL2Rot.Pitch += FloatWave * 6.f;
+					PartR2Rot.Pitch += FloatWave * 6.f;
 
-			PartR1Rot.Pitch -= 26.f;
-			PartR1Rot.Yaw -= OracleInnerYaw;
-			PartR1Rot.Roll += OracleInnerRoll;
+					WepLoc.Z += FloatWave * 3.5f;
+					WepRot.Pitch += FloatWave * 2.5f;
+				}
+			}
+			else
+			{
+				// Void Oracle / Eclipse Boss: eerie silent levitation + dual tilted gyroscopic runic rings
+				RigLoc.Z += 36.f + FMath::Sin(GaitAnimTime * 1.9f) * 14.f;
+				RigRot.Pitch -= 12.f * SmoothedMoveAlpha;
+
+				const float RingSpeed = bSurging ? (52.f * 4.5f) : 52.f;
+				OracleOuterYaw = FMath::Fmod(OracleOuterYaw + DeltaTime * RingSpeed, 360.f);
+				OracleOuterRoll = FMath::Fmod(OracleOuterRoll + DeltaTime * RingSpeed * 0.7f, 360.f);
+				OracleInnerYaw = FMath::Fmod(OracleInnerYaw + DeltaTime * RingSpeed * 1.35f, 360.f);
+				OracleInnerRoll = FMath::Fmod(OracleInnerRoll + DeltaTime * RingSpeed * 0.9f, 360.f);
+
+				PartL1Rot.Pitch += 22.f;
+				PartL1Rot.Yaw += OracleOuterYaw;
+				PartL1Rot.Roll += OracleOuterRoll;
+
+				PartR1Rot.Pitch -= 26.f;
+				PartR1Rot.Yaw -= OracleInnerYaw;
+				PartR1Rot.Roll += OracleInnerRoll;
+			}
 			break;
 		}
 
@@ -957,7 +988,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 	{
 		return PartR2Loc + PartR2Rot.RotateVector(FVector(-14.f, 21.f, -5.f));
 	};
-	if (LocomotionGait == EDuckLocomotionGait::HeroBiped && bHasCustomWeapon && bHasPartR2)
+	if ((LocomotionGait == EDuckLocomotionGait::HeroBiped || bIsHeroRig) && bHasCustomWeapon && bHasPartR2)
 	{
 		PartR2Rot.Yaw = -78.f;
 		PartR2Rot.Roll = -4.f - 2.f * FMath::Sin(IdleBreathPhase);
@@ -1134,7 +1165,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			RigRot.Yaw += Alpha * 360.f;
 			RigLoc.Z -= 14.f * DiveCurve;
 			WepLoc += FVector(-14.f, 10.f, -6.f) * DiveCurve;
-			if (LocomotionGait == EDuckLocomotionGait::HeroBiped)
+			if (LocomotionGait == EDuckLocomotionGait::HeroBiped || bIsHeroRig)
 			{
 				PartL2Rot.Roll -= 32.f * DiveCurve;
 				PartR2Rot.Roll += 32.f * DiveCurve;
@@ -1160,7 +1191,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				RigRot.Pitch += 12.f * Burst;
 				WepLoc.Z += 28.f * Burst;
 				WepRot.Pitch += 42.f * Burst;
-				if (LocomotionGait == EDuckLocomotionGait::HeroBiped)
+				if (LocomotionGait == EDuckLocomotionGait::HeroBiped || bIsHeroRig)
 				{
 					PartL2Rot.Roll -= 38.f * Burst;
 					PartR2Rot.Roll += 38.f * Burst;
@@ -1193,7 +1224,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			RigRot.Pitch += 12.f * Arch;
 			WepLoc += FVector(10.f, -8.f, 48.f) * Arch;
 			WepRot.Pitch += 78.f * Arch;
-			if (LocomotionGait == EDuckLocomotionGait::HeroBiped)
+			if (LocomotionGait == EDuckLocomotionGait::HeroBiped || bIsHeroRig)
 			{
 				PartL2Rot.Roll -= 42.f * Arch;
 				PartR2Rot.Roll += 42.f * Arch;
@@ -1380,7 +1411,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 
 	// Selection choreography is local to the visual rig. Capsule movement,
 	// ability state and the replicated combat animation channel stay untouched.
-	const bool bShowcase = !ShowcaseClass.IsNone() && LocomotionGait == EDuckLocomotionGait::HeroBiped;
+	const bool bShowcase = !ShowcaseClass.IsNone() && (LocomotionGait == EDuckLocomotionGait::HeroBiped || bIsHeroRig);
 	if (bShowcase)
 	{
 		const float T = ShowcaseProgress;
@@ -1392,57 +1423,73 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		RigRot.Roll = 0.f; // Ignore locomotion banking when the camera cuts.
 		if (ShowcaseClass == TEXT("Strider"))
 		{
-			// A running hop into a braced, two-wing salute.
-			const float Leap = FMath::Sin(PI * FMath::SmoothStep(0.f, 0.62f, T));
-			RigLoc += FVector(-50.f * Turn, 0.f, 17.f * Leap);
-			RigRot.Yaw += 64.f * Turn;
-			RigRot.Pitch -= 9.f * Leap;
-			PartL1Rot.Pitch += 30.f * Leap;
-			PartR1Rot.Pitch -= 32.f * Leap;
-			WepRot = FRotator(8.f + 26.f * Settle, 72.f - 34.f * Turn, 0.f);
-			Lift = 24.f * Settle;
-			Spread = 36.f * Leap;
+			// RICOCHET: Swagger hop + sleek 360 quickdraw spin into crisp aim-down-sights!
+			const float Hop = FMath::Sin(PI * FMath::SmoothStep(0.f, 0.46f, T));
+			const float SpinT = 1.f - FMath::SmoothStep(0.14f, 0.72f, T);
+			const float Quickdraw = FMath::SmoothStep(0.62f, 0.92f, T);
+			RigLoc += FVector(-46.f * Turn, 0.f, 22.f * Hop);
+			RigRot.Yaw += 360.f * SpinT - 8.f * Quickdraw;
+			RigRot.Pitch -= 10.f * Hop;
+			PartL1Rot.Pitch += 34.f * Hop;
+			PartR1Rot.Pitch -= 36.f * Hop;
+			WepRot = FRotator(6.f + 22.f * Settle, 68.f - 42.f * Turn, -12.f * Hop);
+			Lift = 20.f * Settle + 10.f * Quickdraw;
+			Spread = 42.f * Hop + 14.f * Quickdraw;
 		}
 		else if (ShowcaseClass == TEXT("PyreSeer"))
 		{
-			// Rise slowly with tucked feet, unfurl the wings and lower the staff.
-			RigLoc.Z += 21.f * Flourish;
-			RigRot.Yaw -= 78.f * Turn;
-			PartL1Rot.Pitch -= 25.f * Flourish;
-			PartR1Rot.Pitch -= 25.f * Flourish;
-			WepRot = FRotator(45.f - 13.f * Flourish, 43.f + 78.f * Turn, 0.f);
-			Lift = 22.f * Flourish;
-			Spread = 62.f * Flourish;
+			// SOLARIS: Weightless astral hover rise with tucked feet, radiant unfurled wings, and lofty upright scepter!
+			const float Rise = FMath::SmoothStep(0.f, 0.68f, T);
+			RigLoc.Z += 4.f + 16.f * Flourish + 4.f * Rise;
+			RigRot.Yaw -= 165.f * Turn;
+			RigRot.Pitch += 6.f * Flourish;
+			PartL1Rot.Pitch -= 30.f * (0.4f + 0.6f * Flourish);
+			PartR1Rot.Pitch -= 34.f * (0.4f + 0.6f * Flourish);
+			WepRot = FRotator(-6.f - 10.f * Flourish, 12.f + 92.f * Turn, 10.f + 12.f * Flourish);
+			Lift = 16.f * Flourish + 6.f * Rise;
+			Spread = 52.f * Flourish + 14.f * Rise;
 		}
 		else if (ShowcaseClass == TEXT("UmbraBlade"))
 		{
-			// A quick spinning draw, followed by a low counter-turn.
-			RigRot.Yaw += 330.f * Turn - 12.f * Settle;
-			RigRot.Pitch -= 8.f * Flourish;
-			RigLoc.Z += 10.f * Flourish;
-			WepRot = FRotator(38.f - 38.f * Flourish, 52.f + 20.f * Flourish, 0.f);
-			Spread = 30.f * Flourish;
+			// VEX: Low crouched reaper dash-in + blistering 540 phantom spin into razor guard!
+			const float SpinT = 1.f - FMath::SmoothStep(0.f, 0.68f, T);
+			const float Crouch = FMath::Sin(PI * FMath::SmoothStep(0.f, 0.52f, T));
+			RigLoc += FVector(-64.f * Turn, 0.f, -12.f * Crouch + 10.f * Settle);
+			RigRot.Yaw += 540.f * SpinT - 18.f * Settle;
+			RigRot.Pitch -= 16.f * Crouch + 6.f * Settle;
+			PartL1Rot.Pitch += 24.f * Crouch;
+			PartR1Rot.Pitch -= 24.f * Crouch;
+			WepRot = FRotator(28.f - 44.f * Flourish, 56.f + 28.f * Flourish, 14.f * Crouch);
+			Lift = 12.f * Settle;
+			Spread = 38.f * Flourish;
 		}
 		else if (ShowcaseClass == TEXT("VerdantWarden"))
 		{
-			// Sweep the haft upright, plant its heel and bow.
-			const float Plant = FMath::SmoothStep(0.27f, 0.47f, T);
-			RigRot.Yaw += 40.f * Turn;
-			RigRot.Pitch -= 10.f * Settle;
-			Lift = 34.f * (1.f - Plant);
-			WepRot = FRotator(45.f + 15.f * Plant - 15.f * FMath::SmoothStep(0.68f, 1.f, T)
-				- 26.f * (1.f - Plant), 45.f - 30.f * Turn, 0.f);
-			Spread = 28.f * Settle;
+			// BRAMBLE: Deep feral predator crouch -> springing pounce forward -> savage chest-high beast roar!
+			const float Crouch = FMath::Sin(PI * FMath::SmoothStep(0.f, 0.34f, T));
+			const float Pounce = FMath::Sin(PI * FMath::SmoothStep(0.24f, 0.64f, T));
+			const float Roar = FMath::Sin(PI * FMath::SmoothStep(0.56f, 1.f, T));
+			RigLoc += FVector(-48.f * Turn, 0.f, -14.f * Crouch + 26.f * Pounce);
+			RigRot.Yaw += 44.f * Turn;
+			RigRot.Pitch += -18.f * Crouch - 10.f * Pounce + 18.f * Roar;
+			PartL1Rot.Pitch += 32.f * Pounce;
+			PartR1Rot.Pitch -= 26.f * Pounce;
+			WepRot = FRotator(-8.f - 18.f * Crouch + 14.f * Roar, 12.f - 26.f * Turn, 10.f + 14.f * Roar);
+			Lift = 24.f * Roar + 14.f * Pounce;
+			Spread = 22.f * Pounce + 46.f * Roar;
 		}
 		else
 		{
-			// Aegis lands heavily and brings the blade to guard.
-			const float Land = FMath::SmoothStep(0.f, 0.36f, T);
-			RigLoc.Z += 24.f * (1.f - Land);
-			RigRot.Yaw -= 46.f * Turn;
-			RigRot.Pitch -= 11.f * FMath::Sin(PI * FMath::SmoothStep(0.22f, 0.64f, T));
-			WepRot = FRotator(47.f + 10.f * Settle - 25.f * Turn, 50.f + 44.f * Turn, -8.f);
-			Spread = 45.f * (1.f - Land) + 18.f * Settle;
+			// IRONBEAK: Heavy mech drop-in stomp + hydraulic knuckle-crack flex!
+			const float Land = FMath::SmoothStep(0.f, 0.34f, T);
+			const float StompDip = FMath::Sin(PI * FMath::SmoothStep(0.26f, 0.56f, T));
+			const float KnuckleCrack = FMath::Sin(PI * 2.f * FMath::SmoothStep(0.52f, 0.94f, T));
+			RigLoc.Z += 34.f * (1.f - Land) - 11.f * StompDip;
+			RigRot.Yaw += -48.f * Turn + 14.f * KnuckleCrack;
+			RigRot.Pitch += -14.f * StompDip + 8.f * Settle;
+			WepRot = FRotator(48.f + 16.f * Settle - 24.f * Turn, 50.f + 40.f * Turn + 18.f * KnuckleCrack, -10.f);
+			Lift = 18.f * Settle + 14.f * FMath::Abs(KnuckleCrack);
+			Spread = 50.f * (1.f - Land) + 26.f * FMath::Abs(KnuckleCrack);
 		}
 		PartL2Rot.Roll -= Spread;
 		// Track the bracer on the articulated wing throughout the entrance.
