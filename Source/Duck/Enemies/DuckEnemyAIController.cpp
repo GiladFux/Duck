@@ -235,7 +235,7 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	DesiredMove = GetSteeredDirection(DeltaTime, TargetLoc, DesiredMove);
 
-	if (bHasClearSight && AttackTimer >= Data->AttackCooldown && Dist <= Data->AttackRange &&
+	if (bHasClearSight && AttackTimer >= Enemy->GetEffectiveAttackCooldown() && Dist <= Data->AttackRange &&
 		!Enemy->GetCharacterMovement()->IsFalling() &&
 		!GetWorld()->LineTraceTestByObjectType(MyLoc, TargetLoc, FCollisionObjectQueryParams(ECC_WorldStatic)))
 	{

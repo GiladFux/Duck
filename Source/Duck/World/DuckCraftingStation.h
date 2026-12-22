@@ -28,8 +28,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	static constexpr int32 PotionCraftGoldCost = 30;
-	static constexpr int32 RelicForgeGoldCost = 85;
+	static constexpr int32 PotionCraftGoldCost = 50;
+	static constexpr int32 RelicForgeGoldCost = 135;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Station")
 	TObjectPtr<USphereComponent> InteractSphere;
@@ -43,8 +43,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_StationAction, Category = "Station")
 	EDuckStationAction StationAction = EDuckStationAction::UpgradeWeapon;
 
+	// Tracks repeated uses on this station so Relic Forges / Brews escalate exponentially too.
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Station")
+	int32 ForgeUseCount = 0;
+
 	UFUNCTION(BlueprintCallable, Category = "Station")
 	void SetStationAction(EDuckStationAction NewAction);
+
+	UFUNCTION(BlueprintCallable, Category = "Station")
+	int32 GetCurrentGoldCost(const ADuckPlayerCharacter* Interactor = nullptr) const;
 
 	virtual bool CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const override;
 	virtual FText GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const override;

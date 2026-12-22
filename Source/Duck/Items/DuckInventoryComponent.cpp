@@ -15,6 +15,7 @@
 #include "GameFramework/Character.h"
 #include "Combat/DuckProjectile.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
@@ -157,7 +158,7 @@ void UDuckInventoryComponent::ResetActiveItemCooldown()
 void UDuckInventoryComponent::ResetForNewRun()
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
-	Gold = 60;
+	Gold = 0;
 	WeaponUpgradeLevel = 0;
 	ActiveItem = nullptr;
 	ReapplyEquipmentEffects();
@@ -431,6 +432,14 @@ void UDuckInventoryComponent::EquipWeaponDirect(UDuckItemData* Weapon, int32 InU
 	WeaponUpgradeLevel = FMath::Max(0, InUpgradeLevel);
 	ReapplyEquipmentEffects();
 	OnInventoryChanged.Broadcast();
+}
+
+int32 UDuckInventoryComponent::GetWeaponUpgradeGoldCost() const
+{
+	const UWorld* World = GetWorld();
+	const ADuckGameState* GS = World ? World->GetGameState<ADuckGameState>() : nullptr;
+	const float Threat = GS ? FMath::Max(1.f, GS->ThreatLevel) : 1.f;
+	return DuckScaling::ComputeWeaponUpgradeCost(75, WeaponUpgradeLevel, Threat);
 }
 
 bool UDuckInventoryComponent::UpgradeEquippedWeapon()

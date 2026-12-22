@@ -41,7 +41,7 @@ public:
 	int32 WeaponUpgradeLevel = 0;
 
 	UPROPERTY(ReplicatedUsing = OnRep_InventoryData, BlueprintReadOnly, Category = "Inventory")
-	int32 Gold = 60;
+	int32 Gold = 0;
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void AddGold(int32 Amount);
@@ -79,7 +79,7 @@ public:
 	bool UpgradeEquippedWeapon();
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	int32 GetWeaponUpgradeGoldCost() const { return 45 + WeaponUpgradeLevel * 35; }
+	int32 GetWeaponUpgradeGoldCost() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool CanAffordWeaponUpgrade() const { return (EquippedWeapon != nullptr || !EquippedWeaponId.IsNone()) && Gold >= GetWeaponUpgradeGoldCost(); }

@@ -1,6 +1,8 @@
 #include "World/DuckReviveTotem.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -49,6 +51,13 @@ void ADuckReviveTotem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 void ADuckReviveTotem::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (HasAuthority())
+	{
+		const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+		const float Threat = GS ? FMath::Max(1.f, GS->ThreatLevel) : 1.f;
+		ReviveGoldCost = DuckScaling::ComputeReviveCost(25, Threat);
+	}
 
 	// Swap primitive cylinder to imported Blender SM_ReviveTotem (preserving multi-material slots)
 	if (UStaticMesh* CustomTotem = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_ReviveTotem.SM_ReviveTotem")))

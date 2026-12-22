@@ -9,6 +9,7 @@
 #include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckGameMode.h"
+#include "Core/DuckProgression.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -391,14 +392,15 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	default:                         DefaultHP = 1580.f; DefaultAP = 28.f; DefaultSpeed = 580.f; break;
 	}
 
-	BossHealthScale = 1.0f + (StageIndex - 1) * 0.65f + (ThreatLevel - 1.0f) * 0.25f;
+	const float SafeThreat = FMath::Max(1.f, ThreatLevel);
+	BossHealthScale = DuckScaling::ComputeBossHealthMult(SafeThreat);
 	const float BaseHP = DuckBalance::BossValue(StageIndex, TEXT("BaseHealth"), DefaultHP);
 	const float MaxHP = FMath::RoundToFloat(BaseHP * BossHealthScale);
 	AttributeSet->InitMaxHealth(MaxHP);
 	AttributeSet->InitHealth(MaxHP);
 	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), DefaultAP);
-	AttributeSet->InitAttackPower(BaseAttack * (1.f + (StageIndex - 1) * 0.3f));
-	const float Speed = DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"), DefaultSpeed);
+	AttributeSet->InitAttackPower(BaseAttack * DuckScaling::ComputeBossDamageMult(SafeThreat));
+	const float Speed = FMath::RoundToFloat(DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"), DefaultSpeed) * DuckScaling::ComputeBossMoveSpeedMult(SafeThreat));
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), Speed);
 	GetCharacterMovement()->MaxWalkSpeed = Speed;
 	if (Form == EDuckBossForm::Caldera)

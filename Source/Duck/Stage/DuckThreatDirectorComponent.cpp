@@ -17,8 +17,8 @@
 namespace DuckEncounters
 {
 	constexpr int32 ShrinePackSize = 4;
-	constexpr int32 MaxActiveEnemies = 28;
-	constexpr float EliteCostMultiplier = 2.1f;
+	constexpr int32 MaxActiveEnemies = 42;
+	constexpr float EliteCostMultiplier = 1.85f;
 
 	enum class ERole { Vanguard, Flank, Support };
 
@@ -155,10 +155,10 @@ void UDuckThreatDirectorComponent::SetDirectorPaused(bool bPaused)
 void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
 {
 	ClearAllNonBossEnemies();
-	DirectorCredits = 28.f + StageIndex * 14.f;
+	DirectorCredits = 80.f * FMath::Pow(1.45f, static_cast<float>(FMath::Max(0, StageIndex - 1)));
 	NextEntryTimer = 0.f;
-	// Give moving scouts time to spot a patrol approaching before the first weather event.
-	StageGraceTimer = StageIndex == 1 ? 7.f : 4.5f;
+	// Preserve 7s opening road grace on Stage 1, then hit fast on every subsequent floor.
+	StageGraceTimer = StageIndex == 1 ? 7.0f : 2.0f;
 	NextPlayerIndex = 0;
 	LastEnemyId = NAME_None;
 	bIsPaused = false;
@@ -196,9 +196,11 @@ void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick Tic
 		return;
 	}
 
-	// Bank a few strong encounters when the party is idle, never an entire stage.
-	const float CreditsPerSecond = 4.5f + GS->ThreatLevel * 2.2f;
-	DirectorCredits = FMath::Min(DirectorCredits + CreditsPerSecond * DeltaTime, 140.f);
+	// Aggressive exponential director income & credit cap from the very first minute
+	const float SafeThreat = FMath::Max(1.f, GS->ThreatLevel);
+	const float CreditsPerSecond = 9.0f * FMath::Pow(SafeThreat, 1.05f);
+	const float CreditCap = FMath::Min(1200.f, 180.f * FMath::Pow(SafeThreat, 0.95f));
+	DirectorCredits = FMath::Min(DirectorCredits + CreditsPerSecond * DeltaTime, CreditCap);
 	NextEntryTimer -= DeltaTime;
 	if (NextEntryTimer > 0.f) return;
 	NextEntryTimer = 0.75f; // Short retry for blocked ground or a party still in the sanctuary.
@@ -217,7 +219,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
 	const bool bFixedLimit = Playtest && Playtest->bOverrideMaxEnemies;
-	const bool bProtectStart = !Playtest && GS->StageIndex == 1 && GS->RunElapsedSeconds < 25.f;
+	const bool bProtectStart = !Playtest && GS->StageIndex == 1 && GS->RunElapsedSeconds < 9.f;
 
 	// A distant patrol left behind by a sprinting party shouldn't fill the cap
 	// forever. Shrine guardians belong to the shrine and are never retired here.
@@ -234,9 +236,10 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 		return true;
 	});
 
-	// Let pressure ebb naturally instead of instantly filling every vacancy.
+	// Scale active enemy budget & pack size aggressively right from Stage 1
+	const int32 ThreatBonusCap = FMath::FloorToInt(FMath::Log2(FMath::Max(1.f, ThreatLevel)) * 6.5f + ThreatLevel * 1.6f);
 	const int32 Limit = bFixedLimit ? Playtest->MaxEnemies : FMath::Min(MaxActiveEnemies - ShrinePackSize,
-		6 + FMath::FloorToInt(ThreatLevel * 2.f) + (Party.Num() - 1) * 3);
+		11 + ThreatBonusCap + (Party.Num() - 1) * 5);
 	const int32 Slots = Limit - CountEnemies(GetWorld());
 	if (Slots <= 0)
 	{
@@ -266,14 +269,16 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 			{
 				if (!It->IsDead() && FVector::Dist2D(It->GetActorLocation(), Scout->GetActorLocation()) < 1800.f) ++Nearby;
 			}
-			if (!bFixedLimit && Nearby >= FMath::Min(7, 3 + FMath::FloorToInt(ThreatLevel))) continue;
+			if (!bFixedLimit && Nearby >= FMath::Min(11, 5 + FMath::FloorToInt(ThreatLevel * 1.5f))) continue;
 			PackTarget = Scout;
 			break;
 		}
 		Target = PackTarget.Get();
 		if (!Target) return;
 		MembersSpawned = 0;
-		PackSize = FMath::Min(Slots, FMath::RandRange(2, ThreatLevel < 1.6f ? 3 : 5));
+		const int32 MinPack = ThreatLevel < 1.8f ? 3 : 4;
+		const int32 MaxPack = ThreatLevel < 1.6f ? 5 : (ThreatLevel < 3.5f ? 6 : (ThreatLevel < 7.5f ? 7 : 8));
+		PackSize = FMath::Min(Slots, FMath::RandRange(MinPack, MaxPack));
 	}
 
 	const ERole Role = MembersSpawned == 0 ? ERole::Vanguard :
@@ -286,16 +291,19 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 		return;
 	}
 
-	// Limit elite rolls to the patrol leader. Only debit a successful spawn.
+	// Patrol leaders can roll Elite immediately from minute 0; higher threat adds 2nd and 3rd Elites per pack
 	EDuckEliteAffix Affix = EDuckEliteAffix::None;
 	const bool bFixedElites = Playtest && Playtest->bOverrideEliteChance;
+	const bool bCanRollElite = (MembersSpawned == 0)
+		|| (ThreatLevel >= 2.2f && MembersSpawned == 2)
+		|| (ThreatLevel >= 6.0f && MembersSpawned == 4);
 	if (bFixedElites)
 	{
 		Affix = RollEliteAffix(ThreatLevel, false);
 	}
-	else if (MembersSpawned == 0 && DirectorCredits >= Pick->DirectorCreditCost * EliteCostMultiplier)
+	else if (bCanRollElite && DirectorCredits >= Pick->DirectorCreditCost * EliteCostMultiplier)
 	{
-		Affix = RollEliteAffix(ThreatLevel, DuckCampaign::IsFinale(GS->StageIndex));
+		Affix = RollEliteAffix(ThreatLevel, DuckCampaign::IsFinale(GS->StageIndex) && MembersSpawned == 0);
 	}
 
 	const FVector Focus = Target->GetActorLocation();
@@ -344,16 +352,16 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	PackTarget.Reset();
 	if (MembersSpawned > 0)
 	{
-		const float Pace = FMath::Clamp(1.12f - ThreatLevel * 0.095f - (Party.Num() - 1) * 0.06f, 0.55f, 1.f);
-		NextEntryTimer = FMath::FRandRange(5.f, 9.f) * Pace;
+		const float Pace = FMath::Clamp(1.04f - FMath::Log2(FMath::Max(1.f, ThreatLevel)) * 0.16f - (Party.Num() - 1) * 0.06f, 0.35f, 1.f);
+		NextEntryTimer = FMath::FRandRange(3.0f, 5.2f) * Pace;
 	}
 }
 
 EDuckEliteAffix UDuckThreatDirectorComponent::RollEliteAffix(float ThreatLevel, bool bForceElite) const
 {
 	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
-	const float EliteChance = Playtest && Playtest->bOverrideEliteChance ? Playtest->EliteChance * 0.01f
-		: FMath::Clamp((ThreatLevel - 1.35f) * 0.14f, 0.f, 0.48f);
+	const float NaturalEliteChance = FMath::Clamp(0.20f + (1.f - FMath::Exp(-0.35f * FMath::Max(0.f, ThreatLevel - 1.f))) * 0.68f, 0.20f, 0.88f);
+	const float EliteChance = Playtest && Playtest->bOverrideEliteChance ? Playtest->EliteChance * 0.01f : NaturalEliteChance;
 	if (!bForceElite && FMath::FRand() >= EliteChance) return EDuckEliteAffix::None;
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 	if (GS && DuckCampaign::Stage(GS->StageIndex) == 2) return EDuckEliteAffix::Glacial;

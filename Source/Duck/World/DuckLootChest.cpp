@@ -4,6 +4,8 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
@@ -64,6 +66,7 @@ ADuckLootChest::ADuckLootChest()
 void ADuckLootChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ADuckLootChest, BaseGoldCost);
 	DOREPLIFETIME(ADuckLootChest, GoldCost);
 	DOREPLIFETIME(ADuckLootChest, bGuaranteedRareOrBetter);
 	DOREPLIFETIME_CONDITION(ADuckLootChest, bEquipmentChest, COND_InitialOnly);
@@ -79,6 +82,11 @@ void ADuckLootChest::BeginPlay()
 	{
 		const FVector Location = GetActorLocation();
 		StackSeed = HashCombine(GetTypeHash(FMath::RoundToInt(Location.X)), GetTypeHash(FMath::RoundToInt(Location.Y)));
+		if (BaseGoldCost <= 0)
+		{
+			BaseGoldCost = bGuaranteedRareOrBetter ? 90 : 45;
+		}
+		RefreshScaledGoldCost();
 	}
 
 	const FLinearColor TrimColor = bGuaranteedRareOrBetter
@@ -201,9 +209,35 @@ void ADuckLootChest::OnRep_Opened()
 		FVector(bGuaranteedRareOrBetter ? 1.25f : 0.95f));
 }
 
+void ADuckLootChest::RefreshScaledGoldCost()
+{
+	if (!HasAuthority() || bIsOpened) return;
+	const UWorld* World = GetWorld();
+	const ADuckGameState* GS = World ? World->GetGameState<ADuckGameState>() : nullptr;
+	const float Threat = GS ? FMath::Max(1.f, GS->ThreatLevel) : 1.f;
+	const int32 Base = BaseGoldCost > 0 ? BaseGoldCost : (bGuaranteedRareOrBetter ? 90 : 45);
+	GoldCost = DuckScaling::ComputeChestCost(Base, Threat);
+}
+
 void ADuckLootChest::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	if (HasAuthority() && !bIsOpened)
+	{
+		CostRefreshTimer += DeltaTime;
+		if (CostRefreshTimer >= 1.0f)
+		{
+			CostRefreshTimer = 0.f;
+			if (const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr)
+			{
+				if (GS->StagePhase == EDuckStagePhase::Exploring)
+				{
+					RefreshScaledGoldCost();
+				}
+			}
+		}
+	}
 
 	if (!bAnimatingOpen) return;
 

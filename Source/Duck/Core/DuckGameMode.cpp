@@ -1,6 +1,7 @@
 #include "Core/DuckGameMode.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckContentRegistry.h"
@@ -41,6 +42,7 @@ ADuckGameMode::ADuckGameMode()
 void ADuckGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	DuckScaling::Reload();
 
 	// Find or create WorldBuilder (builds Stylized Stage + Isolated Boss Arena if needed)
 	if (TActorIterator<ADuckWorldBuilder> It(GetWorld()); It)
@@ -358,8 +360,8 @@ void ADuckGameMode::Tick(float DeltaTime)
 	if (GS->StagePhase == EDuckStagePhase::Exploring || GS->StagePhase == EDuckStagePhase::BossFight)
 	{
 		GS->RunElapsedSeconds += DeltaTime;
-		// Smooth continuous time-based threat escalation + stage offset
-		GS->ThreatLevel = 1.0f + (GS->StageIndex - 1) * 0.85f + (GS->RunElapsedSeconds / 75.f);
+		// Exponential time + stage threat escalation (Risk of Rain style)
+		GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds);
 		if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
 		{
 			GS->ThreatLevel = Playtest->Difficulty;
@@ -376,6 +378,12 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 
 	GS->StageIndex = FMath::Max(1, NewStageIndex);
 	GS->StagePhase = EDuckStagePhase::Exploring;
+	// Refresh ThreatLevel immediately so newly spawned chests & anvils inherit this floor's exponential scale
+	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds);
+	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
+	{
+		GS->ThreatLevel = Playtest->Difficulty;
+	}
 	GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
 
 	UDuckStageThemeData* Theme = Reg->GetThemeForStage(GS->StageIndex);
@@ -528,7 +536,7 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	}
 	if (ADuckLootPickup* Gold = GetWorld()->SpawnActor<ADuckLootPickup>(BossDeathLocation + FVector(0.f, -95.f, 60.f), FRotator::ZeroRotator, Params))
 	{
-		Gold->InitAsGold(130 + GS->StageIndex * 60);
+		Gold->InitAsGold(DuckScaling::ComputeGoldReward(150, GS->ThreatLevel, false));
 	}
 
 	if (WorldBuilder && WorldBuilder->NextStagePortal)

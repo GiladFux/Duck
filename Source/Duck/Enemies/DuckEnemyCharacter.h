@@ -59,6 +59,8 @@ public:
 
 	void InitializeEnemy(UDuckEnemyData* InData, float ThreatLevel, EDuckEliteAffix InAffix = EDuckEliteAffix::None, uint8 InEncounterStage = 1);
 
+	float GetEffectiveAttackCooldown() const;
+
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void PerformPrimaryEnemyAction(AActor* Target);
 
@@ -90,6 +92,8 @@ public:
 
 protected:
 	bool bIsBoss = false;
+	float SpawnThreatLevel = 1.f;
+	float ThreatAttackCooldownScale = 1.f;
 	double LastElementalReactionTime = -10.0;
 	uint8 NextReactionPriority = 0;
 	float AffixTickTimer = 0.f;

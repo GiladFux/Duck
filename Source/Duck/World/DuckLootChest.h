@@ -36,7 +36,12 @@ public:
 	TObjectPtr<UStaticMeshComponent> RarityBeamMesh;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
-	int32 GoldCost = 35;
+	int32 BaseGoldCost = 45;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
+	int32 GoldCost = 45;
+
+	void RefreshScaledGoldCost();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
 	bool bGuaranteedRareOrBetter = false;
@@ -67,6 +72,7 @@ protected:
 	bool bUsingSplitCustomMesh = false;
 	bool bAnimatingOpen = false;
 	float OpenAnimElapsed = 0.f;
+	float CostRefreshTimer = 0.f;
 	float BaseMeshScale = 1.02f;
 
 	UFUNCTION()

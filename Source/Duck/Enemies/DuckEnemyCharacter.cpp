@@ -15,6 +15,8 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckGameMode.h"
+#include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "Items/DuckRelicComponent.h"
 #include "Boss/DuckBossPylon.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -161,14 +163,18 @@ void ADuckEnemyCharacter::InitializeEnemy(UDuckEnemyData* InData, float ThreatLe
 		return;
 	}
 
-	// Gentle stat curve so difficulty comes primarily from enemy archetypes, elites, and stage themes
-	const float HealthMult = (1.0f + (ThreatLevel - 1.0f) * 0.22f) * (InAffix != EDuckEliteAffix::None ? 1.75f : 1.0f);
-	const float DmgMult = (1.0f + (ThreatLevel - 1.0f) * 0.14f) * (InAffix != EDuckEliteAffix::None ? 1.25f : 1.0f);
+	// Exponential enemy power scaling driven by run ThreatLevel (stage + elapsed time)
+	SpawnThreatLevel = FMath::Max(1.f, ThreatLevel);
+	const bool bIsElite = (InAffix != EDuckEliteAffix::None);
+	const float HealthMult = DuckScaling::ComputeEnemyHealthMult(SpawnThreatLevel, bIsElite);
+	const float DmgMult = DuckScaling::ComputeEnemyDamageMult(SpawnThreatLevel, bIsElite);
+	const float SpeedMult = DuckScaling::ComputeEnemyMoveSpeedMult(SpawnThreatLevel, InAffix == EDuckEliteAffix::Voltaic);
+	ThreatAttackCooldownScale = DuckScaling::ComputeEnemyAttackCooldownScale(SpawnThreatLevel);
 
 	AttributeSet->InitMaxHealth(FMath::RoundToFloat(InData->BaseHealth * HealthMult));
 	AttributeSet->InitHealth(AttributeSet->GetMaxHealth());
 	AttributeSet->InitAttackPower(InData->BaseAttackPower * DmgMult);
-	AttributeSet->InitMoveSpeed(InData->MoveSpeed * (InAffix == EDuckEliteAffix::Voltaic ? 1.15f : 1.0f));
+	AttributeSet->InitMoveSpeed(FMath::RoundToFloat(InData->MoveSpeed * SpeedMult));
 	ApplyEffectiveMoveSpeed(AttributeSet->GetMoveSpeed());
 	if (InData->BehaviorType == EDuckEnemyBehavior::Charger)
 	{
@@ -203,6 +209,12 @@ void ADuckEnemyCharacter::InitializeEnemy(UDuckEnemyData* InData, float ThreatLe
 	DisplayTitle = Prefix + VariantTitle;
 
 	RefreshEnemyVisuals();
+}
+
+float ADuckEnemyCharacter::GetEffectiveAttackCooldown() const
+{
+	const float BaseCooldown = EnemyData ? EnemyData->AttackCooldown : 1.5f;
+	return FMath::Max(0.35f, BaseCooldown * ThreatAttackCooldownScale);
 }
 
 void ADuckEnemyCharacter::OnRep_EnemyConfig()
@@ -1786,7 +1798,9 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 
 		if (ADuckLootPickup* GoldDrop = GetWorld()->SpawnActor<ADuckLootPickup>(DropLoc, FRotator::ZeroRotator, Params))
 		{
-			GoldDrop->InitAsGold(EnemyData->GoldReward * (bIsElite ? 3 : 1));
+			const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+			const float DropThreat = GS ? FMath::Max(SpawnThreatLevel, GS->ThreatLevel) : SpawnThreatLevel;
+			GoldDrop->InitAsGold(DuckScaling::ComputeGoldReward(EnemyData->GoldReward, DropThreat, bIsElite));
 		}
 
 		if (FMath::FRand() < (EnemyData->RelicDropChance * (bIsElite ? 3.5f : 1.0f)))

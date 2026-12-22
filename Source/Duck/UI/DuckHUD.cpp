@@ -1570,7 +1570,7 @@ void ADuckHUD::DrawTopRightStageInfo()
 		Y + 48.f * S, LineW, 17.f * S, EDuckTextAlign::Center);
 	DrawInkRule(Left, Y + 66.f * S, LineW, AgedGold(0.85f));
 
-	const float ThreatFrac = FMath::Clamp((GS->ThreatLevel - 1.f) / 6.f, 0.08f, 1.f);
+	const float ThreatFrac = FMath::Clamp(FMath::Log2(FMath::Max(1.f, GS->ThreatLevel)) / 5.2f, 0.06f, 1.f);
 	const FLinearColor ThreatCol = FMath::Lerp(SRGB(236, 166, 66, 1.f), CinnabarRed(), ThreatFrac);
 	DrawCombatLabel(GS->GetThreatTierLabel().ToUpper(), FMath::Lerp(ThreatCol, ParchmentIvory(), 0.27f),
 		Left, Y + 83.f * S, LineW * 0.65f, 14.f * S);

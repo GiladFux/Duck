@@ -1,5 +1,7 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckBalance.h"
+#include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "Stage/DuckHighlandPaths.h"
 #include "Boss/DuckBossPortal.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -16,7 +18,12 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	const bool bDistrictMap = !Districts.IsEmpty();
 	const FVector2D Spawn(StageSpawnCenter);
 	const FVector2D Portal = IsValid(StageBossPortal) ? FVector2D(StageBossPortal->GetActorLocation()) : FVector2D::ZeroVector;
-	const int32 BaseCost = 30 + (FMath::Max(1, StageIndex) - 1) * 20;
+	const ADuckGameState* GS = World->GetGameState<ADuckGameState>();
+	const float FloorThreat = GS ? FMath::Max(1.f, GS->ThreatLevel) : DuckScaling::ComputeThreatLevel(StageIndex, 0.f);
+	constexpr int32 RegularBaseCost = 45;
+	constexpr int32 VaultBaseCost = 90;
+	const int32 BaseCost = DuckScaling::ComputeChestCost(RegularBaseCost, FloorThreat);
+	const int32 VaultCost = DuckScaling::ComputeChestCost(VaultBaseCost, FloorThreat);
 	const int32 ChestTarget = Stream.RandRange(16, 20);
 	const int32 ShrineTarget = Stream.RandRange(5, 6);
 	constexpr int32 VaultTarget = 4;
@@ -146,7 +153,8 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 				ADuckLootChest::StaticClass(), Pose, nullptr, nullptr, Params.SpawnCollisionHandlingOverride);
 			if (!Chest) return false;
 			Chest->bGuaranteedRareOrBetter = true;
-			Chest->GoldCost = BaseCost + 20;
+			Chest->BaseGoldCost = VaultBaseCost;
+			Chest->GoldCost = VaultCost;
 			Chest->FinishSpawning(Pose);
 			DynamicStageActors.Add(Chest);
 			Chests.Add(XY);
@@ -287,6 +295,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			ADuckLootChest::StaticClass(), Pose, nullptr, nullptr, Params.SpawnCollisionHandlingOverride))
 		{
 			Chest->bEquipmentChest = Index < EquipmentCount;
+			Chest->BaseGoldCost = RegularBaseCost;
 			Chest->GoldCost = BaseCost;
 			Chest->FinishSpawning(Pose);
 			DynamicStageActors.Add(Chest);

@@ -3,6 +3,8 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
@@ -44,6 +46,7 @@ void ADuckCraftingStation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckCraftingStation, StationAction);
+	DOREPLIFETIME(ADuckCraftingStation, ForgeUseCount);
 }
 
 FLinearColor ADuckCraftingStation::GetActionGlowColor(EDuckStationAction Action)
@@ -152,25 +155,39 @@ bool ADuckCraftingStation::CanInteract_Implementation(ADuckPlayerCharacter* Inte
 	return Interactor && !Interactor->IsDead();
 }
 
-int32 ADuckCraftingStation::GetInteractCost_Implementation() const
+int32 ADuckCraftingStation::GetCurrentGoldCost(const ADuckPlayerCharacter* Interactor) const
 {
+	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+	const float Threat = GS ? FMath::Max(1.f, GS->ThreatLevel) : 1.f;
 	switch (StationAction)
 	{
-	case EDuckStationAction::CraftHealthPotion: return PotionCraftGoldCost;
-	case EDuckStationAction::ForgeRandomRelic:  return RelicForgeGoldCost;
+	case EDuckStationAction::CraftHealthPotion:
+		return DuckScaling::ComputeAnvilCost(PotionCraftGoldCost, Threat, ForgeUseCount, 1.25f);
+	case EDuckStationAction::ForgeRandomRelic:
+		return DuckScaling::ComputeAnvilCost(RelicForgeGoldCost, Threat, ForgeUseCount, DuckScaling::Get().AnvilUseStepBase);
 	case EDuckStationAction::UpgradeWeapon:
-	default: return 45;
+	default:
+	{
+		const ADuckPlayerState* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
+		const UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
+		return Inv ? Inv->GetWeaponUpgradeGoldCost() : DuckScaling::ComputeWeaponUpgradeCost(75, 0, Threat);
 	}
+	}
+}
+
+int32 ADuckCraftingStation::GetInteractCost_Implementation() const
+{
+	return GetCurrentGoldCost(nullptr);
 }
 
 FText ADuckCraftingStation::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
 	ADuckPlayerState* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
 	UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
+	const int32 GoldCost = GetCurrentGoldCost(Interactor);
 
 	if (StationAction == EDuckStationAction::UpgradeWeapon)
 	{
-		const int32 GoldCost = Inv ? Inv->GetWeaponUpgradeGoldCost() : 45;
 		const int32 NextLevel = Inv ? (Inv->WeaponUpgradeLevel + 1) : 1;
 		if (!Inv || Inv->Gold >= GoldCost)
 		{
@@ -184,24 +201,24 @@ FText ADuckCraftingStation::GetInteractPrompt_Implementation(ADuckPlayerCharacte
 	}
 	if (StationAction == EDuckStationAction::CraftHealthPotion)
 	{
-		if (!Inv || Inv->Gold >= PotionCraftGoldCost)
+		if (!Inv || Inv->Gold >= GoldCost)
 		{
 			return FText::FromString(FString::Printf(
-				TEXT("[E] Brew Elixir of Mending \u00b7 %d Gold"), PotionCraftGoldCost));
+				TEXT("[E] Brew Elixir of Mending \u00b7 %d Gold"), GoldCost));
 		}
 		return FText::FromString(FString::Printf(
-			TEXT("[E] Brew Elixir \u00b7 Need %d Gold (Have %d)"), PotionCraftGoldCost, Inv->Gold));
+			TEXT("[E] Brew Elixir \u00b7 Need %d Gold (Have %d)"), GoldCost, Inv->Gold));
 	}
 
-	if (!Inv || Inv->Gold >= RelicForgeGoldCost)
+	if (!Inv || Inv->Gold >= GoldCost)
 	{
 		return FText::FromString(FString::Printf(
 			TEXT("[E] Rift Anvil \u00b7 Forge Rare+ Relic \u00b7 %d Gold"),
-			RelicForgeGoldCost));
+			GoldCost));
 	}
 	return FText::FromString(FString::Printf(
 		TEXT("[E] Rift Anvil \u00b7 Need %d Gold (Have %d)"),
-		RelicForgeGoldCost, Inv->Gold));
+		GoldCost, Inv->Gold));
 }
 
 void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interactor)
@@ -213,6 +230,7 @@ void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interac
 	if (!Inv) return;
 
 	bool bSuccess = false;
+	const int32 GoldCost = GetCurrentGoldCost(Interactor);
 	const FLinearColor VfxColor = GetActionGlowColor(StationAction);
 	const FVector ForgeOrigin = GetActorLocation() + FVector(0.f, 0.f, 110.f);
 
@@ -224,9 +242,10 @@ void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interac
 	{
 		UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 		UDuckItemData* Potion = Reg ? Reg->GetHealthPotionItem() : nullptr;
-		if (Potion && Inv->SpendGold(PotionCraftGoldCost))
+		if (Potion && Inv->SpendGold(GoldCost))
 		{
 			Inv->SetActiveItem(Potion);
+			++ForgeUseCount;
 			bSuccess = true;
 		}
 	}
@@ -234,17 +253,18 @@ void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interac
 	{
 		UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 		UDuckRelicData* Relic = Reg ? Reg->GetRandomRelic(true) : nullptr;
-		if (Relic && Inv->Gold >= RelicForgeGoldCost)
+		if (Relic && Inv->Gold >= GoldCost)
 		{
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 0.f, 120.f), FRotator::ZeroRotator, Params))
 			{
-				if (Inv->SpendGold(RelicForgeGoldCost))
+				if (Inv->SpendGold(GoldCost))
 				{
 					Pickup->InitAsRelic(Relic);
 					const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 					Pickup->SetLaunchVelocity(TowardPlayer * 220.f + FVector(0.f, 0.f, 420.f));
+					++ForgeUseCount;
 					bSuccess = true;
 				}
 				else
