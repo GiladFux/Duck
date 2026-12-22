@@ -17,6 +17,16 @@ enum class EDuckVfxShape : uint8
 	ImpactWave     // The attack itself: a low dome of force rolling outward with debris along its edge
 };
 
+UENUM(BlueprintType)
+enum class EDuckVfxGroundTheme : uint8
+{
+	Seismic,    // M_VfxSeismicFissure (StoneSentinel slam, RiftBorer burrow, EmberJackal pounce, Caldera quake)
+	Frost,      // M_VfxFrostShatter   (Stage 2 Frost attacks, GlacierRook)
+	Lightning,  // M_VfxLightningSigil (StormTengu dive, Malcor)
+	Void,       // M_VfxVoidSeal       (Eclipse, HexWeaver, MoonMoth)
+	Solar       // M_VfxSkyTarget      (PrismWarden, Solar strikes)
+};
+
 UCLASS()
 class DUCK_API ADuckVfxBurst : public AActor
 {
@@ -56,7 +66,8 @@ public:
 		float StartRadius = 20.f,
 		float EndRadius = 180.f,
 		float Duration = 0.35f,
-		EDuckVfxShape Shape = EDuckVfxShape::SphereBurst);
+		EDuckVfxShape Shape = EDuckVfxShape::SphereBurst,
+		EDuckVfxGroundTheme GroundTheme = EDuckVfxGroundTheme::Seismic);
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|VFX")
 	static ADuckVfxBurst* SpawnSlashArc(
@@ -105,6 +116,7 @@ protected:
 	TObjectPtr<UMaterialInstanceDynamic> DynMat;
 
 	EDuckVfxShape VfxShape = EDuckVfxShape::SphereBurst;
+	EDuckVfxGroundTheme GroundTheme = EDuckVfxGroundTheme::Seismic;
 	float StartScale = 0.2f;
 	float EndScale = 2.0f;
 	float LifeDuration = 0.35f;
@@ -115,10 +127,12 @@ protected:
 	float SlashSweepDegrees = 75.f;
 	float WaveHeight = 1.f;
 	FLinearColor BaseColor = FLinearColor::White;
+	FLinearColor SecondaryColor = FLinearColor::White;
+	bool bUsingCustomGroundMat = false;
 
 	FVector OrbStartLoc = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> OrbTargetActor;
 	bool bOrbArrived = false;
 
-	void InitVisual(FLinearColor Color, EDuckVfxShape InShape);
+	void InitVisual(FLinearColor Color, EDuckVfxShape InShape, EDuckVfxGroundTheme InGroundTheme = EDuckVfxGroundTheme::Seismic);
 };

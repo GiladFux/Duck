@@ -1621,6 +1621,19 @@ void ADuckCharacterBase::MulticastSpawnVfx_Implementation(
 	if (Burst && Shape == EDuckVfxShape::GroundWarning) Burst->SetOwner(this);
 }
 
+void ADuckCharacterBase::MulticastSpawnThemedWarning_Implementation(
+	FVector Location,
+	FLinearColor Color,
+	float Radius,
+	float Duration,
+	EDuckVfxGroundTheme Theme)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	ADuckVfxBurst* Burst = ADuckVfxBurst::SpawnBurst(GetWorld(), Location, Color, Radius, Radius, Duration, EDuckVfxShape::GroundWarning, Theme);
+	// Tied to the attacker, so a cancelled attack does not leave its warning behind.
+	if (Burst) Burst->SetOwner(this);
+}
+
 void ADuckCharacterBase::MulticastSpawnSlashArc_Implementation(
 	FVector Location,
 	FRotator Orientation,

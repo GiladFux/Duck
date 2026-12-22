@@ -15,6 +15,41 @@ static UMaterialInterface* LoadDuckEmissiveFallback()
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 }
 
+static const TCHAR* GetGroundThemeMaterialPath(EDuckVfxGroundTheme Theme)
+{
+	switch (Theme)
+	{
+	case EDuckVfxGroundTheme::Frost:     return TEXT("/Game/Duck/VFX/M_VfxFrostShatter.M_VfxFrostShatter");
+	case EDuckVfxGroundTheme::Lightning: return TEXT("/Game/Duck/VFX/M_VfxLightningSigil.M_VfxLightningSigil");
+	case EDuckVfxGroundTheme::Void:      return TEXT("/Game/Duck/VFX/M_VfxVoidSeal.M_VfxVoidSeal");
+	case EDuckVfxGroundTheme::Solar:     return TEXT("/Game/Duck/VFX/M_VfxSkyTarget.M_VfxSkyTarget");
+	case EDuckVfxGroundTheme::Seismic:
+	default:                             return TEXT("/Game/Duck/VFX/M_VfxSeismicFissure.M_VfxSeismicFissure");
+	}
+}
+
+static FLinearColor ComputeVfxSecondaryColor(const FLinearColor& Primary, EDuckVfxShape Shape, EDuckVfxGroundTheme Theme)
+{
+	if (Shape == EDuckVfxShape::ShockwaveRing)
+	{
+		return FMath::Lerp(Primary, FLinearColor(1.0f, 0.96f, 0.86f, 1.f), 0.55f);
+	}
+	switch (Theme)
+	{
+	case EDuckVfxGroundTheme::Frost:
+		return FLinearColor(0.84f, 0.97f, 1.0f, 1.f);
+	case EDuckVfxGroundTheme::Lightning:
+		return FLinearColor(0.86f, 0.97f, 1.0f, 1.f);
+	case EDuckVfxGroundTheme::Void:
+		return FLinearColor(0.95f, 0.78f, 1.0f, 1.f);
+	case EDuckVfxGroundTheme::Solar:
+		return FLinearColor(1.0f, 0.94f, 0.58f, 1.f);
+	case EDuckVfxGroundTheme::Seismic:
+	default:
+		return FMath::Lerp(Primary, FLinearColor(1.0f, 0.86f, 0.40f, 1.f), 0.55f);
+	}
+}
+
 // Lay a flat circle along the slope underneath it, so its edge is not buried uphill or floating downhill.
 static void FitToGround(const UWorld* World, const FVector& Center, float Radius, FVector& OutLocation, FRotator& OutRotation)
 {
@@ -156,10 +191,13 @@ void ADuckVfxBurst::SpawnMuzzleFlash(UWorld* World, const FVector& Location, con
 	SpawnBeam(World, Location, Location + Rotation.Vector() * 70.f * Scale, Color, 36.f * Scale, 0.07f);
 }
 
-void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
+void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape, EDuckVfxGroundTheme InGroundTheme)
 {
 	VfxShape = InShape;
+	GroundTheme = InGroundTheme;
 	BaseColor = Color;
+	SecondaryColor = ComputeVfxSecondaryColor(Color, InShape, InGroundTheme);
+	bUsingCustomGroundMat = false;
 
 	UStaticMesh* Mesh = nullptr;
 	UMaterialInterface* BaseMat = nullptr;
@@ -174,12 +212,35 @@ void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
 		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckSlashArc.M_DuckSlashArc"));
 		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
 	}
-	else if (InShape == EDuckVfxShape::ShockwaveRing || InShape == EDuckVfxShape::GroundWarning)
+	else if (InShape == EDuckVfxShape::ShockwaveRing)
 	{
 		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
-		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
-		if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
-		if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/VFX/M_VfxShockwaveRing.M_VfxShockwaveRing"));
+		if (BaseMat)
+		{
+			bUsingCustomGroundMat = true;
+		}
+		else
+		{
+			BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
+			if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+			if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
+		}
+	}
+	else if (InShape == EDuckVfxShape::GroundWarning)
+	{
+		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, GetGroundThemeMaterialPath(InGroundTheme));
+		if (BaseMat)
+		{
+			bUsingCustomGroundMat = true;
+		}
+		else
+		{
+			BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckTelegraphRing.M_DuckTelegraphRing"));
+			if (!BaseMat) BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
+			if (!BaseMat) BaseMat = LoadDuckEmissiveFallback();
+		}
 	}
 	else if (InShape == EDuckVfxShape::ImpactWave)
 	{
@@ -224,13 +285,19 @@ void ADuckVfxBurst::InitVisual(FLinearColor Color, EDuckVfxShape InShape)
 			else if (InShape == EDuckVfxShape::GroundWarning)
 			{
 				DynMat->SetVectorParameterValue(TEXT("RingColor"), Color);
+				DynMat->SetVectorParameterValue(TEXT("SecondaryColor"), SecondaryColor);
 				DynMat->SetScalarParameterValue(TEXT("FillProgress"), 0.f);
+				DynMat->SetScalarParameterValue(TEXT("ZoneAge"), 0.f);
+				DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), 1.0f);
 				DynMat->SetScalarParameterValue(TEXT("PulseSpeed"), 3.2f);
 			}
 			else if (InShape == EDuckVfxShape::ShockwaveRing)
 			{
 				DynMat->SetVectorParameterValue(TEXT("RingColor"), Color);
+				DynMat->SetVectorParameterValue(TEXT("SecondaryColor"), SecondaryColor);
 				DynMat->SetScalarParameterValue(TEXT("FillProgress"), 0.08f);
+				DynMat->SetScalarParameterValue(TEXT("ZoneAge"), 0.f);
+				DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), 1.0f);
 				DynMat->SetScalarParameterValue(TEXT("PulseSpeed"), 4.2f);
 			}
 			else
@@ -258,9 +325,10 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 	float StartRadius,
 	float EndRadius,
 	float Duration,
-	EDuckVfxShape Shape)
+	EDuckVfxShape Shape,
+	EDuckVfxGroundTheme GroundTheme)
 {
-	if (!World)
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
 	{
 		return nullptr;
 	}
@@ -322,7 +390,7 @@ ADuckVfxBurst* ADuckVfxBurst::SpawnBurst(
 		Burst->StartScale = StartRadius / 50.f;
 		Burst->EndScale = EndRadius / 50.f;
 		Burst->LifeDuration = FMath::Max(0.05f, Duration);
-		Burst->InitVisual(Color, Shape);
+		Burst->InitVisual(Color, Shape, GroundTheme);
 
 		if (Shape == EDuckVfxShape::ImpactWave)
 		{
@@ -580,7 +648,12 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 	{
 		const float S = FMath::Lerp(StartScale, EndScale, Alpha);
 		SetActorScale3D(FVector(S, S, 1.f));
-		if (DynMat) DynMat->SetScalarParameterValue(TEXT("FillProgress"), Alpha);
+		if (DynMat)
+		{
+			DynMat->SetScalarParameterValue(TEXT("FillProgress"), Alpha);
+			DynMat->SetScalarParameterValue(TEXT("ZoneAge"), Elapsed);
+			DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), FMath::Clamp(Elapsed / 0.12f, 0.f, 1.f));
+		}
 	}
 	else if (VfxShape == EDuckVfxShape::ImpactWave)
 	{
@@ -593,8 +666,19 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 		SetActorScale3D(FVector(S, S, 1.f));
 		if (DynMat)
 		{
-			DynMat->SetScalarParameterValue(TEXT("FillProgress"), FMath::Lerp(0.10f, 1.0f, Alpha));
-			DynMat->SetVectorParameterValue(TEXT("RingColor"), BaseColor * FMath::Clamp(Fade * 1.4f, 0.f, 1.4f));
+			const float SmoothFade = FMath::Clamp(FMath::Pow(Fade, 1.15f), 0.f, 1.f);
+			DynMat->SetScalarParameterValue(TEXT("FillProgress"), FMath::Lerp(0.08f, 1.0f, Alpha));
+			DynMat->SetScalarParameterValue(TEXT("ZoneAge"), Elapsed);
+			DynMat->SetScalarParameterValue(TEXT("FadeAlpha"), SmoothFade);
+			if (bUsingCustomGroundMat)
+			{
+				DynMat->SetVectorParameterValue(TEXT("RingColor"), BaseColor);
+				DynMat->SetVectorParameterValue(TEXT("SecondaryColor"), SecondaryColor);
+			}
+			else
+			{
+				DynMat->SetVectorParameterValue(TEXT("RingColor"), BaseColor * FMath::Clamp(Fade * 1.4f, 0.f, 1.4f));
+			}
 		}
 	}
 	else if (VfxShape == EDuckVfxShape::PillarBeam)

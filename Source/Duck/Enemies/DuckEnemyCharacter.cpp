@@ -656,6 +656,7 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 				if (ADuckHazardZone* FireZone = GetWorld()->SpawnActor<ADuckHazardZone>(GetActorLocation() - FVector(0.f, 0.f, 80.f), FRotator::ZeroRotator, Params))
 				{
+					FireZone->VisualStyle = EDuckHazardVisualStyle::BlazingMagmaPool;
 					FireZone->ConfigureHazard(this, 160.f, 0.4f, 3.0f, 14.f, true, false, DuckColors::GetEliteColor(EDuckEliteAffix::Blazing), DuckTags::Damage_Fire);
 				}
 			}
@@ -721,7 +722,12 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 	case EDuckEnemyBehavior::EmberJackal:
 		WindupTime = .48f;
 		// Quiet and flat. The dust, flash and sound all belong to the landing.
-		MulticastSpawnVfx(StrikePoint, EncounterStage == 2 ? DuckColors::GetEliteColor(EDuckEliteAffix::Glacial) : EnemyData->AccentColor, DuckEnemyTuning::JackalRadius, DuckEnemyTuning::JackalRadius, WindupTime + .68f, EDuckVfxShape::GroundWarning);
+		MulticastSpawnThemedWarning(
+			StrikePoint,
+			EncounterStage == 2 ? DuckColors::GetEliteColor(EDuckEliteAffix::Glacial) : EnemyData->AccentColor,
+			DuckEnemyTuning::JackalRadius,
+			WindupTime + .68f,
+			EncounterStage == 2 ? EDuckVfxGroundTheme::Frost : EDuckVfxGroundTheme::Seismic);
 		break;
 	default: break;
 	}
@@ -981,7 +987,7 @@ void ADuckEnemyCharacter::OnRep_Burrow()
 	TrailDelay = 0.f;
 	const float Remaining = FMath::Clamp(float(BurrowEndTime - DuckEnemyTuning::ServerNow(GetWorld())), .05f, DuckEnemyTuning::BurrowDuration);
 	BurrowWarning = ADuckVfxBurst::SpawnBurst(GetWorld(), BurrowGoal, FLinearColor(1.f,.26f,.035f),
-		DuckEnemyTuning::BurrowRadius, DuckEnemyTuning::BurrowRadius, Remaining, EDuckVfxShape::GroundWarning);
+		DuckEnemyTuning::BurrowRadius, DuckEnemyTuning::BurrowRadius, Remaining, EDuckVfxShape::GroundWarning, EDuckVfxGroundTheme::Seismic);
 	if (BurrowWarning.IsValid()) BurrowWarning->SetOwner(this);
 }
 
@@ -1156,6 +1162,7 @@ void ADuckEnemyCharacter::CastMoonBloom(const FVector& Center)
 		{
 			const FLinearColor Tint = bHeart ? EnemyData->AccentColor : FLinearColor(.48f, .39f, 1.f);
 			// Configure before BeginPlay so the telegraph matches the visible radius and tint on the host too.
+			Bloom->VisualStyle = EDuckHazardVisualStyle::VoidStarSeal;
 			Bloom->ConfigureHazard(this, bHeart ? 185.f : 145.f, bHeart ? .91f : 1.43f, 0.f,
 				AttributeSet->GetAttackPower() * (bHeart ? 1.f : .72f), true, false, Tint, DuckTags::Damage_Arcane);
 			Bloom->BlastSound = DuckEnemyTuning::MoonBlastSfx;
@@ -1307,6 +1314,7 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 		{
 			if (ADuckHazardZone* Eruption = GetWorld()->SpawnActor<ADuckHazardZone>(Center - FVector(0.f, 0.f, 80.f), FRotator::ZeroRotator, Params))
 			{
+				Eruption->VisualStyle = EDuckHazardVisualStyle::VoidStarSeal;
 				Eruption->ConfigureHazard(
 					this,
 					230.f,
@@ -1384,7 +1392,7 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 
 			const FLinearColor JadeCol(0.18f, 0.96f, 0.58f, 1.f);
 			MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, DuckEnemyTuning::SentinelWindup, JadeCol);
-			MulticastSpawnVfx(SentinelSlamCenter, JadeCol, DuckEnemyTuning::SentinelRadius, DuckEnemyTuning::SentinelRadius, DuckEnemyTuning::SentinelWindup, EDuckVfxShape::GroundWarning);
+			MulticastSpawnThemedWarning(SentinelSlamCenter, JadeCol, DuckEnemyTuning::SentinelRadius, DuckEnemyTuning::SentinelWindup, EDuckVfxGroundTheme::Seismic);
 
 			// Every 2nd attack pulses a +35 Jade Shield Bolster to nearby allies within 650 uu!
 			// Only the beams show it: a second jade ring here would be mistaken for the reach of the slam.
@@ -1422,7 +1430,12 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 			const FLinearColor VoltaicCol(0.25f, 0.88f, 1.0f, 1.f);
 			MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, DuckEnemyTuning::TenguWindup, VoltaicCol);
 			MulticastSpawnBeam(MyLoc, StrikePoint, VoltaicCol, 18.f, DuckEnemyTuning::TenguWindup);
-			MulticastSpawnVfx(StrikePoint, VoltaicCol, 120.f, 120.f, DuckEnemyTuning::TenguWindup + FVector::Dist(MyLoc, StrikePoint) / DuckEnemyTuning::TenguDiveSpeed, EDuckVfxShape::GroundWarning);
+			MulticastSpawnThemedWarning(
+				StrikePoint,
+				VoltaicCol,
+				120.f,
+				DuckEnemyTuning::TenguWindup + FVector::Dist(MyLoc, StrikePoint) / DuckEnemyTuning::TenguDiveSpeed,
+				EDuckVfxGroundTheme::Lightning);
 		}
 		break;
 	}
@@ -1479,6 +1492,7 @@ bool ADuckEnemyCharacter::TryWraithMistyBlink(AActor* ThreatTarget)
 		OldLoc - FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), FRotator::ZeroRotator))
 	{
 		const bool bIce = EncounterStage == 2;
+		Cinder->VisualStyle = bIce ? EDuckHazardVisualStyle::FrostCrystalField : EDuckHazardVisualStyle::BlazingMagmaPool;
 		Cinder->ConfigureHazard(this, 255.f, .85f, bIce ? 1.25f : 0.f, AttributeSet->GetAttackPower(), true, false,
 			bIce ? DuckColors::GetEliteColor(EDuckEliteAffix::Glacial) : FLinearColor(1.f, .32f, .04f),
 			bIce ? DuckTags::Damage_Frost : DuckTags::Damage_Fire, bIce);
@@ -1758,10 +1772,10 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 
 	if (IsBurrowed()) FinishBurrow(false);
 
-	// Whatever it was still casting dies with it. Hidden zones have already gone off and only wait to be removed.
+	// Whatever it was still casting dies with it. Hidden/climax zones have already gone off and only wait to be removed.
 	for (TActorIterator<ADuckHazardZone> It(GetWorld()); It; ++It)
 	{
-		if (It->GetOwner() == this && !It->IsHidden()) It->Destroy();
+		if (It->GetOwner() == this && !It->IsHidden() && !It->IsInPostDetonationClimax()) It->Destroy();
 	}
 
 	// Sandbox kills still fire combat events, but do not level up a test build.
@@ -1784,6 +1798,7 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (ADuckHazardZone* FrostBomb = GetWorld()->SpawnActor<ADuckHazardZone>(GetActorLocation() - FVector(0.f, 0.f, 80.f), FRotator::ZeroRotator, Params))
 		{
+			FrostBomb->VisualStyle = EDuckHazardVisualStyle::FrostCrystalField;
 			FrostBomb->ConfigureHazard(this, 340.f, 0.85f, 2.5f, 28.f, true, false, DuckColors::GetEliteColor(EDuckEliteAffix::Glacial), DuckTags::Damage_Frost, true);
 		}
 	}

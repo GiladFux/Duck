@@ -125,6 +125,9 @@ public:
 	void MulticastSpawnVfx(FVector Location, FLinearColor Color, float StartRadius, float EndRadius, float Duration, EDuckVfxShape Shape);
 
 	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastSpawnThemedWarning(FVector Location, FLinearColor Color, float Radius, float Duration, EDuckVfxGroundTheme Theme);
+
+	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastSpawnSlashArc(FVector Location, FRotator Orientation, FLinearColor Color, float Radius, float Duration, bool bReverseSweep);
 
 	UFUNCTION(NetMulticast, Unreliable)

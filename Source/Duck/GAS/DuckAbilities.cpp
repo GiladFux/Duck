@@ -1330,7 +1330,7 @@ void UGA_DuckFeralSporeLeap::ExecuteSporeSlam()
 		PoolParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (ADuckHazardZone* AcidPool = Char->GetWorld()->SpawnActor<ADuckHazardZone>(Origin, FRotator::ZeroRotator, PoolParams))
 		{
-			AcidPool->VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+			AcidPool->VisualStyle = EDuckHazardVisualStyle::SporeCausticPool;
 			AcidPool->TickDamageRatio = 1.0f;
 			AcidPool->ConfigureHazard(
 				Char,
@@ -3047,7 +3047,7 @@ void UGA_DuckSanctuaryTotem::ActivateAbility(
 			PoolParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (ADuckHazardZone* SporePool = Char->GetWorld()->SpawnActor<ADuckHazardZone>(PatientZero->GetActorLocation(), FRotator::ZeroRotator, PoolParams))
 			{
-				SporePool->VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+				SporePool->VisualStyle = EDuckHazardVisualStyle::SporeCausticPool;
 				SporePool->TickDamageRatio = 1.0f;
 				SporePool->ConfigureHazard(Char, 220.f, 0.05f, 2.5f, CachedEpidemicAP * 0.42f, false, true, FLinearColor(0.26f, 0.98f, 0.44f, 1.f), DuckTags::Damage_Arcane, true);
 				++EpidemicPoolsSpawned;
@@ -3125,7 +3125,7 @@ void UGA_DuckSanctuaryTotem::ExecuteNextEpidemicJump()
 		PoolParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (ADuckHazardZone* SporePool = Char->GetWorld()->SpawnActor<ADuckHazardZone>(NextTarget->GetActorLocation(), FRotator::ZeroRotator, PoolParams))
 		{
-			SporePool->VisualStyle = EDuckHazardVisualStyle::LingeringPool;
+			SporePool->VisualStyle = EDuckHazardVisualStyle::SporeCausticPool;
 			SporePool->TickDamageRatio = 1.0f;
 			SporePool->ConfigureHazard(Char, 220.f, 0.05f, 2.5f, CachedEpidemicAP * 0.42f, false, true, FLinearColor(0.26f, 0.98f, 0.44f, 1.f), DuckTags::Damage_Arcane, true);
 			++EpidemicPoolsSpawned;

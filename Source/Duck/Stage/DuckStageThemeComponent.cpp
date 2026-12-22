@@ -450,6 +450,7 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (ADuckHazardZone* Meteor = GetWorld()->SpawnActor<ADuckHazardZone>(SpawnLoc, FRotator::ZeroRotator, Params))
 			{
+				Meteor->VisualStyle = EDuckHazardVisualStyle::SkyStrike;
 				Meteor->ConfigureHazard(
 					nullptr,
 					270.f,
@@ -505,6 +506,7 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (ADuckHazardZone* Bolt = GetWorld()->SpawnActor<ADuckHazardZone>(SpawnLoc, FRotator::ZeroRotator, Params))
 			{
+				Bolt->VisualStyle = EDuckHazardVisualStyle::SkyLightningStrike;
 				Bolt->ConfigureHazard(
 					nullptr,
 					220.f,

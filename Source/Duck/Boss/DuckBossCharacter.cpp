@@ -38,6 +38,93 @@ namespace DuckBoss
 		};
 		return Campaign[DuckCampaign::Stage(Stage) - 1];
 	}
+
+	EDuckVfxGroundTheme GroundThemeForForm(EDuckBossForm BossForm)
+	{
+		switch (BossForm)
+		{
+		case EDuckBossForm::GlacierRook: return EDuckVfxGroundTheme::Frost;
+		case EDuckBossForm::Eclipse:     return EDuckVfxGroundTheme::Void;
+		case EDuckBossForm::Caldera:     return EDuckVfxGroundTheme::Seismic;
+		case EDuckBossForm::Malcor:      return EDuckVfxGroundTheme::Lightning;
+		case EDuckBossForm::PrismWarden:
+		default:                         return EDuckVfxGroundTheme::Solar;
+		}
+	}
+
+	EDuckHazardVisualStyle RefineBossHazardStyle(
+		EDuckBossForm BossForm,
+		EDuckHazardVisualStyle RequestedStyle,
+		FGameplayTag Element,
+		float ActiveDuration)
+	{
+		EDuckHazardVisualStyle Resolved = RequestedStyle;
+		switch (BossForm)
+		{
+		case EDuckBossForm::GlacierRook:
+			if (Resolved == EDuckHazardVisualStyle::GroundSpike ||
+				Resolved == EDuckHazardVisualStyle::LingeringPool ||
+				Resolved == EDuckHazardVisualStyle::Standard ||
+				Resolved == EDuckHazardVisualStyle::SkyStrike)
+			{
+				Resolved = EDuckHazardVisualStyle::FrostCrystalField;
+			}
+			break;
+
+		case EDuckBossForm::Eclipse:
+			if (Resolved == EDuckHazardVisualStyle::GroundSpike ||
+				Resolved == EDuckHazardVisualStyle::LingeringPool ||
+				Resolved == EDuckHazardVisualStyle::SkyStrike ||
+				Resolved == EDuckHazardVisualStyle::Standard)
+			{
+				Resolved = EDuckHazardVisualStyle::VoidStarSeal;
+			}
+			break;
+
+		case EDuckBossForm::Caldera:
+			if (Resolved == EDuckHazardVisualStyle::LingeringPool)
+			{
+				Resolved = EDuckHazardVisualStyle::BlazingMagmaPool;
+			}
+			else if (Resolved == EDuckHazardVisualStyle::Standard)
+			{
+				Resolved = ActiveDuration > 0.3f
+					? EDuckHazardVisualStyle::BlazingMagmaPool
+					: EDuckHazardVisualStyle::GroundSpike;
+			}
+			break;
+
+		case EDuckBossForm::Malcor:
+			if (Resolved == EDuckHazardVisualStyle::SkyStrike ||
+				Resolved == EDuckHazardVisualStyle::LingeringPool ||
+				Resolved == EDuckHazardVisualStyle::Standard)
+			{
+				Resolved = (Element == DuckTags::Damage_Arcane)
+					? EDuckHazardVisualStyle::VoidStarSeal
+					: EDuckHazardVisualStyle::SkyLightningStrike;
+			}
+			else if (Resolved == EDuckHazardVisualStyle::GroundSpike)
+			{
+				Resolved = EDuckHazardVisualStyle::VoidStarSeal;
+			}
+			break;
+
+		case EDuckBossForm::PrismWarden:
+			if (Resolved == EDuckHazardVisualStyle::LingeringPool)
+			{
+				Resolved = EDuckHazardVisualStyle::VoidStarSeal;
+			}
+			else if (Resolved == EDuckHazardVisualStyle::Standard)
+			{
+				Resolved = EDuckHazardVisualStyle::GroundSpike;
+			}
+			break;
+
+		default:
+			break;
+		}
+		return Resolved;
+	}
 }
 
 FString ADuckBossCharacter::GetStageBossTitle(int32 StageIndex)
@@ -687,7 +774,8 @@ ADuckHazardZone* ADuckBossCharacter::SpawnBossHazard(
 		GetSpellColor(),
 		Element,
 		bChill);
-	Seal->ConfigureBossStyle(Style, bKnockback, KnockbackStrength);
+	const EDuckHazardVisualStyle RefinedStyle = DuckBoss::RefineBossHazardStyle(Form, Style, Element, ActiveDuration);
+	Seal->ConfigureBossStyle(RefinedStyle, bKnockback, KnockbackStrength);
 	Seal->BlastSound = SfxPath;
 	Seal->BlastVolume = 0.85f;
 	Seal->BlastPitch = SfxPitch;
@@ -966,7 +1054,7 @@ void ADuckBossCharacter::StartMove(ADuckPlayerCharacter* Target)
 		MoveSubStepsTotal = 3;
 		MoveTimer = 0.58f - 0.04f * (BossPhase - 1);
 		SpellAnchor = GetCharacterMovement()->GetActorFeetLocation();
-		MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 520.f, 520.f, MoveTimer, EDuckVfxShape::GroundWarning);
+		MulticastSpawnThemedWarning(SpellAnchor, GetSpellColor(), 520.f, MoveTimer, DuckBoss::GroundThemeForForm(Form));
 		break;
 	case EMove::SpiralBarrage:
 		MoveSubStepsTotal = (BossPhase >= 2) ? 3 : 2;
@@ -1013,7 +1101,7 @@ void ADuckBossCharacter::StartMove(ADuckPlayerCharacter* Target)
 		MoveSubStepsTotal = 2;
 		MoveTimer = (0.48f - 0.04f * (BossPhase - 1)) * CadenceMult;
 		SpellAnchor = GetCharacterMovement()->GetActorFeetLocation();
-		MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 720.f, 720.f, MoveTimer, EDuckVfxShape::GroundWarning);
+		MulticastSpawnThemedWarning(SpellAnchor, GetSpellColor(), 720.f, MoveTimer, DuckBoss::GroundThemeForForm(Form));
 		break;
 	case EMove::Vault:
 	{
@@ -1071,7 +1159,7 @@ void ADuckBossCharacter::WindupSweep(bool bLanding)
 		}
 	}
 
-	MulticastSpawnVfx(LockedTarget, GetSpellColor(), SweepRadius, SweepRadius, MoveTimer, EDuckVfxShape::GroundWarning);
+	MulticastSpawnThemedWarning(LockedTarget, GetSpellColor(), SweepRadius, MoveTimer, DuckBoss::GroundThemeForForm(Form));
 	MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, MoveTimer, GetSpellColor());
 	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .88f, 1.22f);
 	ForceNetUpdate();
@@ -1415,7 +1503,7 @@ void ADuckBossCharacter::ReleaseMove()
 		if (MoveSubStep < MoveSubStepsTotal)
 		{
 			MoveTimer = 0.52f;
-			MulticastSpawnVfx(LockedTarget, GetSpellColor(), DuckBoss::QuakeRadius, DuckBoss::QuakeRadius, MoveTimer, EDuckVfxShape::ShockwaveRing);
+			MulticastSpawnThemedWarning(LockedTarget, GetSpellColor(), DuckBoss::QuakeRadius, MoveTimer, DuckBoss::GroundThemeForForm(Form));
 			MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .82f, .72f + 0.08f * MoveSubStep);
 			return;
 		}
@@ -1430,7 +1518,7 @@ void ADuckBossCharacter::ReleaseMove()
 		{
 			MoveTimer = 0.38f;
 			const float NextRadius = (MoveSubStep == 1) ? 980.f : 1480.f;
-			MulticastSpawnVfx(SpellAnchor, GetSpellColor(), NextRadius, NextRadius, MoveTimer, EDuckVfxShape::ShockwaveRing);
+			MulticastSpawnThemedWarning(SpellAnchor, GetSpellColor(), NextRadius, MoveTimer, DuckBoss::GroundThemeForForm(Form));
 			return;
 		}
 		break;
@@ -1520,7 +1608,7 @@ void ADuckBossCharacter::ReleaseMove()
 		if (MoveSubStep < MoveSubStepsTotal)
 		{
 			MoveTimer = 0.42f;
-			MulticastSpawnVfx(SpellAnchor, GetSpellColor(), 1320.f, 1320.f, MoveTimer, EDuckVfxShape::ShockwaveRing);
+			MulticastSpawnThemedWarning(SpellAnchor, GetSpellColor(), 1320.f, MoveTimer, DuckBoss::GroundThemeForForm(Form));
 			return;
 		}
 		break;
@@ -1690,7 +1778,7 @@ void ADuckBossCharacter::BeginQuake(const FVector& Point)
 	MoveSubStepsTotal = (BossPhase >= 3) ? 3 : 2;
 	MoveTimer = .76f - .06f * (BossPhase - 1);
 	LockedTarget = Point;
-	MulticastSpawnVfx(Point, GetSpellColor(), DuckBoss::QuakeRadius, DuckBoss::QuakeRadius, MoveTimer, EDuckVfxShape::ShockwaveRing);
+	MulticastSpawnThemedWarning(Point, GetSpellColor(), DuckBoss::QuakeRadius, MoveTimer, DuckBoss::GroundThemeForForm(Form));
 	MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_BossTelegraph.SFX_BossTelegraph"), .95f, .66f);
 	ForceNetUpdate();
 }
