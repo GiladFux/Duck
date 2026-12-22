@@ -35,11 +35,12 @@ struct DUCK_API FDuckSynergyProfile
 	float SizeMultiplier = 1.f;
 	float SpeedMultiplier = 1.f;
 
-	// Payloads & Elements
+	// Payloads
 	float BlastRadius = 0.f;
 	float ChillDuration = 0.f;
-	float ReactionDamageBonus = 0.f;
-	uint8 ElementFlags = DuckSynergyElement::None;
+
+	// Echoing Armory (0 = not held)
+	float WeaponShotScale = 0.f;
 
 	// Trigger booleans
 	bool bHasWaveTrigger = false;
@@ -54,9 +55,6 @@ struct DUCK_API FDuckSynergyProfile
 
 	bool HasAnyTrigger() const;
 	bool HasAnyModifier() const;
-	bool LeavesElementalTrail() const;
-	FLinearColor GetDominantColor() const;
-	FGameplayTag GetDominantElementTag() const;
 	TArray<FString> GetActiveTriggerLabels() const;
 	TArray<FString> GetActiveModifierLabels() const;
 };
@@ -125,8 +123,12 @@ public:
 		uint8 Generation,
 		EDuckAttackOrigin AttackOrigin,
 		AActor* IgnoreOrPrimaryTarget = nullptr,
-		uint8 ExtraElements = DuckSynergyElement::None,
-		float MaxRange = 0.f);
+		FGameplayTag ElementTag = FGameplayTag(),
+		float MaxRange = 0.f,
+		const TFunction<void(ADuckProjectile&)>& Customize = nullptr);
+
+	/** Weapon family of the equipped weapon. Works on clients too. */
+	EDuckWeaponKind GetWeaponKind() const;
 
 	/** Character-identity-aware hook called when primary melee/ranged attacks fire */
 	void NotifyPrimaryAttackFired(
@@ -136,7 +138,7 @@ public:
 		float BaseDamageScale,
 		ADuckProjectile* PrimaryProjectile = nullptr);
 
-	/** Applies movement, size/speed, elemental, and blast modifiers onto a ranged player projectile (attenuated for multi-shot volleys) */
+	/** Applies movement, size/speed, chill, and blast modifiers onto a ranged player projectile (attenuated for multi-shot volleys) */
 	void StampRangedProjectile(ADuckProjectile* Projectile, int32 VolleySize = 1) const;
 
 	/** Active synergy projectile budget helpers (shared with Briar Mirror splits) */
@@ -197,6 +199,7 @@ protected:
 	int32 LanternHits = 0;
 	int32 UnhurtKills = 0;
 	int32 WaveAttackCounter = 0;
+	int32 WeaponShotCounter = 0;
 	double LastPrimaryAttackWaveTime = -10.0;
 	bool bResolvingNova = false;
 	bool bSuppressNextAbilityUsedOrbital = false;
@@ -210,6 +213,8 @@ protected:
 	TArray<TWeakObjectPtr<ADuckProjectile>> ActiveSynergyProjectiles;
 
 	void PruneSynergyProjectiles();
+	/** Echoing Armory: fires the shot that belongs to the equipped weapon */
+	void FireWeaponShot(const FVector& Origin, const FVector& Direction, float AttackScale, const FDuckSynergyProfile& Profile);
 	AActor* FindBestHomingTarget(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr, float MaxRange = 2600.f) const;
 
 	void HandleCombatEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);

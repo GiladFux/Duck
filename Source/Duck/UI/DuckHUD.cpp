@@ -2,6 +2,7 @@
 #include "Core/DuckCampaign.h"
 #include "UI/DuckIconPaths.h"
 #include "Misc/PackageName.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
@@ -131,36 +132,27 @@ namespace DuckHudHelpers
 		return FString::Join(ExtractStatChips(Relic->PassiveStatBonus, 2), TEXT("  ·  "));
 	}
 
-	struct FReactionLabel
-	{
-		uint8 Elements;
-		const TCHAR* Name;
-		FLinearColor Color;
-	};
-
-	static const FReactionLabel ReactionLabels[] = {
-		{DuckSynergyElement::Frost | DuckSynergyElement::Fire, TEXT("Thermal Shatter"), SRGB(143, 235, 255)},
-		{DuckSynergyElement::Frost | DuckSynergyElement::Lightning, TEXT("Superconduct"), SRGB(192, 183, 255)},
-		{DuckSynergyElement::Fire | DuckSynergyElement::Lightning, TEXT("Overload"), SRGB(255, 174, 91)}
-	};
-
-	static TArray<FString> GetActiveReactionLabels(const FDuckSynergyProfile& Profile)
-	{
-		TArray<FString> Reactions;
-		for (const auto& Reaction : ReactionLabels)
-		{
-			if ((Profile.ElementFlags & Reaction.Elements) == Reaction.Elements) Reactions.Add(Reaction.Name);
-		}
-		return Reactions;
-	}
-
 	static FString PrimarySynergyHint(const FDuckSynergyProfile& Profile, const ADuckPlayerState* PS, const ADuckPlayerController* PC)
 	{
+		const FString Key = PC ? PC->GetBoundKeyLabel(EDuckBindableAction::Primary) : TEXT("LMB");
+		const auto* Relics = PS ? PS->GetRelicComponent() : nullptr;
+		if (Relics && Profile.WeaponShotScale > 0.f)
+		{
+			const TCHAR* Shot = TEXT("");
+			switch (Relics->GetWeaponKind())
+			{
+			case EDuckWeaponKind::Greatsword: return FString::Printf(TEXT("[%s] Sword: crescent every swing"), *Key);
+			case EDuckWeaponKind::Carbine: Shot = TEXT("Carbine: bouncing round"); break;
+			case EDuckWeaponKind::Staff: Shot = TEXT("Staff: falling star"); break;
+			case EDuckWeaponKind::Scythe: Shot = TEXT("Scythe: void orb"); break;
+			case EDuckWeaponKind::Halberd: Shot = TEXT("Halberd: stunning thorns"); break;
+			}
+			return FString::Printf(TEXT("[%s x%d] %s"), *Key, DuckBalance::RelicRules().Armory.AttacksRequired, Shot);
+		}
 		if (!Profile.HasAnyModifier()) return Profile.bHasWaveTrigger ? TEXT("Use your primary attack") : TEXT("Extra attacks");
 		const auto* Hero = PS ? PS->GetSelectedClass() : nullptr;
 		const bool bRanged = Hero && Hero->PrimaryAbility && Hero->PrimaryAbility->IsChildOf(UGA_DuckProjectileAttack::StaticClass());
-		const FString Key = PC ? PC->GetBoundKeyLabel(EDuckBindableAction::Primary) : TEXT("LMB");
-		return FString::Printf(TEXT("[%s] %s"), *Key, bRanged ? TEXT("Every shot carries modifiers") : TEXT("Each swing fires a short crescent"));
+		return bRanged ? FString::Printf(TEXT("[%s] Every shot carries modifiers"), *Key) : FString(TEXT("Modifiers apply to relic shots"));
 	}
 
 	static FString ExtraAttackHints(const FDuckSynergyProfile& Profile)
@@ -397,12 +389,6 @@ void ADuckHUD::AddDamageFeedback(const FDuckDamageFeedback& Feedback)
 		HitmarkerTimer = 0.16f;
 		bHitmarkerCrit = Feedback.bIsCritical;
 	}
-}
-
-void ADuckHUD::ShowElementalReaction(uint8 Elements)
-{
-	ReactionElements = Elements;
-	ReactionEndTime = GetWorld()->GetTimeSeconds() + 1.;
 }
 
 void ADuckHUD::EnqueueRelicReveal(const UDuckRelicData* Relic, int32 NewStackCount)
@@ -848,6 +834,8 @@ const TCHAR* DuckIconPaths::ForItem(const UDuckItemData* Item)
 const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 {
 	if (!Relic) return nullptr;
+	if (Relic->RelicId == TEXT("EchoArmory"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_EviscerateOmnislash.T_Icon_Skill_EviscerateOmnislash");
 	if (Relic->RelicId == TEXT("IronKnuckle"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_IronKnuckle.T_Icon_IronKnuckle");
 	if (Relic->RelicId == TEXT("SwiftSpool"))
@@ -1517,22 +1505,6 @@ void ADuckHUD::DrawCrosshair()
 		DrawLine(CX + I, CY - I, CX + O, CY - O, Col, 2.f);
 		DrawLine(CX - O, CY + O, CX - I, CY + I, Col, 2.f);
 		DrawLine(CX + I, CY + I, CX + O, CY + O, Col, 2.f);
-	}
-
-	const float Remaining = ReactionEndTime - GetWorld()->GetTimeSeconds();
-	if (Remaining > 0.f)
-	{
-		for (const auto& Reaction : ReactionLabels)
-		{
-			if (Reaction.Elements != ReactionElements) continue;
-			const float S = FMath::Max(0.95f, GetCombatHudScale());
-			const float Alpha = FMath::Clamp(Remaining * 4.f, 0.f, 1.f);
-			const float LabelY = CY - (54.f + 6.f * (1.f - Remaining)) * S;
-			DrawTaperedInkRibbon(CX - 132.f * S, LabelY - 15.f * S, 264.f * S, 30.f * S, InkDeep(0.80f * Alpha));
-			DrawCombatLabel(Reaction.Name, WithAlpha(Reaction.Color, Alpha), CX, LabelY, 182.f * S, 16.f * S,
-				EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
-			break;
-		}
 	}
 }
 
@@ -3025,22 +2997,16 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 
 		const FString HeaderText = bHasModifiers || bHasTriggers
 			? PrimarySynergyHint(Profile, PS, PC) : FString(TEXT("Try an attack modifier"));
-		const FLinearColor HeaderColor = bHasModifiers ? Profile.GetDominantColor() : BurnishedGold();
+		const FLinearColor HeaderColor = bHasModifiers ? CelestialAzure() : BurnishedGold();
 		Label(HeaderText, 934.f, 428.f, 262.f, 13.5f, HeaderColor, EDuckTextStyle::BadgeCompact);
 
 		const FString TriggerText = bHasTriggers ? ExtraAttackHints(Profile) :
 			bHasModifiers ? TEXT("Strike a foe to apply these effects.") : TEXT("Add Iron Knuckle for a blast on impact.");
 
 		TArray<FString> ModifierLabels = Profile.GetActiveModifierLabels();
-		if (Profile.LeavesElementalTrail())
-		{
-			ModifierLabels.Add(TEXT("Elemental Trails"));
-		}
 		const FString ModifierText = ModifierLabels.IsEmpty()
-			? TEXT("Modifiers apply to melee crescents and ranged shots.")
+			? TEXT("Modifiers apply to ranged shots and relic shots.")
 			: FString::Join(ModifierLabels, TEXT(" · "));
-
-		const TArray<FString> Reactions = GetActiveReactionLabels(Profile);
 
 		auto DrawWrappedBlock = [&](const FString& Text, float StartY, int32 MaxLines, FLinearColor Color) -> float
 		{
@@ -3062,22 +3028,15 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 			return StartY + FMath::Max(1, Count) * 14.f;
 		};
 
-		float CurY = DrawWrappedBlock(TriggerText, 446.f, 2, bHasTriggers ? ParchmentIvory() : MutedStone(0.9f));
-		CurY = DrawWrappedBlock(ModifierText, CurY + 3.f, 3, bHasModifiers ? CelestialAzure() : MutedStone(0.9f));
-		if (!Reactions.IsEmpty())
-		{
-			const float ReactY = FMath::Min(CurY + 5.f, 528.f);
-			Label(FString::Join(Reactions, TEXT(" · ")),
-				934.f, ReactY, 262.f, 12.5f, BurnishedGold(), EDuckTextStyle::BadgeCompact);
-		}
-
+		const float CurY = DrawWrappedBlock(TriggerText, 446.f, 2, bHasTriggers ? ParchmentIvory() : MutedStone(0.9f));
+		DrawWrappedBlock(ModifierText, CurY + 3.f, 3, bHasModifiers ? CelestialAzure() : MutedStone(0.9f));
 		Label(FString::Printf(TEXT("%d relics held"), Relics->GetTotalRelicCount()),
 			934.f, 550.f, 262.f, 14.f, AgedGold(), EDuckTextStyle::MenuSerif);
 	}
 
 	const FString MatchLabel = (Choices.Num() == 1) ? TEXT("1 match") : FString::Printf(TEXT("%d matches"), Choices.Num());
 	const FString DefaultHint = bGear
-		? FString::Printf(TEXT("%s   ·   Click to equip (weapons change stats only)   ·   Paused"), *MatchLabel)
+		? FString::Printf(TEXT("%s   ·   Click to equip (weapons change stats and Echoing Armory shots)   ·   Paused"), *MatchLabel)
 		: FString::Printf(TEXT("%s   ·   LMB +1  ·  RMB -1   ·   Any/All filters   ·   AP = Attack Power   ·   [+] per extra copy   ·   Paused"), *MatchLabel);
 	const FString Hint = PC->SandboxFeedback.IsEmpty() ? DefaultHint : PC->SandboxFeedback;
 	Label(Hint, 24.f, 591.f, 1192.f, 14.f, PC->SandboxFeedback.IsEmpty() ? MutedStone() : BurnishedGold());
@@ -3628,29 +3587,15 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 				const float TextW = TextR - TextL;
 
 				TArray<FString> ModifierLabels = Profile.GetActiveModifierLabels();
-				if (Profile.LeavesElementalTrail())
-				{
-					ModifierLabels.Add(TEXT("Elemental Trails"));
-				}
-				const TArray<FString> Reactions = GetActiveReactionLabels(Profile);
 
 				const FString TopLeft = PrimarySynergyHint(Profile, PS, PC);
-				const FLinearColor HeaderCol = (bHasTriggers && bHasModifiers) ? Profile.GetDominantColor() : BurnishedGold();
+				const FLinearColor HeaderCol = (bHasTriggers && bHasModifiers) ? CelestialAzure() : BurnishedGold();
 
-				if (!Reactions.IsEmpty())
-				{
-					const FString TopRight = FString::Join(Reactions, TEXT(" · "));
-					Inscription(TopLeft, TextL, InspY + 20.f, 15.f, TextW * 0.60f, HeaderCol, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-					Inscription(TopRight, TextR, InspY + 20.f, 13.f, TextW * 0.38f, BurnishedGold(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
-				}
-				else
-				{
-					Inscription(TopLeft, TextL, InspY + 20.f, 15.f, TextW, HeaderCol, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-				}
+				Inscription(TopLeft, TextL, InspY + 20.f, 15.f, TextW, HeaderCol, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 				DrawRect(WithAlpha(HeaderCol, 0.24f), X + TextL * S, Y + (InspY + 32.f) * S, TextW * S, Hairline);
 
 				const FString MidLine = ModifierLabels.IsEmpty()
-					? FString(TEXT("Modifiers apply to melee crescents, ranged shots and extra attacks."))
+					? FString(TEXT("Modifiers apply to ranged shots and relic shots."))
 					: FString::Join(ModifierLabels, TEXT(" · "));
 				Inscription(MidLine, TextL, InspY + 44.f, 13.f, TextW, ParchmentIvory(0.92f), EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
 

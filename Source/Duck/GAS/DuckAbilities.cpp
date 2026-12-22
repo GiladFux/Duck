@@ -433,7 +433,6 @@ void UGA_DuckChronoRail::ActivateAbility(
 			Glaive->BounceRange = GlaiveBounceRange;
 			Glaive->BounceDamageRamp = GlaiveBounceRamp;
 			Glaive->HomingTurnRate = HomingStrength;
-			Glaive->ReplicatedElementFlags |= DuckSynergyElement::Lightning;
 			Glaive->bGuaranteedCrit = bForceCrit;
 
 			if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
@@ -539,14 +538,13 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 		if (Char->HasAuthority() && ASC)
 		{
 			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
-			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
+			const float ChillDuration = RelicComp ? RelicComp->GetSynergyProfile().ChillDuration : 0.f;
 			if (RelicComp)
 			{
 				const FVector WaveOrigin = Char->GetActorLocation() + SafeDir * 64.f + FVector(0.f, 0.f, 32.f);
 				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, SafeDir, true, Scale, nullptr);
 				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 			}
-			const float BaseAP = GetCharacterAttackPower(ASC, 30.f);
 
 			bool bHitAnyTarget = false;
 			TArray<FOverlapResult> Overlaps;
@@ -576,12 +574,9 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 					// Signature Mechanic (Scrap Barrier): +12 Barrier per enemy hit!
 					ASC->GrantTemporaryShield(ScrapBarrierPerHit);
 
-					if (SynProfile.ElementFlags != DuckSynergyElement::None)
+					if (ADuckEnemyCharacter* ChillTarget = Cast<ADuckEnemyCharacter>(Target))
 					{
-						if (ADuckEnemyCharacter* EnemyTarget = Cast<ADuckEnemyCharacter>(Target))
-						{
-							EnemyTarget->ApplyElementalSynergy(Char, ASC, SynProfile.ElementFlags, BaseAP, SynProfile.ChillDuration, SynProfile.ReactionDamageBonus);
-						}
+						ChillTarget->ApplyRelicChill(ChillDuration);
 					}
 
 					if (ComboStep == 1)
@@ -1806,7 +1801,7 @@ UGA_DuckFirebolt::UGA_DuckFirebolt()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Tri-Star Salvo"));
 	AbilityHudLabel = FText::FromString(TEXT("Salvo"));
-	AbilityDescription = FText::FromString(TEXT("Alternate fire and frost volleys for {TotalDamage} AP and Thermal Shatter. Every fourth cast condenses into a piercing frost comet with a 3 m blast."));
+	AbilityDescription = FText::FromString(TEXT("Alternate fire and frost volleys for {TotalDamage} AP. Frost slows foes. Every fourth cast condenses into a piercing frost comet with a 3 m blast."));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
@@ -1848,7 +1843,6 @@ void UGA_DuckFirebolt::ActivateAbility(
 		? FLinearColor(0.24f, 0.88f, 1.0f, 1.f)
 		: FLinearColor(1.0f, 0.48f, 0.12f, 1.f);
 	const FGameplayTag SalvoElem = bFrostSalvo ? DuckTags::Damage_Frost : DuckTags::Damage_Fire;
-	const uint8 SalvoElemFlag = bFrostSalvo ? DuckSynergyElement::Frost : DuckSynergyElement::Fire;
 
 	ADuckCharacterBase* Char = GetDuckCharacter();
 	if (Char && Char->HasAuthority() && Char->GetWorld())
@@ -1890,7 +1884,6 @@ void UGA_DuckFirebolt::ActivateAbility(
 				Orb->VisualScale = bComet ? 2.1f : 0.96f;
 				Orb->LateralCurveRate = bComet ? 0.f : CurveRates[i];
 				Orb->CurveFadeDuration = 0.55f;
-				Orb->ReplicatedElementFlags |= SalvoElemFlag;
 				if (bFrostSalvo)
 				{
 					Orb->ChillDuration = FMath::Max(Orb->ChillDuration, 2.2f);
@@ -2285,14 +2278,13 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 		if (Char->HasAuthority() && ASC)
 		{
 			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
-			const FDuckSynergyProfile SynProfile = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
+			const float ChillDuration = RelicComp ? RelicComp->GetSynergyProfile().ChillDuration : 0.f;
 			if (RelicComp)
 			{
 				const FVector WaveOrigin = Char->GetActorLocation() + SafeDir * 64.f + FVector(0.f, 0.f, 28.f);
 				RelicComp->NotifyPrimaryAttackFired(WaveOrigin, SafeDir, true, Scale, nullptr);
 				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 			}
-			const float BaseAP = GetCharacterAttackPower(ASC, 29.f);
 
 			FDuckStatBonus FlurryCrit;
 			FlurryCrit.CritChance = BonusCritChance;
@@ -2323,12 +2315,9 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 						ASC->ApplyHealToSelf(FinisherLeechPerHit);
 					}
 
-					if (SynProfile.ElementFlags != DuckSynergyElement::None)
+					if (ADuckEnemyCharacter* ChillTarget = Cast<ADuckEnemyCharacter>(Target))
 					{
-						if (ADuckEnemyCharacter* EnemyTarget = Cast<ADuckEnemyCharacter>(Target))
-						{
-							EnemyTarget->ApplyElementalSynergy(Char, ASC, SynProfile.ElementFlags, BaseAP, SynProfile.ChillDuration, SynProfile.ReactionDamageBonus);
-						}
+						ChillTarget->ApplyRelicChill(ChillDuration);
 					}
 				}
 			}

@@ -400,7 +400,7 @@ protected:
 // HERO 2 (PyreSeer -> SOLARIS · Astral Gravity Mage) ABILITIES
 // ============================================================
 
-/** Tri-Star Salvo — 3 curving Fire/Frost alternating astral orbs with built-in Thermal Shatter (Solaris Primary) */
+/** Tri-Star Salvo — 3 curving Fire/Frost alternating astral orbs (Solaris Primary) */
 UCLASS()
 class DUCK_API UGA_DuckFirebolt : public UGA_DuckProjectileAttack
 {

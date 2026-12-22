@@ -152,34 +152,27 @@ struct FRow
 			Number(Prefix + TEXT(".") + Key, *It->ContainerPtrToValuePtr<float>(&Stats), -MAX_flt);
 		}
 	}
-
-	void ElementFlags(const TCHAR* Key, uint8& Field) const
-	{
-		FString Raw;
-		if (!File.GetString(*Section, Key, Raw)) return;
-		Raw = Raw.TrimStartAndEnd().TrimQuotes();
-		uint8 Flags = DuckSynergyElement::None;
-		TArray<FString> Parts;
-		Raw.ParseIntoArray(Parts, TEXT(","), true);
-		for (const FString& Part : Parts)
-		{
-			const FString Trimmed = Part.TrimStartAndEnd();
-			if (Trimmed.Equals(TEXT("Fire"), ESearchCase::IgnoreCase)) Flags |= DuckSynergyElement::Fire;
-			else if (Trimmed.Equals(TEXT("Frost"), ESearchCase::IgnoreCase)) Flags |= DuckSynergyElement::Frost;
-			else if (Trimmed.Equals(TEXT("Lightning"), ESearchCase::IgnoreCase)) Flags |= DuckSynergyElement::Lightning;
-			else if (Trimmed.Equals(TEXT("Arcane"), ESearchCase::IgnoreCase)) Flags |= DuckSynergyElement::Arcane;
-			else if (!Trimmed.IsEmpty()) Invalid(Key, Trimmed);
-		}
-		if (Field != Flags) Set(Field, Flags);
-	}
 };
 
 void LoadRelicRules(const FConfigFile& File)
 {
 	Rules = FRelicRules{};
-	const FRow Synergy{File, TEXT("Synergy")};
-	Synergy.Number(TEXT("MeleeWaveDamagePercent"), Rules.MeleeWaveDamagePercent, 0, 100);
-	Synergy.Number(TEXT("MeleeWaveRange"), Rules.MeleeWaveRange, 100, 2000);
+	const FRow Armory{File, TEXT("Relic.EchoArmory")};
+	auto& A = Rules.Armory;
+	Armory.Integer(TEXT("AttacksRequired"), A.AttacksRequired, 1);
+	Armory.Number(TEXT("SwordDamagePercent"), A.SwordDamagePercent, 0, 500);
+	Armory.Number(TEXT("SwordRange"), A.SwordRange, 100, 2000);
+	Armory.Number(TEXT("CarbineDamagePercent"), A.CarbineDamagePercent, 0, 1000);
+	Armory.Integer(TEXT("CarbineBounces"), A.CarbineBounces);
+	Armory.Number(TEXT("CarbineBounceBonusPercent"), A.CarbineBounceBonusPercent, 0, 100);
+	Armory.Number(TEXT("StaffDamagePercent"), A.StaffDamagePercent, 0, 1000);
+	Armory.Number(TEXT("StaffBlastRadius"), A.StaffBlastRadius, 0, 1000);
+	Armory.Number(TEXT("ScytheDamagePercent"), A.ScytheDamagePercent, 0, 1000);
+	Armory.Number(TEXT("ScytheBlastRadius"), A.ScytheBlastRadius, 0, 1000);
+	Armory.Number(TEXT("ScythePullSpeed"), A.ScythePullSpeed, 0, 3000);
+	Armory.Number(TEXT("HalberdDamagePercent"), A.HalberdDamagePercent, 0, 1000);
+	Armory.Integer(TEXT("HalberdThorns"), A.HalberdThorns, 1);
+	Armory.Number(TEXT("HalberdStunDuration"), A.HalberdStunDuration, 0, 5);
 	const FRow Seal{File, TEXT("Relic.ExecutionerSeal")};
 	Seal.Number(TEXT("BonusDamagePercent"), Rules.SealBonusPercent);
 	Seal.Number(TEXT("BonusDamagePercentPerExtraStack"), Rules.SealBonusPerExtraStack);
@@ -406,9 +399,8 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Number(TEXT("Synergy.BlastRadiusPerExtraStack"), Syn.BlastRadiusPerExtraStack);
 			SynRow.Number(TEXT("Synergy.Chill"), Syn.Chill);
 			SynRow.Number(TEXT("Synergy.ChillPerExtraStack"), Syn.ChillPerExtraStack);
-			SynRow.Percent(TEXT("Synergy.ReactionBonusPercent"), Syn.ReactionBonus, 500.f);
-			SynRow.Percent(TEXT("Synergy.ReactionBonusPercentPerExtraStack"), Syn.ReactionBonusPerExtraStack, 500.f);
-			SynRow.ElementFlags(TEXT("Synergy.Element"), Syn.ElementFlags);
+			SynRow.Percent(TEXT("Synergy.WeaponShotPercent"), Syn.WeaponShot, 500.f);
+			SynRow.Percent(TEXT("Synergy.WeaponShotPercentPerExtraStack"), Syn.WeaponShotPerExtraStack, 500.f);
 			Row.Set(R->Synergy, Syn);
 			// Reset PassiveStatBonus to clean defaults before INI load so removed keys never leave stale asset stats; keep PIE undo on the whole struct.
 			FDuckStatBonus Stats{};

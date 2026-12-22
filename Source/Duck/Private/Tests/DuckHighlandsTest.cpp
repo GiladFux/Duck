@@ -600,8 +600,6 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Synergy Bounce count"), Profile.BounceCount, 1);
 			Test.TestEqual(TEXT("Synergy Blast radius"), Profile.BlastRadius, 180.f);
 			Test.TestEqual(TEXT("Synergy Chill duration"), Profile.ChillDuration, 1.0f);
-			Test.TestEqual(TEXT("Synergy Frost+Lightning elements"), static_cast<int32>(Profile.ElementFlags),
-				static_cast<int32>(DuckSynergyElement::Frost | DuckSynergyElement::Lightning));
 			if (!bReverse)
 			{
 				ForwardProfile = Profile;
@@ -613,7 +611,6 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				Test.TestEqual(TEXT("Order-independent Bounce"), Profile.BounceCount, ForwardProfile.BounceCount);
 				Test.TestEqual(TEXT("Order-independent Blast"), Profile.BlastRadius, ForwardProfile.BlastRadius);
 				Test.TestEqual(TEXT("Order-independent Chill"), Profile.ChillDuration, ForwardProfile.ChillDuration);
-				Test.TestEqual(TEXT("Order-independent Elements"), static_cast<int32>(Profile.ElementFlags), static_cast<int32>(ForwardProfile.ElementFlags));
 			}
 
 			Hit(0, DuckTags::Event_Combat_OnDodge);
@@ -627,7 +624,6 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 					Test.TestEqual(TEXT("Dash wave bounce"), Wave->RemainingBounces, Profile.BounceCount);
 					Test.TestEqual(TEXT("Dash wave blast"), Wave->ExplosionRadius, Profile.BlastRadius);
 					Test.TestEqual(TEXT("Dash wave chill"), Wave->ChillDuration, Profile.ChillDuration);
-					Test.TestEqual(TEXT("Dash wave elements"), static_cast<int32>(Wave->ReplicatedElementFlags), static_cast<int32>(Profile.ElementFlags));
 					Test.TestEqual(TEXT("Dash wave loop-safe Proc=0"), Wave->ProcCoefficient, 0.f);
 				}
 			}
@@ -904,7 +900,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		}
 		TSet<FName> Stats;
 		CollectStats(Stats, Relic->PassiveStatBonus);
-		const bool bEffect = !Relic->Procs.IsEmpty() || Relic->RelicId == TEXT("ExecutionerSeal");
+		const bool bEffect = !Relic->Procs.IsEmpty() || Relic->RelicId == TEXT("ExecutionerSeal") || Relic->RelicId == TEXT("EchoArmory");
 		if (Relic->RelicId == TEXT("CrimsonFang"))
 		{
 			TestTrue(TEXT("Crimson Fang grants only crit chance and one kill heal"),
@@ -919,10 +915,10 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		for (const auto& Proc : Relic->Procs) CollectStats(Stats, Proc.TempBuffStats);
 		TestTrue(Relic->RelicId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
 	}
-	TestEqual(TEXT("Relic catalog holds 31 relics"), Registry->GetAllRelics().Num(), 31);
+	TestEqual(TEXT("Relic catalog holds 32 relics"), Registry->GetAllRelics().Num(), 32);
 	TestEqual(TEXT("Common relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Common)], 10);
 	TestEqual(TEXT("Uncommon relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Uncommon)], 8);
-	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 7);
+	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 8);
 	TestEqual(TEXT("Epic relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Epic)], 4);
 	TestEqual(TEXT("Legendary relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Legendary)], 2);
 	{

@@ -9,10 +9,8 @@ namespace DuckSandbox
 {
 	struct FTagInfo { const TCHAR* Label; const TCHAR* Keywords; };
 	static constexpr FTagInfo Info[] = {
-		{TEXT("Fire"), TEXT("burn flame scorch thermal shatter overload")},
-		{TEXT("Frost"), TEXT("ice cold chill freeze thermal shatter superconduct")},
-		{TEXT("Lightning"), TEXT("electric shock charged chain overload superconduct")},
-		{TEXT("Arcane"), TEXT("magic")},
+		{TEXT("Weapon"), TEXT("sword greatsword crescent carbine staff scythe halberd")},
+		{TEXT("Chill"), TEXT("ice cold frost slow freeze")},
 		{TEXT("Pierce"), TEXT("piercing penetrate")},
 		{TEXT("Bounce"), TEXT("ricochet bouncing")},
 		{TEXT("Split"), TEXT("shard fracture refract")},
@@ -120,10 +118,8 @@ namespace DuckSandbox
 		const auto& S = Relic.Synergy;
 		uint32 Tags = 0;
 		auto Mark = [&](ETag Tag, bool bSet) { if (bSet) Tags |= Bit(Tag); };
-		Mark(ETag::Fire, S.ElementFlags & DuckSynergyElement::Fire);
-		Mark(ETag::Frost, S.ElementFlags & DuckSynergyElement::Frost);
-		Mark(ETag::Lightning, S.ElementFlags & DuckSynergyElement::Lightning);
-		Mark(ETag::Arcane, S.ElementFlags & DuckSynergyElement::Arcane);
+		Mark(ETag::Weapon, S.WeaponShot > 0);
+		Mark(ETag::Chill, S.Chill > 0);
 		Mark(ETag::Pierce, S.Pierce > 0);
 		Mark(ETag::Bounce, S.Bounces > 0);
 		Mark(ETag::Split, S.Splits > 0);
@@ -134,7 +130,7 @@ namespace DuckSandbox
 		Mark(ETag::Dash, S.DashCount > 0);
 		Mark(ETag::Volley, S.WaveCount > 0);
 		Mark(ETag::Orbit, S.OrbitalCount > 0);
-		Mark(ETag::Trigger, S.TriggerVolleyCount > 0 || S.DashCount > 0 || S.WaveCount > 0 || S.OrbitalCount > 0 ||
+		Mark(ETag::Trigger, S.WeaponShot > 0 || S.TriggerVolleyCount > 0 || S.DashCount > 0 || S.WaveCount > 0 || S.OrbitalCount > 0 ||
 			Relic.Procs.ContainsByPredicate([](const auto& Proc) { return Proc.ProcType == EDuckRelicProcType::HomingMissiles; }));
 		return Tags;
 	}
@@ -213,7 +209,7 @@ namespace DuckSandbox
 			else if (Word.Len() >= 4 && !Word.Equals(TEXT("fire"), ESearchCase::IgnoreCase) && ContainsWordPrefix(NormDesc, Word))
 			{
 				// Allow 4+ char stems/plurals ("crit"->"crits", "kill"->"kills", "heal"->"healing", "wave"->"waves")
-				// while preventing element query "fire" from falsely matching the verb "fires".
+				// while preventing the query "fire" from falsely matching the verb "fires".
 				DescScore = 25;
 			}
 

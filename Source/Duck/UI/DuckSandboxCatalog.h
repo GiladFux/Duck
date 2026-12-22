@@ -14,7 +14,7 @@ namespace DuckSandbox
 	enum class ESort : uint8 { Name, Rarity, Synergy };
 	enum class ETag : uint8
 	{
-		Fire, Frost, Lightning, Arcane, Pierce, Bounce, Split, Homing,
+		Weapon, Chill, Pierce, Bounce, Split, Homing,
 		Blast, Size, Speed, Dash, Volley, Orbit, Trigger, Owned, Count
 	};
 

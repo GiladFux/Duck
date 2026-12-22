@@ -8,7 +8,6 @@
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckProjectile.h"
-#include "Combat/DuckHazardZone.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
@@ -21,6 +20,8 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Items/DuckInventoryComponent.h"
+#include "Items/DuckItemData.h"
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
 #include "Stage/DuckThreatDirectorComponent.h"
@@ -47,11 +48,6 @@ namespace DuckSynergyTestHelpers
 	static void ClearProjectiles(UWorld* World)
 	{
 		if (!World) return;
-		// Piercing projectiles leave live damage sources that otherwise prime later test targets.
-		for (TActorIterator<ADuckHazardZone> It(World); It; ++It)
-		{
-			if (It->IsFriendlyElementalTrail()) It->Destroy();
-		}
 		TArray<ADuckProjectile*> Existing;
 		for (TActorIterator<ADuckProjectile> It(World); It; ++It)
 		{
@@ -179,7 +175,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			TEXT("BriarMirror"),
 			TEXT("IronKnuckle"),
 			TEXT("SunfireLantern"),
-			TEXT("AetherPrism")
+			TEXT("AetherPrism"),
+			TEXT("EchoArmory")
 		};
 
 		Relics->ClearRelics();
@@ -207,8 +204,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 
 		TestTrue(TEXT("Order-independent BlastRadius"), FMath::IsNearlyEqual(Reverse.BlastRadius, Forward.BlastRadius, 0.0001f));
 		TestTrue(TEXT("Order-independent ChillDuration"), FMath::IsNearlyEqual(Reverse.ChillDuration, Forward.ChillDuration, 0.0001f));
-		TestTrue(TEXT("Order-independent ReactionDamageBonus"), FMath::IsNearlyEqual(Reverse.ReactionDamageBonus, Forward.ReactionDamageBonus, 0.0001f));
-		TestEqual(TEXT("Order-independent ElementFlags"), static_cast<int32>(Reverse.ElementFlags), static_cast<int32>(Forward.ElementFlags));
+		TestTrue(TEXT("Order-independent WeaponShotScale"), Forward.WeaponShotScale > 0.f && FMath::IsNearlyEqual(Reverse.WeaponShotScale, Forward.WeaponShotScale, 0.0001f));
 
 		TestEqual(TEXT("Order-independent bHasWaveTrigger"), Reverse.bHasWaveTrigger, Forward.bHasWaveTrigger);
 		TestEqual(TEXT("Order-independent bHasDashTrigger"), Reverse.bHasDashTrigger, Forward.bHasDashTrigger);
@@ -222,10 +218,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 
 		TestEqual(TEXT("Order-independent HasAnyTrigger"), Reverse.HasAnyTrigger(), Forward.HasAnyTrigger());
 		TestEqual(TEXT("Order-independent HasAnyModifier"), Reverse.HasAnyModifier(), Forward.HasAnyModifier());
-		TestEqual(TEXT("Order-independent LeavesElementalTrail"), Reverse.LeavesElementalTrail(), Forward.LeavesElementalTrail());
-		TestTrue(TEXT("Order-independent DominantElementTag"), Reverse.GetDominantElementTag() == Forward.GetDominantElementTag());
-		TestTrue(TEXT("Order-independent DominantColor"), Reverse.GetDominantColor().Equals(Forward.GetDominantColor(), 0.001f));
-		TestTrue(TEXT("Full combo activates triggers, modifiers & trails"), Forward.HasAnyTrigger() && Forward.HasAnyModifier() && Forward.LeavesElementalTrail());
+		TestTrue(TEXT("Full combo activates triggers and modifiers"), Forward.HasAnyTrigger() && Forward.HasAnyModifier());
 
 		Relics->ClearRelics();
 	}
@@ -280,7 +273,6 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		{
 			const FDuckSynergyProfile P = Relics->GetSynergyProfile();
 			TestEqual(TEXT("SoulChalice x1 OrbitalCount"), P.OrbitalCount, 2);
-			TestEqual(TEXT("SoulChalice x1 Frost element"), static_cast<int32>(P.ElementFlags), static_cast<int32>(DuckSynergyElement::Frost));
 			TestEqual(TEXT("SoulChalice x1 ReadyOrbitalCount"), Relics->GetReadyOrbitalCount(), 2);
 			TestEqual(TEXT("SoulChalice x1 Hero ReplicatedOrbitalCount"), Hero->GetReplicatedOrbitalCount(), 2);
 		}
@@ -292,20 +284,21 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		{
 			const FDuckSynergyProfile P = Relics->GetSynergyProfile();
 			TestEqual(TEXT("HourglassPearl x1 WaveCount"), P.WaveCount, 2);
-			TestEqual(TEXT("HourglassPearl x1 Frost element"), static_cast<int32>(P.ElementFlags), static_cast<int32>(DuckSynergyElement::Frost));
 		}
 		AddById(TEXT("HourglassPearl"), 2);
 		TestEqual(TEXT("HourglassPearl x3 WaveCount (2 + 2*0.5)"), Relics->GetSynergyProfile().WaveCount, 3);
 		Relics->ClearRelics();
 
-		AddById(TEXT("CrimsonFang"), 1);
-		TestEqual(TEXT("CrimsonFang has no elemental Synergy flag"), static_cast<int32>(Relics->GetSynergyProfile().ElementFlags), static_cast<int32>(DuckSynergyElement::None));
+		AddById(TEXT("EchoArmory"), 1);
+		TestEqual(TEXT("EchoArmory x1 WeaponShotScale"), Relics->GetSynergyProfile().WeaponShotScale, 1.f);
+		TestFalse(TEXT("EchoArmory is not a projectile modifier"), Relics->GetSynergyProfile().HasAnyModifier());
+		AddById(TEXT("EchoArmory"), 2);
+		TestEqual(TEXT("EchoArmory x3 WeaponShotScale"), Relics->GetSynergyProfile().WeaponShotScale, 2.f);
 		Relics->ClearRelics();
 
 		AddById(TEXT("RiptideComb"), 1);
 		{
 			const FDuckSynergyProfile P = Relics->GetSynergyProfile();
-			TestEqual(TEXT("RiptideComb x1 Frost element"), static_cast<int32>(P.ElementFlags), static_cast<int32>(DuckSynergyElement::Frost));
 			TestEqual(TEXT("RiptideComb has no DashCount"), P.DashCount, 0);
 			TestFalse(TEXT("RiptideComb has no Dash trigger"), P.bHasDashTrigger);
 			TestTrue(TEXT("RiptideComb adds no extra Chill duration"), FMath::IsNearlyZero(P.ChillDuration));
@@ -346,7 +339,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	};
 
 	// =========================================================================
-	// A single modifier-only attack must reach a real target beyond the melee overlap.
+	// Modifiers alone no longer add a crescent. Echoing Armory does, and it must reach past the melee overlap.
 	auto Target = MakeShared<TWeakObjectPtr<ADuckEnemyCharacter>>();
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Target]()
 	{
@@ -370,11 +363,18 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		const FVector Aim = Pawn->GetActorForwardVector().GetSafeNormal2D();
 		Controller->SetControlRotation(Aim.Rotation());
 		*Target = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Aim * 600.f);
-		DuckASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::Cooldown_Primary));
-		DuckASC->AbilityInputTagPressed(DuckTags::Ability_Primary);
-		DuckASC->AbilityInputTagReleased(DuckTags::Ability_Primary);
+		auto Swing = [&]()
+		{
+			DuckASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::Cooldown_Primary));
+			DuckASC->AbilityInputTagPressed(DuckTags::Ability_Primary);
+			DuckASC->AbilityInputTagReleased(DuckTags::Ability_Primary);
+		};
+		Swing();
+		TestEqual(TEXT("Modifiers alone add no crescent"), CollectFriendlyProjectiles(Game).Num(), 0);
+		if (auto* Data = FindRelic(Reg, TEXT("EchoArmory"))) RelicComp->AddRelic(Data, 1);
+		Swing();
 		const auto Shots = CollectFriendlyProjectiles(Game);
-		TestEqual(TEXT("One short wave without wave trigger"), Shots.Num(), 1);
+		TestEqual(TEXT("Echoing Armory adds one crescent per sword swing"), Shots.Num(), 1);
 		for (auto* Shot : Shots)
 		{
 			TestTrue(TEXT("Wave velocity follows aim after deferred spawn"),
@@ -384,12 +384,12 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	QueueCapture(TEXT("first-swing.png"), 0.12f);
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Target]()
 	{
-		TestTrue(TEXT("First swing damages a target six metres away"),
+		TestTrue(TEXT("Crescent damages a target six metres away"),
 			Target->IsValid() && Target->Get()->GetDuckAttributeSet()->GetHealth() < 5000.f);
 	}, 0.40f));
 	QueueCapture(TEXT("first-impact.png"), 0.01f);
 
-	// 3A. Melee Character Identity (Aegis, Class 0) + melee-frost-wave.png
+	// 3A. Melee Character Identity (Aegis, Class 0) + melee-wave.png
 	// =========================================================================
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState]()
 	{
@@ -426,20 +426,20 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		}
 
 		const TArray<ADuckProjectile*> Waves = CollectFriendlyProjectiles(Game);
-		TestTrue(TEXT("Aegis 3rd melee swing unleashes Frost Crescent Waves"), Waves.Num() >= 2);
+		TestTrue(TEXT("Aegis 3rd melee swing unleashes Crescent Waves"), Waves.Num() >= 2);
 		for (const ADuckProjectile* Wave : Waves)
 		{
 			TestTrue(TEXT("Melee synergy wave uses CrescentWave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
-			TestTrue(TEXT("Melee synergy wave carries Frost element"), (Wave->ReplicatedElementFlags & DuckSynergyElement::Frost) != 0);
+			TestTrue(TEXT("Melee synergy wave chills"), Wave->ChillDuration >= 1.f);
 			TestTrue(TEXT("Melee synergy wave inherits BriarMirror SplitCount >= 2"), Wave->SplitCount >= 2);
 			TestTrue(TEXT("Melee synergy wave inherits IronKnuckle BlastRadius >= 180"), Wave->ExplosionRadius >= 180.f);
 			TestEqual(TEXT("Melee synergy wave enforces ProcCoefficient == 0 (no infinite loop)"), Wave->ProcCoefficient, 0.f);
 		}
 	}, 0.25f));
-	QueueCapture(TEXT("melee-frost-wave.png"), 0.08f);
+	QueueCapture(TEXT("melee-wave.png"), 0.08f);
 
 	// =========================================================================
-	// 3B. Ranged Character Identity (Strider, Class 1) + ranged-lightning-fire.png
+	// 3B. Ranged Character Identity (Strider, Class 1) + ranged-dash.png
 	// =========================================================================
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([WeakState]()
 	{
@@ -482,7 +482,6 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		DuckASC->AbilityInputTagPressed(DuckTags::Ability_Primary);
 		DuckASC->AbilityInputTagReleased(DuckTags::Ability_Primary);
 
-		const uint8 ExpectedElements = DuckSynergyElement::Fire | DuckSynergyElement::Lightning;
 		const TArray<ADuckProjectile*> PrimaryShots = CollectFriendlyProjectiles(Game);
 		TestTrue(TEXT("Strider primary fires ranged projectile(s)"), PrimaryShots.Num() >= 1);
 		for (const ADuckProjectile* Shot : PrimaryShots)
@@ -490,8 +489,6 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Ranged primary inherits Pierce >= 1"), Shot->RemainingPierces >= 1);
 			TestTrue(TEXT("Ranged primary inherits Bounce >= 1"), Shot->RemainingBounces >= 1);
 			TestTrue(TEXT("Ranged primary inherits Split >= 2"), Shot->SplitCount >= 2);
-			TestEqual(TEXT("Ranged primary inherits Fire|Lightning elements"),
-				static_cast<int32>(Shot->ReplicatedElementFlags & ExpectedElements), static_cast<int32>(ExpectedElements));
 		}
 
 		// Dash triggers piercing Gale Fan Crescent Waves with Windrunner Bell Pierce
@@ -511,17 +508,15 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Dash wave inherits Pierce >= 1"), Proj->RemainingPierces >= 1);
 				TestTrue(TEXT("Dash wave inherits Bounce >= 1"), Proj->RemainingBounces >= 1);
 				TestTrue(TEXT("Dash wave inherits Split >= 2"), Proj->SplitCount >= 2);
-				TestEqual(TEXT("Dash wave carries Fire|Lightning"),
-					static_cast<int32>(Proj->ReplicatedElementFlags & ExpectedElements), static_cast<int32>(ExpectedElements));
 				TestEqual(TEXT("Dash wave enforces ProcCoefficient == 0"), Proj->ProcCoefficient, 0.f);
 			}
 		}
 		TestTrue(TEXT("Strider dash spawns piercing Gale Fan Crescent Waves"), DashWaveCount >= 2);
 	}, 0.25f));
-	QueueCapture(TEXT("ranged-lightning-fire.png"), 0.08f);
+	QueueCapture(TEXT("ranged-dash.png"), 0.08f);
 
 	// =========================================================================
-	// 4. Orbitals + Cross-Elemental Reactions (Thermal Shatter, Superconduct, Overload)
+	// 4. Orbitals and relic chill
 	// =========================================================================
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState]()
 	{
@@ -541,188 +536,175 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 
 		if (UDuckRelicData* Prism = FindRelic(Reg, TEXT("AetherPrism"))) RelicComp->AddRelic(Prism, 2);
 		if (UDuckRelicData* Frost = FindRelic(Reg, TEXT("GlacialHeart"))) RelicComp->AddRelic(Frost, 1);
-		if (UDuckRelicData* Fire = FindRelic(Reg, TEXT("SunfireLantern"))) RelicComp->AddRelic(Fire, 1);
 
 		TestEqual(TEXT("2x AetherPrism readies 3 orbitals"), RelicComp->GetReadyOrbitalCount(), 3);
 		TestEqual(TEXT("Hero replicates 3 ready orbitals"), Pawn->GetReplicatedOrbitalCount(), 3);
 
 		const FVector Forward = Pawn->GetActorForwardVector().GetSafeNormal2D();
 		const FVector BaseLoc = Pawn->GetActorLocation();
-		ADuckEnemyCharacter* ShatterPrimary = SpawnDummyEnemy(Game, Reg, BaseLoc + Forward * 460.f, 5000.f);
-		ADuckEnemyCharacter* ShatterNeighbor = SpawnDummyEnemy(Game, Reg, BaseLoc + Forward * 580.f, 5000.f);
-		ADuckEnemyCharacter* ConductPrimary = SpawnDummyEnemy(Game, Reg, BaseLoc + Forward * 1250.f, 5000.f);
-		ADuckEnemyCharacter* ConductNeighbor = SpawnDummyEnemy(Game, Reg, BaseLoc + Forward * 1420.f, 5000.f);
-		ADuckEnemyCharacter* OverloadTarget = SpawnDummyEnemy(Game, Reg, BaseLoc + Forward * 2100.f, 5000.f);
-		if (!TestNotNull(TEXT("ShatterPrimary"), ShatterPrimary) || !TestNotNull(TEXT("ShatterNeighbor"), ShatterNeighbor) ||
-			!TestNotNull(TEXT("ConductPrimary"), ConductPrimary) || !TestNotNull(TEXT("ConductNeighbor"), ConductNeighbor) ||
-			!TestNotNull(TEXT("OverloadTarget"), OverloadTarget))
-		{
-			return;
-		}
+		ADuckEnemyCharacter* OrbTarget = SpawnDummyEnemy(Game, Reg, BaseLoc + Forward * 460.f, 5000.f);
+		if (!TestNotNull(TEXT("OrbTarget"), OrbTarget)) return;
 
 		// Launch all 3 ready orbiting Aether Prisms
-		const bool bLaunched = RelicComp->TryLaunchReadyOrbitals(BaseLoc + FVector(0.f, 0.f, 45.f), Forward, ShatterPrimary);
+		const bool bLaunched = RelicComp->TryLaunchReadyOrbitals(BaseLoc + FVector(0.f, 0.f, 45.f), Forward, OrbTarget);
 		TestTrue(TEXT("TryLaunchReadyOrbitals succeeds"), bLaunched);
 		TestEqual(TEXT("Orbitals consumed on launch"), RelicComp->GetReadyOrbitalCount(), 0);
 		TestEqual(TEXT("Hero replicated orbitals updated to 0"), Pawn->GetReplicatedOrbitalCount(), 0);
 
 		const TArray<ADuckProjectile*> Orbs = CollectFriendlyProjectiles(Game);
 		TestEqual(TEXT("3 PrismOrb projectiles spawned"), Orbs.Num(), 3);
-		const uint8 ExpectedOrbElements = DuckSynergyElement::Frost | DuckSynergyElement::Fire | DuckSynergyElement::Arcane;
 		for (const ADuckProjectile* Orb : Orbs)
 		{
 			TestTrue(TEXT("Orbital projectile uses PrismOrb style"), Orb->VisualStyle == EDuckProjectileStyle::PrismOrb);
-			TestEqual(TEXT("Orbital projectile carries Frost|Fire|Arcane"),
-				static_cast<int32>(Orb->ReplicatedElementFlags & ExpectedOrbElements), static_cast<int32>(ExpectedOrbElements));
+			TestTrue(TEXT("Orbital projectile chills"), Orb->ChillDuration >= 1.f);
 			TestEqual(TEXT("Orbital projectile enforces ProcCoefficient == 0"), Orb->ProcCoefficient, 0.f);
 		}
 		ClearProjectiles(Game);
 
-		const float BaseAP = PlayerState->GetDuckAttributeSet() ? PlayerState->GetDuckAttributeSet()->GetAttackPower() : 25.f;
-
-		// Reaction A: Frost + Fire -> Thermal Shatter
-		ShatterPrimary->ApplyElementalSynergy(Pawn, DuckASC, DuckSynergyElement::Frost, BaseAP, 1.5f, 0.f);
-		TestTrue(TEXT("Frost primes State_Chilled"), ShatterPrimary->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
-		const float ShatterHP0 = ShatterPrimary->GetDuckAttributeSet()->GetHealth();
-		const float ShatterHP1 = ShatterNeighbor->GetDuckAttributeSet()->GetHealth();
-
-		ShatterPrimary->ApplyElementalSynergy(Pawn, DuckASC, DuckSynergyElement::Fire, BaseAP, 1.5f, 0.25f);
-		TestFalse(TEXT("Thermal Shatter consumes State_Chilled"), ShatterPrimary->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
-		TestFalse(TEXT("Thermal Shatter consumes State_Scorched"), ShatterPrimary->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Scorched));
-		TestTrue(TEXT("Thermal Shatter damages primary target"), ShatterPrimary->GetDuckAttributeSet()->GetHealth() < ShatterHP0);
-		TestTrue(TEXT("Thermal Shatter splashes nearby target"), ShatterNeighbor->GetDuckAttributeSet()->GetHealth() < ShatterHP1);
-
-		const TArray<ADuckProjectile*> Shrapnel = CollectFriendlyProjectiles(Game);
-		TestEqual(TEXT("Thermal Shatter spawns 3 Gen-2 Crystal Shards"), Shrapnel.Num(), 3);
-		for (const ADuckProjectile* Shard : Shrapnel)
-		{
-			TestTrue(TEXT("Thermal Shatter shrapnel uses CrystalShard style"), Shard->VisualStyle == EDuckProjectileStyle::CrystalShard);
-			TestEqual(TEXT("Thermal Shatter shrapnel is Gen-2 (max cap)"), static_cast<int32>(Shard->SynergyGeneration), 2);
-			TestEqual(TEXT("Gen-2 shrapnel cannot split again (no infinite recursion)"), Shard->SplitCount, 0);
-			TestEqual(TEXT("Gen-2 shrapnel enforces ProcCoefficient == 0"), Shard->ProcCoefficient, 0.f);
-		}
-		ClearProjectiles(Game);
-
-		// Reaction B: Frost + Lightning -> Superconduct
-		ConductPrimary->ApplyElementalSynergy(Pawn, DuckASC, DuckSynergyElement::Frost, BaseAP, 1.5f, 0.f);
-		TestTrue(TEXT("Superconduct Frost primer applied"), ConductPrimary->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
-		const float ConductHP0 = ConductPrimary->GetDuckAttributeSet()->GetHealth();
-		const float ConductHP1 = ConductNeighbor->GetDuckAttributeSet()->GetHealth();
-		ConductPrimary->ApplyElementalSynergy(Pawn, DuckASC, DuckSynergyElement::Lightning, BaseAP, 1.5f, 0.25f);
-		TestTrue(TEXT("Superconduct damages primary target"), ConductPrimary->GetDuckAttributeSet()->GetHealth() < ConductHP0);
-		TestTrue(TEXT("Superconduct arcs to nearby target"), ConductNeighbor->GetDuckAttributeSet()->GetHealth() < ConductHP1);
-		TestTrue(TEXT("Superconduct stuns primary target"), ConductPrimary->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Stunned));
-		TestTrue(TEXT("Superconduct stuns chained neighbor"), ConductNeighbor->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Stunned));
-
-		// Reaction C: Fire + Lightning -> Overload
-		OverloadTarget->ApplyElementalSynergy(Pawn, DuckASC, DuckSynergyElement::Fire, BaseAP, 0.f, 0.f);
-		TestTrue(TEXT("Overload Fire primer applies State_Scorched"), OverloadTarget->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Scorched));
-		const float OverloadHP = OverloadTarget->GetDuckAttributeSet()->GetHealth();
-		OverloadTarget->ApplyElementalSynergy(Pawn, DuckASC, DuckSynergyElement::Lightning, BaseAP, 0.f, 0.25f);
-		TestTrue(TEXT("Overload blasts target"), OverloadTarget->GetDuckAttributeSet()->GetHealth() < OverloadHP);
-		TestFalse(TEXT("Overload consumes State_Scorched"), OverloadTarget->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Scorched));
-		TestFalse(TEXT("Overload consumes State_Charged"), OverloadTarget->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Charged));
-
-		ClearProjectiles(Game);
+		OrbTarget->ApplyRelicChill(0.f);
+		TestFalse(TEXT("Zero chill does nothing"), OrbTarget->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
+		OrbTarget->ApplyRelicChill(1.f);
+		TestTrue(TEXT("Relic chill applies State_Chilled"), OrbTarget->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
 		ClearEnemies(Game);
 	}, 0.1f));
 
-	// 4B. 3-Element Reaction Rotation (Frost | Fire | Lightning cycles Shatter -> Superconduct -> Overload)
+	// =========================================================================
+	// 4B. Echoing Armory: every weapon fires its own shot from the real primary attack
+	// =========================================================================
+	struct FWeaponCase
 	{
-		struct FTriElementRotationState
-		{
-			TWeakObjectPtr<ADuckEnemyCharacter> Target;
-			double NextHitTime = 0.0;
-			bool bSawShatter = false;
-			bool bSawSuperconduct = false;
-			bool bSawOverload = false;
-		};
-		TSharedRef<FTriElementRotationState> RotationState = MakeShared<FTriElementRotationState>();
-
-		auto FireTriElementStep = [this, WeakState, RotationState](int32 StepIndex)
+		int32 ClassIndex;
+		const TCHAR* ClassId;
+		const TCHAR* Weapon;	// Weapon to equip, or null for the hero's own
+		EDuckWeaponKind Kind;
+		EDuckProjectileStyle Style;
+		int32 Shots;
+		const TCHAR* Capture;
+	};
+	static const FWeaponCase WeaponCases[] = {
+		{0, TEXT("Aegis"), nullptr, EDuckWeaponKind::Greatsword, EDuckProjectileStyle::CrescentWave, 3, TEXT("armory-sword.png")},
+		{1, TEXT("Strider"), nullptr, EDuckWeaponKind::Carbine, EDuckProjectileStyle::Bolt, 1, TEXT("armory-carbine.png")},
+		{2, TEXT("PyreSeer"), nullptr, EDuckWeaponKind::Staff, EDuckProjectileStyle::FallingStar, 1, TEXT("armory-staff.png")},
+		{3, TEXT("UmbraBlade"), nullptr, EDuckWeaponKind::Scythe, EDuckProjectileStyle::VoidOrb, 1, TEXT("armory-scythe.png")},
+		{4, TEXT("VerdantWarden"), nullptr, EDuckWeaponKind::Halberd, EDuckProjectileStyle::ThornSpike, 3, TEXT("armory-halberd.png")},
+		// The weapon decides, not the hero.
+		{0, TEXT("Aegis"), TEXT("Voidfang"), EDuckWeaponKind::Scythe, EDuckProjectileStyle::VoidOrb, 1, TEXT("armory-aegis-scythe.png")},
+	};
+	struct FWeaponCheck
+	{
+		TWeakObjectPtr<ADuckEnemyCharacter> Near;
+		TWeakObjectPtr<ADuckEnemyCharacter> Side;
+		float NearHealth = 0.f;
+		float SideHealth = 0.f;
+		double Gap = 0.;
+		bool bSawStun = false;
+	};
+	for (const FWeaponCase& Case : WeaponCases)
+	{
+		auto Check = MakeShared<FWeaponCheck>();
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([WeakState, &Case]()
 		{
 			UWorld* Game = WeakState.IsValid() ? WeakState->GetWorld() : nullptr;
-			if (!Game) return;
-			auto* Controller = Cast<ADuckPlayerController>(Game->GetFirstPlayerController());
+			auto* Controller = Game ? Cast<ADuckPlayerController>(Game->GetFirstPlayerController()) : nullptr;
+			if (!Controller) return;
+			ClearProjectiles(Game);
+			ClearEnemies(Game);
+			Controller->ServerSelectClassByIndex(Case.ClassIndex);
+		}, 0.1f));
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, &Case, Check]()
+		{
+			UWorld* Game = WeakState.IsValid() ? WeakState->GetWorld() : nullptr;
+			auto* Controller = Game ? Cast<ADuckPlayerController>(Game->GetFirstPlayerController()) : nullptr;
 			auto* PlayerState = Controller ? Controller->GetPlayerState<ADuckPlayerState>() : nullptr;
 			auto* Pawn = Controller ? Cast<ADuckPlayerCharacter>(Controller->GetPawn()) : nullptr;
 			auto* RelicComp = PlayerState ? PlayerState->GetRelicComponent() : nullptr;
 			auto* DuckASC = PlayerState ? PlayerState->GetDuckASC() : nullptr;
-			const auto* Reg = UDuckContentRegistry::Get(Game);
-			if (!Controller || !PlayerState || !Pawn || !RelicComp || !DuckASC || !Reg) return;
+			const auto* Reg = Game ? UDuckContentRegistry::Get(Game) : nullptr;
+			const FString Label(Case.Capture);
+			if (!TestTrue(Label + TEXT(" setup"), Pawn && RelicComp && DuckASC && Reg)) return;
+			TestTrue(Label + TEXT(" hero"), PlayerState->GetSelectedClass() && PlayerState->GetSelectedClass()->ClassId == Case.ClassId);
 
-			if (StepIndex == 0)
+			if (Case.Weapon)
 			{
-				ClearProjectiles(Game);
-				ClearEnemies(Game);
-				RelicComp->ClearRelics();
-				const FVector Forward = Pawn->GetActorForwardVector().GetSafeNormal2D();
-				RotationState->Target = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Forward * 900.f, 10000.f);
+				for (UDuckItemData* Item : Reg->GetAllItems())
+				{
+					if (Item->Category == EDuckItemCategory::Weapon && Item->ItemId.ToString().Contains(Case.Weapon))
+					{
+						PlayerState->GetInventoryComponent()->EquipWeaponDirect(Item, 0);
+						break;
+					}
+				}
+			}
+			TestTrue(Label + TEXT(" weapon kind"), RelicComp->GetWeaponKind() == Case.Kind);
+			RelicComp->ClearRelics();
+			if (auto* Data = FindRelic(Reg, TEXT("EchoArmory"))) RelicComp->AddRelic(Data, 1);
+
+			const FVector Aim = Pawn->GetActorForwardVector().GetSafeNormal2D();
+			const FVector Side = Pawn->GetActorRightVector().GetSafeNormal2D();
+			Controller->SetControlRotation(FRotator(-6.f, Aim.Rotation().Yaw, 0.f));
+			Check->Near = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Aim * 700.f);
+			Check->Side = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Aim * 780.f + Side * 200.f);
+			if (!Check->Near.IsValid() || !Check->Side.IsValid()) return;
+			for (auto* Enemy : {Check->Near.Get(), Check->Side.Get()})
+			{
+				// Let launches move them even though no AI is driving.
+				Enemy->GetCharacterMovement()->bRunPhysicsWithNoController = true;
+				Enemy->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 			}
 
-			ADuckEnemyCharacter* Target = RotationState->Target.Get();
-			if (!TestNotNull(FString::Printf(TEXT("3-element rotation target step %d"), StepIndex + 1), Target) ||
-				!TestFalse(FString::Printf(TEXT("3-element rotation target alive step %d"), StepIndex + 1), Target->IsDead()))
+			for (int32 Attack = 0; Attack < 3; ++Attack)
 			{
-				return;
+				DuckASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::Cooldown_Primary));
+				DuckASC->AbilityInputTagPressed(DuckTags::Ability_Primary);
+				DuckASC->AbilityInputTagReleased(DuckTags::Ability_Primary);
 			}
 
-			ClearProjectiles(Game);
-			const float BaseAP = PlayerState->GetDuckAttributeSet() ? PlayerState->GetDuckAttributeSet()->GetAttackPower() : 25.f;
-			const float HPBefore = Target->GetDuckAttributeSet()->GetHealth();
-			const uint8 AllThree = DuckSynergyElement::Frost | DuckSynergyElement::Fire | DuckSynergyElement::Lightning;
-
-			RotationState->NextHitTime = Game->GetTimeSeconds() + 0.75;
-			Target->ApplyElementalSynergy(Pawn, DuckASC, AllThree, BaseAP, 1.5f, 0.25f);
-
-			const float HPAfter = Target->GetDuckAttributeSet()->GetHealth();
-			TestTrue(FString::Printf(TEXT("3-element hit %d deals reaction damage"), StepIndex + 1), HPAfter < HPBefore);
-
-			UDuckAbilitySystemComponent* TargetASC = Target->GetDuckASC();
-			const bool bChilled = TargetASC && TargetASC->HasMatchingGameplayTag(DuckTags::State_Chilled);
-			const bool bScorched = TargetASC && TargetASC->HasMatchingGameplayTag(DuckTags::State_Scorched);
-			const bool bCharged = TargetASC && TargetASC->HasMatchingGameplayTag(DuckTags::State_Charged);
-			const bool bStunned = TargetASC && TargetASC->HasMatchingGameplayTag(DuckTags::State_Stunned);
-			const int32 ShardsSpawned = CollectFriendlyProjectiles(Game).Num();
-
-			if (ShardsSpawned >= 3 && !bChilled && !bScorched)
+			// Keep only the relic's own shots (Proc 0), so later damage can only come from them.
+			int32 Found = 0;
+			for (ADuckProjectile* Shot : CollectFriendlyProjectiles(Game))
 			{
-				RotationState->bSawShatter = true;
+				if (Shot->ProcCoefficient > 0.f)
+				{
+					Shot->Destroy();
+					continue;
+				}
+				++Found;
+				TestTrue(Label + TEXT(" shot style"), Shot->VisualStyle == Case.Style);
+				if (Case.Kind == EDuckWeaponKind::Carbine) TestTrue(Label + TEXT(" bounces"), Shot->RemainingBounces >= 4);
 			}
-			else if (bStunned && !bChilled && !bCharged)
-			{
-				RotationState->bSawSuperconduct = true;
-			}
-			else if (!bScorched && !bCharged && bChilled && !bStunned && ShardsSpawned == 0)
-			{
-				RotationState->bSawOverload = true;
-			}
-
-			ClearProjectiles(Game);
-			if (StepIndex == 2)
-			{
-				TestTrue(TEXT("3-element rotation triggered Thermal Shatter"), RotationState->bSawShatter);
-				TestTrue(TEXT("3-element rotation triggered Superconduct"), RotationState->bSawSuperconduct);
-				TestTrue(TEXT("3-element rotation triggered Overload"), RotationState->bSawOverload);
-				ClearEnemies(Game);
-			}
-		};
-
-		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([FireTriElementStep]() { FireTriElementStep(0); }, 0.05f));
-		// Reaction cooldown and stun both run on the world clock, including during hit stop.
-		for (int32 Step = 1; Step <= 2; ++Step)
+			TestEqual(Label + TEXT(" shots after three attacks"), Found, Case.Shots);
+			Check->NearHealth = Check->Near->GetDuckAttributeSet()->GetHealth();
+			Check->SideHealth = Check->Side->GetDuckAttributeSet()->GetHealth();
+			Check->Gap = FVector::Dist2D(Check->Near->GetActorLocation(), Check->Side->GetActorLocation());
+		}, 0.35f));
+		QueueCapture(Case.Capture, 0.2f);
+		// Stuns are short, so watch for them while the shot lands.
+		const double Watch = 1.6;
+		auto End = MakeShared<double>(0.);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Check, End, Watch]()
 		{
-			ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([WeakState, RotationState, FireTriElementStep, Step]()
+			const double Now = FPlatformTime::Seconds();
+			if (*End == 0.) *End = Now + Watch;
+			if (Check->Near.IsValid() && Check->Near->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Stunned)) Check->bSawStun = true;
+			return Now >= *End;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, &Case, Check]()
+		{
+			const FString Label(Case.Capture);
+			if (!TestTrue(Label + TEXT(" targets alive"), Check->Near.IsValid() && Check->Side.IsValid())) return true;
+			TestTrue(Label + TEXT(" hurts the aimed foe"), Check->Near->GetDuckAttributeSet()->GetHealth() < Check->NearHealth);
+			if (Case.Kind == EDuckWeaponKind::Carbine || Case.Kind == EDuckWeaponKind::Staff || Case.Kind == EDuckWeaponKind::Scythe)
 			{
-				if (!WeakState.IsValid() || WeakState->GetWorld()->GetTimeSeconds() < RotationState->NextHitTime) return false;
-				FireTriElementStep(Step);
-				return true;
-			}, [this]()
+				TestTrue(Label + TEXT(" reaches the second foe"), Check->Side->GetDuckAttributeSet()->GetHealth() < Check->SideHealth);
+			}
+			if (Case.Kind == EDuckWeaponKind::Scythe)
 			{
-				AddError(TEXT("Timed out waiting for reaction cooldown"));
-				return true;
-			}, 5.f));
-		}
+				const double Gap = FVector::Dist2D(Check->Near->GetActorLocation(), Check->Side->GetActorLocation());
+				TestTrue(FString::Printf(TEXT("%s pulls foes together (%.0f -> %.0f)"), *Label, Check->Gap, Gap), Gap < Check->Gap - 40.);
+			}
+			TestEqual(Label + TEXT(" stuns only with the halberd"), Check->bSawStun, Case.Kind == EDuckWeaponKind::Halberd);
+			return true;
+		}));
 	}
 
 	// =========================================================================
@@ -759,7 +741,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			{TEXT("VoltCoil"), 2},
 			{TEXT("BriarMirror"), 2},
 			{TEXT("IronKnuckle"), 1},
-			{TEXT("SunfireLantern"), 1},
+			{TEXT("EchoArmory"), 1},
 			{TEXT("WindrunnerBell"), 1}
 		};
 		for (const auto& Entry : ShowcaseCombo)
@@ -775,9 +757,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 
 		const FDuckSynergyProfile Profile = RelicComp->GetSynergyProfile();
 		TestEqual(TEXT("Sandbox showcase holds 15 relics"), RelicComp->GetTotalRelicCount(), 15);
-		TestTrue(TEXT("Sandbox showcase activates full weave"), Profile.HasAnyTrigger() && Profile.HasAnyModifier() && Profile.LeavesElementalTrail());
-		TestEqual(TEXT("Sandbox showcase has all 4 elemental flags"), static_cast<int32>(Profile.ElementFlags),
-			static_cast<int32>(DuckSynergyElement::Fire | DuckSynergyElement::Frost | DuckSynergyElement::Lightning | DuckSynergyElement::Arcane));
+		TestTrue(TEXT("Sandbox showcase activates full weave"), Profile.HasAnyTrigger() && Profile.HasAnyModifier() && Profile.WeaponShotScale > 0.f);
 	}, 0.25f));
 	QueueCapture(TEXT("sandbox-synergy.png"), 0.3f);
 

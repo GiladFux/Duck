@@ -81,21 +81,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	float GetHealthPercent() const;
 
-	/** Server-side elemental priming (Frost/Fire/Lightning) and cross-element reactions (Thermal Shatter, Superconduct, Overload) */
-	void ApplyElementalSynergy(
-		ADuckCharacterBase* Attacker,
-		UDuckAbilitySystemComponent* AttackerASC,
-		uint8 IncomingElements,
-		float BaseAttackPower,
-		float ChillDuration,
-		float ReactionBonus);
+	/** Slows this enemy for Duration seconds. Server only; bosses keep their speed. */
+	void ApplyRelicChill(float Duration);
 
 protected:
 	bool bIsBoss = false;
 	float SpawnThreatLevel = 1.f;
 	float ThreatAttackCooldownScale = 1.f;
-	double LastElementalReactionTime = -10.0;
-	uint8 NextReactionPriority = 0;
 	float AffixTickTimer = 0.f;
 	float ChargerTelegraphTimer = 0.f;
 	FVector PendingChargeDir = FVector::ForwardVector;

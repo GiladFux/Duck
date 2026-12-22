@@ -44,7 +44,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile")
 	float ProcCoefficient = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile")
+	// Clients use the damage type to pick the impact effect.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Projectile")
 	FGameplayTag ElementTag;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile")
@@ -64,9 +65,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_VisualStyle, Category = "Projectile")
 	float VisualScale = 1.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_VisualStyle, Category = "Projectile")
-	uint8 ReplicatedElementFlags = DuckSynergyElement::None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile")
 	float HomingTurnRate = 0.f;
@@ -118,11 +116,11 @@ public:
 	int32 SplitCount = 0;
 	float SplitDamageRatio = 0.55f;
 	float ChillDuration = 0.f;
-	float ReactionBonus = 0.f;
-	bool bLeavesElementalTrail = false;
-	int32 TrailsSpawned = 0;
-	static constexpr int32 MaxTrailsPerProjectile = 3;
-	static constexpr float TrailDistanceInterval = 260.f;
+
+	// Echoing Armory weapon shots (server-side)
+	float PullSpeed = 0.f;		// Drags smaller foes toward the impact
+	float StunDuration = 0.f;	// Stuns smaller foes it hits
+	bool bHugGround = false;	// Follows slopes instead of flying straight
 
 	void ConfigureProjectile(
 		AActor* InInstigator,
@@ -140,14 +138,11 @@ public:
 	void ApplySynergyConfig(
 		EDuckProjectileStyle InStyle,
 		float InVisualScale,
-		uint8 InElementFlags,
 		uint8 InGeneration,
 		int32 InBounces,
 		int32 InSplits,
 		float InHomingTurnRate,
-		float InChillDuration,
-		float InReactionBonus,
-		bool bInLeavesTrail);
+		float InChillDuration);
 
 	void ConfigureBossTrajectory(
 		EDuckProjectileStyle InStyle,
@@ -184,7 +179,6 @@ protected:
 	void OnRep_VisualStyle();
 
 	TSet<TWeakObjectPtr<AActor>> AlreadyHitActors;
-	FVector LastTrailLocation = FVector::ZeroVector;
 	float HomingRescanCooldown = 0.f;
 	float TrajectoryElapsed = 0.f;
 	bool bIsConfigured = false;
@@ -249,5 +243,4 @@ protected:
 	void ClearExtraVisualLayers();
 	void UpdateCollisionRadiusForStyle();
 	void ApplyColorToMesh();
-	FLinearColor ResolveDisplayColor() const;
 };

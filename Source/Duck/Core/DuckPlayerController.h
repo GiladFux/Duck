@@ -222,14 +222,7 @@ public:
 	UFUNCTION(Client, Unreliable)
 	void ClientNotifyItemRefused();
 
-	void NotifyElementalReaction(uint8 Elements);
-
 protected:
-	UFUNCTION(Client, Unreliable)
-	void ClientNotifyElementalReaction(uint8 Elements);
-
-	double NextReactionNoticeTime = 0.;
-
 	UPROPERTY() TObjectPtr<ACameraActor> MenuCameraActor;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> ShowcaseFill;
 	TWeakObjectPtr<UPrimitiveComponent> ShowcaseHiddenFlowers;

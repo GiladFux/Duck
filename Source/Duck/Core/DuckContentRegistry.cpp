@@ -569,6 +569,18 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	AddCommonStat(TEXT("HawksEye"), TEXT("Hawk's Eye"), TEXT("HE"), TEXT("Gain 10% [+10% per stack] Crit Chance."),
 		FLinearColor(0.36f, 1.f, 0.18f), &FDuckStatBonus::CritChance, 0.1f);
 
+	if (!HasRelicId(TEXT("EchoArmory")))
+	{
+		auto* Relic = NewObject<UDuckRelicData>(this, TEXT("Relic_EchoArmory"));
+		Relic->RelicId = TEXT("EchoArmory");
+		Relic->DisplayName = FText::FromString(TEXT("Echoing Armory"));
+		Relic->Description = FText::FromString(TEXT("Attacks also fire a shot that depends on your weapon."));
+		Relic->ShortGlyph = TEXT("EA");
+		Relic->Rarity = EDuckRarity::Rare;
+		Relic->AccentColor = FLinearColor(0.30f, 0.95f, 0.85f);
+		Relics.Add(Relic);
+	}
+
 	auto AddEventRelic = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, EDuckRarity Rarity,
 		const TCHAR* Description, FLinearColor Color, FGameplayTag Event, EDuckRelicProcType Type,
 		float Magnitude, float PerStack, float Radius, float Cooldown, float CooldownReductionPerStack = 0.f)

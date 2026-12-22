@@ -132,7 +132,6 @@ void ADuckHazardZone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckHazardZone, VisualStyle);
 	DOREPLIFETIME(ADuckHazardZone, ZoneColor);
 	DOREPLIFETIME(ADuckHazardZone, bFriendlyFrost);
-	DOREPLIFETIME(ADuckHazardZone, bElementalTrail);
 	DOREPLIFETIME(ADuckHazardZone, bGravityPull);
 	DOREPLIFETIME(ADuckHazardZone, bHealsAllies);
 	DOREPLIFETIME(ADuckHazardZone, ElementTag);
@@ -170,49 +169,6 @@ EDuckHazardVisualStyle ADuckHazardZone::ResolveEffectiveVisualStyle() const
 		return EDuckHazardVisualStyle::BlazingMagmaPool;
 	}
 	return EDuckHazardVisualStyle::GroundSpike;
-}
-
-int32 ADuckHazardZone::CountActiveFriendlyTrails(UWorld* World)
-{
-	if (!World) return 0;
-	int32 Count = 0;
-	for (TActorIterator<ADuckHazardZone> It(World); It; ++It)
-	{
-		if (IsValid(*It) && !It->IsActorBeingDestroyed() && It->bElementalTrail)
-		{
-			++Count;
-		}
-	}
-	return Count;
-}
-
-void ADuckHazardZone::ConfigureElementalTrail(
-	AActor* InInstigator,
-	float InRadius,
-	float InActiveDuration,
-	float InDamage,
-	FLinearColor InColor,
-	FGameplayTag InElementTag,
-	uint8 InElementFlags,
-	float InChillDuration,
-	float InReactionBonus)
-{
-	bElementalTrail = true;
-	TrailElementFlags = InElementFlags;
-	TrailChillDuration = InChillDuration;
-	TrailReactionBonus = InReactionBonus;
-	const bool bShouldChill = (InElementFlags & DuckSynergyElement::Frost) != 0 || InChillDuration > 0.f;
-	ConfigureHazard(
-		InInstigator,
-		InRadius,
-		0.05f,
-		InActiveDuration,
-		InDamage,
-		false,
-		true,
-		InColor,
-		InElementTag,
-		bShouldChill);
 }
 
 void ADuckHazardZone::ConfigureHazard(
@@ -396,7 +352,7 @@ void ADuckHazardZone::RefreshZoneVisuals()
 	TelegraphDisc->SetVisibility(true);
 	InnerFillDisc->SetRelativeScale3D(FVector(BaseScale, BaseScale, 1.f));
 
-	const bool bSoftGroundZone = bFriendlyFrost || bElementalTrail;
+	const bool bSoftGroundZone = bFriendlyFrost;
 	const EDuckHazardVisualStyle EffectiveStyle = ResolveEffectiveVisualStyle();
 	SecondaryZoneColor = ComputeHazardSecondaryColor(EffectiveStyle, ZoneColor);
 	bUsingCustomGroundMat = false;
@@ -1090,7 +1046,7 @@ void ADuckHazardZone::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	Elapsed += DeltaTime;
-	const bool bSoftGroundZone = bFriendlyFrost || bElementalTrail;
+	const bool bSoftGroundZone = bFriendlyFrost;
 	const EDuckHazardVisualStyle EffectiveStyle = ResolveEffectiveVisualStyle();
 
 	if (bSoftGroundZone && OuterMID)
@@ -1320,7 +1276,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 
 		if (SourceASC)
 		{
-			SourceASC->ApplyDamageToTarget(Actor, Amount, 0.f, ElementTag, (bFriendlyFrost || bElementalTrail) ? 0.f : 0.25f, this, nullptr);
+			SourceASC->ApplyDamageToTarget(Actor, Amount, 0.f, ElementTag, bFriendlyFrost ? 0.f : 0.25f, this, nullptr);
 		}
 		else if (TargetASC)
 		{
@@ -1346,17 +1302,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 			}
 		}
 
-		if (bElementalTrail && TrailElementFlags != DuckSynergyElement::None)
-		{
-			if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Actor))
-			{
-				const float AP = (SourceASC && SourceASC->GetSet<UDuckAttributeSet>())
-					? SourceASC->GetSet<UDuckAttributeSet>()->GetAttackPower() : 25.f;
-				ADuckCharacterBase* AttackerChar = Cast<ADuckCharacterBase>(GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner());
-				Enemy->ApplyElementalSynergy(AttackerChar, SourceASC, TrailElementFlags, AP, TrailChillDuration, TrailReactionBonus);
-			}
-		}
-		else if (bApplyChillSlow && TargetASC)
+		if (bApplyChillSlow && TargetASC)
 		{
 			TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
 			TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f, 0.55f);
@@ -1372,8 +1318,8 @@ void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Vol
 	{
 		UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), Sound.ToString(), ImpactLoc, Volume, Pitch);
 	}
-	// Friendly frost and elemental trails bloom softly without loud meteor detonation spam.
-	if (bFriendlyFrost || bElementalTrail) return;
+	// Friendly frost blooms softly without loud meteor detonation spam.
+	if (bFriendlyFrost) return;
 
 	const EDuckHazardVisualStyle EffectiveStyle = ResolveEffectiveVisualStyle();
 

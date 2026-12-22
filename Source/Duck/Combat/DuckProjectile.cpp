@@ -1,5 +1,4 @@
 #include "Combat/DuckProjectile.h"
-#include "Combat/DuckHazardZone.h"
 #include "Combat/DuckVfxBurst.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
@@ -25,6 +24,8 @@ namespace
 {
 	// Half the thickness of the visible bolt. Player shots keep the wider, forgiving sphere.
 	constexpr float EnemyBoltRadius = 9.f;
+	// Echoing Armory thorns travel this far above the floor.
+	constexpr float ThornHoverHeight = 58.f;
 }
 
 ADuckProjectile::ADuckProjectile()
@@ -77,7 +78,7 @@ void ADuckProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckProjectile, bFriendlyToPlayers);
 	DOREPLIFETIME(ADuckProjectile, VisualStyle);
 	DOREPLIFETIME(ADuckProjectile, VisualScale);
-	DOREPLIFETIME(ADuckProjectile, ReplicatedElementFlags);
+	DOREPLIFETIME(ADuckProjectile, ElementTag);
 	DOREPLIFETIME(ADuckProjectile, bSpinHorizontal);
 }
 
@@ -86,7 +87,6 @@ void ADuckProjectile::BeginPlay()
 	Super::BeginPlay();
 
 	LastTestedLocation = GetActorLocation();
-	LastTrailLocation = GetActorLocation();
 	CollisionComp->OnComponentBeginOverlap.AddDynamic(this, &ADuckProjectile::OnSphereOverlap);
 	CollisionComp->OnComponentHit.AddDynamic(this, &ADuckProjectile::OnSphereHit);
 	UpdateCollisionRadiusForStyle();
@@ -144,6 +144,13 @@ void ADuckProjectile::UpdateCollisionRadiusForStyle()
 	case EDuckProjectileStyle::CrystalShard:
 		CollisionComp->SetSphereRadius(FMath::Clamp(16.f * ClampedScale, 14.f, 32.f));
 		break;
+	case EDuckProjectileStyle::FallingStar:
+	case EDuckProjectileStyle::VoidOrb:
+		CollisionComp->SetSphereRadius(FMath::Clamp(38.f * ClampedScale, 30.f, 60.f));
+		break;
+	case EDuckProjectileStyle::ThornSpike:
+		CollisionComp->SetSphereRadius(FMath::Clamp(32.f * ClampedScale, 26.f, 50.f));
+		break;
 	case EDuckProjectileStyle::Bolt:
 	default:
 		CollisionComp->SetSphereRadius(FMath::Clamp(18.f * ClampedScale, 16.f, 38.f));
@@ -157,7 +164,7 @@ void ADuckProjectile::CreateSpellVisuals()
 
 	ClearExtraVisualLayers();
 	const float ClampedScale = FMath::Clamp(VisualScale, 0.6f, 2.2f);
-	MeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+	MeshComp->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 
 	auto AddLayer = [this](UStaticMesh* Mesh, UMaterialInterface* Material, const FTransform& Transform)
 	{
@@ -178,25 +185,40 @@ void ADuckProjectile::CreateSpellVisuals()
 	UMaterialInterface* Shield = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
 	UMaterialInterface* SlashMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckSlashArc.M_DuckSlashArc"));
 
-	// Each element gets a distinct trailing band so mixed attacks stay readable in flight.
-	auto AddBands = [&](UStaticMesh* Mesh, bool bWave)
+	// Crescents drag a bright echo behind them so they read clearly in flight.
+	auto AddWaveBand = [&](UStaticMesh* Mesh)
 	{
 		if (!Emissive || !bFriendlyToPlayers || !Mesh) return;
-		int32 Index = 0;
-		auto AddBand = [&](FLinearColor Color)
-		{
-			auto* Mat = UMaterialInstanceDynamic::Create(Emissive, this);
-			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 2.2f);
-			const float Step = static_cast<float>(++Index);
-			const FVector Offset = bWave ? FVector(-36.f * Step, 0, 12.f * Step) : FVector(-44.f * Step, 0, 0);
-			const FVector Scale = bWave ? FVector(0.65f, 1.f - 0.14f * Step, 0.7f) : FVector(0.85f, 0.76f, 0.76f);
-			AddLayer(Mesh, Mat, FTransform(FQuat::Identity, Offset, Scale));
-		};
-		if (ReplicatedElementFlags & DuckSynergyElement::Fire) AddBand(FLinearColor(1.f, 0.05f, 0.002f));
-		if (ReplicatedElementFlags & DuckSynergyElement::Frost) AddBand(FLinearColor(0.002f, 0.42f, 1.f));
-		if (ReplicatedElementFlags & DuckSynergyElement::Lightning) AddBand(FLinearColor(0.45f, 0.01f, 1.f));
-		if (!Index && (bWave || ReplicatedElementFlags)) AddBand(FLinearColor(0.03f, 0.85f, 0.52f));
+		auto* Mat = UMaterialInstanceDynamic::Create(Emissive, this);
+		Mat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.03f, 0.85f, 0.52f) * 2.2f);
+		AddLayer(Mesh, Mat, FTransform(FQuat::Identity, FVector(-36.f, 0.f, 12.f), FVector(0.65f, 0.86f, 0.7f)));
 	};
+
+	if (VisualStyle == EDuckProjectileStyle::FallingStar ||
+		VisualStyle == EDuckProjectileStyle::VoidOrb ||
+		VisualStyle == EDuckProjectileStyle::ThornSpike)
+	{
+		const bool bStar = VisualStyle == EDuckProjectileStyle::FallingStar;
+		const bool bThorn = VisualStyle == EDuckProjectileStyle::ThornSpike;
+		bSpinRoll = false;
+		bTumblePrism = bStar;
+		const TCHAR* Path = bStar ? TEXT("/Game/Duck/Meshes/SM_VfxMeteorRock.SM_VfxMeteorRock")
+			: (bThorn ? TEXT("/Game/Duck/Meshes/SM_VfxEarthSpikes.SM_VfxEarthSpikes")
+				: TEXT("/Game/Duck/Meshes/SM_VfxSingularity.SM_VfxSingularity"));
+		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path))
+		{
+			// These models stand on the ground, so centre the flying ones and sink the thorns to the floor.
+			const float Scale = ClampedScale * (bThorn ? 0.5f : 0.8f);
+			const FVector Center = Mesh->GetBounds().Origin;
+			MeshComp->SetStaticMesh(Mesh);
+			MeshComp->SetRelativeScale3D(FVector(Scale));
+			MeshComp->SetRelativeLocation(bThorn ? FVector(0.f, 0.f, -ThornHoverHeight) : -Center * Scale);
+			// Slot 0 keeps its sculpted rock or dark core.
+			if (Emissive && MeshComp->GetNumMaterials() > 1) CoreMaterial = MeshComp->CreateDynamicMaterialInstance(1, Emissive);
+			if (Emissive && MeshComp->GetNumMaterials() > 2) FinMaterial = MeshComp->CreateDynamicMaterialInstance(2, Emissive);
+		}
+		return;
+	}
 
 	if (VisualStyle == EDuckProjectileStyle::CrescentWave)
 	{
@@ -211,7 +233,7 @@ void ADuckProjectile::CreateSpellVisuals()
 		{
 			MeshComp->SetStaticMesh(WaveMesh);
 			MeshComp->SetRelativeRotation(FRotator(18.f, 0.f, 14.f));
-			AddBands(WaveMesh, true);
+			AddWaveBand(WaveMesh);
 			MeshComp->SetRelativeScale3D(FVector(ClampedScale));
 		}
 		if (Emissive)
@@ -301,8 +323,7 @@ void ADuckProjectile::CreateSpellVisuals()
 	if (BoltMesh)
 	{
 		MeshComp->SetStaticMesh(BoltMesh);
-		AddBands(BoltMesh, false);
-		MeshComp->SetRelativeScale3D(FVector(ClampedScale * (ReplicatedElementFlags ? 1.35f : 1.f)));
+		MeshComp->SetRelativeScale3D(FVector(ClampedScale));
 	}
 	if (Emissive)
 	{
@@ -382,52 +403,14 @@ void ADuckProjectile::OnRep_ProjectileColor()
 	ApplyColorToMesh();
 }
 
-FLinearColor ADuckProjectile::ResolveDisplayColor() const
-{
-	if (ReplicatedElementFlags == DuckSynergyElement::None)
-	{
-		return ProjectileColor;
-	}
-
-	FLinearColor Accum(0.f, 0.f, 0.f, 0.f);
-	int32 Count = 0;
-	if ((ReplicatedElementFlags & DuckSynergyElement::Fire) != 0)
-	{
-		Accum += FLinearColor(1.0f, 0.44f, 0.12f, 1.f);
-		++Count;
-	}
-	if ((ReplicatedElementFlags & DuckSynergyElement::Frost) != 0)
-	{
-		Accum += FLinearColor(0.24f, 0.88f, 1.0f, 1.f);
-		++Count;
-	}
-	if ((ReplicatedElementFlags & DuckSynergyElement::Lightning) != 0)
-	{
-		Accum += FLinearColor(0.45f, 0.65f, 1.0f, 1.f);
-		++Count;
-	}
-	if ((ReplicatedElementFlags & DuckSynergyElement::Arcane) != 0 && Count == 0)
-	{
-		Accum += FLinearColor(0.76f, 0.36f, 1.0f, 1.f);
-		++Count;
-	}
-	if (Count <= 0)
-	{
-		return ProjectileColor;
-	}
-	FLinearColor ElemColor = Accum / static_cast<float>(Count);
-	ElemColor.A = 1.f;
-	return FMath::Lerp(ProjectileColor, ElemColor, 0.72f);
-}
-
 void ADuckProjectile::ApplyColorToMesh()
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
-	const FLinearColor DisplayColor = ResolveDisplayColor();
+	const FLinearColor DisplayColor = ProjectileColor;
 	const FLinearColor Hue = DisplayColor * DisplayColor;
 	if (CoreMaterial)
 	{
-		const FLinearColor Heart = bFriendlyToPlayers && (ReplicatedElementFlags || VisualStyle != EDuckProjectileStyle::Bolt)
+		const FLinearColor Heart = bFriendlyToPlayers && VisualStyle != EDuckProjectileStyle::Bolt
 			? Hue * 3.4f + FLinearColor(0.12f, 0.12f, 0.12f)
 			: DisplayColor * 4.2f + FLinearColor(2.4f, 2.1f, 1.6f);
 		CoreMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), Heart);
@@ -494,18 +477,14 @@ void ADuckProjectile::ConfigureProjectile(
 void ADuckProjectile::ApplySynergyConfig(
 	EDuckProjectileStyle InStyle,
 	float InVisualScale,
-	uint8 InElementFlags,
 	uint8 InGeneration,
 	int32 InBounces,
 	int32 InSplits,
 	float InHomingTurnRate,
-	float InChillDuration,
-	float InReactionBonus,
-	bool bInLeavesTrail)
+	float InChillDuration)
 {
 	VisualStyle = InStyle;
 	VisualScale = FMath::Clamp(InVisualScale, 0.6f, 2.2f);
-	ReplicatedElementFlags = InElementFlags;
 	SynergyGeneration = FMath::Min<uint8>(InGeneration, 2);
 	RemainingBounces = FMath::Max(0, InBounces);
 	SplitCount = (SynergyGeneration < 2) ? FMath::Max(0, InSplits) : 0;
@@ -514,9 +493,6 @@ void ADuckProjectile::ApplySynergyConfig(
 		HomingTurnRate = FMath::Max(HomingTurnRate, InHomingTurnRate);
 	}
 	ChillDuration = FMath::Max(0.f, InChillDuration);
-	ReactionBonus = FMath::Max(0.f, InReactionBonus);
-	bLeavesElementalTrail = bInLeavesTrail && (InElementFlags & (DuckSynergyElement::Fire | DuckSynergyElement::Frost | DuckSynergyElement::Lightning)) != 0;
-	LastTrailLocation = GetActorLocation();
 
 	OnRep_VisualStyle();
 }
@@ -633,14 +609,9 @@ void ADuckProjectile::ExecuteBoomerangSawPulse()
 			{
 				SourceASC->ApplyDamageToTarget(Target, 0.f, BoomerangSawDamageScale, ElementTag, 0.35f, this, nullptr);
 			}
-			if (ReplicatedElementFlags != DuckSynergyElement::None)
+			if (ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Target))
 			{
-				if (ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Target))
-				{
-					const float BaseAP = (SourceASC && SourceASC->GetSet<UDuckAttributeSet>())
-						? FMath::Max(1.f, SourceASC->GetSet<UDuckAttributeSet>()->GetAttackPower()) : 25.f;
-					EnemyVictim->ApplyElementalSynergy(AttackerChar, SourceASC, ReplicatedElementFlags, BaseAP, ChillDuration, ReactionBonus);
-				}
+				EnemyVictim->ApplyRelicChill(ChillDuration);
 			}
 		}
 	}
@@ -648,7 +619,7 @@ void ADuckProjectile::ExecuteBoomerangSawPulse()
 	if (AttackerChar)
 	{
 		const FRotator SpinRot(0.f, FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-18.f, 18.f));
-		AttackerChar->MulticastSpawnSlashArc(Center, SpinRot, ResolveDisplayColor(), BoomerangSawRadius, 0.19f, false);
+		AttackerChar->MulticastSpawnSlashArc(Center, SpinRot, ProjectileColor, BoomerangSawRadius, 0.19f, false);
 		AttackerChar->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), Center, 0.55f, FMath::FRandRange(1.18f, 1.32f));
 	}
 }
@@ -771,53 +742,17 @@ void ADuckProjectile::Tick(float DeltaTime)
 		}
 	}
 
-	// Elemental Trail dropping for synergy projectiles (server-authoritative, world-capped)
-	if (HasAuthority() && bFriendlyToPlayers && bLeavesElementalTrail && TrailsSpawned < MaxTrailsPerProjectile && GetWorld())
+	// Thorns ride along the ground. Clients follow the replicated movement.
+	if (HasAuthority() && bHugGround && GetWorld())
 	{
-		const FVector CurLoc = GetActorLocation();
-		if (FVector::DistSquared(CurLoc, LastTrailLocation) >= FMath::Square(TrailDistanceInterval))
+		const FVector Here = GetActorLocation();
+		FHitResult Ground;
+		FCollisionQueryParams Query;
+		Query.AddIgnoredActor(this);
+		if (GetWorld()->LineTraceSingleByObjectType(Ground, Here + FVector(0.f, 0.f, 60.f), Here - FVector(0.f, 0.f, 260.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Query) && !Ground.bStartPenetrating && Ground.ImpactNormal.Z > 0.5f)
 		{
-			LastTrailLocation = CurLoc;
-			if (ADuckHazardZone::CountActiveFriendlyTrails(GetWorld()) < ADuckHazardZone::MaxActiveFriendlyTrails)
-			{
-				const FTransform TrailTransform(FRotator::ZeroRotator, CurLoc);
-				AActor* TrailInstigator = GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner();
-				if (ADuckHazardZone* TrailZone = GetWorld()->SpawnActorDeferred<ADuckHazardZone>(
-					ADuckHazardZone::StaticClass(),
-					TrailTransform,
-					TrailInstigator,
-					Cast<APawn>(TrailInstigator),
-					ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
-				{
-					float AP = 25.f;
-					if (UDuckAbilitySystemComponent* SourceASC = Cast<UDuckAbilitySystemComponent>(
-						UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(TrailInstigator)))
-					{
-						if (const UDuckAttributeSet* AS = SourceASC->GetSet<UDuckAttributeSet>())
-						{
-							AP = FMath::Max(1.f, AS->GetAttackPower());
-						}
-					}
-
-					FGameplayTag TrailElem = DuckTags::Damage_Arcane;
-					if ((ReplicatedElementFlags & DuckSynergyElement::Fire) != 0) TrailElem = DuckTags::Damage_Fire;
-					else if ((ReplicatedElementFlags & DuckSynergyElement::Frost) != 0) TrailElem = DuckTags::Damage_Frost;
-					else if ((ReplicatedElementFlags & DuckSynergyElement::Lightning) != 0) TrailElem = DuckTags::Damage_Lightning;
-
-					TrailZone->ConfigureElementalTrail(
-						TrailInstigator,
-						155.f,
-						2.0f,
-						AP * 0.35f,
-						ResolveDisplayColor(),
-						TrailElem,
-						ReplicatedElementFlags,
-						ChillDuration,
-						ReactionBonus);
-					TrailZone->FinishSpawning(TrailTransform);
-					++TrailsSpawned;
-				}
-			}
+			SetActorLocation(FVector(Here.X, Here.Y, Ground.ImpactPoint.Z + ThornHoverHeight));
 		}
 	}
 
@@ -993,14 +928,6 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 	ADuckPlayerCharacter* AttackerPlayer = Cast<ADuckPlayerCharacter>(InstigatorActor);
 	UDuckAbilitySystemComponent* SourceASC = Cast<UDuckAbilitySystemComponent>(
 		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstigatorActor));
-	float BaseAP = 25.f;
-	if (SourceASC)
-	{
-		if (const UDuckAttributeSet* AS = SourceASC->GetSet<UDuckAttributeSet>())
-		{
-			BaseAP = FMath::Max(1.f, AS->GetAttackPower());
-		}
-	}
 
 	bool bForceCrit = bGuaranteedCrit;
 	if (!bForceCrit && bFriendlyToPlayers && HitActor)
@@ -1053,7 +980,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		}
 	};
 
-	auto ApplyElementalPrime = [&](AActor* Victim)
+	auto ApplyOnHitEffects = [&](AActor* Victim)
 	{
 		if (!bFriendlyToPlayers)
 		{
@@ -1073,14 +1000,23 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 			}
 			return;
 		}
-		if (ReplicatedElementFlags == DuckSynergyElement::None) return;
-		if (ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Victim))
+		ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Victim);
+		if (!EnemyVictim || EnemyVictim->IsDead()) return;
+		EnemyVictim->ApplyRelicChill(ChillDuration);
+		if (EnemyVictim->IsBoss()) return;
+		if (StunDuration > 0.f && EnemyVictim->GetDuckASC())
 		{
-			EnemyVictim->ApplyElementalSynergy(AttackerChar, SourceASC, ReplicatedElementFlags, BaseAP, ChillDuration, ReactionBonus);
+			EnemyVictim->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
+		}
+		if (PullSpeed > 0.f)
+		{
+			const FVector ToCenter = ImpactLoc - EnemyVictim->GetActorLocation();
+			EnemyVictim->LaunchCharacter(
+				ToCenter.GetSafeNormal2D() * FMath::Min(ToCenter.Size2D() * 4., double(PullSpeed)) + FVector(0.f, 0.f, 200.f), true, true);
 		}
 	};
 
-	// 1. Damage + Elemental Prime / Reaction
+	// 1. Damage and on-hit effects
 	if (ExplosionRadius > 10.f)
 	{
 		TArray<FOverlapResult> Overlaps;
@@ -1102,7 +1038,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult);
 				}
 				ApplyBioLeechAndFriendlyChill(HitActor);
-				ApplyElementalPrime(HitActor);
+				ApplyOnHitEffects(HitActor);
 			}
 		}
 
@@ -1139,7 +1075,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 					}
 					if (SynergyGeneration <= 1)
 					{
-						ApplyElementalPrime(Candidate);
+						ApplyOnHitEffects(Candidate);
 					}
 					if (bFriendlyToPlayers && bChillOnHit)
 					{
@@ -1163,7 +1099,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult);
 		}
 		ApplyBioLeechAndFriendlyChill(HitActor);
-		ApplyElementalPrime(HitActor);
+		ApplyOnHitEffects(HitActor);
 		MulticastSpawnImpactVfx(ImpactLoc, 65.f, false);
 	}
 	else
@@ -1236,14 +1172,11 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				Child->ApplySynergyConfig(
 					EDuckProjectileStyle::CrystalShard,
 					FMath::Clamp(VisualScale * 0.78f, 0.65f, 1.5f),
-					ReplicatedElementFlags,
 					SynergyGeneration + 1,
 					FMath::Min(RemainingBounces, 2),
 					0,
 					HomingTurnRate * 0.85f,
-					ChillDuration,
-					ReactionBonus,
-					false);
+					ChillDuration);
 				Child->FinishSpawning(ChildTransform);
 				if (RelicComp)
 				{
@@ -1332,10 +1265,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 
 				if (AttackerChar)
 				{
-					const FLinearColor ArcColor = ((ReplicatedElementFlags & DuckSynergyElement::Lightning) != 0)
-						? FLinearColor(0.38f, 0.82f, 1.0f, 1.f)
-						: ResolveDisplayColor();
-					AttackerChar->MulticastSpawnLightningArc(ImpactLoc, TargetAim, ArcColor, 14.f, 0.24f);
+					AttackerChar->MulticastSpawnLightningArc(ImpactLoc, TargetAim, ProjectileColor, 14.f, 0.24f);
 					AttackerChar->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc")), ImpactLoc, 0.62f, 1.08f);
 				}
 				return;
@@ -1357,19 +1287,19 @@ void ADuckProjectile::MulticastSpawnImpactVfx_Implementation(FVector ImpactLocat
 	{
 		Caster->PlaySpellImpact(ImpactLocation, bBurst);
 	}
-	const FLinearColor DisplayColor = ResolveDisplayColor();
+	const FLinearColor DisplayColor = ProjectileColor;
 	if (bBurst)
 	{
 		const TCHAR* BurstPath = TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion");
-		if ((ReplicatedElementFlags & DuckSynergyElement::Fire) != 0)
+		if (bFriendlyToPlayers && ElementTag == DuckTags::Damage_Fire)
 		{
 			BurstPath = TEXT("/Game/Duck/VFX/NS_FireNovaBurst.NS_FireNovaBurst");
 		}
-		else if ((ReplicatedElementFlags & DuckSynergyElement::Frost) != 0)
+		else if (bFriendlyToPlayers && ElementTag == DuckTags::Damage_Frost)
 		{
 			BurstPath = TEXT("/Game/Duck/VFX/NS_FrostShatterBurst.NS_FrostShatterBurst");
 		}
-		else if ((ReplicatedElementFlags & DuckSynergyElement::Lightning) != 0)
+		else if (bFriendlyToPlayers && ElementTag == DuckTags::Damage_Lightning)
 		{
 			BurstPath = TEXT("/Game/Duck/VFX/NS_LightningStrikeBurst.NS_LightningStrikeBurst");
 		}

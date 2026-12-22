@@ -20,7 +20,10 @@ enum class EDuckProjectileStyle : uint8
 	Bolt			UMETA(DisplayName = "Bolt"),
 	CrescentWave	UMETA(DisplayName = "Crescent Wave"),
 	PrismOrb		UMETA(DisplayName = "Prism Orb"),
-	CrystalShard	UMETA(DisplayName = "Crystal Shard")
+	CrystalShard	UMETA(DisplayName = "Crystal Shard"),
+	FallingStar		UMETA(DisplayName = "Falling Star"),
+	VoidOrb			UMETA(DisplayName = "Void Orb"),
+	ThornSpike		UMETA(DisplayName = "Thorn Spike")
 };
 
 enum class EDuckAttackOrigin : uint8
@@ -32,17 +35,19 @@ enum class EDuckAttackOrigin : uint8
 	Barrier,
 	Kill,
 	Orbital,
-	Proc
+	Proc,
+	Weapon
 };
 
-namespace DuckSynergyElement
+/** Weapon families that change what Echoing Armory fires. */
+enum class EDuckWeaponKind : uint8
 {
-	constexpr uint8 None      = 0;
-	constexpr uint8 Fire      = 1 << 0;
-	constexpr uint8 Frost     = 1 << 1;
-	constexpr uint8 Lightning = 1 << 2;
-	constexpr uint8 Arcane    = 1 << 3;
-}
+	Greatsword,
+	Carbine,
+	Staff,
+	Scythe,
+	Halberd
+};
 
 UENUM(BlueprintType)
 enum class EDuckItemCategory : uint8

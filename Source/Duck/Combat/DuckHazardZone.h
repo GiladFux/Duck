@@ -133,21 +133,6 @@ public:
 		bool bInKnockbackOnDetonate = false,
 		float InKnockbackStrength = 0.f);
 
-	static constexpr int32 MaxActiveFriendlyTrails = 12;
-	static int32 CountActiveFriendlyTrails(UWorld* World);
-	bool IsFriendlyElementalTrail() const { return bElementalTrail; }
-
-	void ConfigureElementalTrail(
-		AActor* InInstigator,
-		float InRadius,
-		float InActiveDuration,
-		float InDamage,
-		FLinearColor InColor,
-		FGameplayTag InElementTag,
-		uint8 InElementFlags,
-		float InChillDuration,
-		float InReactionBonus);
-
 	void ConfigureGravityWell(
 		AActor* InInstigator,
 		float InRadius,
@@ -173,13 +158,6 @@ protected:
 	// Clients need the visual choice, not the server's damage rules.
 	UPROPERTY(ReplicatedUsing = OnRep_ZoneVisuals, BlueprintReadOnly, Category = "Hazard")
 	bool bFriendlyFrost = false;
-
-	UPROPERTY(ReplicatedUsing = OnRep_ZoneVisuals, BlueprintReadOnly, Category = "Hazard")
-	bool bElementalTrail = false;
-
-	uint8 TrailElementFlags = DuckSynergyElement::None;
-	float TrailChillDuration = 0.f;
-	float TrailReactionBonus = 0.f;
 
 	UFUNCTION()
 	void OnRep_ZoneVisuals();

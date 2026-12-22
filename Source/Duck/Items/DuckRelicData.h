@@ -9,7 +9,7 @@
 class UDuckGameplayAbility;
 
 // Runtime balance fields populated from Config/Balance/Relics.ini by DuckBalance::Apply.
-// Every held relic can contribute triggers, movement/multiplication modifiers, or elemental payloads.
+// Every held relic can contribute triggers, movement/multiplication modifiers, or payloads.
 struct FDuckSynergyContrib
 {
 	// Triggers / Forms
@@ -45,14 +45,15 @@ struct FDuckSynergyContrib
 	float SpeedBonus = 0.f;
 	float SpeedBonusPerExtraStack = 0.f;
 
-	// Payloads & Elements
+	// Payloads
 	float BlastRadius = 0.f;
 	float BlastRadiusPerExtraStack = 0.f;
 	float Chill = 0.f;
 	float ChillPerExtraStack = 0.f;
-	float ReactionBonus = 0.f;
-	float ReactionBonusPerExtraStack = 0.f;
-	uint8 ElementFlags = DuckSynergyElement::None;
+
+	// Echoing Armory: damage multiplier for the shot matching the equipped weapon
+	float WeaponShot = 0.f;
+	float WeaponShotPerExtraStack = 0.f;
 };
 
 USTRUCT(BlueprintType)

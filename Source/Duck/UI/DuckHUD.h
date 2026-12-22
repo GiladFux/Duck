@@ -94,7 +94,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void AddDamageFeedback(const FDuckDamageFeedback& Feedback);
-	void ShowElementalReaction(uint8 Elements);
 
 	void EnqueueRelicReveal(const UDuckRelicData* Relic, int32 NewStackCount);
 	void EnqueueItemReveal(const UDuckItemData* Item);
@@ -105,8 +104,6 @@ protected:
 	TArray<FDuckHudHoverTarget> HoverTargets;
 
 	float HitmarkerTimer = 0.f;
-	uint8 ReactionElements = 0;
-	double ReactionEndTime = 0.;
 	bool bHitmarkerCrit = false;
 	float CachedUiScale = 1.0f;
 	FVector2D LastMainMenuMouse = FVector2D(-1.f, -1.f);
