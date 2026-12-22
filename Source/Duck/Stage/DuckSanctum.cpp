@@ -38,10 +38,11 @@ void ADuckWorldBuilder::BuildSanctumPerimeter()
 			Piece->SetCastShadow(false);
 			constexpr uint8 Abbey = 1, Mire = 2, Cliffs = 4, Caldera = 8, Spire = 16;
 			uint8 Chapters = Abbey;
-			if (Mesh == EclipseMonolith) Chapters |= Cliffs;
-			if (Mesh == Chandelier || Mesh == ColossusPillar || Mesh == Monument) Chapters |= Spire;
-			if (Mesh == GnarledRoot) Chapters |= Mire;
-			if (Mesh == BrazierTower) Chapters |= (Caldera | Spire);
+			const FStringView MeshPath(Mesh);
+			if (MeshPath == EclipseMonolith) Chapters |= Cliffs;
+			if (MeshPath == Chandelier || MeshPath == ColossusPillar || MeshPath == Monument) Chapters |= Spire;
+			if (MeshPath == GnarledRoot) Chapters |= Mire;
+			if (MeshPath == BrazierTower) Chapters |= (Caldera | Spire);
 			SanctumVista.Emplace(TWeakObjectPtr<UStaticMeshComponent>(Piece), Chapters);
 		}
 	};
