@@ -50,22 +50,23 @@ def build(api):
                       [(0,-24,-16),(6,-24,-20),(0,-24,-26),(-6,-24,-20)]])
     api.gem('ink',(0,-25,-20),(7,5,5))
 
-    api.start('ShardUrchin')
-    api.gem('blue',(0,0,0),(34,34,34))
-    for count,lat in [(1,pi/2),(7,.81),(10,0),(7,-.81),(1,-pi/2)]:
-        for i in range(count):
-            if count == 10 and i in (7, 8):  # Leave the face clear between the spines.
-                continue
-            a=i*tau/count
-            v=Vector((cos(a)*cos(lat),sin(a)*cos(lat),sin(lat)))
-            u=Vector((-sin(a),cos(a),0))
-            w=v.cross(u)
-            api.loft('cyan' if i%2==0 else 'teal',
-                     [[v*r+d*width for d in (u,w,-u,-w)]
-                      for r,width in [(20,7),(31,10),(53 if i%2==0 else 44,0)]])
+    api.start('KingfisherBeak')
+    # Kingfisher head in profile, with a beak as long as the rest of it.
+    def bill(color, points):
+        api.loft(color, [[(x,0,z+h),(x,-w,z),(x,0,z-h),(x,w,z)] for x,z,w,h in points])
+    api.gem('blue', (22,0,6), (27,22,25))
+    api.gem('ivory', (15,0,-15), (18,17,13))
+    api.gem('orange', (27,0,-10), (22,20,14))
+    bill('ink', [(4,6,14,8),(-24,1,8,5),(-66,-5,0,0)])
+    bill('red', [(4,-5,12,6),(-22,-6,7,3.5),(-58,-7,0,0)])
+    for x,z,tip in [(8,26,(24,48)),(22,28,(44,44)),(36,20,(58,32))]:
+        api.plate('cyan', [(x-8,z-6),(x+9,z-9),tip], 9)
+    api.plate('blue', [(30,-6),(50,-2),(62,-26),(40,-24)], 26)
+    api.plate('cyan', [(38,-6),(48,-4),(55,-20),(44,-18)], 31)
     for s in (-1,1):
-        api.gem('ink',(s*10,-28,3),(7,8,10))
-        api.gem('ivory',(s*10,-35,6),(3,2,4))
+        api.gem('ivory', (9,s*17,12), (8,5,8))
+        api.gem('ink', (7,s*20,12), (5,4,6))
+        api.gem('ivory', (5,s*23,14), (2,2,2))
 
     api.start('LuckyAbacus')
     for s in (-1,1):

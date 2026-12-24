@@ -132,6 +132,10 @@ assert len(parts) == expected
 for group in parts.values():
     for obj in group:
         obj.hide_render=True
+# --only=FoxMask,HoneyKey rebuilds just those models.
+for argument in sys.argv:
+    if argument.startswith('--only='):
+        parts = {name: parts[name] for name in argument.removeprefix('--only=').split(',')}
 
 for name, group in parts.items():
     bpy.ops.object.select_all(action='DESELECT')

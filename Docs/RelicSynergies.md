@@ -7,17 +7,18 @@ This guide covers all 32 relics in [Relics.ini](../Config/Balance/Relics.ini) an
 | Relics | What to do | What to watch for |
 |---|---|---|
 | Echoing Armory + any weapon | Attack, then swap weapons on the Gear tab | The extra shot changes with the weapon. |
-| Echoing Armory + Iron Knuckle + Briar Mirror | Swing a sword at a group | Each crescent blasts and splits on impact. |
-| Riptide Comb + Gale Fan + Ember Core | Dash toward a group | Two crescents fly out while Riptide stuns nearby foes (4s CD) and kills implode. |
-| Lucky Abacus + Hourglass Pearl + Executioner's Seal | Attack three times | The shortest interval wins. All five shots fire together. |
-| Soul Chalice + Aether Prism + Anchor Bell | Wait for four prisms, then use your secondary | Four homing prisms launch together. Extra copies add damage or capacity. |
-| Windrunner Bell + Volt Coil + Briar Mirror | Shoot at a line of enemies | The first hit splits into two shards. The original shot pierces before bouncing to a new target. |
-| Glass Crown + Briar Mirror + Iron Knuckle | Hit an enemy in a crowd | Three shards fan out from the impact and carry smaller blasts. |
-| Hawk's Eye + Tempest Quiver + Anchor Bell | Aim at a distant group and score crits | Guided shots, extra crit bolts and an occasional pull. |
+| Briar Mirror + a sword | Hit an enemy | A green slash follows each sword hit. |
+| Briar Mirror + Kingfisher Beak | Shoot a line of enemies | The shot splits in two on the first hit, then keeps going. |
+| Volt Coil + 3 copies | Hit an enemy in a group | An orb crosses to a random enemy and shocks everything on the way. |
+| Riptide Comb + Gale Fan + Ember Core | Dash toward a group | A crescent flies at the crosshair, nearby foes are stunned and kills implode. |
+| Hourglass Pearl + Executioner's Seal | Attack three times | The shortest interval wins. All three shots fire together. |
+| Soul Chalice + Aether Prism | Wait for four prisms, then use your secondary | Four homing prisms launch together. |
+| Meteor Boot + Phantom Feather | Jump twice, then land by a group | Faster landings deal more damage, up to triple. |
+| Sunfire Lantern | Keep hitting a boss | Each hit adds 2% damage taken for 5 seconds, so one hit per second holds at 10%. |
 
 ## Echoing Armory
 
-The equipped weapon picks the shot, whichever hero holds it. Every shot also carries the pierce, bounce, split, homing, size, speed, blast and chill of your other relics. Extra copies add 50% damage. Tune it under `[Relic.EchoArmory]` in Relics.ini.
+The equipped weapon picks the shot, whichever hero holds it. Every shot also carries the pierce, split, speed and slow of your other relics. Extra copies add 50% damage. Tune it under `[Relic.EchoArmory]` in Relics.ini.
 
 | Weapon | Shot | Fires | Damage |
 |---|---|---|---|
@@ -29,12 +30,13 @@ The equipped weapon picks the shot, whichever hero holds it. Every shot also car
 
 ## How attacks combine
 
-- **Melee** swings carry chill. Other modifiers need a projectile, so pair them with Echoing Armory or a relic that launches one. A charged volley replaces the sword crescent on that swing.
-- **Ranged** shots inherit modifiers and keep their native element. They gain half the bonus speed and 55% of bonus size. Native and added blast radii combine by adding their squares and taking the square root. Volley shots use 60% of added blast radius for two shots or 45% for three or more, with reduced split and bounce limits.
-- **Primary volleys** fire crescents for melee or bonus bolts for ranged. Use the shortest attack interval and add all counts and AP values for that trigger. Dash waves and orbiting prisms each have their own count and damage pool. Ready prisms launch on crit, secondary or special, recharging one at a time every 2.4 seconds before cooldown reduction.
-- **Volley damage** uses the listed attack power (AP) multiplier divided by the shot count raised to 0.35 for each projectile. For example, Lucky Abacus and Hourglass Pearl give four shots every fourth attack at 120% AP before scaling, about 74% AP each.
-- **Splitting** occurs on the first direct hit. Shards carry 55% damage, 60% blast radius, 85% homing, up to one pierce and two bounces. They ignore the original victim and cannot split again. A single shard continues straight.
-- **Stack limits** apply to the relic contributions. Fractional counts add before rounding down. Caps are 5 primary volley shots, 3 dash waves, 5 prisms, 5 pierces, 5 bounces, 4 shards, 12 homing, +120% size, +80% speed, 4.5 m blast and 2.5 s chill. Extra projectiles use a zero proc coefficient and share a 28-projectile budget per player.
+- **Crescents** always fly at the crosshair, whatever triggered them.
+- **Melee** swings carry slow, and Briar Mirror turns its split into one extra slash. Pierce and speed need a projectile, so pair them with Echoing Armory or a relic that launches one. A charged volley replaces the sword crescent on that swing.
+- **Ranged** shots inherit modifiers and keep their native element.
+- **Primary volleys** fire crescents for melee or bonus bolts for ranged. Use the shortest attack interval and add all counts and AP values for that trigger. Dash waves and orbiting prisms each have their own count and damage pool. Ready prisms launch on secondary or special. Crits launch Aether Prism's share only. They recharge one at a time every 2.4 seconds before cooldown reduction.
+- **Volley damage** uses the listed attack power (AP) multiplier divided by the shot count raised to 0.35 for each projectile. For example, Executioner's Seal and Hourglass Pearl give three shots every third attack at 155% AP before scaling, about 106% AP each.
+- **Splitting** occurs on the first direct hit and always makes 2 smaller shots. Each deals 55% [+55%] of the hit, with up to one pierce. They ignore the original victim and cannot split again.
+- **Stack limits** apply to the relic contributions. Fractional counts add before rounding down. Caps are 5 primary volley shots, 3 dash waves, 5 prisms, 5 pierces, +200% speed and 80% slow. Bounces, homing, size and blast radius still work as Relics.ini keys, but no relic uses them. Extra projectiles use a zero proc coefficient and share a 28-projectile budget per player.
 
 ## All 32 relics and duplicate stacks
 
@@ -43,37 +45,37 @@ Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unl
 | Relic | Rarity | Effect |
 |---|---|---|
 | Aether Prism | Legendary | Orbit 2 [+1, max 5] prisms on crit/ability (95% [+35%] AP). +8% CDR (to 24%). |
-| Anchor Bell | Uncommon | +4 [+1.5] homing. Crits from 8 m+ pull foes at 12.5 [+2.5] m/s (4s CD). |
+| Anchor Bell | Uncommon | Crits pull the foe to you at 12.5 [+2.5] m/s and grant 15 [+10] Barrier (4s CD). |
 | Bastion Sigil | Common | Gain 35 [+35] max HP. |
-| Briar Mirror | Rare | Shots split into 2 [+1/2] shards (55% dmg). Reflect 150% [+75%] damage (1s CD). |
-| Crimson Fang | Uncommon | +6% [+6%] crit. Heavy kills (300%+ AP) heal 6 [+6] + 0.6% [+0.6%] max HP. |
-| Echoing Armory | Rare | Fires an extra shot chosen by your weapon (see above). [+50% damage] |
-| Ember Core | Rare | Kills implode foes (165% [+75%] AP, 0.2s CD) and scatter 3 [+1] sparks (75% [+25%] AP). |
+| Briar Mirror | Epic | Shots split in 2 on the first hit. Sword hits slash the foe once more. Each deals 55% [+55%] of the hit's damage. |
+| Comet Fletching | Common | Shots fly 50% [+50%] faster. |
+| Crimson Fang | Rare | +6% [+6%] crit chance and crit damage. Kills with a 300%+ AP hit (crit damage counts) heal 6 [+6] + 0.6% [+0.6%] max HP. |
+| Echoing Armory | Legendary | Fires an extra shot chosen by your weapon (see above). [+50% damage] |
+| Ember Core | Rare | Kills implode foes within 8 m [+1.5 m] for 165% [+75%] AP (0.2s CD). |
 | Executioner's Seal | Rare | +40% [+20%] damage under 35% [+1%] HP. Every 3rd attack fires 1 [+1] wave (80% [+25%] AP). |
-| Fox Mask | Uncommon | Backstabs fire 2 [+1] crescents (120% [+60%] AP, 2s [-0.05s] CD). Shots pierce +1 [+1]. |
-| Gale Fan | Uncommon | Dash fires 2 [+1/2, max 3] crescents (45% [+15%] AP) and erases shots in 4 m [+1 m]. |
+| Fox Mask | Uncommon | Backstabs fire 2 crescents (120% [+120%] AP, 2s CD). |
+| Gale Fan | Uncommon | Dash fires a crescent (90% [+90%] AP) and erases shots in 4 m [+1 m]. |
 | Gilded Duck Idol | Common | Earn 10% [+10%] more gold. |
-| Glacial Heart | Uncommon | Shots and swings chill foes for 1s [+0.3s]. 22% [+8%] on hit for a 3.5s frost field (2.2s CD). |
-| Glass Crown | Epic | Survive <=25% HP for 1.5s [+0.5s] invuln (24s CD). Shots split +1 [+1/2]. |
+| Glacial Heart | Uncommon | Hits slow foes by 35% [+10%] for 1.5s and leave a 3.5s frost field (2.2s CD). |
+| Glass Crown | Epic | Surviving a hit at 40% HP or less heals you back to 40% and gives 1.5s of invulnerability (24s [-20%] CD). |
 | Hawk's Eye | Common | Gain 10% [+10%] crit chance. |
-| Honey Key | Common | Opening a chest restores 25% [+10%] missing HP. |
-| Hourglass Pearl | Epic | Every 4th attack fires 2 [+1/2] shots (75% [+25%] AP). Crits <=4 m cut gear CD 2s [+1s] (2s CD). |
-| Iron Knuckle | Common | +7.5% [+7.5%] damage. Shots blast 1.8 m [+0.45 m]. |
-| King's Kite | Rare | Falling hits rebound you and fire 1 [+1] downward crescent (180% [+120%] AP, 3s CD). |
+| Honey Key | Common | Opening a chest restores 25% [+10%] missing HP and gives 20 [+10] Barrier and 5 [+5] gold. |
+| Hourglass Pearl | Epic | Every 4th attack fires 2 shots (75% [+75%] AP). |
+| Iron Knuckle | Common | +7.5% [+7.5%] damage. |
+| King's Kite | Rare | Falling hits rebound you and fire a crescent (180% [+180%] AP, 3s CD). |
+| Kingfisher Beak | Uncommon | Shots pierce 1 [+1] more foe. |
 | Lotus Ward | Uncommon | When hit, repel foes and grant you & allies 44 [+24.2] Barrier in 6.2 m (5s CD). |
-| Lucky Abacus | Uncommon | Every 5th attack fires 2 shots (45% [+15%] AP). +8 [+4] gold per 3 unhurt kills. |
-| Meteor Boot | Rare | Heavy landings launch foes and fire 4 [+2] ground waves (85% [+30%] AP, 3s CD). |
-| Phantom Feather | Common | Gain 1 [+1] midair jump. |
-| Riptide Comb | Uncommon | Dash stuns foes within 4.5 m for 1s [+0.35s] (4s CD). |
-| Shard Urchin | Epic | Barrier break blasts 6 m (180% [+90%] AP) and fires 6 [+2] radial shards (4s CD). |
-| Soul Chalice | Legendary | Orbit 2 [+1] prisms on crit/ability (85% [+30%] AP). Kills heal you & allies 18 [+8.4] HP (0.6s CD). |
-| Spring Drum | Common | Kills within 5 m cut Dash cooldown by 0.8s [+0.4s]. |
-| Sunfire Lantern | Rare | 3 hits on one foe blast 3.4 m (180% [+35%] AP). |
-| Swift Spool | Common | +10% [+10%] attack speed. Shots fly 15% [+6%] faster. |
-| Tempest Quiver | Epic | Crits (55% [+15%], 0.65s CD) fire 2 [+1, max 5] bolts (95% [+40%] AP). +5 [+2] homing. |
-| Tollkeeper's Coin | Common | Kills from 12 m+ earn 4 [+2] gold. |
-| Volt Coil | Rare | Shots bounce +1 [+1]. Hitting 2 foes in 4s shocks the line (90% [+40%] AP). |
-| Windrunner Bell | Common | +65 [+65] move speed. Shots pierce 1 [+1/2] foe. |
+| Lucky Abacus | Uncommon | Every 10 kills give +1 [+1] Attack Power for the rest of the run, up to 15 times. |
+| Meteor Boot | Rare | Heavy landings launch foes within 5 m for 120% [+120%] AP, up to triple from a high fall (3s CD). |
+| Phantom Feather | Uncommon | Gain 1 [+1] midair jump. |
+| Riptide Comb | Uncommon | Dash gives a 50% chance to dodge attacks for 0.5s [+50%] and stuns foes in 4.5 m for 1s [+0.35s] (1s CD). |
+| Soul Chalice | Legendary | Orbit 2 [+1, max 5] prisms that launch on ability use (85% [+85%] AP). |
+| Spring Drum | Common | Kills restore 10% [+10%] of your dash cooldown. |
+| Sunfire Lantern | Epic | Every hit makes the foe take 2% [+2%] more damage for 5s. Hits add up. |
+| Swift Spool | Common | +10% [+10%] attack speed. |
+| Tempest Quiver | Epic | Crits (55% [+15%], 0.65s CD) fire 2 [+1, max 5] bolts (95% [+40%] AP). |
+| Volt Coil | Rare | Every 4s [-20%], the next foe you hit releases an orb that shocks it, a random nearby foe and all between (90% [+20%] AP). |
+| Windrunner Bell | Common | +15% [+15%] of your base move speed. |
 
 ## Pair & build combinations
 

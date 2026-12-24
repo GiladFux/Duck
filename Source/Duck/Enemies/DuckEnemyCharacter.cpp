@@ -1512,7 +1512,26 @@ float ADuckEnemyCharacter::GetHealthPercent() const
 	return 0.f;
 }
 
-void ADuckEnemyCharacter::ApplyRelicChill(float Duration)
+void ADuckEnemyCharacter::AddDamageMark(float Fraction, float Duration)
+{
+	if (!HasAuthority() || IsDead() || Fraction <= 0.f || Duration <= 0.f) return;
+	const double Now = GetWorld()->GetTimeSeconds();
+	DamageMarks.RemoveAll([Now](const FDamageMark& Mark) { return Mark.Expires <= Now; });
+	DamageMarks.Add({Now + Duration, Fraction});
+}
+
+float ADuckEnemyCharacter::GetBonusDamageTaken() const
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.;
+	float Total = 0.f;
+	for (const FDamageMark& Mark : DamageMarks)
+	{
+		if (Mark.Expires > Now) Total += Mark.Fraction;
+	}
+	return Total;
+}
+
+void ADuckEnemyCharacter::ApplyRelicSlow(float Duration, float SlowFraction)
 {
 	if (!HasAuthority() || IsDead() || !AbilitySystemComponent || Duration <= 0.f ||
 		AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Invulnerable))
@@ -1521,7 +1540,8 @@ void ADuckEnemyCharacter::ApplyRelicChill(float Duration)
 	}
 	// Refresh cleanly instead of piling up effects.
 	AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-	AbilitySystemComponent->ApplyTimedTagEffect(DuckTags::State_Chilled, Duration, bIsBoss ? 1.0f : 0.65f);
+	AbilitySystemComponent->ApplyTimedTagEffect(DuckTags::State_Chilled, Duration,
+		bIsBoss ? 1.0f : 1.f - FMath::Clamp(SlowFraction, 0.f, 0.9f));
 }
 
 void ADuckEnemyCharacter::HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation)

@@ -2,6 +2,7 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "Enemies/DuckEnemyCharacter.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckPlaytestSettings.h"
@@ -66,6 +67,12 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 		return;
 	}
 
+	// Riptide Comb: a short window after a dash in which hits may miss.
+	if (const auto* VictimPS = Cast<ADuckPlayerState>(TargetASC->GetOwnerActor()); VictimPS && SourceASC && SourceASC != TargetASC)
+	{
+		if (auto* VictimRelics = VictimPS->GetRelicComponent(); VictimRelics && VictimRelics->TryDodgeHit()) return;
+	}
+
 	FAggregatorEvaluateParameters EvalParams;
 	EvalParams.SourceTags = Spec.CapturedSourceTags.GetAggregatedTags();
 	EvalParams.TargetTags = Spec.CapturedTargetTags.GetAggregatedTags();
@@ -102,6 +109,11 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	if (TargetASC->HasMatchingGameplayTag(DuckTags::State_BossShattered))
 	{
 		RawDamage *= 1.5f;
+	}
+
+	if (const auto* Foe = Cast<ADuckEnemyCharacter>(TargetASC->GetAvatarActor()))
+	{
+		RawDamage *= 1.f + Foe->GetBonusDamageTaken();
 	}
 
 	// Critical hit roll — restricted to Player-owned sources so enemy/meteor hits cannot randomly crit-delete players

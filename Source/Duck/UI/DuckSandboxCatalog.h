@@ -14,8 +14,8 @@ namespace DuckSandbox
 	enum class ESort : uint8 { Name, Rarity, Synergy };
 	enum class ETag : uint8
 	{
-		Weapon, Chill, Pierce, Bounce, Split, Homing,
-		Blast, Size, Speed, Dash, Volley, Orbit, Trigger, Owned, Count
+		Weapon, Slow, Pierce, Split, Speed,
+		Dash, Volley, Orbit, Trigger, Owned, Count
 	};
 
 	constexpr uint32 Bit(ETag Tag) { return 1u << static_cast<uint8>(Tag); }

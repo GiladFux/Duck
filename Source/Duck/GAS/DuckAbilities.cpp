@@ -538,7 +538,7 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 		if (Char->HasAuthority() && ASC)
 		{
 			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
-			const float ChillDuration = RelicComp ? RelicComp->GetSynergyProfile().ChillDuration : 0.f;
+			const FDuckSynergyProfile Relics = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
 			if (RelicComp)
 			{
 				const FVector WaveOrigin = Char->GetActorLocation() + SafeDir * 64.f + FVector(0.f, 0.f, 32.f);
@@ -570,13 +570,14 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 					HitSet.Add(Target);
 					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
+					if (RelicComp) RelicComp->NotifyMeleeHit(Target, Scale);
 
 					// Signature Mechanic (Scrap Barrier): +12 Barrier per enemy hit!
 					ASC->GrantTemporaryShield(ScrapBarrierPerHit);
 
 					if (ADuckEnemyCharacter* ChillTarget = Cast<ADuckEnemyCharacter>(Target))
 					{
-						ChillTarget->ApplyRelicChill(ChillDuration);
+						ChillTarget->ApplyRelicSlow(Relics.SlowDuration, Relics.SlowFraction);
 					}
 
 					if (ComboStep == 1)
@@ -2278,7 +2279,7 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 		if (Char->HasAuthority() && ASC)
 		{
 			UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char);
-			const float ChillDuration = RelicComp ? RelicComp->GetSynergyProfile().ChillDuration : 0.f;
+			const FDuckSynergyProfile Relics = RelicComp ? RelicComp->GetSynergyProfile() : FDuckSynergyProfile{};
 			if (RelicComp)
 			{
 				const FVector WaveOrigin = Char->GetActorLocation() + SafeDir * 64.f + FVector(0.f, 0.f, 28.f);
@@ -2308,6 +2309,7 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 					HitSet.Add(Target);
 					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
+					if (RelicComp) RelicComp->NotifyMeleeHit(Target, Scale);
 
 					if (bFinisher)
 					{
@@ -2317,7 +2319,7 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 
 					if (ADuckEnemyCharacter* ChillTarget = Cast<ADuckEnemyCharacter>(Target))
 					{
-						ChillTarget->ApplyRelicChill(ChillDuration);
+						ChillTarget->ApplyRelicSlow(Relics.SlowDuration, Relics.SlowFraction);
 					}
 				}
 			}
@@ -2331,7 +2333,10 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 			if (bFinisher)
 			{
 				const FVector WaveSpawn = Char->GetActorLocation() + SafeDir * 72.f + FVector(0.f, 0.f, 26.f);
-				const FTransform WaveTransform(SafeDir.Rotation(), WaveSpawn);
+				// Crescents always fly at the crosshair.
+				const auto* Aimer = Cast<ADuckPlayerCharacter>(Char);
+				const FVector WaveDir = Aimer ? Aimer->GetAimDirectionFromPoint(WaveSpawn) : SafeDir;
+				const FTransform WaveTransform(WaveDir.Rotation(), WaveSpawn);
 				if (ADuckProjectile* Crescent = Char->GetWorld()->SpawnActorDeferred<ADuckProjectile>(
 					ADuckProjectile::StaticClass(), WaveTransform, Char, Char,
 					ESpawnActorCollisionHandlingMethod::AlwaysSpawn))

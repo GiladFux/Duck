@@ -116,11 +116,15 @@ public:
 	int32 SplitCount = 0;
 	float SplitDamageRatio = 0.55f;
 	float ChillDuration = 0.f;
+	float SlowFraction = 0.35f;		// Move speed removed while ChillDuration lasts
 
 	// Echoing Armory weapon shots (server-side)
 	float PullSpeed = 0.f;		// Drags smaller foes toward the impact
 	float StunDuration = 0.f;	// Stuns smaller foes it hits
 	bool bHugGround = false;	// Follows slopes instead of flying straight
+
+	// Volt Coil: the orb pierces everything on its way and ends here (server-side)
+	TWeakObjectPtr<AActor> FinalTarget;
 
 	void ConfigureProjectile(
 		AActor* InInstigator,

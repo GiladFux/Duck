@@ -163,13 +163,10 @@ namespace DuckHudHelpers
 			Hints.Add(FString::Printf(TEXT("Full-range volley ×%d every %d attacks"), Profile.WaveCount, Profile.WaveHitsRequired));
 		}
 		if (Profile.bHasDashTrigger) Hints.Add(TEXT("Dash"));
-		if (Profile.bHasOrbitalTrigger) Hints.Add(TEXT("Crit or use secondary / special"));
+		if (Profile.bHasOrbitalTrigger) Hints.Add(Profile.CritOrbitalCount > 0 ? TEXT("Crit or use secondary / special") : TEXT("Use secondary / special"));
 		if (Profile.bHasBackstabTrigger) Hints.Add(TEXT("Backstab"));
 		if (Profile.bHasAerialTrigger) Hints.Add(TEXT("Hit while falling"));
 		if (Profile.bHasCritTrigger) Hints.Add(TEXT("Land crits"));
-		if (Profile.bHasKillSparkTrigger) Hints.Add(TEXT("Kill foes"));
-		if (Profile.bHasBarrierShardTrigger) Hints.Add(TEXT("Lose your barrier"));
-		if (Profile.bHasLandingWaveTrigger) Hints.Add(TEXT("Land hard"));
 		return FString::Join(Hints, TEXT(" · "));
 	}
 
@@ -844,8 +841,8 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_HawksEye.T_Icon_HawksEye");
 	if (Relic->RelicId == TEXT("RiptideComb"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_RiptideComb.T_Icon_RiptideComb");
-	if (Relic->RelicId == TEXT("TollkeepersCoin"))
-		return TEXT("/Game/Duck/Textures/Icons/T_Icon_TollkeepersCoin.T_Icon_TollkeepersCoin");
+	if (Relic->RelicId == TEXT("CometFletching"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_CometFletching.T_Icon_CometFletching");
 	if (Relic->RelicId == TEXT("HourglassPearl"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_HourglassPearl.T_Icon_HourglassPearl");
 	if (Relic->RelicId == TEXT("KingsKite"))
@@ -866,8 +863,8 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_HoneyKey.T_Icon_HoneyKey");
 	if (Relic->RelicId == TEXT("FoxMask"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_FoxMask.T_Icon_FoxMask");
-	if (Relic->RelicId == TEXT("ShardUrchin"))
-		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ShardUrchin.T_Icon_ShardUrchin");
+	if (Relic->RelicId == TEXT("KingfisherBeak"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_KingfisherBeak.T_Icon_KingfisherBeak");
 	if (Relic->RelicId == TEXT("LuckyAbacus"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_LuckyAbacus.T_Icon_LuckyAbacus");
 
@@ -3001,7 +2998,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		Label(HeaderText, 934.f, 428.f, 262.f, 13.5f, HeaderColor, EDuckTextStyle::BadgeCompact);
 
 		const FString TriggerText = bHasTriggers ? ExtraAttackHints(Profile) :
-			bHasModifiers ? TEXT("Strike a foe to apply these effects.") : TEXT("Add Iron Knuckle for a blast on impact.");
+			bHasModifiers ? TEXT("Strike a foe to apply these effects.") : TEXT("Add Kingfisher Beak to pierce a foe.");
 
 		TArray<FString> ModifierLabels = Profile.GetActiveModifierLabels();
 		const FString ModifierText = ModifierLabels.IsEmpty()

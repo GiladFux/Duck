@@ -10,13 +10,9 @@ namespace DuckSandbox
 	struct FTagInfo { const TCHAR* Label; const TCHAR* Keywords; };
 	static constexpr FTagInfo Info[] = {
 		{TEXT("Weapon"), TEXT("sword greatsword crescent carbine staff scythe halberd")},
-		{TEXT("Chill"), TEXT("ice cold frost slow freeze")},
+		{TEXT("Slow"), TEXT("ice cold frost chill freeze")},
 		{TEXT("Pierce"), TEXT("piercing penetrate")},
-		{TEXT("Bounce"), TEXT("ricochet bouncing")},
-		{TEXT("Split"), TEXT("shard fracture refract")},
-		{TEXT("Homing"), TEXT("guided seeking tracking")},
-		{TEXT("Blast"), TEXT("explosion explosive splash aoe radius")},
-		{TEXT("Size"), TEXT("larger growth")},
+		{TEXT("Split"), TEXT("fork extra slash")},
 		{TEXT("Speed"), TEXT("velocity faster")},
 		{TEXT("Dash"), TEXT("dodge crescent")},
 		{TEXT("Volley"), TEXT("wave crescent bolt primary")},
@@ -119,13 +115,9 @@ namespace DuckSandbox
 		uint32 Tags = 0;
 		auto Mark = [&](ETag Tag, bool bSet) { if (bSet) Tags |= Bit(Tag); };
 		Mark(ETag::Weapon, S.WeaponShot > 0);
-		Mark(ETag::Chill, S.Chill > 0);
+		Mark(ETag::Slow, S.Slow > 0);
 		Mark(ETag::Pierce, S.Pierce > 0);
-		Mark(ETag::Bounce, S.Bounces > 0);
 		Mark(ETag::Split, S.Splits > 0);
-		Mark(ETag::Homing, S.Homing > 0);
-		Mark(ETag::Blast, S.BlastRadius > 0);
-		Mark(ETag::Size, S.SizeBonus > 0);
 		Mark(ETag::Speed, S.SpeedBonus > 0);
 		Mark(ETag::Dash, S.DashCount > 0);
 		Mark(ETag::Volley, S.WaveCount > 0);

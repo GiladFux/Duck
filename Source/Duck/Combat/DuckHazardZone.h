@@ -66,6 +66,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
 	bool bApplyChillSlow = false;
 
+	/** Move speed kept while slowed by this zone. */
+	float ChillSpeedMultiplier = 0.55f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
 	bool bKnockbackOnDetonate = false;
 

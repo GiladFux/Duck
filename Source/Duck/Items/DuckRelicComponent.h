@@ -26,18 +26,22 @@ struct DUCK_API FDuckSynergyProfile
 
 	int32 OrbitalCount = 0;
 	float OrbitalDamageScale = 0.f;
+	int32 CritOrbitalCount = 0;		// The share of the prisms above that crits may launch
+	float CritOrbitalDamageScale = 0.f;
 
 	// Movement & Multiplication
 	int32 PierceCount = 0;
 	int32 BounceCount = 0;
 	int32 SplitCount = 0;
+	float SplitDamage = 0.f;	// Share of the hit's damage dealt by each split shot or echo slash
 	float HomingStrength = 0.f;
 	float SizeMultiplier = 1.f;
 	float SpeedMultiplier = 1.f;
 
 	// Payloads
 	float BlastRadius = 0.f;
-	float ChillDuration = 0.f;
+	float SlowDuration = 0.f;
+	float SlowFraction = 0.f;
 
 	// Echoing Armory (0 = not held)
 	float WeaponShotScale = 0.f;
@@ -49,9 +53,6 @@ struct DUCK_API FDuckSynergyProfile
 	bool bHasBackstabTrigger = false;
 	bool bHasAerialTrigger = false;
 	bool bHasCritTrigger = false;
-	bool bHasKillSparkTrigger = false;
-	bool bHasBarrierShardTrigger = false;
-	bool bHasLandingWaveTrigger = false;
 
 	bool HasAnyTrigger() const;
 	bool HasAnyModifier() const;
@@ -138,8 +139,14 @@ public:
 		float BaseDamageScale,
 		ADuckProjectile* PrimaryProjectile = nullptr);
 
-	/** Applies movement, size/speed, chill, and blast modifiers onto a ranged player projectile (attenuated for multi-shot volleys) */
+	/** Applies movement, size/speed, slow, and blast modifiers onto a ranged player projectile (attenuated for multi-shot volleys) */
 	void StampRangedProjectile(ADuckProjectile* Projectile, int32 VolleySize = 1) const;
+
+	/** Briar Mirror: a sword hit is followed by one echo slash on the same foe */
+	void NotifyMeleeHit(AActor* Target, float AttackScale);
+
+	/** Riptide Comb: rolls whether the owner dodges a hit that is about to land */
+	bool TryDodgeHit();
 
 	/** Active synergy projectile budget helpers (shared with Briar Mirror splits) */
 	bool CanSpawnSynergyProjectile();
@@ -148,8 +155,8 @@ public:
 	/** Prevents Primary/Utility BroadcastAbilityUsedEvent from consuming AetherPrism orbitals */
 	void SetSuppressNextAbilityUsedOrbital(bool bSuppress) { bSuppressNextAbilityUsedOrbital = bSuppress; }
 
-	/** Launches all ready orbiting Aether Prisms toward AimDir / PreferredTarget */
-	bool TryLaunchReadyOrbitals(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr);
+	/** Launches ready orbiting prisms toward AimDir / PreferredTarget. Crits leave prisms from ability-only relics in orbit. */
+	bool TryLaunchReadyOrbitals(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr, bool bFromCrit = false);
 
 	/** Syncs server orbital count/color to the avatar hero (called on possession, relic changes, resets) */
 	void SyncOrbitalStateToHero(bool bGrantNewOrbitals = false);
@@ -192,12 +199,11 @@ protected:
 	TMap<TObjectPtr<UDuckRelicData>, FActiveGameplayEffectHandle> ActivePassiveHandles;
 	TMap<FName, double> ProcCooldownMap;
 	// Per-wielder combos are evaluated on the server, without timers on the victims.
-	TWeakObjectPtr<AActor> CoilAnchor;
-	double CoilExpires = 0.;
-	TWeakObjectPtr<AActor> LanternTarget;
-	double LanternExpires = 0.;
-	int32 LanternHits = 0;
-	int32 UnhurtKills = 0;
+	double DodgeUntil = 0.;
+	double LastEchoSlashTime = -1.;
+	// Lucky Abacus tally, kept for the whole run.
+	int32 AbacusKills = 0;
+	int32 AbacusTallies = 0;
 	int32 WaveAttackCounter = 0;
 	int32 WeaponShotCounter = 0;
 	double LastPrimaryAttackWaveTime = -10.0;
@@ -216,6 +222,9 @@ protected:
 	/** Echoing Armory: fires the shot that belongs to the equipped weapon */
 	void FireWeaponShot(const FVector& Origin, const FVector& Direction, float AttackScale, const FDuckSynergyProfile& Profile);
 	AActor* FindBestHomingTarget(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr, float MaxRange = 2600.f) const;
+
+	/** Volt Coil: a random foe near From that an orb can reach, or null */
+	AActor* PickCoilTarget(const AActor* From) const;
 
 	void HandleCombatEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
 	void ExecuteProc(const UDuckRelicData* Relic, const FDuckRelicProcDefinition& Proc, int32 Stacks, const FGameplayEventData* Payload);

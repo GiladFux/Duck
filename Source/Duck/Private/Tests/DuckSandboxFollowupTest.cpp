@@ -277,32 +277,30 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("'fire' does not match Swift Spool ('fires')"), IndexOfRelic(Res, TEXT("SwiftSpool")), INDEX_NONE);
 		}
 
-		// "shard" -> Shard Urchin #1, Briar Mirror, Glass Crown (3 total; Phantom Feather no longer splits)
+		// Replaced and new wording
+		TestEqual(TEXT("'shard' returns nothing"), QueryRelics(TEXT("shard")).Num(), 0);
+		for (const auto& [Query, Id] : TArray<TPair<const TCHAR*, FName>>{
+			{TEXT("split"), TEXT("BriarMirror")}, {TEXT("pierce"), TEXT("KingfisherBeak")}, {TEXT("velocity"), TEXT("CometFletching")}})
 		{
-			const TArray<FChoice> Res = QueryRelics(TEXT("shard"));
-			TestEqual(TEXT("'shard' returns 3 matches"), Res.Num(), 3);
-			if (Res.Num() >= 1)
-			{
-				TestEqual(TEXT("'shard' #1 is Shard Urchin"), Res[0].Relic->RelicId, FName(TEXT("ShardUrchin")));
-			}
-			TestEqual(TEXT("'shard' does not match pure-passive Phantom Feather"), IndexOfRelic(Res, TEXT("PhantomFeather")), INDEX_NONE);
+			const TArray<FChoice> Res = QueryRelics(Query);
+			TestTrue(FString::Printf(TEXT("'%s' #1 is %s"), Query, *Id.ToString()), Res.Num() >= 1 && Res[0].Relic->RelicId == Id);
 		}
 
-		// "ice" -> only the chilling relic
+		// "ice" -> only the slowing relic
 		{
 			const TArray<FChoice> Res = QueryRelics(TEXT("ice"));
 			TestEqual(TEXT("'ice' returns 1 match"), Res.Num(), 1);
 			if (Res.Num() >= 1)
 			{
 				TestEqual(TEXT("'ice' is Glacial Heart"), Res[0].Relic->RelicId, FName(TEXT("GlacialHeart")));
-				TestTrue(TEXT("'ice' match has Chill tag"), (Res[0].Tags & Bit(ETag::Chill)) != 0);
+				TestTrue(TEXT("'ice' match has Slow tag"), (Res[0].Tags & Bit(ETag::Slow)) != 0);
 			}
 		}
 
 		// "common" -> ONLY Common relics, NOT Uncommon
 		{
 			const TArray<FChoice> Res = QueryRelics(TEXT("common"));
-			TestEqual(TEXT("'common' matches all 10 Common relics"), Res.Num(), 10);
+			TestEqual(TEXT("'common' matches all 9 Common relics"), Res.Num(), 9);
 			for (const FChoice& C : Res)
 			{
 				TestEqual(TEXT("'common' match has Common rarity"), C.Rarity, EDuckRarity::Common);
@@ -313,7 +311,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		{
 			const TArray<FChoice> Res = QueryRelics(TEXT("crit"));
 			TestTrue(TEXT("'crit' stem matches Tempest Quiver ('Crits')"), IndexOfRelic(Res, TEXT("TempestQuiver")) != INDEX_NONE);
-			TestTrue(TEXT("'crit' stem matches Hourglass Pearl ('crits')"), IndexOfRelic(Res, TEXT("HourglassPearl")) != INDEX_NONE);
+			TestTrue(TEXT("'crit' stem matches Crimson Fang"), IndexOfRelic(Res, TEXT("CrimsonFang")) != INDEX_NONE);
 			TestTrue(TEXT("'crit' stem matches Anchor Bell ('Crits')"), IndexOfRelic(Res, TEXT("AnchorBell")) != INDEX_NONE);
 		}
 
@@ -411,25 +409,25 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		PC->ClearSandboxRelics();
 		PC->SandboxTab = 0;
 
-		// Weapon | Chill with Any -> Echoing Armory and Glacial Heart
+		// Weapon | Slow with Any -> Echoing Armory and Glacial Heart
 		auto& Filter = PC->SandboxFilters[0];
 		Filter = {};
-		Filter.Tags = Bit(ETag::Weapon) | Bit(ETag::Chill);
+		Filter.Tags = Bit(ETag::Weapon) | Bit(ETag::Slow);
 		Filter.bMatchAll = false;
 		{
 			const TArray<FChoice> AnyRes = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("Weapon | Chill with Any returns 2 relics"), AnyRes.Num(), 2);
+			TestEqual(TEXT("Weapon | Slow with Any returns 2 relics"), AnyRes.Num(), 2);
 			for (const FChoice& C : AnyRes)
 			{
-				TestTrue(TEXT("Any match has Weapon or Chill"), (C.Tags & Filter.Tags) != 0);
+				TestTrue(TEXT("Any match has Weapon or Slow"), (C.Tags & Filter.Tags) != 0);
 			}
 		}
 
-		// Weapon | Chill with All -> 0 matches
+		// Weapon | Slow with All -> 0 matches
 		Filter.bMatchAll = true;
 		{
 			const TArray<FChoice> AllRes = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("Weapon | Chill with All returns 0 relics"), AllRes.Num(), 0);
+			TestEqual(TEXT("Weapon | Slow with All returns 0 relics"), AllRes.Num(), 0);
 		}
 	}, 0.15f));
 	QueueCapture(TEXT("sandbox-no-results.png"), 0.35f);
@@ -504,18 +502,19 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 			}
 		}
 
-		// ESort::Rarity (both Legendary relics first, descending rarity)
+		// ESort::Rarity (all Legendary relics first, descending rarity)
 		Filter.Sort = ESort::Rarity;
 		{
 			const TArray<FChoice> Sorted = BuildChoices(*Reg, Relics, 0, Filter, Inv);
 			TestEqual(TEXT("ESort::Rarity keeps all 32 relics"), Sorted.Num(), 32);
-			if (Sorted.Num() >= 3)
+			if (Sorted.Num() >= 4)
 			{
 				TestEqual(TEXT("ESort::Rarity #1 is Legendary"), Sorted[0].Rarity, EDuckRarity::Legendary);
 				TestEqual(TEXT("ESort::Rarity #2 is Legendary"), Sorted[1].Rarity, EDuckRarity::Legendary);
 				TestEqual(TEXT("ESort::Rarity #1 is Aether Prism"), Sorted[0].Relic->RelicId, FName(TEXT("AetherPrism")));
-				TestEqual(TEXT("ESort::Rarity #2 is Soul Chalice"), Sorted[1].Relic->RelicId, FName(TEXT("SoulChalice")));
-				TestEqual(TEXT("ESort::Rarity #3 is Epic"), Sorted[2].Rarity, EDuckRarity::Epic);
+				TestEqual(TEXT("ESort::Rarity #2 is Echoing Armory"), Sorted[1].Relic->RelicId, FName(TEXT("EchoArmory")));
+				TestEqual(TEXT("ESort::Rarity #3 is Soul Chalice"), Sorted[2].Relic->RelicId, FName(TEXT("SoulChalice")));
+				TestEqual(TEXT("ESort::Rarity #4 is Epic"), Sorted[3].Rarity, EDuckRarity::Epic);
 			}
 			for (int32 I = 0; I + 1 < Sorted.Num(); ++I)
 			{

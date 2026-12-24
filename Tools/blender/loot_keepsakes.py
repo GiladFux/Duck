@@ -19,26 +19,25 @@ def build(api):
     api.box('gold', (0,0,47), (99,20,7))
     api.gem('ivory', (20,0,69), (10,10,10))
 
-    api.start('TollkeepersCoin')
-    # Polygonal annulus with a real square perforation and raised inscriptions.
-    for i in range(16):
-        points = []
-        for j in (i, i+1):
-            angle = (j+2)*pi/8
-            x, z = cos(angle), sin(angle)
-            r = 15/max(abs(x),abs(z))
-            points.extend([(r*x, r*z), (43*x, 43*z)])
-        api.plate('amber', [points[k] for k in (0,1,3,2)], 11)
-    api.ring('gold', (0,0,0), 43, 6)
-    for sign in (-1,1):
-        api.box('gold', (0,0,sign*17), (39,16,5))
-        api.box('gold', (sign*17,0,0), (5,16,29))
-        for axis in (0,1):
-            x, z = sign*29*axis, sign*29*(1-axis)
-            api.plate('ivory', [(x-6,z), (x,z-7), (x+6,z), (x,z+7)], 16)
-        for opposite in (-1,1):
-            x, z = sign*22, opposite*22
-            api.plate('gold', [(x-5,z), (x,z-5), (x+5,z), (x,z+5)], 15)
+    api.start('CometFletching')
+    # An arrow with a burning star for a head and three swept feathers.
+    d, u = (cos(.72), sin(.72)), (-sin(.72), cos(.72))
+    def at(along, across):
+        return (along*d[0]+across*u[0], along*d[1]+across*u[1])
+    def point(along, across=0, y=0):
+        x, z = at(along, across)
+        return (x, y, z)
+    api.rod('wood', point(-46), point(30), 4)
+    api.plate('orange', [at(*p) for p in [(8,0),(22,-19),(38,-13),(66,0),(38,13),(22,19)]], 13)
+    api.plate('gold', [at(*p) for p in [(17,0),(26,-13),(38,-8),(59,0),(38,8),(26,13)]], 19)
+    api.gem('ivory', point(35), (8,13,8))
+    for side in (-1,1):
+        api.plate('red', [at(a,side*b) for a,b in [(-8,3),(-24,25),(-66,31),(-50,16),(-58,3)]], 6)
+        api.plate('orange', [at(a,side*b) for a,b in [(-15,4),(-28,19),(-54,23),(-44,12),(-50,4)]], 10)
+        api.plate('gold', [at(a,side*b) for a,b in [(-22,4),(-30,12),(-42,14),(-38,4)]], 14)
+        api.gem('gold', point(-6-side*8, side*27), (4,4,4))
+    api.loft('amber', [[point(a, s, y) for a, y in ((-12,-3),(-28,-24),(-60,-27),(-50,-3))] for s in (-3,3)])
+    api.lathe('ink', [(-50*d[1]-5,5),(-50*d[1]+3,5)], x=-50*d[0], n=8)
 
     api.start('HourglassPearl')
     for sign in (-1,1):

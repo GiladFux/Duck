@@ -26,6 +26,7 @@ struct FDuckSynergyContrib
 	int32 OrbitalCount = 0;
 	float OrbitalCountPerExtraStack = 0.f;
 	float OrbitalDamage = 0.f;
+	int32 OrbitalLaunchOnCrit = 0;	// 1 = crits launch this relic's prisms too, not just abilities
 
 	int32 TriggerVolleyCount = 0;
 	float TriggerVolleyPerExtraStack = 0.f;
@@ -38,6 +39,8 @@ struct FDuckSynergyContrib
 	float BouncesPerExtraStack = 0.f;
 	float Splits = 0.f;
 	float SplitsPerExtraStack = 0.f;
+	float SplitDamage = 0.f;
+	float SplitDamagePerExtraStack = 0.f;
 	float Homing = 0.f;
 	float HomingPerExtraStack = 0.f;
 	float SizeBonus = 0.f;
@@ -48,12 +51,23 @@ struct FDuckSynergyContrib
 	// Payloads
 	float BlastRadius = 0.f;
 	float BlastRadiusPerExtraStack = 0.f;
-	float Chill = 0.f;
-	float ChillPerExtraStack = 0.f;
+	float SlowDuration = 0.f;
+	float Slow = 0.f;	// Fraction of move speed removed
+	float SlowPerExtraStack = 0.f;
 
 	// Echoing Armory: damage multiplier for the shot matching the equipped weapon
 	float WeaponShot = 0.f;
 	float WeaponShotPerExtraStack = 0.f;
+
+	// Fraction of the hero's own base move speed added per copy
+	float BaseMoveSpeed = 0.f;
+
+	bool HasAny() const
+	{
+		return WaveCount > 0 || DashCount > 0 || OrbitalCount > 0 || TriggerVolleyCount > 0 || Pierce > 0.f || Bounces > 0.f ||
+			Splits > 0.f || Homing > 0.f || SizeBonus > 0.f || SpeedBonus > 0.f || BlastRadius > 0.f || Slow > 0.f ||
+			WeaponShot > 0.f || BaseMoveSpeed > 0.f;
+	}
 };
 
 USTRUCT(BlueprintType)
@@ -91,13 +105,19 @@ struct FDuckRelicProcDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	float InternalCooldown = 0.35f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc", meta = (ClampMin = "0"))
-	float CooldownReductionPerExtraStack = 0.f;
+	/** Each extra copy removes this fraction of the cooldown that was left, e.g. 0.2 gives 100%, 80%, 64%. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc", meta = (ClampMin = "0", ClampMax = "1"))
+	float CooldownCutPerExtraStack = 0.f;
 
 	float GetCooldown(int32 Stacks) const
 	{
-		return FMath::Max(0.f, InternalCooldown - CooldownReductionPerExtraStack * FMath::Max(0, Stacks - 1));
+		return InternalCooldown * FMath::Pow(1.f - FMath::Clamp(CooldownCutPerExtraStack, 0.f, 1.f), static_cast<float>(FMath::Max(0, Stacks - 1)));
 	}
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc", meta = (ClampMin = "0"))
+	float RadiusPerExtraStack = 0.f;
+
+	float GetRadius(int32 Stacks) const { return Radius + RadiusPerExtraStack * FMath::Max(0, Stacks - 1); }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	FLinearColor VfxColor = FLinearColor(0.3f, 0.9f, 1.0f, 1.f);

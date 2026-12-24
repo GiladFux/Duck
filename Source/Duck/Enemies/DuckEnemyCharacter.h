@@ -82,9 +82,15 @@ public:
 	float GetHealthPercent() const;
 
 	/** Slows this enemy for Duration seconds. Server only; bosses keep their speed. */
-	void ApplyRelicChill(float Duration);
+	void ApplyRelicSlow(float Duration, float SlowFraction);
+
+	/** Sunfire Lantern: take this much more damage (as a fraction) for Duration seconds. Marks add up and each runs out on its own. Server only. */
+	void AddDamageMark(float Fraction, float Duration);
+	float GetBonusDamageTaken() const;
 
 protected:
+	struct FDamageMark { double Expires; float Fraction; };
+	TArray<FDamageMark> DamageMarks;
 	bool bIsBoss = false;
 	float SpawnThreatLevel = 1.f;
 	float ThreatAttackCooldownScale = 1.f;

@@ -1305,7 +1305,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 		if (bApplyChillSlow && TargetASC)
 		{
 			TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-			TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f, 0.55f);
+			TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f, ChillSpeedMultiplier);
 		}
 	}
 }

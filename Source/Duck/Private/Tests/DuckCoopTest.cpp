@@ -133,11 +133,11 @@ namespace DuckCoopQA
 					PS->GetRelicComponent()->ClearRelics();
 					for (auto* Relic : UDuckContentRegistry::Get(World)->GetAllRelics())
 					{
-						if (Relic->RelicId == TEXT("IronKnuckle")) PS->GetRelicComponent()->AddRelic(Relic);
+						if (Relic->RelicId == TEXT("KingfisherBeak")) PS->GetRelicComponent()->AddRelic(Relic);
 					}
-					if (PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 180.f)
+					if (PS->GetRelicComponent()->GetSynergyProfile().PierceCount != 1)
 					{
-						UE_LOG(LogTemp, Error, TEXT("DuckCoop expected 180cm Synergy blast radius for 1x IronKnuckle"));
+						UE_LOG(LogTemp, Error, TEXT("DuckCoop expected 1 Synergy pierce for 1x KingfisherBeak"));
 					}
 					PS->GetInventoryComponent()->AddGold(100);
 					World->SpawnActor<ADuckLootChest>(PC->GetPawn()->GetActorLocation() + FVector(0, 80, 0), FRotator::ZeroRotator);
@@ -146,22 +146,22 @@ namespace DuckCoopQA
 				break;
 			case EStep::Offer:
 			{
-				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("IronKnuckle")) != 1 ||
-					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 180.f) break;
+				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("KingfisherBeak")) != 1 ||
+					PS->GetRelicComponent()->GetSynergyProfile().PierceCount != 1) break;
 				auto* Hero = Cast<ADuckPlayerCharacter>(PC->GetPawn());
 				FText Prompt;
 				int32 Cost = 0;
 				auto* Chest = Hero ? Cast<ADuckLootChest>(Hero->FindFocusedInteractable(Prompt, Cost)) : nullptr;
 				const auto* Offer = Chest ? Chest->GetStackOffer(Hero) : nullptr;
-				if (!Offer || Offer->RelicId != TEXT("IronKnuckle")) break;
+				if (!Offer || Offer->RelicId != TEXT("KingfisherBeak")) break;
 				PC->ServerStackRelic(Chest, Offer->RelicId, 1, Cost);
 				Step = EStep::Copy;
 				break;
 			}
 			case EStep::Copy:
-				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("IronKnuckle")) != 2 ||
-					PS->GetRelicComponent()->GetSynergyProfile().BlastRadius != 225.f) break;
-				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified chest copy and 225cm Synergy blast radius"));
+				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("KingfisherBeak")) != 2 ||
+					PS->GetRelicComponent()->GetSynergyProfile().PierceCount != 2) break;
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified chest copy and 2 Synergy pierces"));
 				if (!bHost) PC->ServerRestartRun();
 				Step = EStep::Restart;
 				break;

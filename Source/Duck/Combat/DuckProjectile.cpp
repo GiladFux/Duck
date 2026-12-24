@@ -611,7 +611,7 @@ void ADuckProjectile::ExecuteBoomerangSawPulse()
 			}
 			if (ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Target))
 			{
-				EnemyVictim->ApplyRelicChill(ChillDuration);
+				EnemyVictim->ApplyRelicSlow(ChillDuration, SlowFraction);
 			}
 		}
 	}
@@ -1002,7 +1002,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		}
 		ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Victim);
 		if (!EnemyVictim || EnemyVictim->IsDead()) return;
-		EnemyVictim->ApplyRelicChill(ChillDuration);
+		EnemyVictim->ApplyRelicSlow(ChillDuration, SlowFraction);
 		if (EnemyVictim->IsBoss()) return;
 		if (StunDuration > 0.f && EnemyVictim->GetDuckASC())
 		{
@@ -1177,6 +1177,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 					0,
 					HomingTurnRate * 0.85f,
 					ChillDuration);
+				Child->SlowFraction = SlowFraction;
 				Child->FinishSpawning(ChildTransform);
 				if (RelicComp)
 				{
@@ -1191,6 +1192,11 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 	{
 		if (bBoomerangMode)
 		{
+			return;
+		}
+		if (HitActor == FinalTarget.Get())
+		{
+			Destroy();
 			return;
 		}
 		if (RemainingPierces > 0)

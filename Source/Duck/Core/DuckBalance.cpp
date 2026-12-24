@@ -179,12 +179,32 @@ void LoadRelicRules(const FConfigFile& File)
 	Seal.Number(TEXT("HealthThresholdPercent"), Rules.SealThresholdPercent, 0, 100);
 	Seal.Number(TEXT("HealthThresholdPercentPerExtraStack"), Rules.SealThresholdPerExtraStack, 0, 100);
 	FRow{File, TEXT("Relic.CrimsonFang")}.Number(TEXT("RequiredAttackPowerPercent"), Rules.FangAttackPowerPercent);
-	FRow{File, TEXT("Relic.SoulChalice")}.Number(TEXT("AllyHealPercent"), Rules.ChaliceAllyHealPercent, 0, 100);
 	FRow{File, TEXT("Relic.GlassCrown")}.Number(TEXT("HealthThresholdPercent"), Rules.CrownThresholdPercent, 0, 100);
-	FRow{File, TEXT("Relic.MeteorBoot")}.Number(TEXT("MinLandingSpeed"), Rules.BootMinLandingSpeed);
+	const FRow Boot{File, TEXT("Relic.MeteorBoot")};
+	Boot.Number(TEXT("MinLandingSpeed"), Rules.BootMinLandingSpeed, 1);
+	Boot.Number(TEXT("LaunchSpeed"), Rules.BootLaunchSpeed);
+	Boot.Number(TEXT("MaxMomentum"), Rules.BootMaxMomentum, 1, 10);
+	const FRow Bell{File, TEXT("Relic.AnchorBell")};
+	Bell.Number(TEXT("BarrierAmount"), Rules.BellBarrier);
+	Bell.Number(TEXT("BarrierPerExtraStack"), Rules.BellBarrierPerExtraStack);
+	const FRow Key{File, TEXT("Relic.HoneyKey")};
+	Key.Number(TEXT("BarrierAmount"), Rules.KeyBarrier);
+	Key.Number(TEXT("BarrierPerExtraStack"), Rules.KeyBarrierPerExtraStack);
+	Key.Number(TEXT("Gold"), Rules.KeyGold);
+	Key.Number(TEXT("GoldPerExtraStack"), Rules.KeyGoldPerExtraStack);
+	const FRow Comb{File, TEXT("Relic.RiptideComb")};
+	Comb.Number(TEXT("DodgeChancePercent"), Rules.CombDodgeChancePercent, 0, 100);
+	Comb.Number(TEXT("DodgeDuration"), Rules.CombDodgeDuration, 0, 10);
+	Comb.Number(TEXT("DodgeDurationIncreasePercentPerExtraStack"), Rules.CombDodgeGrowthPercent, 0, 500);
+	FRow{File, TEXT("Relic.VoltCoil")}.Number(TEXT("OrbReach"), Rules.CoilReach, 100, 5000);
 	FRow{File, TEXT("Relic.KingsKite")}.Number(TEXT("LaunchSpeed"), Rules.KiteLaunchSpeed);
-	FRow{File, TEXT("Relic.SunfireLantern")}.Integer(TEXT("HitsRequired"), Rules.LanternHits, 1);
-	FRow{File, TEXT("Relic.LuckyAbacus")}.Integer(TEXT("KillsRequired"), Rules.AbacusKills, 1);
+	const FRow Lantern{File, TEXT("Relic.SunfireLantern")};
+	Lantern.Number(TEXT("DamageTakenPercentPerHit"), Rules.LanternMarkPercent, 0, 100);
+	Lantern.Number(TEXT("DamageTakenPercentPerHitPerExtraStack"), Rules.LanternMarkPerExtraStack, 0, 100);
+	Lantern.Number(TEXT("MarkDuration"), Rules.LanternMarkDuration, 0, 60);
+	const FRow Abacus{File, TEXT("Relic.LuckyAbacus")};
+	Abacus.Integer(TEXT("KillsRequired"), Rules.AbacusKills, 1);
+	Abacus.Integer(TEXT("MaxTallies"), Rules.AbacusMaxSteps);
 	const FRow Quiver{File, TEXT("Relic.TempestQuiver")};
 	Quiver.Integer(TEXT("BoltCount"), Rules.QuiverBolts, 1);
 	Quiver.Integer(TEXT("BoltsPerExtraStack"), Rules.QuiverBoltsPerExtraStack);
@@ -205,7 +225,7 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 		Row.Percent(Extra, P.MagnitudePerExtraStack, MAX_flt);
 	};
 	Row.Number(TEXT("Cooldown"), P.InternalCooldown);
-	Row.Number(TEXT("CooldownReductionPerExtraStack"), P.CooldownReductionPerExtraStack);
+	Row.Percent(TEXT("CooldownCutPercentPerExtraStack"), P.CooldownCutPerExtraStack);
 	if (P.ProcType != E::WindSweep) Row.Number(TEXT("Radius"), P.Radius);
 	if (P.ProcType == E::FrostZone || P.ProcType == E::HomingMissiles)
 	{
@@ -226,19 +246,16 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 		Row.Number(TEXT("Duration"), P.Duration);
 		break;
 	case E::ChainLightning:
-		Row.Number(TEXT("BeamRadius"), P.Radius);
-		[[fallthrough]];
+	case E::ImpactLaunch:
+		Percent(TEXT("DamagePercent"), TEXT("DamagePercentPerExtraStack"));
+		break;
 	case E::ExplosiveNova:
-		Row.Number(TEXT("ComboWindow"), P.Duration);
+		Row.Number(TEXT("RadiusPerExtraStack"), P.RadiusPerExtraStack);
 		[[fallthrough]];
 	case E::HomingMissiles:
 	case E::AirRebound:
 	case E::RearStrike:
-	case E::ShardBurst:
 		Percent(TEXT("DamagePercent"), TEXT("DamagePercentPerExtraStack"));
-		break;
-	case E::ThornReturn:
-		Percent(TEXT("ReflectedDamagePercent"), TEXT("ReflectedDamagePercentPerExtraStack"));
 		break;
 	case E::HoneyHeal:
 		Percent(TEXT("MissingHealthHealPercent"), TEXT("MissingHealthHealPercentPerExtraStack"));
@@ -252,23 +269,14 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 	case E::WindSweep:
 		Amount(TEXT("Radius"), TEXT("RadiusPerExtraStack"));
 		break;
-	case E::DistantBounty:
-		Row.Number(TEXT("MinDistance"), P.Radius);
-		[[fallthrough]];
-	case E::CleanStreak:
-		Amount(TEXT("Gold"), TEXT("GoldPerExtraStack"));
+	case E::KillTally:
+		Amount(TEXT("AttackPower"), TEXT("AttackPowerPerExtraStack"));
 		break;
 	case E::ReelIn:
-		Row.Number(TEXT("MinDistance"), P.Radius);
 		Amount(TEXT("PullSpeed"), TEXT("PullSpeedPerExtraStack"));
 		break;
-	case E::BorrowedTime:
 	case E::QuickStep:
-		Row.Number(TEXT("MaxDistance"), P.Radius);
-		Amount(TEXT("CooldownRefund"), TEXT("CooldownRefundPerExtraStack"));
-		break;
-	case E::ImpactLaunch:
-		Amount(TEXT("LaunchSpeed"), TEXT("LaunchSpeedPerExtraStack"));
+		Percent(TEXT("DashCooldownPercent"), TEXT("DashCooldownPercentPerExtraStack"));
 		break;
 	default: break;
 	}
@@ -379,6 +387,7 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("Synergy.DashDamagePercent"), Syn.DashDamage, 500.f);
 			SynRow.Integer(TEXT("Synergy.OrbitalCount"), Syn.OrbitalCount);
 			SynRow.Number(TEXT("Synergy.OrbitalCountPerExtraStack"), Syn.OrbitalCountPerExtraStack);
+			SynRow.Integer(TEXT("Synergy.OrbitalLaunchOnCrit"), Syn.OrbitalLaunchOnCrit);
 			SynRow.Percent(TEXT("Synergy.OrbitalDamagePercent"), Syn.OrbitalDamage, 500.f);
 			SynRow.Integer(TEXT("Synergy.TriggerVolleyCount"), Syn.TriggerVolleyCount);
 			SynRow.Number(TEXT("Synergy.TriggerVolleyPerExtraStack"), Syn.TriggerVolleyPerExtraStack);
@@ -389,6 +398,8 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Number(TEXT("Synergy.BouncesPerExtraStack"), Syn.BouncesPerExtraStack);
 			SynRow.Number(TEXT("Synergy.Splits"), Syn.Splits);
 			SynRow.Number(TEXT("Synergy.SplitsPerExtraStack"), Syn.SplitsPerExtraStack);
+			SynRow.Percent(TEXT("Synergy.SplitDamagePercent"), Syn.SplitDamage, 500.f);
+			SynRow.Percent(TEXT("Synergy.SplitDamagePercentPerExtraStack"), Syn.SplitDamagePerExtraStack, 500.f);
 			SynRow.Number(TEXT("Synergy.Homing"), Syn.Homing);
 			SynRow.Number(TEXT("Synergy.HomingPerExtraStack"), Syn.HomingPerExtraStack);
 			SynRow.Percent(TEXT("Synergy.SizePercent"), Syn.SizeBonus, 500.f);
@@ -397,10 +408,12 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("Synergy.SpeedPercentPerExtraStack"), Syn.SpeedBonusPerExtraStack, 500.f);
 			SynRow.Number(TEXT("Synergy.BlastRadius"), Syn.BlastRadius);
 			SynRow.Number(TEXT("Synergy.BlastRadiusPerExtraStack"), Syn.BlastRadiusPerExtraStack);
-			SynRow.Number(TEXT("Synergy.Chill"), Syn.Chill);
-			SynRow.Number(TEXT("Synergy.ChillPerExtraStack"), Syn.ChillPerExtraStack);
+			SynRow.Number(TEXT("Synergy.SlowDuration"), Syn.SlowDuration, 0.f, 10.f);
+			SynRow.Percent(TEXT("Synergy.SlowPercent"), Syn.Slow);
+			SynRow.Percent(TEXT("Synergy.SlowPercentPerExtraStack"), Syn.SlowPerExtraStack);
 			SynRow.Percent(TEXT("Synergy.WeaponShotPercent"), Syn.WeaponShot, 500.f);
 			SynRow.Percent(TEXT("Synergy.WeaponShotPercentPerExtraStack"), Syn.WeaponShotPerExtraStack, 500.f);
+			SynRow.Percent(TEXT("MoveSpeedPercentOfBase"), Syn.BaseMoveSpeed);
 			Row.Set(R->Synergy, Syn);
 			// Reset PassiveStatBonus to clean defaults before INI load so removed keys never leave stale asset stats; keep PIE undo on the whole struct.
 			FDuckStatBonus Stats{};
@@ -408,6 +421,7 @@ void Apply(const UDuckContentRegistry& Registry)
 			StatRow.Percent(TEXT("CooldownReductionPercent"), Stats.CooldownReduction);
 			StatRow.Number(TEXT("MaxHealth"), Stats.MaxHealth);
 			StatRow.Percent(TEXT("CritChancePercent"), Stats.CritChance);
+			StatRow.Percent(TEXT("CritDamagePercent"), Stats.CritMultiplier, 500.f);
 			StatRow.Percent(TEXT("OutgoingDamagePercent"), Stats.DamageBonus, MAX_flt);
 			StatRow.Percent(TEXT("AttackSpeedPercent"), Stats.AttackSpeed, MAX_flt);
 			StatRow.Percent(TEXT("BonusGoldPercent"), Stats.GoldMultiplier, MAX_flt);

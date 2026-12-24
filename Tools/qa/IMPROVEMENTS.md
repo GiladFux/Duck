@@ -8,6 +8,8 @@ Older entries (2026-12-14 to 2026-12-17) live in [IMPROVEMENTS_ARCHIVE.md](IMPRO
 
 2026-12-19 Borer trail. The prior test only checked burrow state and captures during travel. A pickup prompt can obscure the stones. Duck.Borer now verifies a populated mesh, stable instance count, vertical movement over 20 cm and cleanup on emergence. The rebuilt standalone test passed with zero errors and warnings in Saved/DuckQA/resume/Borer-report. Remove the StoneHeights field, instance sampling block, cleanup assertion and two associated includes in DuckBorerTest.cpp to roll back. Next verify the trail from a remote client.
 
+2026-12-23 single-model loot builds. `build_loot_models.py` could only render a whole module, so changing two items meant re-exporting nine. Added `--only=Name,Name`. A run for KingfisherBeak and CometFletching wrote only those two GLBs and icons (256 and 248 triangles, limit 500). Rollback: remove the `--only=` loop.
+
 ## 2026-12-20 · Wave 2 context & token reduction
 
 **Hypothesis.** Removing the 8 generic UE 5.8 boilerplate skills (explicitly superseded by local UE 5.9 headers), compressing always-on rules (`AGENTS.md`, `GEMINI.md`, skill frontmatter), trimming mechanical/obsolete docs (`Docs/RelicSynergies.md` 465-pair table, `AI_WORKFLOW.md`, `SELF_IMPROVMENT_PROMPT.md`, duplicate MCP block in `Docs/ARCHITECTURE_NOTES.md`), archiving pre-2026-12-19 `IMPROVEMENTS.md` entries, and deleting `.codex/config.toml.before-duck` will cut per-turn and on-demand token overhead without losing Duck project knowledge or weakening `test_workflow.py` guardrails.

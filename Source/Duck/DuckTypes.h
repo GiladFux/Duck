@@ -79,19 +79,15 @@ enum class EDuckRelicProcType : uint8
 	GrantBarrier		UMETA(DisplayName = "Grant Barrier"),
 	CustomAbility		UMETA(DisplayName = "Custom Gameplay Ability"),
 	Undertow,
-	DistantBounty,
-	BorrowedTime,
 	AirRebound,
 	WindSweep,
 	LastGleam,
 	QuickStep,
 	ReelIn,
-	ThornReturn,
 	ImpactLaunch,
 	HoneyHeal,
 	RearStrike,
-	ShardBurst,
-	CleanStreak
+	KillTally
 };
 
 UENUM(BlueprintType)

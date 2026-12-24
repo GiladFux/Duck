@@ -13,8 +13,8 @@ tools = ue.AssetToolsHelpers.get_asset_tools()
 palette = {'Navy': '10233B', 'Teal': '078D88', 'Brass': 'F6B84B', 'Crystal': '53FCFF', 'Ivory': 'FFE7A2'}
 relics = {
     'RiptideComb': ('RC', 'OnDodge', 'UNDERTOW', (.04, .92, .78)),
-    'TollkeepersCoin': ('TC', 'OnKill', 'DISTANT_BOUNTY', (1, .55, .06)),
-    'HourglassPearl': ('HP', 'OnCrit', 'BORROWED_TIME', (.63, .28, 1)),
+    'CometFletching': ('CO', None, None, (1, .55, .06)),
+    'HourglassPearl': ('HP', None, None, (.63, .28, 1)),
     'KingsKite': ('KK', 'OnHit', 'AIR_REBOUND', (1, .08, .13)),
 }
 
@@ -23,15 +23,15 @@ heirlooms = {
     'GlassCrown': ('GC', 'OnDamaged', 'LAST_GLEAM', (0.65, 0.22, 1)),
     'SpringDrum': ('SD', 'OnKill', 'QUICK_STEP', (1, 0.12, 0.04)),
     'AnchorBell': ('AB', 'OnCrit', 'REEL_IN', (0.08, 0.48, 1)),
-    'BriarMirror': ('BM', 'OnDamaged', 'THORN_RETURN', (0.18, 1, 0.28)),
+    'BriarMirror': ('BM', None, None, (0.18, 1, 0.28)),
 }
 
 treasures = {
     'MeteorBoot': ('MB', 'OnLand', 'IMPACT_LAUNCH', (1, 0.24, 0.04)),
     'HoneyKey': ('HK', 'OnChestOpened', 'HONEY_HEAL', (1, 0.58, 0.02)),
     'FoxMask': ('FM', 'OnHit', 'REAR_STRIKE', (1, 0.05, 0.12)),
-    'ShardUrchin': ('SU', 'OnBarrierBreak', 'SHARD_BURST', (0.06, 0.82, 1)),
-    'LuckyAbacus': ('LA', 'OnKill', 'CLEAN_STREAK', (0.08, 1, 0.53)),
+    'KingfisherBeak': ('KB', None, None, (0.06, 0.82, 1)),
+    'LuckyAbacus': ('LA', 'OnKill', 'KILL_TALLY', (0.08, 1, 0.53)),
 }
 
 
@@ -88,19 +88,15 @@ def meshes(selected, include_chest):
 # The editor stores damage and healing percentages as fractions.
 effect_fields = {
     'RiptideComb': ('StunDuration', 'Radius'),
-    'TollkeepersCoin': ('Gold', 'MinDistance'),
-    'HourglassPearl': ('CooldownRefund', 'MaxDistance'),
     'KingsKite': ('DamagePercent', None),
     'GaleFan': ('Radius', None),
     'GlassCrown': ('InvulnerabilityDuration', None),
-    'SpringDrum': ('CooldownRefund', 'MaxDistance'),
-    'AnchorBell': ('PullSpeed', 'MinDistance'),
-    'BriarMirror': ('ReflectedDamagePercent', None),
-    'MeteorBoot': ('LaunchSpeed', 'Radius'),
+    'SpringDrum': ('DashCooldownPercent', None),
+    'AnchorBell': ('PullSpeed', None),
+    'MeteorBoot': ('DamagePercent', 'Radius'),
     'HoneyKey': ('MissingHealthHealPercent', None),
     'FoxMask': ('DamagePercent', None),
-    'ShardUrchin': ('DamagePercent', 'Radius'),
-    'LuckyAbacus': ('Gold', None),
+    'LuckyAbacus': ('AttackPower', None),
 }
 
 
@@ -109,10 +105,10 @@ def effect_values(key, row):
     divisor = 100 if amount.endswith('Percent') else 1
     return dict(BaseProcChance=1, ChancePerExtraStack=0,
                 BaseMagnitude=float(row[amount]) / divisor,
-                MagnitudePerExtraStack=float(row[amount + 'PerExtraStack']) / divisor,
+                MagnitudePerExtraStack=float(row.get(amount + 'PerExtraStack', 0)) / divisor,
                 Radius=float(row[distance]) if distance else 0,
                 InternalCooldown=float(row.get('Cooldown', 0)),
-                CooldownReductionPerExtraStack=float(row.get('CooldownReductionPerExtraStack', 0)))
+                CooldownCutPerExtraStack=float(row.get('CooldownCutPercentPerExtraStack', 0)) / 100)
 
 
 def data(selected):
@@ -127,7 +123,9 @@ def data(selected):
         # UE 5.9 disallows setting EditDefaultsOnly members on a temporary struct.
         bonus = ue.DuckStatBonus()
         procs = []
-        if event is None:
+        if kind is None:
+            pass  # Relics.ini holds the Synergy numbers.
+        elif event is None:
             field = 'OutgoingDamagePercent' if kind == 'DamageBonus' else kind + 'Percent'
             bonus.import_text(f'({kind}={float(row[field]) / 100})')
         else:
