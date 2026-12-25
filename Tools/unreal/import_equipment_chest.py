@@ -45,6 +45,15 @@ trio = {
 }
 
 
+# Relics.ini holds their names. The haven altar takes one instead of three relics.
+sacrifices = {
+    'CommonSacrifice': ('CS', None, None, (.55, .6, .68)),
+    'RareSacrifice': ('RS', None, None, (.18, .5, 1)),
+    'EpicSacrifice': ('ES', None, None, (.6, .25, 1)),
+    'LegendarySacrifice': ('LS', None, None, (1, .62, .08)),
+}
+
+
 def chest_materials():
     folder = '/Game/Duck/Materials/Instances'
     parent = assets.load_asset('/Game/Duck/Materials/M_LootEnamel')

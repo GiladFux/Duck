@@ -232,7 +232,7 @@ void ADuckTurretActor::Tick(float DeltaTime)
 					if (!IsValid(Target)) continue;
 					if (SourceASC)
 					{
-						SourceASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, DuckTags::Damage_Lightning, 0.35f, this, nullptr);
+						SourceASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, DuckTags::Damage_Lightning, ProcCoefficient, this, nullptr);
 					}
 					ZapPoints.Add(Target->GetActorLocation() + FVector(0.f, 0.f, 55.f));
 				}

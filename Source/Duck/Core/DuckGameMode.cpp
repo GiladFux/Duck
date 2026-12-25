@@ -17,6 +17,9 @@
 #include "Boss/DuckBossCharacter.h"
 #include "Boss/DuckBossPortal.h"
 #include "Boss/DuckBossPylon.h"
+#include "Haven/DuckHaven.h"
+#include "Haven/DuckHavenComponent.h"
+#include "World/DuckLootChest.h"
 #include "World/DuckLootPickup.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
@@ -63,6 +66,9 @@ void ADuckGameMode::BeginPlay()
 	{
 		WorldBuilder->BuildWorldIfNeeded();
 	}
+	FActorSpawnParameters HavenParams;
+	HavenParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Haven = GetWorld()->SpawnActor<ADuckHaven>(ADuckHaven::Center, FRotator::ZeroRotator, HavenParams);
 
 	// Boot directly into the sunlit live Elden Ring world in Main Menu state
 	EnterMainMenuWorld(true);
@@ -85,7 +91,24 @@ void ADuckGameMode::StartPlaytestRun()
 		return Class && Class->DisplayName.ToString() == Playtest->StartingClass.ToString();
 	});
 	StartSinglePlayerRun(FMath::Max(0, ClassIndex));
-	if (Playtest->StartingStage > 1) StartStage(Playtest->StartingStage);
+	StartPlaytestStage();
+}
+
+void ADuckGameMode::StartPlaytestStage()
+{
+	const auto* Playtest = UDuckPlaytestSettings::GetActive();
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (!Playtest || !GS) return;
+	if (Playtest->StartingStage != GS->StageIndex || GS->StagePhase != EDuckStagePhase::Exploring) StartStage(Playtest->StartingStage);
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
+	{
+		It->GetHaven()->DuckPower = Playtest->StartingDuckPower;
+	}
+	if (Playtest->bStartInDuckHaven)
+	{
+		GS->StagePhase = EDuckStagePhase::StageCleared;
+		AdvanceToNextStage();
+	}
 }
 
 bool ADuckGameMode::IsRunInProgress() const
@@ -213,6 +236,13 @@ void ADuckGameMode::SpawnLateJoiner(APlayerController* Joiner)
 	PS->SelectCharacterClass(PS->GetSelectedClass());
 	PS->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3.5f, 1.0f);
 	UpdatePartySize();
+	const ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (GS->StagePhase == EDuckStagePhase::Haven)
+	{
+		// Their friend may be out on the race track, so newcomers start in the nest like everyone else.
+		PS->GetHaven()->BeginVisit(StageChestPrice);
+		MoveToHaven(Cast<ADuckPlayerCharacter>(Joiner->GetPawn()), GS->PlayerArray.IndexOfByKey(PS));
+	}
 	GetGameState<ADuckGameState>()->SetStageBanner(PS->GetPlayerName() + TEXT(" joined the party"), TEXT(""), 3.f);
 	if (ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(Joiner)) DuckPC->ClientCloseMenusToGameplay();
 }
@@ -246,6 +276,7 @@ void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
 void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	Haven->Close();
 	if (GS)
 	{
 		GS->StageIndex = 1;
@@ -329,6 +360,8 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
 	if (!GS || !Reg) return;
 
 	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+	Haven->Close();
+	StageChestPrice = 0;
 	ClearRiftCountdown();
 
 	// Clean up any leftover boss, pylons, or enemies
@@ -518,6 +551,13 @@ void ADuckGameMode::Tick(float DeltaTime)
 			GS->ThreatLevel = Playtest->Difficulty;
 		}
 	}
+	else if (GS->StagePhase == EDuckStagePhase::Haven)
+	{
+		// Checked every tick, so a player who disconnects cannot hold the others back.
+		int32 Ready = 0, Total = 0;
+		UDuckHavenComponent::CountReady(GS, Ready, Total);
+		if (Total > 0 && Ready == Total) AdvanceToNextStage();
+	}
 }
 
 void ADuckGameMode::StartStage(int32 NewStageIndex)
@@ -527,6 +567,8 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
 
+	Haven->Close();
+	StageChestPrice = 0;
 	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
 	ClearRiftCountdown();
 	GS->StageIndex = FMath::Max(1, NewStageIndex);
@@ -579,6 +621,7 @@ void ADuckGameMode::ActivateBossPortal()
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
 
+	StageChestPrice = DuckScaling::ComputeChestCost(GetDefault<ADuckLootChest>()->BaseGoldCost, GS->ThreatLevel);
 	GS->StagePhase = EDuckStagePhase::PortalCountdown;
 	GS->OnRep_StageLighting();
 	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex),
@@ -690,13 +733,12 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	if (DuckCampaign::IsFinale(GS->StageIndex))
 	{
 		GS->SetStageBanner(TEXT("DAWN RESTORED"),
-			TEXT("Malcor has fallen. [Home] Bring the Egg home or take the Rift for a harder loop."), 12.f);
+			TEXT("Malcor has fallen. [Home] Bring the Egg home, or take the Rift to Duck Haven and a harder loop."), 12.f);
 	}
 	else
 	{
-		const UDuckStageThemeData* Next = Reg->GetThemeForStage(GS->StageIndex + 1);
 		GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex) + TEXT(" VANQUISHED"),
-			FString::Printf(TEXT("Claim your loot · Enter the Rift to %s"), *Next->DisplayName.ToString()), 6.f);
+			TEXT("Claim your loot \u00b7 Enter the Rift to Duck Haven"), 6.f);
 	}
 
 	// Spawn Boss Loot Fountain (solo: 2 Rare/Epic Relics + Gold)
@@ -731,22 +773,74 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 void ADuckGameMode::AdvanceToNextStage()
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
-	if (!GS || GS->StagePhase != EDuckStagePhase::StageCleared) return;
+	if (!GS || bSandbox) return;
+	if (GS->StagePhase == EDuckStagePhase::Haven)
+	{
+		StartStage(GS->StageIndex + 1);
+		return;
+	}
+	if (GS->StagePhase != EDuckStagePhase::StageCleared) return;
 	if (GS->PartySize <= 1)
 	{
-		DepartToNextStage();
+		EnterHaven();
 		return;
 	}
 	// Leave teammates time to pick up their boss loot.
 	if (GetWorldTimerManager().IsTimerActive(PortalCountdownHandle)) return;
 	BeginRiftCountdown(8.f);
-	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::DepartToNextStage, 8.f, false);
+	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::EnterHaven, 8.f, false);
 }
 
-void ADuckGameMode::DepartToNextStage()
+void ADuckGameMode::EnterHaven()
 {
-	const ADuckGameState* GS = GetGameState<ADuckGameState>();
-	if (GS && GS->StagePhase == EDuckStagePhase::StageCleared) StartStage(GS->StageIndex + 1);
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (!GS || GS->StagePhase != EDuckStagePhase::StageCleared) return;
+	ClearRiftCountdown();
+	if (StageChestPrice <= 0)
+	{
+		StageChestPrice = DuckScaling::ComputeChestCost(GetDefault<ADuckLootChest>()->BaseGoldCost, GS->ThreatLevel);
+	}
+	ThreatDirector->SetDirectorPaused(true);
+	ThreatDirector->ClearAllNonBossEnemies();
+	StageThemeComponent->SetActiveTheme(nullptr);
+	if (WorldBuilder)
+	{
+		// The stage left behind must not open its boss gate or its rift while everyone is away.
+		if (WorldBuilder->NextStagePortal) WorldBuilder->NextStagePortal->SetPortalActive(false);
+		if (WorldBuilder->StageBossPortal) WorldBuilder->StageBossPortal->SetPortalActive(false);
+	}
+
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->GetHaven()->BeginVisit(StageChestPrice);
+
+	GS->StagePhase = EDuckStagePhase::Haven;
+	GS->ActiveThemeName = TEXT("DUCK HAVEN");
+	GS->ActiveThemeDesc = TEXT("A quiet island between the stages");
+	GS->ActiveThemeColor = FLinearColor(1.f, 0.78f, 0.25f);
+	GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
+	GS->SetStageBanner(TEXT("DUCK HAVEN"), TEXT("Spend your Duck Power, then take the Rift to the next stage"), 5.f);
+	GS->OnRep_StageLighting();
+	Haven->Open(GS->StageIndex);
+
+	int32 Lane = 0;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It) MoveToHaven(*It, Lane++);
+}
+
+void ADuckGameMode::MoveToHaven(ADuckPlayerCharacter* Player, int32 Lane)
+{
+	if (!Player) return;
+	const FVector Dest = ADuckHaven::GetEntry() + FVector(0.f, (Lane % 2 ? 1.f : -1.f) * ((Lane + 1) / 2) * 170.f, 0.f);
+	Player->GetCharacterMovement()->StopMovementImmediately();
+	if (Player->IsDead())
+	{
+		Player->ReviveAtLocation(Dest - FVector::UpVector * 100.f);
+	}
+	Player->SetActorLocationAndRotation(Dest, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	if (AController* Controller = Player->GetController())
+	{
+		const FRotator Facing(-6.f, 0.f, 0.f);
+		Controller->SetControlRotation(Facing);
+		Controller->ClientSetRotation(Facing, true);
+	}
 }
 
 void ADuckGameMode::TeleportPartyToStageStart()
@@ -864,7 +958,8 @@ void ADuckGameMode::RestartRun()
 		GS->ThreatLevel = 1.0f;
 	}
 	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
-	StartStage(Playtest ? Playtest->StartingStage : 1);
+	if (Playtest) StartPlaytestStage();
+	else StartStage(1);
 }
 
 TArray<TWeakObjectPtr<ADuckEnemyCharacter>> ADuckGameMode::SpawnShrineAmbush(const FVector& Location)

@@ -19,7 +19,7 @@ RELIC_SCHEMA = {
     "properties": {
         "id": {"type": "string"},
         "display_name": {"type": "string"},
-        "rarity": {"type": "string", "enum": ["Common", "Uncommon", "Rare", "Epic", "Legendary"]},
+        "rarity": {"type": "string", "enum": ["Common", "Rare", "Epic", "Legendary"]},
         "stacking_mode": {"type": "string", "enum": ["Linear", "Hyperbolic", "Logarithmic"]},
         "proc_type": {
             "type": "string",

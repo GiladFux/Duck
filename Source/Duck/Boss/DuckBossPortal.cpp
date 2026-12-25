@@ -4,6 +4,8 @@
 #include "Core/DuckGameState.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckGameMode.h"
+#include "Core/DuckPlayerState.h"
+#include "Haven/DuckHavenComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -310,9 +312,17 @@ FText ADuckBossPortal::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 		return FText::FromString(FString::Printf(TEXT("[E] Challenge %s"),
 			*ADuckBossCharacter::GetStageBossTitle(GS ? GS->StageIndex : 1)));
 	}
+	if (PortalMode == EDuckPortalMode::AdvanceNextStage) return FText::FromString(TEXT("[E] Enter Duck Haven"));
+
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
-	return FText::FromString(GS && DuckCampaign::Stage(GS->StageIndex) == 5
-		? TEXT("[E] Loop to Highlands") : TEXT("[E] Next Stage Rift"));
+	const FString Next = GS && DuckCampaign::Stage(GS->StageIndex) == DuckCampaign::Length
+		? FString(TEXT("Loop to Highlands")) : FString::Printf(TEXT("Go to stage %d"), GS ? GS->StageIndex + 1 : 1);
+	int32 Ready = 0, Total = 0;
+	UDuckHavenComponent::CountReady(GS, Ready, Total);
+	const auto* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
+	if (Total <= 1) return FText::FromString(TEXT("[E] ") + Next);
+	return FText::FromString(FString::Printf(TEXT("[E] %s \u00b7 %d/%d ready"),
+		PS && PS->GetHaven()->bReady ? TEXT("Wait here longer") : *Next, Ready, Total));
 }
 
 void ADuckBossPortal::Interact_Implementation(ADuckPlayerCharacter* Interactor)
@@ -321,7 +331,15 @@ void ADuckBossPortal::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 
 	MulticastPlayActivationSurge();
 
-	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
+	if (PortalMode == EDuckPortalMode::LeaveHaven)
+	{
+		// The game mode starts the next stage once everyone is ready.
+		if (auto* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr)
+		{
+			PS->GetHaven()->bReady = !PS->GetHaven()->bReady;
+		}
+	}
+	else if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{
 		GM->SetRiftOpener(Interactor);
 		if (PortalMode == EDuckPortalMode::EnterBossArena)

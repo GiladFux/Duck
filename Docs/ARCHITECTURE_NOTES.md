@@ -23,6 +23,7 @@ Paths below are relative to [Source/Duck](../Source/Duck). Keep gameplay authori
 |---|---|
 | Run flow | `Core/DuckGameMode.cpp` owns start, stage travel, boss activation, victory, wipe and restart. `DuckGameState` replicates phase, threat, theme and boss HUD data. `DuckPlayerState` owns the player ability system, inventory and relics. |
 | Content | `Core/DuckContentRegistry.cpp` scans `/Game/Duck/Data` recursively, then fills missing class, enemy, item and relic IDs in C++. Theme fallbacks require an empty theme list. Aegis and Strider have class DataAssets. The other three classes and enemies `EmberJackal` and `MoonMoth` use C++ defaults. Preserve class index order across clients. |
+| Proc coefficients | `GAS/DuckProc.h`. `ApplyDamageToTarget` carries a coefficient and the relics already in the chain; `UDuckRelicComponent::HandleCombatEvent` multiplies every on-hit and on-crit chance by it. Values and rules: `Docs/RelicSynergies.md`. |
 | Gear and abilities | The weapon belongs to the class. One Q item shares a slot cooldown across swaps. Chests and shrines give loot, including stackable passive relics. See `Items/`, `GAS/DuckAbilities`, `DuckAttributeSet` and `DuckDamageExecCalculation`. Keep Tab compact with relic icons and counts. |
 | Menu and options | `UI/DuckHUD.cpp` draws Canvas UI with Slate fonts. Keep the live arch and golden tree, dark panels, gold selection marks and measured serif text. `Core/DuckPlayerController.cpp` hides loot beams only in menu views. The continuous vignette avoids seams from overlapping translucent strips. Retain `RenderCore` in `Duck.Build.cs`. |
 | Champion select | `UpdateMenuCamera` frames the whole hero using aspect ratio, class scale, focus and a local fill light. `Character/DuckCharacterBase.cpp` animates 1.05 s entrances in order — Aegis guard, Strider hop, Pyre Seer rise, Umbra Blade spin, Verdant Warden bow. Keep the dossier clear of the hero and match the 4×4 `T_AbilityEmblems` atlas to the HUD lookup. |
@@ -50,6 +51,26 @@ Enter the Boss Rift, defeat the boss, collect loot and take the next rift. The c
 
 The boss floor grew from 44 m to 114 m across. Center is `(78000, 0, 140)` cm, with floor at Z 0. Keep the entrance and exit lane clear. Two broken cloisters rise in 95 cm steps to 3.8 m. Low stones evade quakes, pillars stop rays, and the eastern apse frames the exit beyond the dueling circle. If changing the radius, review perimeter collision, fall rescue, blink and leap limits, pylons and exit placement together.
 
+## Chests, Shops and Duck Haven
+
+Every number below comes from `[Rewards]` in [Stages.ini](../Config/Balance/Stages.ini) or from [Haven.ini](../Config/Balance/Haven.ini).
+
+| Chest | Price | Holds |
+|---|---|---|
+| Relic | Normal | One relic |
+| Twin | 170% | Two relics |
+| Cursed | Free, takes 40% of max HP | One relic |
+| Gambler's | 60% | Nothing (40%), one relic (40%) or two (20%) |
+
+- `World/DuckShop` puts three relics on a counter. Two stalls stand in every stage and charge gold; a relic goes to the first buyer. Haven stalls charge Duck Power and sell each relic once to every player.
+- After a boss, `DuckGameMode::AdvanceToNextStage` moves the party to Duck Haven and only the Haven rift starts the next stage, once everyone is ready. A party gets a shared 8 s countdown first. Friends still picking a champion are not waited for, and joining during a visit leads to the garden. The island sits at `ADuckHaven::Center` for the whole session and is only shown during a visit.
+- `Haven/DuckHavenComponent` on the PlayerState owns one player's Duck Power, bought stats, altar uses and race. Bought stats go into the base attributes, so relic percentages multiply them. A price of one chest becomes one Duck Power, gold below that is kept, and so is unspent Duck Power.
+- `Haven/DuckHaven` holds the garden, its stations and the track. The altar opens after every second stage and the race after every third. Racers return to the garden 5 s after a result. `UI/DuckHavenHud.cpp` draws the fountain, the altar and the race clock.
+- The move speed cap is 3,600 so the fast race times are reachable. The slowest hero needs about 29 s at base sprint.
+- `UDuckStageThemeComponent::HavenSky` is the light of the island.
+
+To test it, open the Duck Playtest panel, tick **Start In Duck Haven** and set **Starting Duck Power**. Starting stage 6 opens every station. Automated: `Duck.Haven` and the Duck Haven pair in `Tools/qa/coop.py`.
+
 ## Enemies and Encounter Pacing
 
 - [DuckThreatDirectorComponent.cpp](../Source/Duck/Stage/DuckThreatDirectorComponent.cpp) spends credits on mixed patrols during exploration. Standard entries check every living player’s view, distance, slope, foliage and capsule clearance. Members arrive 0.42–1.05 s apart. Roles favor a vanguard, support and flankers. Only the patrol leader rolls for elite status.
@@ -71,6 +92,7 @@ Imported assets are already saved in [Content/Duck](../Content/Duck). Regenerate
 | Source | Procedure |
 |---|---|
 | Sanctum meshes | Run `~/.local/bin/blender --background --factory-startup --python Tools/blender/build_sanctum.py` in a fresh process. The script clears its scene and uses `build_new_enemies.py`. Run [import_sanctum.py](../Tools/unreal/import_sanctum.py) as a Python script inside Unreal, outside PIE. It replaces ten GLBs at flat `/Game/Duck/Meshes/SM_*` paths, preserves normals, binds existing material instances and configures pier collision. |
+| Duck Haven, stall, special chests | Run [build_haven.py](../Tools/blender/build_haven.py) in a fresh background Blender, then [import_haven.py](../Tools/unreal/import_haven.py) in Unreal, outside PIE. The layout is written in Unreal coordinates and exported mirrored; `ADuckHaven` repeats the station places and the track formula. All plain colors share `M_HavenPaint`, whose palette is the order of `haven_palette.json` and `loot_palette.json`, so import again after changing either file. |
 | Materials and Niagara | [build_field_materials.py](../Tools/unreal/build_field_materials.py) rebuilds the graphs of `M_FieldWind`, `M_CloudStep` and `M_GildedMote` in Unreal. It also tunes foliage and terrain instances. Preserve `HitFlash` on character material slots. Check `NS_DashBurst`, `NS_FootstepDust` and `NS_ArcaneBoltBurst` after edits. |
 | Sound | Run `python3 Tools/audio/generate_spell_sfx.py` and reimport the five WAVs into `/Game/Duck/Audio`. The cues are RuneCast, EmberCast, GaleCast, ShadowCast and RuneBreak with the `SFX_` prefix. `generate_enemy_sfx.py` does the same for HexBlast, MoonBlast and StoneSlam. |
 | UI | The atlas source is `AssetsStaging/Textures/Icons/T_AbilityEmblems.png`. Keep the cell order and verify the select screen and combat dock. Fonts live under `/Game/Duck/UI/Fonts`. |

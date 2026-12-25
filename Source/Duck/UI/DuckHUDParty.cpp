@@ -1046,8 +1046,8 @@ void ADuckHUD::DrawRiftCountdown()
 	constexpr float W = 430.f;
 	constexpr float H = 84.f;
 	const FMenuSpace U(*this, RiftCardRect.Min.X, RiftCardRect.Min.Y, S);
-	const bool bNextStage = GS->StagePhase == EDuckStagePhase::StageCleared;
-	const FLinearColor Accent = bNextStage ? SRGB(128, 232, 164) : BurnishedGold();
+	const bool bToHaven = GS->StagePhase == EDuckStagePhase::StageCleared;
+	const FLinearColor Accent = bToHaven ? SRGB(128, 232, 164) : BurnishedGold();
 	const float Beat = 1.f - FMath::Frac(Remaining);
 	const FString Name = GS->RiftOpenedBy.IsEmpty() ? FString(TEXT("Your party")) : CleanPlayerName(GS->RiftOpenedBy);
 
@@ -1060,7 +1060,7 @@ void ADuckHUD::DrawRiftCountdown()
 	// The numeral swells on each second, sitting in its own lozenge.
 	U.Diamond(Accent, 68.f, 40.f, 30.f, 34.f, 1.6f);
 	U.Text(FString::FromInt(FMath::CeilToInt(Remaining)), 68.f, 40.f, 28.f + 5.f * FMath::Square(1.f - Beat), 46.f, ParchmentIvory(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-	U.Text(bNextStage ? TEXT("ON TO THE NEXT STAGE") : TEXT("ENTERING THE BOSS ARENA"), 112.f, 27.f, 18.f, W - 152.f, Accent, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Text(bToHaven ? TEXT("OFF TO DUCK HAVEN") : TEXT("ENTERING THE BOSS ARENA"), 112.f, 27.f, 18.f, W - 152.f, Accent, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	U.Text(FString::Printf(TEXT("%s opened the rift. Everyone travels."), *Name), 112.f, 53.f, 14.5f, W - 152.f, ParchmentIvory());
 
 	const float Left = Remaining / FMath::Max(RiftCountdownSpan, 0.1f);

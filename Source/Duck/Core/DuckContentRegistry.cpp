@@ -127,7 +127,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		ThunderSword->DisplayName = FText::FromString(TEXT("Thunderclad Greatsword"));
 		ThunderSword->Description = FText::FromString(TEXT("Heavy rift-forged blade. Upgrades increase Attack Power."));
 		ThunderSword->Category = EDuckItemCategory::Weapon;
-		ThunderSword->Rarity = EDuckRarity::Uncommon;
+		ThunderSword->Rarity = EDuckRarity::Rare;
 		ThunderSword->EquipStatBonus.AttackPower = 14.f;
 		ThunderSword->PerUpgradeLevelBonus.AttackPower = 9.f;
 		Items.Add(ThunderSword);
@@ -156,7 +156,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		SolarStaff->DisplayName = FText::FromString(TEXT("Solaris Emberstaff"));
 		SolarStaff->Description = FText::FromString(TEXT("Gilded sun-forged staff channeling molten starlight."));
 		SolarStaff->Category = EDuckItemCategory::Weapon;
-		SolarStaff->Rarity = EDuckRarity::Uncommon;
+		SolarStaff->Rarity = EDuckRarity::Rare;
 		SolarStaff->EquipStatBonus.AttackPower = 11.f;
 		SolarStaff->EquipStatBonus.CritChance = 0.05f;
 		SolarStaff->PerUpgradeLevelBonus.AttackPower = 8.f;
@@ -172,7 +172,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		GroveHalberd->DisplayName = FText::FromString(TEXT("Grovekeeper Halberd"));
 		GroveHalberd->Description = FText::FromString(TEXT("Sacred polearm. Grants Attack Power and Max Barrier. Upgrades increase Attack Power."));
 		GroveHalberd->Category = EDuckItemCategory::Weapon;
-		GroveHalberd->Rarity = EDuckRarity::Uncommon;
+		GroveHalberd->Rarity = EDuckRarity::Rare;
 		GroveHalberd->EquipStatBonus.AttackPower = 10.f;
 		GroveHalberd->EquipStatBonus.MaxShield = 15.f;
 		GroveHalberd->PerUpgradeLevelBonus.AttackPower = 7.f;
@@ -186,7 +186,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		AegisPlate->DisplayName = FText::FromString(TEXT("Aegis Riftplate"));
 		AegisPlate->Description = FText::FromString(TEXT("Guardian plate (+50 HP, +30 Barrier)."));
 		AegisPlate->Category = EDuckItemCategory::Defense;
-		AegisPlate->Rarity = EDuckRarity::Uncommon;
+		AegisPlate->Rarity = EDuckRarity::Rare;
 		AegisPlate->EquipStatBonus.MaxHealth = 50.f;
 		AegisPlate->EquipStatBonus.MaxShield = 30.f;
 		Items.Add(AegisPlate);
@@ -213,7 +213,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Tonic->DisplayName = FText::FromString(TEXT("Berserk Tonic"));
 		Tonic->Description = FText::FromString(TEXT("+100% Attack Speed for 10s."));
 		Tonic->Category = EDuckItemCategory::Consumable;
-		Tonic->Rarity = EDuckRarity::Uncommon;
+		Tonic->Rarity = EDuckRarity::Rare;
 		Tonic->ActiveCooldown = 32.f;
 		Tonic->ConsumableTempBuff.AttackSpeed = 1.f;
 		Tonic->ConsumableBuffDuration = 10.f;
@@ -260,7 +260,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Gale->DisplayName = FText::FromString(TEXT("Galewing Talisman"));
 		Gale->Description = FText::FromString(TEXT("Refill Dash and vault forward. Launch foes in a 12 m lane for 300% Attack Power."));
 		Gale->Category = EDuckItemCategory::Consumable;
-		Gale->Rarity = EDuckRarity::Uncommon;
+		Gale->Rarity = EDuckRarity::Rare;
 		Gale->AccentColor = FLinearColor(0.40f, 1.0f, 0.85f, 1.f);
 		Gale->ActiveEffect = EDuckActiveItemEffect::GalewingSurge;
 		Gale->ActiveEffectRadius = 1200.f;
@@ -365,7 +365,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Feather->DisplayName = FText::FromString(TEXT("Phantom Feather"));
 		Feather->Description = FText::FromString(TEXT("Gain 1 [+1 per stack] extra jump in midair."));
 		Feather->ShortGlyph = TEXT("PF");
-		Feather->Rarity = EDuckRarity::Uncommon;
+		Feather->Rarity = EDuckRarity::Rare;
 		Feather->AccentColor = FLinearColor(0.35f, 1.0f, 0.72f, 1.f);
 		Feather->PassiveStatBonus.BonusJumps = 1.f;
 		Relics.Add(Feather);
@@ -392,7 +392,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		GlacialHeart->DisplayName = FText::FromString(TEXT("Glacial Heart"));
 		GlacialHeart->Description = FText::FromString(TEXT("Hits slow enemies. Every 2.2s a hit also leaves a frost field."));
 		GlacialHeart->ShortGlyph = TEXT("GH");
-		GlacialHeart->Rarity = EDuckRarity::Uncommon;
+		GlacialHeart->Rarity = EDuckRarity::Rare;
 		GlacialHeart->AccentColor = FLinearColor(0.45f, 0.90f, 1.0f, 1.f);
 		FDuckRelicProcDefinition FrostProc;
 		FrostProc.TriggerEventTag = DuckTags::Event_Combat_OnHit;
@@ -488,7 +488,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Lotus->DisplayName = FText::FromString(TEXT("Lotus Ward"));
 		Lotus->Description = FText::FromString(TEXT("When hit, repel nearby non-boss enemies and grant 44 [+24.2 per stack] Barrier to yourself and allies within 6.2 m. Recharges in 5s."));
 		Lotus->ShortGlyph = TEXT("LW");
-		Lotus->Rarity = EDuckRarity::Uncommon;
+		Lotus->Rarity = EDuckRarity::Rare;
 		Lotus->AccentColor = FLinearColor(0.22f, 0.92f, 0.62f, 1.f);
 		FDuckRelicProcDefinition WardProc;
 		WardProc.TriggerEventTag = DuckTags::Event_Combat_OnDamaged;
@@ -594,7 +594,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		Syn->SpeedBonus = Syn->SpeedBonusPerExtraStack = 0.5f;
 	}
-	if (auto* Syn = AddShotRelic(TEXT("KingfisherBeak"), TEXT("Kingfisher Beak"), TEXT("KB"), EDuckRarity::Uncommon,
+	if (auto* Syn = AddShotRelic(TEXT("KingfisherBeak"), TEXT("Kingfisher Beak"), TEXT("KB"), EDuckRarity::Rare,
 		TEXT("Shots pierce 1 [+1 per stack] more enemy."), FLinearColor(0.06f, 0.82f, 1.f)))
 	{
 		Syn->Pierce = Syn->PiercePerExtraStack = 1.f;
@@ -610,7 +610,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Syn->EffectDuration = Syn->EffectDurationPerExtraStack = 0.15f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("HourglassPearl"), TEXT("Hourglass Pearl"), TEXT("HP"), EDuckRarity::Epic,
-		TEXT("Every 4th attack fires 2 extra shots."), FLinearColor(0.63f, 0.28f, 1.f)))
+		TEXT("Every 4th left-click attack fires 2 extra shots."), FLinearColor(0.63f, 0.28f, 1.f)))
 	{
 		Syn->WaveHitsRequired = 4;
 		Syn->WaveCount = 2;
@@ -649,7 +649,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Proc.VfxColor = Color;
 		Relics.Add(Relic);
 	};
-	AddEventRelic(TEXT("RiptideComb"), TEXT("Riptide Comb"), TEXT("RC"), EDuckRarity::Uncommon,
+	AddEventRelic(TEXT("RiptideComb"), TEXT("Riptide Comb"), TEXT("RC"), EDuckRarity::Rare,
 		TEXT("Dashing stuns non-boss enemies within 4.5 m and gives you a 50% chance to dodge attacks for 0.35s."),
 		FLinearColor(0.04f, 0.92f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::Undertow,
 		1.f, 0.35f, 450.f, 1.f);
@@ -657,7 +657,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		TEXT("Hit an enemy while falling to bounce upward at 5.8 m/s and deal 180% damage [+180% per stack]. Recharges in 3s."),
 		FLinearColor(1.f, 0.08f, 0.13f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::AirRebound,
 		1.8f, 1.8f, 0.f, 3.f);
-	AddEventRelic(TEXT("GaleFan"), TEXT("Gale Fan"), TEXT("GF"), EDuckRarity::Uncommon,
+	AddEventRelic(TEXT("GaleFan"), TEXT("Gale Fan"), TEXT("GF"), EDuckRarity::Rare,
 		TEXT("Dash to erase hostile shots within 4 m [+1 m per stack]. Also fires a crescent."),
 		FLinearColor(0.03f, 0.95f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::WindSweep,
 		400.f, 100.f, 0.f, 0.f);
@@ -669,7 +669,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		TEXT("Kills restore 10% [+10% per stack] of your dash cooldown."),
 		FLinearColor(1.f, 0.12f, 0.04f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::QuickStep,
 		0.1f, 0.1f, 0.f, 0.f);
-	AddEventRelic(TEXT("AnchorBell"), TEXT("Anchor Bell"), TEXT("AB"), EDuckRarity::Uncommon,
+	AddEventRelic(TEXT("AnchorBell"), TEXT("Anchor Bell"), TEXT("AB"), EDuckRarity::Rare,
 		TEXT("Crits pull non-boss enemies toward you and grant Barrier."),
 		FLinearColor(0.08f, 0.48f, 1.f), DuckTags::Event_Combat_OnCrit, EDuckRelicProcType::ReelIn,
 		1250.f, 250.f, 0.f, 4.f);
@@ -681,14 +681,37 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		TEXT("Opening a chest restores 25% [+10% per stack] of your missing HP and grants Barrier and gold."),
 		FLinearColor(1.f, 0.58f, 0.02f), DuckTags::Event_Combat_OnChestOpened, EDuckRelicProcType::HoneyHeal,
 		0.25f, 0.1f, 0.f, 0.f);
-	AddEventRelic(TEXT("FoxMask"), TEXT("Fox Mask"), TEXT("FM"), EDuckRarity::Uncommon,
+	AddEventRelic(TEXT("FoxMask"), TEXT("Fox Mask"), TEXT("FM"), EDuckRarity::Rare,
 		TEXT("Strike an enemy from behind to fire 2 crescents."),
 		FLinearColor(1.f, 0.05f, 0.12f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::RearStrike,
 		1.2f, 1.2f, 0.f, 2.f);
-	AddEventRelic(TEXT("LuckyAbacus"), TEXT("Lucky Abacus"), TEXT("LA"), EDuckRarity::Uncommon,
+	AddEventRelic(TEXT("LuckyAbacus"), TEXT("Lucky Abacus"), TEXT("LA"), EDuckRarity::Rare,
 		TEXT("Every 10 kills grant 1 [+1 per stack] Attack Power for the run."),
 		FLinearColor(0.08f, 1.f, 0.53f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::KillTally,
 		1.f, 1.f, 0.f, 0.f);
+
+	for (EDuckRarity Rarity : {EDuckRarity::Common, EDuckRarity::Rare, EDuckRarity::Epic, EDuckRarity::Legendary})
+	{
+		const FString Tier = DuckColors::GetRarityName(Rarity);
+		AddShotRelic(FName(*(Tier + TEXT("Sacrifice"))), *(Tier + TEXT(" Sacrifice")), *(Tier.Left(1) + TEXT("S")), Rarity,
+			*FString::Printf(TEXT("Give this at the Altar of Sacrifice in Duck Haven instead of 3 %s relics."), *Tier),
+			DuckColors::GetRarityColor(Rarity));
+	}
+	// The rarity in the ID decides the slot, whatever the asset says.
+	Sacrifices.SetNum(static_cast<int32>(EDuckRarity::Legendary) + 1);
+	for (int32 I = Relics.Num() - 1; I >= 0; --I)
+	{
+		if (!Relics[I]->IsSacrifice()) continue;
+		const FString Id = Relics[I]->RelicId.ToString();
+		for (int32 Tier = 0; Tier < Sacrifices.Num(); ++Tier)
+		{
+			const auto Rarity = static_cast<EDuckRarity>(Tier);
+			if (!Id.StartsWith(DuckColors::GetRarityName(Rarity))) continue;
+			Relics[I]->Rarity = Rarity;
+			Sacrifices[Tier] = Relics[I];
+		}
+		Relics.RemoveAt(I);
+	}
 
 	// --- 3. PICKABLE CLASSES (All 5 Champions merged by ClassId, deterministically sorted 0..4!) ---
 	if (!HasClassId(TEXT("Aegis")))
@@ -1158,7 +1181,7 @@ UDuckRelicData* UDuckContentRegistry::GetRandomRelic(bool bRareOrBetter) const
 
 	const auto& NormalWeights = DuckBalance::RelicRules().RarityChances;
 	static_assert(UE_ARRAY_COUNT(NormalWeights) == TierCount);
-	const int32 RarePlusWeights[TierCount] = { 0, 0, NormalWeights[2], NormalWeights[3], NormalWeights[4] };
+	const int32 RarePlusWeights[TierCount] = { 0, NormalWeights[1], NormalWeights[2], NormalWeights[3] };
 
 	if (UDuckRelicData* Pick = RollFromWeights(bRareOrBetter ? RarePlusWeights : NormalWeights))
 	{
@@ -1172,6 +1195,25 @@ UDuckRelicData* UDuckContentRegistry::GetRandomRelic(bool bRareOrBetter) const
 		}
 	}
 	return Relics[FMath::RandRange(0, Relics.Num() - 1)];
+}
+
+UDuckRelicData* UDuckContentRegistry::FindRelic(FName RelicId) const
+{
+	const auto Matches = [RelicId](const UDuckRelicData* Relic) { return Relic && Relic->RelicId == RelicId; };
+	if (const auto* Found = Relics.FindByPredicate(Matches)) return *Found;
+	const auto* Found = Sacrifices.FindByPredicate(Matches);
+	return Found ? Found->Get() : nullptr;
+}
+
+TArray<UDuckRelicData*> UDuckContentRegistry::RollShopRelics(int32 Count) const
+{
+	TArray<UDuckRelicData*> Picks;
+	Count = FMath::Min(Count, Relics.Num());
+	for (int32 Try = 0; Try < 200 && Picks.Num() < Count; ++Try)
+	{
+		if (UDuckRelicData* Relic = GetRandomRelic()) Picks.AddUnique(Relic);
+	}
+	return Picks;
 }
 
 UDuckItemData* UDuckContentRegistry::GetRandomActiveItem(const UDuckItemData* Exclude) const

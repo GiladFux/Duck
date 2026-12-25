@@ -103,7 +103,7 @@ protected:
 	TWeakObjectPtr<class ADuckPlayerCharacter> FirestormCaster;
 	int32 FirestormStage = 0;
 
-	void TriggerFirestormPulse(float FirestormAttackMultiplier);
+	void TriggerFirestormPulse(float FirestormAttackMultiplier, float FirestormProc);
 
 	UDuckAbilitySystemComponent* GetOwnerASC() const;
 	double GetServerTime() const;

@@ -112,6 +112,16 @@ void ADuckLootPickup::SetLaunchVelocity(const FVector& InVelocity)
 	bSettled = false;
 }
 
+UStaticMesh* ADuckLootPickup::LoadModel(const TCHAR* IconPath)
+{
+	FString Key = FPackageName::ObjectPathToObjectName(FString(IconPath));
+	Key.RemoveFromStart(TEXT("T_Icon_"));
+	const FString ModelPath = FString::Printf(TEXT("/Game/Duck/Meshes/SM_Loot_%s.SM_Loot_%s"), *Key, *Key);
+	if (UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, *ModelPath)) return Model;
+	UE_LOG(LogTemp, Warning, TEXT("No pickup model at %s. Showing the missing marker."), *ModelPath);
+	return LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_Loot_Missing.SM_Loot_Missing"));
+}
+
 void ADuckLootPickup::RefreshVisuals()
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
@@ -124,15 +134,7 @@ void ADuckLootPickup::RefreshVisuals()
 		(bRelic ? DuckIconPaths::ForRelic(RelicData) : nullptr);
 	if (Path)
 	{
-		FString Key = FPackageName::ObjectPathToObjectName(FString(Path));
-		Key.RemoveFromStart(TEXT("T_Icon_"));
-		const FString ModelPath = FString::Printf(TEXT("/Game/Duck/Meshes/SM_Loot_%s.SM_Loot_%s"), *Key, *Key);
-		UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, *ModelPath);
-		if (!Model)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("No pickup model at %s. Showing the missing marker."), *ModelPath);
-			Model = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_Loot_Missing.SM_Loot_Missing"));
-		}
+		UStaticMesh* Model = LoadModel(Path);
 		if (Model)
 		{
 			// A pickup starts as currency. Clear the orb's emissive override before using enamel slots.

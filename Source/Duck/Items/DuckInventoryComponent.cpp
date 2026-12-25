@@ -210,6 +210,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 	UWorld* World = GetWorld();
 	if (!World || !PlayerChar || PlayerChar->IsDead()) return false;
 	const float Magnitude = ActiveItem->ActiveEffectMagnitude;
+	const float Proc = FMath::Max(0.f, ActiveItem->ActiveProcCoefficient);
 	const FVector Origin = PlayerChar->GetActorLocation();
 
 	switch (ActiveItem->ActiveEffect)
@@ -235,7 +236,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 			const FVector TargetLoc = Target->GetActorLocation();
 			PlayerChar->MulticastSpawnBeam(TargetLoc + FVector(0.f, 0.f, 1500.f), TargetLoc + FVector(0.f, 0.f, 40.f), StormCol, 28.f, 0.36f);
 			PlayerChar->MulticastSpawnNiagara(TargetLoc + FVector(0.f, 0.f, 40.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.15f);
-			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude / MaxStrikes, DuckTags::Damage_Lightning, 0.75f, PlayerChar, nullptr);
+			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude / MaxStrikes, DuckTags::Damage_Lightning, Proc, PlayerChar, nullptr);
 
 			// Brief stagger on non-boss enemies
 			if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
@@ -280,7 +281,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 				const FVector PushDir = (Target->GetActorLocation() - Origin).GetSafeNormal2D();
 				Enemy->LaunchCharacter(PushDir * 900.f + FVector::UpVector * 280.f, true, true);
 			}
-			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude + FMath::Min(Absorbed, 5), DuckTags::Damage_Arcane, 0.5f, PlayerChar);
+			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude + FMath::Min(Absorbed, 5), DuckTags::Damage_Arcane, Proc, PlayerChar);
 		}
 		PlayerChar->ClientPunchCamera(FVector::DownVector, 15.f, 0.16f, 3.0f);
 		break;
@@ -312,7 +313,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 			{
 				Enemy->LaunchCharacter(Fwd * 450.f + FVector::UpVector * 720.f, true, true);
 			}
-			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude, DuckTags::Damage_Physical, 0.5f, PlayerChar);
+			ASC->ApplyDamageToTarget(Target, 0.f, Magnitude, DuckTags::Damage_Physical, Proc, PlayerChar);
 		}
 		break;
 	}
@@ -326,10 +327,10 @@ bool UDuckInventoryComponent::UseActiveItem()
 		const ADuckGameState* GS = World->GetGameState<ADuckGameState>();
 		FirestormStage = GS ? GS->StageIndex : 0;
 		FirestormRemainingTicks = 6;
-		TriggerFirestormPulse(Magnitude);
+		TriggerFirestormPulse(Magnitude, Proc);
 		if (FirestormRemainingTicks > 0)
 		{
-			const FTimerDelegate Pulse = FTimerDelegate::CreateUObject(this, &UDuckInventoryComponent::TriggerFirestormPulse, Magnitude);
+			const FTimerDelegate Pulse = FTimerDelegate::CreateUObject(this, &UDuckInventoryComponent::TriggerFirestormPulse, Magnitude, Proc);
 			World->GetTimerManager().SetTimer(FirestormTimerHandle, Pulse, 0.50f, true);
 		}
 		break;
@@ -374,7 +375,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 	return true;
 }
 
-void UDuckInventoryComponent::TriggerFirestormPulse(float FirestormAttackMultiplier)
+void UDuckInventoryComponent::TriggerFirestormPulse(float FirestormAttackMultiplier, float FirestormProc)
 {
 	UWorld* World = GetWorld();
 	UDuckAbilitySystemComponent* ASC = GetOwnerASC();
@@ -415,7 +416,7 @@ void UDuckInventoryComponent::TriggerFirestormPulse(float FirestormAttackMultipl
 				Enemy->LaunchCharacter(FVector(Pull.X * 2.f, Pull.Y * 2.f, 140.f), true, true);
 			}
 		}
-		ASC->ApplyDamageToTarget(Target, 0.f, FirestormAttackMultiplier * (bBigBurst ? 3.f : 1.f), DuckTags::Damage_Fire, 0.35f, PlayerChar);
+		ASC->ApplyDamageToTarget(Target, 0.f, FirestormAttackMultiplier * (bBigBurst ? 3.f : 1.f), DuckTags::Damage_Fire, FirestormProc, PlayerChar);
 	}
 
 	if (FirestormRemainingTicks <= 0)

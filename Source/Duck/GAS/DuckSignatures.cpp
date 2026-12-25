@@ -30,14 +30,14 @@ namespace
 	}
 
 	void SignatureShot(ADuckPlayerCharacter* Hero, FVector From, FVector To, FLinearColor Color,
-		FGameplayTag Element, float Power, int32 Volley)
+		FGameplayTag Element, float Power, float Proc, int32 Volley)
 	{
 		if (!ClearSignaturePath(Hero->GetWorld(), Hero->GetActorLocation(), From)) From = Hero->GetActorLocation();
 		const FTransform Pose((To-From).Rotation(), From);
 		auto* Shot = Hero->GetWorld()->SpawnActorDeferred<ADuckProjectile>(ADuckProjectile::StaticClass(),
 			Pose, Hero, Hero, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Shot) return;
-		Shot->ConfigureProjectile(Hero, 0, Power, 3100.f, Color, true, Element, .4f, 1);
+		Shot->ConfigureProjectile(Hero, 0, Power, 3100.f, Color, true, Element, Proc, 1);
 		Shot->VisualStyle = EDuckProjectileStyle::CrystalShard;
 		if (auto* PS = Hero->GetPlayerState<ADuckPlayerState>())
 			if (auto* Relics = PS->GetRelicComponent()) Relics->StampRangedProjectile(Shot, Volley);
@@ -109,6 +109,7 @@ UGA_DuckBulwark::UGA_DuckBulwark()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Bulwark"));
 	AbilityDescription = FText::FromString(TEXT("Give nearby allies and yourself 35 barrier. After 0.6s, discharge a shockwave that launches smaller foes."));
+	ProcCoefficient = 0.f;
 	BaseCooldown = 9.f;
 	AbilityAccentColor = FLinearColor(1,.65,.1);
 }
@@ -130,7 +131,7 @@ bool UGA_DuckBulwark::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 	SignatureArea(Hero,Origin,650,[&](ADuckEnemyCharacter* Enemy)
 	{
 		if (!Enemy->IsBoss()) Enemy->LaunchCharacter((Enemy->GetActorLocation()-Origin).GetSafeNormal2D()*720.+FVector(0,0,390),true,true);
-		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,2.15f,DuckTags::Damage_Lightning,.7f,Hero);
+		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,2.15f,DuckTags::Damage_Lightning,ProcCoefficient,Hero);
 	});
 	return false;
 }
@@ -139,6 +140,8 @@ UGA_DuckCrossfire::UGA_DuckCrossfire()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Crossfire"));
 	AbilityDescription = FText::FromString(TEXT("Lock two floating guns in place for three crossing volleys. Move freely as their piercing shots converge on your target."));
+	ProcCoefficient = .3f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per shot"));
 	BaseCooldown = 6.f;
 	AbilityAccentColor = FLinearColor(.08,.86,1);
 }
@@ -153,7 +156,7 @@ bool UGA_DuckCrossfire::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 		FVector Gun = Center + Right*Side*355. + FVector(0,0,86);
 		if (!ClearSignaturePath(GetWorld(),Center,Gun)) Gun = Center;
 		Hero->MulticastSpawnVfx(Gun,AbilityAccentColor,45,15,.2f,EDuckVfxShape::SpiritOrb);
-		if (Step%2==0) SignatureShot(Hero,Gun,Focus,AbilityAccentColor,DuckTags::Damage_Physical,1.2f,2);
+		if (Step%2==0) SignatureShot(Hero,Gun,Focus,AbilityAccentColor,DuckTags::Damage_Physical,1.2f,ProcCoefficient,2);
 	}
 	return Step < 4;
 }
@@ -163,6 +166,8 @@ UGA_DuckBinaryStars::UGA_DuckBinaryStars()
 	AbilityDisplayName = FText::FromString(TEXT("Binary Stars"));
 	AbilityHudLabel = FText::FromString(TEXT("Binary"));
 	AbilityDescription = FText::FromString(TEXT("Orbit fire and ice for 3 seconds. Alternate elemental shots at nearby enemies as you move."));
+	ProcCoefficient = .3f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per shot"));
 	BaseCooldown = 10.f;
 	AbilityAccentColor = FLinearColor(.85,.43,1);
 }
@@ -180,7 +185,7 @@ bool UGA_DuckBinaryStars::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 		{
 			ADuckEnemyCharacter* Target = Acquire(Hero,1850,-1.f);
 			SignatureShot(Hero,Star,Target ? Target->GetActorLocation() : Origin+Aim*1600.,Color,
-				I ? DuckTags::Damage_Frost : DuckTags::Damage_Fire,1.08f,1);
+				I ? DuckTags::Damage_Frost : DuckTags::Damage_Fire,1.08f,ProcCoefficient,1);
 		}
 	}
 	return Step < FMath::RoundToInt(20.f * UDuckRelicComponent::GetDurationScale(Hero)) - 1;
@@ -191,6 +196,9 @@ UGA_DuckDeathMark::UGA_DuckDeathMark()
 	AbilityDisplayName = FText::FromString(TEXT("Death Mark"));
 	AbilityHudLabel = FText::FromString(TEXT("Mark"));
 	AbilityDescription = FText::FromString(TEXT("Mark your target. After 1.5s, the mark bursts for more damage the lower its health. Kill it early to detonate immediately."));
+	ProcCoefficient = 1.f;
+	SecondaryProcCoefficient = 0.f;
+	ProcDetail = FText::FromString(TEXT("{Proc} for the marked foe, {Proc2} for others"));
 	BaseCooldown = 7.f;
 	AbilityAccentColor = FLinearColor(.79,.16,1);
 }
@@ -221,7 +229,7 @@ bool UGA_DuckDeathMark::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 	Hero->MulticastSpawnVfx(Center,AbilityAccentColor,420,10,.32f,EDuckVfxShape::SphereBurst);
 	SignatureArea(Hero,Center,420,[&](ADuckEnemyCharacter* Enemy)
 	{
-		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,Scale,DuckTags::Damage_Arcane,.8f,Hero);
+		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,Scale,DuckTags::Damage_Arcane,Enemy == Mark.Get() ? ProcCoefficient : SecondaryProcCoefficient,Hero);
 	});
 	return false;
 }
@@ -231,6 +239,7 @@ UGA_DuckBriarPatch::UGA_DuckBriarPatch()
 	AbilityDisplayName = FText::FromString(TEXT("Briar Patch"));
 	AbilityHudLabel = FText::FromString(TEXT("Briars"));
 	AbilityDescription = FText::FromString(TEXT("Plant a trap for 4.5s. Its first victim triggers a thorn burst that roots lesser enemies and heals nearby allies for 20."));
+	ProcCoefficient = 0.f;
 	BaseCooldown = 8.f;
 	AbilityAccentColor = FLinearColor(.35,1,.2);
 }
@@ -264,7 +273,7 @@ bool UGA_DuckBriarPatch::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 	SignatureArea(Hero,Origin,500,[&](ADuckEnemyCharacter* Enemy)
 	{
 		if (!Enemy->IsBoss()) Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned,1.4f * UDuckRelicComponent::GetDurationScale(Hero));
-		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,2.45f,DuckTags::Damage_Physical,.65f,Hero);
+		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,2.45f,DuckTags::Damage_Physical,ProcCoefficient,Hero);
 	});
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 		if (!It->IsDead() && It->GetDuckASC() && FVector::DistSquared(Origin,It->GetActorLocation()) < 640.*640.)

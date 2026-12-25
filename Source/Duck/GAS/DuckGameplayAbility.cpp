@@ -1,4 +1,5 @@
 #include "GAS/DuckGameplayAbility.h"
+#include "GAS/DuckProc.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -17,11 +18,16 @@ UDuckGameplayAbility::UDuckGameplayAbility()
 	ActivationBlockedTags.AddTag(DuckTags::State_Stunned);
 }
 
-FText UDuckGameplayAbility::GetFormattedDescription() const
+FText UDuckGameplayAbility::GetFormattedDescription(bool bWithProc) const
 {
 	FFormatNamedArguments Args;
 	AddDescriptionArguments(Args);
-	return FText::Format(AbilityDescription, Args);
+	if (!bWithProc || ProcCoefficient < 0.f) return FText::Format(AbilityDescription, Args);
+	const FString First = DuckProcNumber(ProcCoefficient);
+	Args.Add(TEXT("Proc"), FText::FromString(First));
+	Args.Add(TEXT("Proc2"), FText::FromString(DuckProcNumber(SecondaryProcCoefficient)));
+	const FString Detail = ProcDetail.IsEmpty() ? First : FText::Format(ProcDetail, Args).ToString();
+	return FText::FromString(FText::Format(AbilityDescription, Args).ToString() + TEXT(" ") + DuckProcLine(Detail));
 }
 
 float UDuckGameplayAbility::GetEffectiveCooldown(const UAbilitySystemComponent* ASC) const

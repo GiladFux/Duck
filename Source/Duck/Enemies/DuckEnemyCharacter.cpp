@@ -1539,8 +1539,13 @@ void ADuckEnemyCharacter::ApplyRelicSlow(float Duration, float SlowFraction)
 	{
 		return;
 	}
-	// Refresh cleanly instead of piling up effects.
-	AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
+	// Refresh cleanly instead of piling up effects, and never cut a longer slow short.
+	const FGameplayTagContainer Chilled(DuckTags::State_Chilled);
+	for (float Remaining : AbilitySystemComponent->GetActiveEffectsTimeRemaining(FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(Chilled)))
+	{
+		Duration = FMath::Max(Duration, Remaining);
+	}
+	AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(Chilled);
 	AbilitySystemComponent->ApplyTimedTagEffect(DuckTags::State_Chilled, Duration,
 		bIsBoss ? 1.0f : 1.f - FMath::Clamp(SlowFraction, 0.f, 0.9f));
 }

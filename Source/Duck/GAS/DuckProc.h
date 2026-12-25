@@ -1,0 +1,34 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/** Tooltip line, for example "Proc coefficient: 0.3 per pellet". */
+inline FString DuckProcNumber(float Coefficient) { return FString::SanitizeFloat(Coefficient, 0); }
+inline FString DuckProcLine(const FString& Value) { return TEXT("Proc coefficient: ") + Value + TEXT("."); }
+
+/** Relics that already took part in a chain of effects. None of them can trigger from it again. */
+using FDuckProcChain = TArray<FName, TInlineAllocator<4>>;
+
+/**
+ * How strongly a hit triggers on-hit and on-crit effects.
+ * Every such effect multiplies its chance by Coefficient: 1 = normal, 0 = never.
+ */
+struct FDuckProcInfo
+{
+	float Coefficient = 1.f;
+	FDuckProcChain Chain;
+
+	bool Roll(FName RelicId) const
+	{
+		return !Chain.Contains(RelicId) && Roll();
+	}
+	bool Roll() const { return Coefficient > 0.f && (Coefficient >= 1.f || FMath::FRand() < Coefficient); }
+
+	/** The hit dealt by an effect of RelicId that this hit triggered. */
+	FDuckProcInfo Next(FName RelicId, float InCoefficient) const
+	{
+		FDuckProcInfo Result{InCoefficient, Chain};
+		Result.Chain.AddUnique(RelicId);
+		return Result;
+	}
+};

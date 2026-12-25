@@ -64,7 +64,7 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 	float VignetteIntensity = 0.28f;
 	float ExposureBias = 0.12f;
 
-	const int32 Chapter = DuckCampaign::Stage(StageIndex);
+	const int32 Chapter = StageIndex == HavenSky ? HavenSky : DuckCampaign::Stage(StageIndex);
 	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->RefreshDawnCage();
 	if (Chapter != 1)
 	{
@@ -72,6 +72,26 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 		{
 			switch (Chapter)
 			{
+			case HavenSky:
+				// High sun behind the arriving party: vivid greens, a deep blue sky and hardly any haze
+				SunRot = FRotator(-50.f, 28.f, 0.f);
+				SunIntensity = 7.2f;
+				SunColor = FLinearColor(1.0f, 0.95f, 0.84f);
+				Rayleigh = FLinearColor(0.07f, 0.30f, 0.95f, 1.f);
+				MieScale = 0.0025f;
+				SkyLum = FLinearColor(0.60f, 0.80f, 1.0f, 1.f);
+				SkyLightIntensity = 1.5f;
+				SkyLightColor = FLinearColor(0.72f, 0.86f, 1.0f);
+				FogDensity = 0.0030f;
+				FogStart = 6000.f;
+				FogMaxOpacity = 0.55f;
+				FogColor = FLinearColor(0.42f, 0.66f, 0.90f);
+				FogDirColor = FLinearColor(0.80f, 0.80f, 0.66f);
+				BloomIntensity = 0.45f;
+				VignetteIntensity = 0.16f;
+				ExposureBias = 0.0f;
+				break;
+
 			case 2:
 				// Frostbound Mire: crisp pale winter sun against deep glacier-blue sky shadows and alpine mist
 				SunRot = FRotator(-22.f, -56.f, 0.f);

@@ -213,6 +213,9 @@ UGA_DuckProjectileAttack::UGA_DuckProjectileAttack()
 	AbilityDisplayName = FText::FromString(TEXT("Scatterburst"));
 	AbilityHudLabel = FText::FromString(TEXT("Scatter"));
 	AbilityDescription = FText::FromString(TEXT("Fire {Count} pellets for {Damage} AP each. Pause 0.9 s between shots to fire one piercing slug instead. Back attacks and cloaked shots always crit."));
+	ProcCoefficient = 0.2f;
+	SecondaryProcCoefficient = 1.f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per pellet, {Proc2} for the slug"));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
@@ -224,7 +227,6 @@ UGA_DuckProjectileAttack::UGA_DuckProjectileAttack()
 	SpreadDegrees = 11.f;
 	PierceCount = 0;
 	ExplosionRadius = 0.f;
-	ProcCoefficient = 0.45f;
 	ElementTag = DuckTags::Damage_Arcane;
 	AbilityAccentColor = FLinearColor(1.0f, 0.76f, 0.22f, 1.f);
 }
@@ -301,7 +303,7 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 					PelletCol,
 					true,
 					ElementTag,
-					bSlug ? 1.f : ProcCoefficient,
+					bSlug ? SecondaryProcCoefficient : ProcCoefficient,
 					PierceCount + (bSlug ? 3 : 0),
 					ExplosionRadius,
 					InitialHomingTarget);
@@ -360,6 +362,8 @@ UGA_DuckChronoRail::UGA_DuckChronoRail()
 	AbilityDisplayName = FText::FromString(TEXT("Ricochet Glaive"));
 	AbilityHudLabel = FText::FromString(TEXT("Glaive"));
 	AbilityDescription = FText::FromString(TEXT("Throw a spinning neon-cyan chakram for {Damage} AP that ricochets up to {Bounces} times within 11.5 m, gaining +{Ramp} compounding damage per bounce."));
+	ProcCoefficient = 0.5f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per bounce"));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
@@ -371,7 +375,6 @@ UGA_DuckChronoRail::UGA_DuckChronoRail()
 	SpreadDegrees = 0.f;
 	PierceCount = 0;
 	ExplosionRadius = 0.f;
-	ProcCoefficient = 0.85f;
 	bHoming = true;
 	HomingStrength = 5.5f;
 	ElementTag = DuckTags::Damage_Lightning;
@@ -463,6 +466,7 @@ UGA_DuckMeleeCombo::UGA_DuckMeleeCombo()
 	AbilityDisplayName = FText::FromString(TEXT("Rocket Knuckle"));
 	AbilityHudLabel = FText::FromString(TEXT("Knuckle"));
 	AbilityDescription = FText::FromString(TEXT("Punch for 110%, 120%, then 195% AP. Gain {Barrier} barrier per hit. The second punch reels in smaller foes for a launching uppercut."));
+	ProcCoefficient = 1.f;
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
@@ -569,16 +573,12 @@ void UGA_DuckMeleeCombo::ActivateAbility(
 						FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
 					HitSet.Add(Target);
 					bHitAnyTarget = true;
-					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
-					if (RelicComp) RelicComp->NotifyMeleeHit(Target, Scale);
+					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, ProcCoefficient, Char, nullptr);
+					if (RelicComp) RelicComp->NotifyMeleeHit(Target, Scale, ProcCoefficient);
 
 					// Signature Mechanic (Scrap Barrier): +12 Barrier per enemy hit!
 					ASC->GrantTemporaryShield(ScrapBarrierPerHit);
 
-					if (ADuckEnemyCharacter* ChillTarget = Cast<ADuckEnemyCharacter>(Target))
-					{
-						ChillTarget->ApplyRelicSlow(Relics.SlowDuration, Relics.SlowFraction);
-					}
 
 					if (ComboStep == 1)
 					{
@@ -709,6 +709,7 @@ UGA_DuckOverdrivePilebunker::UGA_DuckOverdrivePilebunker()
 	AbilityDisplayName = FText::FromString(TEXT("Overdrive Pilebunker"));
 	AbilityHudLabel = FText::FromString(TEXT("Bunker"));
 	AbilityDescription = FText::FromString(TEXT("Blazing armored jet-charge plowing through foes for {Damage} AP Lightning ({Empowered} AP within 1.5s of Tether Hook!), stunning for 1.0s. Uses Dash charges."));
+	ProcCoefficient = 1.f;
 	DashSpeed = 3050.f;
 	DashDuration = 0.24f;
 	InvulnDuration = 0.42f;
@@ -835,7 +836,7 @@ void UGA_DuckOverdrivePilebunker::TickPilebunkerSweep()
 	const FVector SideVec = FVector::CrossProduct(FVector::UpVector, PilebunkerDir).GetSafeNormal2D();
 	for (AActor* Target : NewlyHit)
 	{
-		ASC->ApplyDamageToTarget(Target, 0.f, ActiveDamageScale, DuckTags::Damage_Lightning, 1.0f, Char, nullptr);
+		ASC->ApplyDamageToTarget(Target, 0.f, ActiveDamageScale, DuckTags::Damage_Lightning, ProcCoefficient, Char, nullptr);
 
 		const FVector ImpactLoc = Target->GetActorLocation() + FVector(0.f, 0.f, 45.f);
 		Char->MulticastSpawnColoredNiagara(ImpactLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_LightningStrikeBurst.NS_LightningStrikeBurst")), bActiveEmpowered ? 1.45f : 1.10f, ArcCol);
@@ -906,6 +907,7 @@ UGA_DuckSmokebombVanish::UGA_DuckSmokebombVanish()
 	AbilityDisplayName = FText::FromString(TEXT("Smokebomb Vanish"));
 	AbilityHudLabel = FText::FromString(TEXT("Smoke"));
 	AbilityDescription = FText::FromString(TEXT("Detonate a 4.8 m Flash-Smoke Bomb ({Damage} AP + 1.2s stun), vault cleanly, and enter {Cloak}s Shadow-Cloak (+45% Move Speed & guaranteed crit on next attack). Uses Dash charges."));
+	ProcCoefficient = 0.f;
 	DashSpeed = 2350.f;
 	DashDuration = 0.16f;
 	InvulnDuration = 0.40f;
@@ -962,7 +964,7 @@ void UGA_DuckSmokebombVanish::ActivateAbility(
 					AActor* Target = Res.GetActor();
 					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 					HitSet.Add(Target);
-					ASC->ApplyDamageToTarget(Target, 0.f, SmokeDamageScale, DuckTags::Damage_Arcane, 0.65f, Char, nullptr);
+					ASC->ApplyDamageToTarget(Target, 0.f, SmokeDamageScale, DuckTags::Damage_Arcane, ProcCoefficient, Char, nullptr);
 					if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
 					{
 						if (!Enemy->IsBoss())
@@ -992,6 +994,7 @@ UGA_DuckIonAscent::UGA_DuckIonAscent()
 	AbilityDisplayName = FText::FromString(TEXT("Ion Ascent"));
 	AbilityHudLabel = FText::FromString(TEXT("Ascent"));
 	AbilityDescription = FText::FromString(TEXT("Detonate a 4.4 m solar thruster blast beneath you ({Damage} AP Fire + knockback), rocketing skyward with 0.45s invulnerability and 2.2s low-gravity hover. Uses Dash charges."));
+	ProcCoefficient = 0.f;
 	DashSpeed = 950.f;
 	DashDuration = 0.25f;
 	InvulnDuration = 0.45f;
@@ -1052,7 +1055,7 @@ void UGA_DuckIonAscent::ActivateAbility(
 					AActor* Target = Res.GetActor();
 					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 					HitSet.Add(Target);
-					ASC->ApplyDamageToTarget(Target, 0.f, BlastDamageScale, DuckTags::Damage_Fire, 0.85f, Char, nullptr);
+					ASC->ApplyDamageToTarget(Target, 0.f, BlastDamageScale, DuckTags::Damage_Fire, ProcCoefficient, Char, nullptr);
 					if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
 					{
 						if (!Enemy->IsBoss())
@@ -1080,6 +1083,7 @@ UGA_DuckPhantomChainDash::UGA_DuckPhantomChainDash()
 	AbilityDisplayName = FText::FromString(TEXT("Phantom Chain-Dash"));
 	AbilityHudLabel = FText::FromString(TEXT("Phantom"));
 	AbilityDescription = FText::FromString(TEXT("Warp 10.5 m through shadow with 0.42s invulnerability, slicing every foe along the path for {Damage} AP. Hitting any foe restores 1 Dash charge (up to 2 resets per 4s)."));
+	ProcCoefficient = 0.5f;
 	DashSpeed = 3200.f;
 	DashDuration = 0.14f;
 	InvulnDuration = 0.42f;
@@ -1176,7 +1180,7 @@ void UGA_DuckPhantomChainDash::ActivateAbility(
 					if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 					HitSet.Add(Target);
 					bHitAnyEnemy = true;
-					ASC->ApplyDamageToTarget(Target, 0.f, SliceDamageScale, DuckTags::Damage_Arcane, 0.85f, Char, &Hit);
+					ASC->ApplyDamageToTarget(Target, 0.f, SliceDamageScale, DuckTags::Damage_Arcane, ProcCoefficient, Char, &Hit);
 				}
 			}
 
@@ -1203,6 +1207,7 @@ UGA_DuckFeralSporeLeap::UGA_DuckFeralSporeLeap()
 	AbilityDisplayName = FText::FromString(TEXT("Feral Spore-Leap"));
 	AbilityHudLabel = FText::FromString(TEXT("Leap"));
 	AbilityDescription = FText::FromString(TEXT("Bound forward in a predatory parabolic leap with 0.50s invulnerability, slamming down for {Damage} AP Acid (4.6 m), 0.9s stun, and a 3.5s corrosive pool. Uses Dash charges."));
+	ProcCoefficient = 0.f;
 	DashSpeed = 1250.f;
 	DashDuration = 0.45f;
 	InvulnDuration = 0.50f;
@@ -1307,7 +1312,7 @@ void UGA_DuckFeralSporeLeap::ExecuteSporeSlam()
 				AActor* Target = Res.GetActor();
 				if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 				HitSet.Add(Target);
-				ASC->ApplyDamageToTarget(Target, 0.f, SlamDamageScale, DuckTags::Damage_Arcane, 0.90f, Char, nullptr);
+				ASC->ApplyDamageToTarget(Target, 0.f, SlamDamageScale, DuckTags::Damage_Arcane, ProcCoefficient, Char, nullptr);
 				if (ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target))
 				{
 					if (!Enemy->IsBoss())
@@ -1383,6 +1388,7 @@ UGA_DuckAoEBlast::UGA_DuckAoEBlast()
 	AbilityDisplayName = FText::FromString(TEXT("Tether Hook"));
 	AbilityHudLabel = FText::FromString(TEXT("Grapple"));
 	AbilityDescription = FText::FromString(TEXT("Fire a 24 m Plasma Tether Hook at Thunder Pylons, foes, or terrain to slingshot through the air with +{Barrier} Barrier, 0.45s invulnerability, and 1.5s Grapple Momentum (empowers Pilebunker to 400% AP)."));
+	ProcCoefficient = 1.f;
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
@@ -1500,7 +1506,7 @@ void UGA_DuckAoEBlast::ActivateAbility(
 
 		if (HookedCombatActor)
 		{
-			ASC->ApplyDamageToTarget(HookedCombatActor, 0.f, AttackPowerScale, DuckTags::Damage_Lightning, 0.65f, Char, nullptr);
+			ASC->ApplyDamageToTarget(HookedCombatActor, 0.f, AttackPowerScale, DuckTags::Damage_Lightning, ProcCoefficient, Char, nullptr);
 		}
 
 		const FVector ToAnchor = (AnchorPoint - CharLoc).GetSafeNormal();
@@ -1545,6 +1551,8 @@ UGA_DuckLeapSlam::UGA_DuckLeapSlam()
 	AbilityDisplayName = FText::FromString(TEXT("Thunder Pylon"));
 	AbilityHudLabel = FText::FromString(TEXT("Pylon"));
 	AbilityDescription = FText::FromString(TEXT("Launch a hovering Magnetic Tesla Pylon 9.5 m ahead for 12s, zapping up to 5 foes within 15 m for {Damage} AP Lightning every 0.45s. Serves as a midair Tether Hook anchor."));
+	ProcCoefficient = 0.2f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per zap"));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
@@ -1627,6 +1635,7 @@ void UGA_DuckLeapSlam::ActivateAbility(
 		SpawnParams.Owner = Char;
 		if (ADuckTurretActor* Pylon = Char->GetWorld()->SpawnActor<ADuckTurretActor>(PylonLoc, FRotator::ZeroRotator, SpawnParams))
 		{
+			Pylon->ProcCoefficient = ProcCoefficient;
 			Pylon->ConfigureAsThunderPylon(UDuckRelicComponent::GetDurationScale(Char));
 		}
 
@@ -1663,6 +1672,7 @@ UGA_DuckDeployTurret::UGA_DuckDeployTurret()
 	AbilityDisplayName = FText::FromString(TEXT("Deadeye Mark"));
 	AbilityHudLabel = FText::FromString(TEXT("Deadeye"));
 	AbilityDescription = FText::FromString(TEXT("Fire an instant 55 m penetrating golden rail-beam for {Damage} AP guaranteed-crit Lightning (+up to {Exec} AP by missing HP). Killing ANY foe resets all cooldowns and Dash charges."));
+	ProcCoefficient = 1.f;
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
@@ -1744,7 +1754,7 @@ void UGA_DuckDeployTurret::ActivateAbility(
 				}
 				const float FinalScale = BaseDamageScale + (MissingHpFrac * MaxMissingHpBonusScale);
 
-				ASC->ApplyDamageToTarget(Target, 0.f, FinalScale, DuckTags::Damage_Lightning, 1.0f, Char, &Hit);
+				ASC->ApplyDamageToTarget(Target, 0.f, FinalScale, DuckTags::Damage_Lightning, ProcCoefficient, Char, &Hit);
 				Char->MulticastSpawnNiagara(Target->GetActorLocation() + FVector(0.f, 0.f, 45.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.35f);
 
 				if (bWasAlive && IsTargetDeadOrInactive(Target))
@@ -1803,6 +1813,9 @@ UGA_DuckFirebolt::UGA_DuckFirebolt()
 	AbilityDisplayName = FText::FromString(TEXT("Tri-Star Salvo"));
 	AbilityHudLabel = FText::FromString(TEXT("Salvo"));
 	AbilityDescription = FText::FromString(TEXT("Alternate fire and frost volleys for {TotalDamage} AP. Frost slows foes. Every fourth cast condenses into a piercing frost comet with a 3 m blast."));
+	ProcCoefficient = 0.3f;
+	SecondaryProcCoefficient = 1.f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per star, {Proc2} for the comet"));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
@@ -1813,7 +1826,6 @@ UGA_DuckFirebolt::UGA_DuckFirebolt()
 	ProjectileCount = 3;
 	SpreadDegrees = 28.f;
 	ExplosionRadius = 160.f;
-	ProcCoefficient = 0.50f;
 	ElementTag = DuckTags::Damage_Fire;
 	AbilityAccentColor = FLinearColor(1.0f, 0.50f, 0.14f, 1.f);
 }
@@ -1876,7 +1888,7 @@ void UGA_DuckFirebolt::ActivateAbility(
 					SalvoCol,
 					true,
 					SalvoElem,
-					bComet ? 1.f : ProcCoefficient,
+					bComet ? SecondaryProcCoefficient : ProcCoefficient,
 					bComet ? 2 : 0,
 					bComet ? 300.f : ExplosionRadius,
 					nullptr);
@@ -1932,6 +1944,7 @@ UGA_DuckSolarEruption::UGA_DuckSolarEruption()
 	AbilityDisplayName = FText::FromString(TEXT("Singularity Well"));
 	AbilityHudLabel = FText::FromString(TEXT("Gravity"));
 	AbilityDescription = FText::FromString(TEXT("Cast a 5.6 m Black Hole Vortex for 3.8s that pulls foes inward while pulsing {Damage} AP Arcane every 0.45s, culminating in a {Implosion} AP implosion."));
+	ProcCoefficient = 0.f;
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
@@ -2007,6 +2020,9 @@ UGA_DuckSupernovaRing::UGA_DuckSupernovaRing()
 	AbilityDisplayName = FText::FromString(TEXT("Starfall Cataclysm"));
 	AbilityHudLabel = FText::FromString(TEXT("Starfall"));
 	AbilityDescription = FText::FromString(TEXT("Gain +{Barrier} Barrier, fire a piercing {Beam} AP Solar Star-Beam, and call down 8 staggered Sky-Strike Star-Meteors ({Damage} AP Fire each) around your target point."));
+	ProcCoefficient = 1.f;
+	SecondaryProcCoefficient = 0.f;
+	ProcDetail = FText::FromString(TEXT("{Proc} for the beam, {Proc2} for the meteors"));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
@@ -2077,7 +2093,7 @@ void UGA_DuckSupernovaRing::ActivateAbility(
 				AActor* Target = Hit.GetActor();
 				if (!Target || HitSet.Contains(Target) || !IsValidCombatTarget(Target)) continue;
 				HitSet.Add(Target);
-				ASC->ApplyDamageToTarget(Target, 0.f, StarBeamScale, DuckTags::Damage_Fire, 0.85f, Char, &Hit);
+				ASC->ApplyDamageToTarget(Target, 0.f, StarBeamScale, DuckTags::Damage_Fire, ProcCoefficient, Char, &Hit);
 			}
 		}
 
@@ -2201,6 +2217,9 @@ UGA_DuckShadowFlurry::UGA_DuckShadowFlurry()
 	AbilityDisplayName = FText::FromString(TEXT("Reaper's Reave"));
 	AbilityHudLabel = FText::FromString(TEXT("Reave"));
 	AbilityDescription = FText::FromString(TEXT("Reave for 95%, 110%, then 165% AP (+{Crit} crit). Spin on hit 3, leech {Leech} HP per foe and fire a {Wave} AP wave. Hold back to leap away on the spin."));
+	ProcCoefficient = 0.8f;
+	SecondaryProcCoefficient = 0.3f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per swing, {Proc2} for the wave"));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
@@ -2310,8 +2329,8 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 						FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
 					HitSet.Add(Target);
 					bHitAnyTarget = true;
-					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, 1.0f, Char, nullptr);
-					if (RelicComp) RelicComp->NotifyMeleeHit(Target, Scale);
+					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, ProcCoefficient, Char, nullptr);
+					if (RelicComp) RelicComp->NotifyMeleeHit(Target, Scale, ProcCoefficient);
 
 					if (bFinisher)
 					{
@@ -2319,10 +2338,6 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 						ASC->ApplyHealToSelf(FinisherLeechPerHit);
 					}
 
-					if (ADuckEnemyCharacter* ChillTarget = Cast<ADuckEnemyCharacter>(Target))
-					{
-						ChillTarget->ApplyRelicSlow(Relics.SlowDuration, Relics.SlowFraction);
-					}
 				}
 			}
 
@@ -2352,7 +2367,7 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 						FLinearColor(0.76f, 0.30f, 1.0f, 1.f),
 						true,
 						DuckTags::Damage_Arcane,
-						0.45f,
+						SecondaryProcCoefficient,
 						5,
 						0.f,
 						nullptr);
@@ -2397,6 +2412,9 @@ UGA_DuckShadowFan::UGA_DuckShadowFan()
 	AbilityDisplayName = FText::FromString(TEXT("Whirling Scythe"));
 	AbilityHudLabel = FText::FromString(TEXT("Whirl"));
 	AbilityDescription = FText::FromString(TEXT("Hurl a giant Boomerang Void-Scythe 12.5 m forward ({Damage} AP) that hovers shredding foes ({Saw} AP every 0.22s for 1.15s), then flies back slicing everything in its path."));
+	ProcCoefficient = 0.5f;
+	SecondaryProcCoefficient = 0.f;
+	ProcDetail = FText::FromString(TEXT("{Proc} for the throw, {Proc2} while it hovers"));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
@@ -2408,7 +2426,6 @@ UGA_DuckShadowFan::UGA_DuckShadowFan()
 	SpreadDegrees = 0.f;
 	PierceCount = 0;
 	ExplosionRadius = 0.f;
-	ProcCoefficient = 0.70f;
 	ElementTag = DuckTags::Damage_Arcane;
 	AbilityAccentColor = FLinearColor(0.74f, 0.26f, 1.0f, 1.f);
 }
@@ -2458,6 +2475,7 @@ void UGA_DuckShadowFan::ActivateAbility(
 
 			Scythe->VisualStyle = EDuckProjectileStyle::CrescentWave;
 			Scythe->VisualScale = 1.65f;
+			Scythe->SawProcCoefficient = SecondaryProcCoefficient;
 			Scythe->ConfigureBoomerang(ReturnDelay, HoverDuration * UDuckRelicComponent::GetDurationScale(Char), SawTickInterval, SawDamageScale, SawRadius, 2400.f);
 
 			if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
@@ -2487,6 +2505,9 @@ UGA_DuckEclipseBlink::UGA_DuckEclipseBlink()
 	AbilityDisplayName = FText::FromString(TEXT("Eviscerate Omnislash"));
 	AbilityHudLabel = FText::FromString(TEXT("Slash"));
 	AbilityDescription = FText::FromString(TEXT("Become invulnerable for 1.45s and chain 7 rapid teleporting shadow strikes ({PerStrike} AP guaranteed-crit each, {Total} AP total) darting across foes within 15 m."));
+	ProcCoefficient = 0.3f;
+	SecondaryProcCoefficient = 0.f;
+	ProcDetail = FText::FromString(TEXT("{Proc} for each strike, {Proc2} for foes beside it"));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
@@ -2654,7 +2675,7 @@ void UGA_DuckEclipseBlink::ExecuteNextOmnislashStrike()
 	if (StrikeTarget)
 	{
 		HitSet.Add(StrikeTarget);
-		ASC->ApplyDamageToTarget(StrikeTarget, 0.f, AttackPowerScale, DuckTags::Damage_Arcane, 0.70f, Char, nullptr);
+		ASC->ApplyDamageToTarget(StrikeTarget, 0.f, AttackPowerScale, DuckTags::Damage_Arcane, ProcCoefficient, Char, nullptr);
 	}
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams QParams;
@@ -2666,7 +2687,7 @@ void UGA_DuckEclipseBlink::ExecuteNextOmnislashStrike()
 			AActor* Cand = Res.GetActor();
 			if (!Cand || HitSet.Contains(Cand) || !IsValidCombatTarget(Cand)) continue;
 			HitSet.Add(Cand);
-			ASC->ApplyDamageToTarget(Cand, 0.f, AttackPowerScale * 0.85f, DuckTags::Damage_Arcane, 0.45f, Char, nullptr);
+			ASC->ApplyDamageToTarget(Cand, 0.f, AttackPowerScale * 0.85f, DuckTags::Damage_Arcane, SecondaryProcCoefficient, Char, nullptr);
 		}
 	}
 
@@ -2721,6 +2742,8 @@ UGA_DuckThornLance::UGA_DuckThornLance()
 	AbilityDisplayName = FText::FromString(TEXT("Venom Spore-Volley"));
 	AbilityHudLabel = FText::FromString(TEXT("Venom"));
 	AbilityDescription = FText::FromString(TEXT("Spit {Count} homing spores ({Damage} AP each). They spread across foes or swarm a lone target. Hits slow and heal {Heal} HP, or {BlightHeal} HP against slowed foes."));
+	ProcCoefficient = 0.3f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per spore"));
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
@@ -2733,7 +2756,6 @@ UGA_DuckThornLance::UGA_DuckThornLance()
 	ExplosionRadius = 120.f;
 	bHoming = true;
 	HomingStrength = 3.5f;
-	ProcCoefficient = 0.55f;
 	ElementTag = DuckTags::Damage_Arcane;
 	AbilityAccentColor = FLinearColor(0.32f, 0.96f, 0.36f, 1.f);
 }
@@ -2855,6 +2877,7 @@ UGA_DuckGaleCyclone::UGA_DuckGaleCyclone()
 	AbilityDisplayName = FText::FromString(TEXT("Caustic Mortar"));
 	AbilityHudLabel = FText::FromString(TEXT("Mortar"));
 	AbilityDescription = FText::FromString(TEXT("Launch a Bio-Spore Mortar (19 m range) detonating into a 5.5s dual pool (4.4 m) that dissolves foes ({Damage} AP + Blight slow) while restoring +{Heal} HP and +{Barrier} Barrier to allies every 0.5s."));
+	ProcCoefficient = 0.f;
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
@@ -2929,6 +2952,9 @@ UGA_DuckSanctuaryTotem::UGA_DuckSanctuaryTotem()
 	AbilityDisplayName = FText::FromString(TEXT("Epidemic Bloom"));
 	AbilityHudLabel = FText::FromString(TEXT("Epidemic"));
 	AbilityDescription = FText::FromString(TEXT("Burst-heal yourself and allies within 18 m (+{Heal} HP, +{Barrier} Barrier) while unleashing a Living Contagion chaining across up to 12 foes ({Damage} AP + Blight slow + corrosive spore pools)."));
+	ProcCoefficient = 0.3f;
+	SecondaryProcCoefficient = 0.f;
+	ProcDetail = FText::FromString(TEXT("{Proc} per foe, {Proc2} for the pools"));
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
@@ -3033,7 +3059,7 @@ void UGA_DuckSanctuaryTotem::ActivateAbility(
 			--EpidemicJumpsRemaining;
 			const FVector ZeroPos = PatientZero->GetActorLocation() + FVector(0.f, 0.f, 50.f);
 			Char->MulticastSpawnLightningArc(EpidemicLastLoc, ZeroPos, AbilityAccentColor, 18.f, 0.34f);
-			ASC->ApplyDamageToTarget(PatientZero, 0.f, ChainDamageScale, DuckTags::Damage_Arcane, 0.85f, Char, nullptr);
+			ASC->ApplyDamageToTarget(PatientZero, 0.f, ChainDamageScale, DuckTags::Damage_Arcane, ProcCoefficient, Char, nullptr);
 			if (UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PatientZero)))
 			{
 				TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
@@ -3106,7 +3132,7 @@ void UGA_DuckSanctuaryTotem::ExecuteNextEpidemicJump()
 	const FVector TargetPos = NextTarget->GetActorLocation() + FVector(0.f, 0.f, 50.f);
 	Char->MulticastSpawnLightningArc(EpidemicLastLoc, TargetPos, AbilityAccentColor, 16.f, 0.30f);
 	Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc")), TargetPos, 0.56f, 0.86f);
-	ASC->ApplyDamageToTarget(NextTarget, 0.f, ChainDamageScale, DuckTags::Damage_Arcane, 0.50f, Char, nullptr);
+	ASC->ApplyDamageToTarget(NextTarget, 0.f, ChainDamageScale, DuckTags::Damage_Arcane, ProcCoefficient, Char, nullptr);
 
 	if (UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(NextTarget)))
 	{

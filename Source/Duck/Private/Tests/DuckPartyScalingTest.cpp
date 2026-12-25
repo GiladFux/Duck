@@ -26,6 +26,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "World/DuckShop.h"
+#include "Haven/DuckHaven.h"
+#include "Core/DuckBalance.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckLootPickup.h"
 #include "World/DuckReviveTotem.h"
@@ -215,6 +218,19 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 				TestTrue(FString::Printf(TEXT("%s spacing %.0f"), *Label, Closest), Closest >= MinChestSpacing - 1.);
 				TestEqual(Label + TEXT(" unreachable stops"), Unreachable, 0);
 				AddInfo(FString::Printf(TEXT("%s: %d chests, %d vaults, %d shrines, closest %.0f"), *Label, Chests.Num(), Vaults, Shrines.Num(), Closest));
+
+				// Shops move aside for the extra chests and restock without leaving the old goods behind.
+				int32 Shops = 0, Offers = 0;
+				for (const ADuckShop* Shop : Live<ADuckShop>(World))
+				{
+					if (ADuckHaven::IsNear(Shop->GetActorLocation())) continue;
+					++Shops;
+					const FVector2D Spot(Shop->GetActorLocation());
+					TestTrue(Label + TEXT(" shop has room"), !Chests.ContainsByPredicate([&](const FVector2D& XY) { return FVector2D::Distance(XY, Spot) < 400.; }));
+				}
+				for (const ADuckShopOffer* Offer : Live<ADuckShopOffer>(World)) Offers += !ADuckHaven::IsNear(Offer->GetActorLocation());
+				TestEqual(Label + TEXT(" shops"), Shops, DuckBalance::RewardRules().ShopsPerStage);
+				TestEqual(Label + TEXT(" shop relics"), Offers, Shops * ADuckShop::Slots);
 
 				const TArray<ADuckLootPickup*> Relics = Live<ADuckLootPickup>(World);
 				TestEqual(Label + TEXT(" starter relics"), Relics.Num(), P);

@@ -4,9 +4,11 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckProgression.h"
 #include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckRelicComponent.h"
@@ -16,6 +18,22 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
+
+namespace
+{
+	struct FChestLook { const TCHAR* Mesh; const TCHAR* Name; FLinearColor Color; };
+
+	const FChestLook& ChestLook(EDuckChestKind Kind)
+	{
+		static const FChestLook Looks[] = {
+			{TEXT("LootChest"), TEXT("Relic Chest"), FLinearColor(1.f, 0.8f, 0.22f)},
+			{TEXT("TwinChest"), TEXT("Twin Chest"), FLinearColor(0.25f, 1.f, 0.5f)},
+			{TEXT("CursedChest"), TEXT("Cursed Chest"), FLinearColor(1.f, 0.08f, 0.06f)},
+			{TEXT("GambleChest"), TEXT("Gambler's Chest"), FLinearColor(1.f, 0.3f, 0.75f)},
+		};
+		return Looks[static_cast<uint8>(Kind)];
+	}
+}
 
 ADuckLootChest::ADuckLootChest()
 {
@@ -70,6 +88,7 @@ void ADuckLootChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckLootChest, GoldCost);
 	DOREPLIFETIME(ADuckLootChest, bGuaranteedRareOrBetter);
 	DOREPLIFETIME_CONDITION(ADuckLootChest, bEquipmentChest, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckLootChest, Kind, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ADuckLootChest, StackSeed, COND_InitialOnly);
 	DOREPLIFETIME(ADuckLootChest, bIsOpened);
 }
@@ -89,19 +108,21 @@ void ADuckLootChest::BeginPlay()
 		RefreshScaledGoldCost();
 	}
 
+	const FChestLook& Look = ChestLook(Kind);
 	const FLinearColor TrimColor = bGuaranteedRareOrBetter
 		? FLinearColor(0.86f, 0.36f, 1.0f, 1.f)
-		: bEquipmentChest ? FLinearColor(0.03f, 0.95f, 1.f) : FLinearColor(1.0f, 0.80f, 0.22f, 1.f);
+		: bEquipmentChest ? FLinearColor(0.03f, 0.95f, 1.f) : Look.Color;
 
 	BaseMeshScale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
 
 	// Prefer split hinged SM_LootChest_Base + SM_LootChest_Lid (fallback cleanly to SM_LootChest)
-	UStaticMesh* SplitBase = LoadObject<UStaticMesh>(nullptr, bEquipmentChest
-		? TEXT("/Game/Duck/Meshes/SM_EquipmentChest_Base.SM_EquipmentChest_Base")
-		: TEXT("/Game/Duck/Meshes/SM_LootChest_Base.SM_LootChest_Base"));
-	UStaticMesh* SplitLid = LoadObject<UStaticMesh>(nullptr, bEquipmentChest
-		? TEXT("/Game/Duck/Meshes/SM_EquipmentChest_Lid.SM_EquipmentChest_Lid")
-		: TEXT("/Game/Duck/Meshes/SM_LootChest_Lid.SM_LootChest_Lid"));
+	auto LoadPart = [&](const TCHAR* Part)
+	{
+		const FString Name = FString::Printf(TEXT("SM_%s_%s"), bEquipmentChest ? TEXT("EquipmentChest") : Look.Mesh, Part);
+		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Duck/Meshes/%s.%s"), *Name, *Name));
+	};
+	UStaticMesh* SplitBase = LoadPart(TEXT("Base"));
+	UStaticMesh* SplitLid = LoadPart(TEXT("Lid"));
 
 	if (SplitBase && SplitLid)
 	{
@@ -220,6 +241,25 @@ void ADuckLootChest::RefreshScaledGoldCost()
 	const float Threat = GS ? FMath::Max(1.f, GS->ThreatLevel) : 1.f;
 	const int32 Base = BaseGoldCost > 0 ? BaseGoldCost : (bGuaranteedRareOrBetter ? 90 : 45);
 	GoldCost = DuckScaling::ComputeChestCost(Base, Threat);
+	const auto& Rules = DuckBalance::RewardRules();
+	if (Kind == EDuckChestKind::Cursed) GoldCost = 0;
+	else if (Kind == EDuckChestKind::Twin) GoldCost = DuckScaling::RoundToGoldStep(GoldCost * Rules.TwinCostPercent / 100.f);
+	else if (Kind == EDuckChestKind::Gamble) GoldCost = DuckScaling::RoundToGoldStep(GoldCost * Rules.GambleCostPercent / 100.f);
+}
+
+float ADuckLootChest::GetHealthCost(const ADuckPlayerCharacter* Interactor) const
+{
+	const auto* PS = Kind == EDuckChestKind::Cursed && Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
+	return PS ? FMath::RoundToFloat(PS->GetDuckAttributeSet()->GetMaxHealth() * DuckBalance::RewardRules().CursedHealthPercent / 100.f) : 0.f;
+}
+
+int32 ADuckLootChest::RollRelicCount() const
+{
+	if (Kind == EDuckChestKind::Twin) return 2;
+	if (Kind != EDuckChestKind::Gamble) return 1;
+	const auto& Rules = DuckBalance::RewardRules();
+	const float Roll = FMath::FRand() * 100.f;
+	return Roll < Rules.GambleEmptyPercent ? 0 : Roll < 100.f - Rules.GambleDoublePercent ? 1 : 2;
 }
 
 void ADuckLootChest::Tick(float DeltaTime)
@@ -298,9 +338,23 @@ bool ADuckLootChest::CanInteract_Implementation(ADuckPlayerCharacter* Interactor
 
 FText ADuckLootChest::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return FText::FromString(FString::Printf(TEXT("[E] %s \u00b7 %d Gold"),
-		bGuaranteedRareOrBetter ? TEXT("Rift Vault") : bEquipmentChest ? TEXT("Equipment Chest") : TEXT("Relic Chest"),
-		GoldCost));
+	const TCHAR* Name = bGuaranteedRareOrBetter ? TEXT("Rift Vault") : bEquipmentChest ? TEXT("Equipment Chest") : ChestLook(Kind).Name;
+	switch (Kind)
+	{
+	case EDuckChestKind::Cursed:
+	{
+		const auto* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
+		const float Cost = GetHealthCost(Interactor);
+		const bool bEnough = PS && PS->GetDuckAttributeSet()->GetHealth() > Cost;
+		return FText::FromString(FString::Printf(TEXT("[E] %s \u00b7 %s%.0f HP"), Name, bEnough ? TEXT("") : TEXT("Need over "), Cost));
+	}
+	case EDuckChestKind::Twin:
+		return FText::FromString(FString::Printf(TEXT("[E] %s (2 relics) \u00b7 %d Gold"), Name, GoldCost));
+	case EDuckChestKind::Gamble:
+		return FText::FromString(FString::Printf(TEXT("[E] %s (0-2 relics) \u00b7 %d Gold"), Name, GoldCost));
+	default:
+		return FText::FromString(FString::Printf(TEXT("[E] %s \u00b7 %d Gold"), Name, GoldCost));
+	}
 }
 
 void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
@@ -310,7 +364,7 @@ void ADuckLootChest::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 
 UDuckRelicData* ADuckLootChest::GetStackOffer(ADuckPlayerCharacter* Interactor) const
 {
-	if (bGuaranteedRareOrBetter || bEquipmentChest || !CanInteract_Implementation(Interactor)) return nullptr;
+	if (bGuaranteedRareOrBetter || bEquipmentChest || Kind != EDuckChestKind::Relic || !CanInteract_Implementation(Interactor)) return nullptr;
 	const auto* PS = Interactor->GetPlayerState<ADuckPlayerState>();
 	const auto* Relics = PS ? PS->GetRelicComponent() : nullptr;
 	if (!Relics) return nullptr;
@@ -319,7 +373,7 @@ UDuckRelicData* ADuckLootChest::GetStackOffer(ADuckPlayerCharacter* Interactor) 
 	TArray<UDuckRelicData*, TInlineAllocator<32>> Eligible;
 	for (const FDuckRelicEntry& Entry : Relics->Relics.Entries)
 	{
-		if (Entry.Relic && !Entry.Relic->RelicId.IsNone() && Entry.StackCount > 0 && Entry.StackCount < 3)
+		if (Entry.Relic && !Entry.Relic->RelicId.IsNone() && !Entry.Relic->IsSacrifice() && Entry.StackCount > 0 && Entry.StackCount < 3)
 		{
 			Eligible.Add(Entry.Relic.Get());
 		}
@@ -348,10 +402,13 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 	UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
 	UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
 	if (!Inv || !Registry || Inv->Gold < GoldCost) return;
+	const float HealthCost = GetHealthCost(Interactor);
+	const float Health = PS->GetDuckAttributeSet()->GetHealth();
+	if (HealthCost > 0.f && Health <= HealthCost) return;
 
 	const bool bEquipment = bEquipmentChest && !bGuaranteedRareOrBetter;
 	const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
-	ADuckLootPickup* Pickup = nullptr;
+	TArray<ADuckLootPickup*> Pickups;
 	UDuckRelicComponent* Recipient = SelectedRelic ? PS->GetRelicComponent() : nullptr;
 	if (SelectedRelic)
 	{
@@ -359,22 +416,37 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 	}
 	else
 	{
-		// Never charge for an empty chest or substitute a reward from the other pool.
-		UDuckItemData* Equipment = bEquipment ? Registry->GetRandomActiveItem(Inv->ActiveItem) : nullptr;
-		UDuckRelicData* Relic = bEquipment ? nullptr : Registry->GetRandomRelic(bGuaranteedRareOrBetter);
-		if (!Equipment && !Relic) return;
+		// Never charge when the pool is empty or substitute a reward from the other pool.
+		const float Chance = SacrificeChance >= 0.f ? SacrificeChance : DuckBalance::RewardRules().SacrificeChancePercent / 100.f;
+		const int32 Count = bEquipment ? 1 : RollRelicCount();
+		for (int32 I = 0; I < Count; ++I)
+		{
+			UDuckItemData* Equipment = bEquipment ? Registry->GetRandomActiveItem(Inv->ActiveItem) : nullptr;
+			UDuckRelicData* Relic = bEquipment ? nullptr : Registry->GetRandomRelic(bGuaranteedRareOrBetter);
+			if (Relic && FMath::FRand() < Chance) Relic = Registry->GetSacrifice(Relic->Rarity);
 
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params);
-		if (!Pickup) return;
-		if (Equipment) Pickup->InitAsActiveItem(Equipment);
-		else Pickup->InitAsRelic(Relic);
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			auto* Pickup = Equipment || Relic ? GetWorld()->SpawnActor<ADuckLootPickup>(SpawnLoc, FRotator::ZeroRotator, Params) : nullptr;
+			if (!Pickup)
+			{
+				for (auto* Earlier : Pickups) Earlier->Destroy();
+				return;
+			}
+			if (Equipment) Pickup->InitAsActiveItem(Equipment);
+			else Pickup->InitAsRelic(Relic);
+			Pickups.Add(Pickup);
+		}
 	}
 	if (!Inv->SpendGold(GoldCost))
 	{
-		if (Pickup) Pickup->Destroy();
+		for (auto* Pickup : Pickups) Pickup->Destroy();
 		return;
+	}
+	if (HealthCost > 0.f)
+	{
+		PS->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Health - HealthCost);
+		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast"), SpawnLoc, 0.7f, 0.8f);
 	}
 
 	bIsOpened = true;
@@ -397,12 +469,19 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 		}
 		Interactor->MulticastPlayItemReceive(SpawnLoc, DuckColors::GetRarityColor(SelectedRelic->Rarity));
 	}
-	else if (Pickup)
+	else if (Pickups.IsEmpty())
 	{
-		const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-		Pickup->SetLaunchVelocity(TowardPlayer * 240.f + FVector(0.f, 0.f, 440.f));
+		// The gamble lost: a dull thud tells the player it was not a bug.
+		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DuckQuack.SFX_DuckQuack"), SpawnLoc, 0.9f, 0.6f);
+	}
+	const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	for (int32 I = 0; I < Pickups.Num(); ++I)
+	{
+		// Two relics part to either side of the hero.
+		const FVector Toss = Pickups.Num() > 1 ? TowardPlayer.RotateAngleAxis(I ? 42.f : -42.f, FVector::UpVector) : TowardPlayer;
+		Pickups[I]->SetLaunchVelocity(Toss * 240.f + FVector(0.f, 0.f, 440.f));
 	}
 
-	const FLinearColor Burst = bEquipment ? FLinearColor(0.03f, 0.95f, 1.f) : FLinearColor(1.f, 0.85f, 0.25f);
+	const FLinearColor Burst = bEquipment ? FLinearColor(0.03f, 0.95f, 1.f) : ChestLook(Kind).Color;
 	Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 65.f), Burst, 20.f, 190.f, 0.35f, EDuckVfxShape::ShockwaveRing);
 }

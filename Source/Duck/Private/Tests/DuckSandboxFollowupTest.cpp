@@ -297,7 +297,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 			}
 		}
 
-		// "common" -> ONLY Common relics, NOT Uncommon
+		// "common" -> only Common relics
 		{
 			const TArray<FChoice> Res = QueryRelics(TEXT("common"));
 			TestEqual(TEXT("'common' matches all 9 Common relics"), Res.Num(), 9);

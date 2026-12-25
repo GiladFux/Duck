@@ -70,6 +70,10 @@ struct FDuckSynergyContrib
 	// Fraction of the hero's own base move speed added per copy
 	float BaseMoveSpeed = 0.f;
 
+	// Proc coefficient of the damage this relic deals. Below zero = it deals none.
+	float ProcCoefficient = -1.f;
+	float GetProcCoefficient() const { return FMath::Max(0.f, ProcCoefficient); }
+
 	bool HasAny() const
 	{
 		return WaveCount > 0 || DashCount > 0 || OrbitalCount > 0 || TriggerVolleyCount > 0 || Pierce > 0.f || Bounces > 0.f ||
@@ -155,6 +159,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Relic", meta = (MultiLine = true))
 	FText Description;
 
+	/** Description plus the proc coefficient of the relic's own damage, for tooltips. */
+	FString GetTooltipText() const;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Relic")
 	FString ShortGlyph = TEXT("RL");
 
@@ -177,6 +184,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Relic")
 	float ComputeStackScale(int32 StackCount) const;
+
+	/** Common Sacrifice and its siblings do nothing on their own. The haven altar takes one instead of three relics. */
+	bool IsSacrifice() const { return RelicId.ToString().EndsWith(TEXT("Sacrifice")); }
 
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override
 	{

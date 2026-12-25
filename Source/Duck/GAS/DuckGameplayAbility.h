@@ -45,8 +45,20 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
 	FLinearColor AbilityAccentColor = FLinearColor(0.25f, 0.85f, 1.f, 1.f);
 
-	/** AbilityDescription with its {Names} replaced by this ability's current numbers */
-	FText GetFormattedDescription() const;
+	/** How strongly this ability's hits trigger on-hit relics: 1 = full chance, 0 = never. Below zero = deals no damage. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
+	float ProcCoefficient = -1.f;
+
+	/** The same for the ability's other kind of hit, if it has one. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
+	float SecondaryProcCoefficient = 0.f;
+
+	/** Tooltip wording when one number is not enough, for example "{Proc} per pellet, {Proc2} for the slug". */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
+	FText ProcDetail;
+
+	/** AbilityDescription with its {Names} replaced by this ability's current numbers, then its proc coefficient */
+	FText GetFormattedDescription(bool bWithProc = true) const;
 
 	/** Cooldown after the owner's Attack Speed or Cooldown Reduction */
 	float GetEffectiveCooldown(const UAbilitySystemComponent* ASC) const;

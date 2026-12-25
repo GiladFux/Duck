@@ -82,7 +82,8 @@ void UDuckAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, 
 	}
 	else if (Attribute == GetMoveSpeedAttribute())
 	{
-		NewValue = FMath::Clamp(NewValue, 180.f, 1400.f);
+		// Duck Power can buy speed without end, and the fastest race times need a lot of it.
+		NewValue = FMath::Clamp(NewValue, 180.f, 3600.f);
 	}
 }
 

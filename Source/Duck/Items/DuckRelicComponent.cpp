@@ -435,7 +435,6 @@ void UDuckRelicComponent::ResetProcState()
 	DodgeUntil = 0.;
 	WaveAttackCounter = 0;
 	WeaponShotCounter = 0;
-	LastPrimaryAttackWaveTime = -10.0;
 	bSuppressNextAbilityUsedOrbital = false;
 	OrbitalRechargeTimer = 0.f;
 	PruneSynergyProjectiles();
@@ -483,6 +482,11 @@ FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
 		if (!Entry.Relic || Entry.StackCount <= 0) continue;
 		const FDuckSynergyContrib& Syn = Entry.Relic->Synergy;
 		const float Extra = static_cast<float>(Entry.StackCount - 1);
+		const float ProcCoefficient = Syn.GetProcCoefficient();
+		if (Syn.WaveCount > 0) Result.WaveProc = FMath::Max(Result.WaveProc, ProcCoefficient);
+		if (Syn.DashCount > 0) Result.DashProc = FMath::Max(Result.DashProc, ProcCoefficient);
+		if (Syn.OrbitalCount > 0) Result.OrbitalProc = FMath::Max(Result.OrbitalProc, ProcCoefficient);
+		if (Syn.Splits > 0.f) Result.SplitProc = FMath::Max(Result.SplitProc, ProcCoefficient);
 
 		if (Syn.WaveHitsRequired > 0)
 		{
@@ -638,6 +642,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 	int32 Count,
 	float FanHalfAngleDeg,
 	float DamageScale,
+	const FDuckProcInfo& Proc,
 	EDuckProjectileStyle Style,
 	uint8 Generation,
 	EDuckAttackOrigin AttackOrigin,
@@ -756,7 +761,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 				VolleyColor(ElementTag),
 				true,
 				ElementTag,
-				0.0f, // Synergy projectiles always use Proc=0 to guarantee loop safety
+				Proc.Coefficient,
 				Profile.PierceCount,
 				Profile.BlastRadius,
 				HomingTarget);
@@ -768,9 +773,10 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 				Profile.BounceCount,
 				ProjSplits,
 				HomingRate,
-				Profile.SlowDuration);
+				0.f);
 			Proj->SplitDamageRatio = Profile.SplitDamage; // The shot already carries RelicDamageScale
-			Proj->SlowFraction = Profile.SlowFraction;
+			Proj->SplitProcCoefficient = Profile.SplitProc;
+			Proj->ProcChain = Proc.Chain;
 			if (Customize) Customize(*Proj);
 
 			Proj->FinishSpawning(SpawnTransform);
@@ -828,8 +834,11 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 		Projectile->MovementComp->Velocity = Projectile->MovementComp->Velocity.GetSafeNormal() * NewSpeed;
 	}
 
-	if (Profile.SplitCount > 0) Projectile->SplitDamageRatio = Profile.SplitDamage * Profile.RelicDamageScale;
-	if (Profile.SlowFraction > 0.f) Projectile->SlowFraction = Profile.SlowFraction;
+	if (Profile.SplitCount > 0)
+	{
+		Projectile->SplitDamageRatio = Profile.SplitDamage * Profile.RelicDamageScale;
+		Projectile->SplitProcCoefficient = Profile.SplitProc;
+	}
 	const float PartialScale = 1.f + (Profile.SizeMultiplier - 1.f) * 0.55f;
 	Projectile->ApplySynergyConfig(
 		Projectile->VisualStyle,
@@ -838,7 +847,7 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 		Projectile->RemainingBounces + StampedBounces,
 		FMath::Max(Projectile->SplitCount, StampedSplits),
 		FMath::Max(Projectile->HomingTurnRate, Profile.HomingStrength),
-		FMath::Max(Projectile->ChillDuration, Profile.SlowDuration));
+		Projectile->ChillDuration);
 }
 
 void UDuckRelicComponent::NotifyPrimaryAttackFired(
@@ -859,7 +868,6 @@ void UDuckRelicComponent::NotifyPrimaryAttackFired(
 	}
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
-	LastPrimaryAttackWaveTime = GetWorld()->GetTimeSeconds();
 	bool bFiredVolley = false;
 	if (Profile.bHasWaveTrigger && ++WaveAttackCounter >= Profile.WaveHitsRequired)
 	{
@@ -876,6 +884,7 @@ void UDuckRelicComponent::NotifyPrimaryAttackFired(
 			Count,
 			FanHalfAngle,
 			Profile.WaveDamageScale,
+			FDuckProcInfo{Profile.WaveProc},
 			Style,
 			0,
 			OriginType);
@@ -888,14 +897,17 @@ void UDuckRelicComponent::NotifyPrimaryAttackFired(
 	}
 }
 
-void UDuckRelicComponent::NotifyMeleeHit(AActor* Target, float AttackScale)
+void UDuckRelicComponent::NotifyMeleeHit(AActor* Target, float AttackScale, float ProcCoefficient)
 {
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld() || !Target || Profile.SplitCount <= 0 || Profile.SplitDamage <= 0.f) return;
+	const FDuckProcInfo Hit{ProcCoefficient};
+	if (!Hit.Roll()) return;
 
 	FTimerHandle Timer;
 	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this,
-		[this, WeakTarget = TWeakObjectPtr<AActor>(Target), Damage = AttackScale * Profile.SplitDamage * Profile.RelicDamageScale]()
+		[this, WeakTarget = TWeakObjectPtr<AActor>(Target), Damage = AttackScale * Profile.SplitDamage * Profile.RelicDamageScale,
+			Echo = Hit.Next(TEXT("BriarMirror"), Profile.SplitProc)]()
 		{
 			auto* ASC = BoundASC.Get();
 			auto* Hero = ASC ? Cast<ADuckPlayerCharacter>(ASC->GetAvatarActor()) : nullptr;
@@ -918,7 +930,7 @@ void UDuckRelicComponent::NotifyMeleeHit(AActor* Target, float AttackScale)
 				LastEchoSlashTime = Now;
 				Hero->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), Center, 0.55f, 1.4f);
 			}
-			ASC->ApplyDamageToTarget(Victim, 0.f, Damage, DuckTags::Damage_Physical, 0.f, Hero, nullptr);
+			ASC->ApplyDamageToTarget(Victim, 0.f, Damage, DuckTags::Damage_Physical, Echo.Coefficient, Hero, nullptr, &Echo.Chain);
 		}), 0.14f, false);
 }
 
@@ -983,7 +995,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	if (Kind == EDuckWeaponKind::Greatsword)
 	{
 		LaunchSynergyVolley(Origin, Direction, 1, 0.f,
-			AttackScale * Rules.SwordDamagePercent * 0.01f * Profile.WeaponShotScale,
+			AttackScale * Rules.SwordDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.SwordProc},
 			EDuckProjectileStyle::CrescentWave, 0, EDuckAttackOrigin::Melee,
 			nullptr, FGameplayTag(), Rules.SwordRange);
 		return;
@@ -1004,7 +1016,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	case EDuckWeaponKind::Carbine:
 		// A heavy round that jumps between foes and hits harder each time.
 		LaunchSynergyVolley(Origin + FVector(0.f, 0.f, 20.f), Aim, 1, 0.f,
-			Rules.CarbineDamagePercent * 0.01f * Profile.WeaponShotScale,
+			Rules.CarbineDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.CarbineProc},
 			EDuckProjectileStyle::Bolt, 0, EDuckAttackOrigin::Weapon, nullptr, DuckTags::Damage_Lightning, 0.f,
 			[&Rules](ADuckProjectile& Shot)
 			{
@@ -1057,7 +1069,7 @@ void UDuckRelicComponent::FireWeaponShot(
 		if (GetWorld()->LineTraceSingleByObjectType(Hit, Base, Sky, Terrain)) Sky = Base + (Sky - Base) * FMath::Max(0.f, Hit.Time - 0.08f);
 
 		LaunchSynergyVolley(Sky, Mark - Sky, 1, 0.f,
-			Rules.StaffDamagePercent * 0.01f * Profile.WeaponShotScale,
+			Rules.StaffDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.StaffProc},
 			EDuckProjectileStyle::FallingStar, 0, EDuckAttackOrigin::Weapon, Target, DuckTags::Damage_Fire, 0.f,
 			[&](ADuckProjectile& Shot)
 			{
@@ -1072,7 +1084,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	case EDuckWeaponKind::Scythe:
 		// A slow orb that drags the pack together when it bursts.
 		LaunchSynergyVolley(Origin, Aim, 1, 0.f,
-			Rules.ScytheDamagePercent * 0.01f * Profile.WeaponShotScale,
+			Rules.ScytheDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.ScytheProc},
 			EDuckProjectileStyle::VoidOrb, 0, EDuckAttackOrigin::Weapon, nullptr, DuckTags::Damage_Arcane, 1800.f,
 			[&](ADuckProjectile& Shot)
 			{
@@ -1086,7 +1098,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	case EDuckWeaponKind::Halberd:
 		// Thorns race along the ground and stun whatever they reach.
 		LaunchSynergyVolley(Hero->GetActorLocation() + FlatAim * 70.f, FlatAim, Rules.HalberdThorns, 16.f,
-			Rules.HalberdDamagePercent * 0.01f * Profile.WeaponShotScale,
+			Rules.HalberdDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.HalberdProc},
 			EDuckProjectileStyle::ThornSpike, 0, EDuckAttackOrigin::Weapon, nullptr, DuckTags::Damage_Physical, 1500.f,
 			[&Rules, &Profile](ADuckProjectile& Shot)
 			{
@@ -1102,7 +1114,8 @@ void UDuckRelicComponent::FireWeaponShot(
 	}
 }
 
-bool UDuckRelicComponent::TryLaunchReadyOrbitals(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget, bool bFromCrit)
+bool UDuckRelicComponent::TryLaunchReadyOrbitals(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget, bool bFromCrit,
+	const FDuckProcInfo& Trigger)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority() || ActiveOrbitals <= 0)
 	{
@@ -1130,6 +1143,7 @@ bool UDuckRelicComponent::TryLaunchReadyOrbitals(const FVector& Origin, const FV
 		LaunchCount,
 		LaunchCount > 1 ? 26.f : 0.f,
 		bFromCrit ? Profile.CritOrbitalDamageScale : Profile.OrbitalDamageScale,
+		Trigger.Next(TEXT("AetherPrism"), Profile.OrbitalProc), // Prism crits never launch more prisms
 		EDuckProjectileStyle::PrismOrb,
 		0,
 		EDuckAttackOrigin::Orbital,
@@ -1146,10 +1160,14 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 	}
 
 	const double Now = GetWorld()->GetTimeSeconds();
+	// Everything a hit or crit can trigger multiplies its chance by the hit's proc coefficient.
+	// Copied, because effects triggered below deal hits of their own.
+	const bool bFromHit = EventTag == DuckTags::Event_Combat_OnHit || EventTag == DuckTags::Event_Combat_OnCrit;
+	const FDuckProcInfo Trigger = bFromHit ? BoundASC->GetCurrentHit() : FDuckProcInfo();
 
 	for (const FDuckRelicEntry& Entry : Relics.Entries)
 	{
-		if (!Entry.Relic || Entry.StackCount <= 0) continue;
+		if (!Entry.Relic || Entry.StackCount <= 0 || Trigger.Chain.Contains(Entry.Relic->RelicId)) continue;
 
 		for (int32 ProcIdx = 0; ProcIdx < Entry.Relic->Procs.Num(); ++ProcIdx)
 		{
@@ -1204,11 +1222,11 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 					!Player || Player->IsDead() || !Player->GetCharacterMovement()->IsFalling() ||
 					Player->GetVelocity().Z >= 0.f) continue;
 			}
-			const float Chance = FMath::Clamp(Proc.BaseProcChance + Proc.ChancePerExtraStack * (Entry.StackCount - 1), 0.f, 1.f);
+			const float Chance = FMath::Clamp(Proc.BaseProcChance + Proc.ChancePerExtraStack * (Entry.StackCount - 1), 0.f, 1.f) * Trigger.Coefficient;
 			if (Chance > 0.f && (Chance >= 1.f || FMath::FRand() < Chance))
 			{
 				ProcCooldownMap.Add(CooldownKey, Now);
-				ExecuteProc(Entry.Relic, Proc, Entry.StackCount, Payload);
+				ExecuteProc(Entry.Relic, Proc, Entry.StackCount, Payload, Trigger);
 			}
 		}
 	}
@@ -1223,6 +1241,16 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
 
+	// Glacial Heart's slow. Applied after the hit is done, so an ability's own slow cannot replace it.
+	if (EventTag == DuckTags::Event_Combat_OnHit && Profile.SlowFraction > 0.f && Trigger.Roll())
+	{
+		if (auto* Enemy = Payload ? Cast<ADuckEnemyCharacter>(const_cast<AActor*>(Payload->Target.Get())) : nullptr)
+		{
+			GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Enemy,
+				[Enemy, Duration = Profile.SlowDuration, Fraction = Profile.SlowFraction]() { Enemy->ApplyRelicSlow(Duration, Fraction); }));
+		}
+	}
+
 	// 1. Dash-wave relics: a dash launches crescents
 	if (EventTag == DuckTags::Event_Combat_OnDodge && Profile.bHasDashTrigger)
 	{
@@ -1235,6 +1263,7 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			Profile.DashCount,
 			Profile.DashCount > 1 ? 14.f : 0.f,
 			Profile.DashDamageScale,
+			FDuckProcInfo{Profile.DashProc},
 			EDuckProjectileStyle::CrescentWave,
 			0,
 			EDuckAttackOrigin::Dash);
@@ -1252,39 +1281,14 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			TryLaunchReadyOrbitals(StartLoc, AimDir, nullptr);
 		}
 	}
-	else if (EventTag == DuckTags::Event_Combat_OnCrit && ActiveOrbitals > 0)
+	else if (EventTag == DuckTags::Event_Combat_OnCrit && ActiveOrbitals > 0 && Trigger.Roll(TEXT("AetherPrism")))
 	{
 		AActor* CritTarget = Payload ? const_cast<AActor*>(Payload->Target.Get()) : nullptr;
 		const FVector StartLoc = Hero->GetActorLocation() + FVector(0.f, 0.f, 45.f);
 		const FVector AimDir = CritTarget
 			? (CritTarget->GetActorLocation() - StartLoc).GetSafeNormal()
 			: Hero->GetActorForwardVector();
-		TryLaunchReadyOrbitals(StartLoc, AimDir, CritTarget, true);
-	}
-
-	// 3. Primary-wave OnHit fallback for builds that only use non-primary abilities
-	if (EventTag == DuckTags::Event_Combat_OnHit && Profile.bHasWaveTrigger &&
-		Payload && Payload->Target && Payload->EventMagnitude > 0.f &&
-		(Now - LastPrimaryAttackWaveTime) > 3.0)
-	{
-		if (++WaveAttackCounter >= Profile.WaveHitsRequired)
-		{
-			WaveAttackCounter = 0;
-			FVector UnusedMuzzle;
-			const bool bIsRanged = Hero->GetWeaponMuzzleLocation(UnusedMuzzle);
-			const FVector StartLoc = Hero->GetActorLocation() + FVector(0.f, 0.f, 36.f);
-			const FVector Dir = (Payload->Target->GetActorLocation() - StartLoc).GetSafeNormal2D();
-			const float FanHalfAngle = (Profile.WaveCount <= 1) ? 0.f : FMath::Min(38.f, 10.f * static_cast<float>(Profile.WaveCount - 1));
-			LaunchSynergyVolley(
-				StartLoc + Dir * 40.f,
-				Dir.IsNearlyZero() ? Hero->GetActorForwardVector() : Dir,
-				Profile.WaveCount,
-				FanHalfAngle,
-				Profile.WaveDamageScale,
-				bIsRanged ? EDuckProjectileStyle::Bolt : EDuckProjectileStyle::CrescentWave,
-				0,
-				EDuckAttackOrigin::Proc);
-		}
+		TryLaunchReadyOrbitals(StartLoc, AimDir, CritTarget, true, Trigger);
 	}
 }
 
@@ -1292,7 +1296,8 @@ void UDuckRelicComponent::ExecuteProc(
 	const UDuckRelicData* Relic,
 	const FDuckRelicProcDefinition& Proc,
 	int32 Stacks,
-	const FGameplayEventData* Payload)
+	const FGameplayEventData* Payload,
+	const FDuckProcInfo& Trigger)
 {
 	UDuckAbilitySystemComponent* ASC = BoundASC.Get();
 	if (!ASC) return;
@@ -1310,6 +1315,8 @@ void UDuckRelicComponent::ExecuteProc(
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FDuckSynergyContrib Syn = Relic ? Relic->Synergy : FDuckSynergyContrib{};
 	const float ExtraStacks = static_cast<float>(FMath::Max(0, Stacks - 1));
+	// Carried by all damage dealt here, so the relic can never trigger itself.
+	const FDuckProcInfo Shot = Trigger.Next(Relic ? Relic->RelicId : NAME_None, Syn.GetProcCoefficient());
 
 	switch (Proc.ProcType)
 	{
@@ -1327,13 +1334,13 @@ void UDuckRelicComponent::ExecuteProc(
 		{
 			if (It->IsDead() || FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(ProcRadius)) continue;
 			if (!It->IsBoss()) It->LaunchCharacter(FVector::UpVector * Rules.BootLaunchSpeed, false, true);
-			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
 		}
 		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 		{
 			if (It->IsPylonActive() && FVector::DistSquared(Origin, It->GetActorLocation()) <= FMath::Square(ProcRadius))
 			{
-				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
 			}
 		}
 		break;
@@ -1368,6 +1375,7 @@ void UDuckRelicComponent::ExecuteProc(
 			VolleyCount,
 			VolleyCount > 1 ? 10.f : 0.f,
 			Power,
+			Shot,
 			EDuckProjectileStyle::CrescentWave,
 			0,
 			EDuckAttackOrigin::Proc,
@@ -1467,6 +1475,7 @@ void UDuckRelicComponent::ExecuteProc(
 			DiveCount,
 			DiveCount > 1 ? 18.f : 0.f,
 			Power,
+			Shot,
 			EDuckProjectileStyle::CrescentWave,
 			0,
 			EDuckAttackOrigin::Aerial,
@@ -1492,6 +1501,7 @@ void UDuckRelicComponent::ExecuteProc(
 			1,
 			0.f,
 			Power,
+			Shot,
 			EDuckProjectileStyle::VoidOrb,
 			2,
 			EDuckAttackOrigin::Proc,
@@ -1507,7 +1517,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Orb.HomingTurnRate = 14.f;
 				Orb.FinalTarget = Goal;
 			});
-		ASC->ApplyDamageToTarget(TargetActor, 0.f, DamagePower, DuckTags::Damage_Lightning, 0.f, Avatar, nullptr);
+		ASC->ApplyDamageToTarget(TargetActor, 0.f, DamagePower, DuckTags::Damage_Lightning, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
 		break;
 	}
 
@@ -1527,7 +1537,7 @@ void UDuckRelicComponent::ExecuteProc(
 			break;
 		}
 
-		// Zero proc coefficient suppresses hits, but a lethal burst still emits OnKill.
+		// A lethal burst still emits OnKill, so stop it from triggering itself.
 		TGuardValue<bool> Guard(bResolvingNova, true);
 		OwnerChar->MulticastSpawnVfx(EffectOrigin, Proc.VfxColor, ProcRadius, 20.f, 0.38f, EDuckVfxShape::ShockwaveRing);
 		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
@@ -1539,13 +1549,13 @@ void UDuckRelicComponent::ExecuteProc(
 			{
 				It->LaunchCharacter(Delta.GetSafeNormal2D() * FMath::Min(1350., Delta.Size2D() * 2.5) + FVector(0, 0, 230), true, true);
 			}
-			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
 		}
 		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 		{
 			if (It->IsPylonActive() && FVector::DistSquared(It->GetActorLocation(), EffectOrigin) <= FMath::Square(ProcRadius))
 			{
-				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
 			}
 		}
 		if (Proc.Duration > 0.f)
@@ -1560,6 +1570,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Orb->Duration = Proc.Duration * DurationScale;
 				Orb->DamagePerSecond = (Rules.EmberBurnPercent + Rules.EmberBurnPerExtraStack * ExtraStacks) * 0.01f * RelicDamageScale;
 				Orb->Color = Proc.VfxColor;
+				Orb->Proc = Shot;
 				Orb->FinishSpawning(Pose);
 			}
 		}
@@ -1610,6 +1621,7 @@ void UDuckRelicComponent::ExecuteProc(
 			Count,
 			Count > 1 ? 26.f : 0.f,
 			Power,
+			Shot,
 			EDuckProjectileStyle::Bolt,
 			0,
 			EDuckAttackOrigin::Proc,
@@ -1634,6 +1646,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Proc.VfxColor,
 				DuckTags::Damage_Frost,
 				true);
+			Zone->Proc = Shot;
 			if (Syn.Slow > 0.f) Zone->ChillSpeedMultiplier = 1.f - GetSynergyProfile().SlowFraction;
 		}
 		break;

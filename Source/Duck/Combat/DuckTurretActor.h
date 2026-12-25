@@ -31,6 +31,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
 	float AttackPowerScale = 0.75f;
 
+	float ProcCoefficient = 0.2f;	// Set by the ability that places it
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Turret")
 	float Lifetime = 14.0f;
 

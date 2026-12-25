@@ -37,12 +37,13 @@ void ADuckGameState::OnRep_StageLighting()
 	// GameMode runs the weather on the server. Clients use the same stage catalog
 	// for the local lighting, including when joining a run already in progress.
 	const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
-	const bool bInRun = StagePhase != EDuckStagePhase::MainMenu;
+	const bool bHaven = StagePhase == EDuckStagePhase::Haven;
+	const bool bInRun = StagePhase != EDuckStagePhase::MainMenu && !bHaven;
 	const bool bInBossArena = (StagePhase == EDuckStagePhase::BossFight || StagePhase == EDuckStagePhase::StageCleared);
 	UDuckStageThemeComponent::ApplyAtmosphereVisuals(GetWorld(),
 		bInRun && Registry ? Registry->GetThemeForStage(StageIndex) : nullptr,
 		bInBossArena,
-		StageIndex);
+		bHaven ? UDuckStageThemeComponent::HavenSky : StageIndex);
 	UDuckMusicSubsystem::SyncForPhase(GetWorld(), StagePhase, StageIndex);
 }
 

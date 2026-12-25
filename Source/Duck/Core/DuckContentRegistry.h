@@ -7,6 +7,7 @@
 class UDuckCharacterClassData;
 class UDuckItemData;
 class UDuckRelicData;
+enum class EDuckRarity : uint8;
 class UDuckEnemyData;
 class UDuckStageThemeData;
 
@@ -34,6 +35,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
 	const TArray<UDuckRelicData*>& GetAllRelics() const { return Relics; }
 
+	/** One per rarity, Common first. Kept out of GetAllRelics so only chests can turn a drop into one. */
+	const TArray<UDuckRelicData*>& GetSacrifices() const { return Sacrifices; }
+	UDuckRelicData* GetSacrifice(EDuckRarity Rarity) const { return Sacrifices[static_cast<int32>(Rarity)]; }
+
+	UDuckRelicData* FindRelic(FName RelicId) const;
+	/** Different relics rolled with the normal rarity chances */
+	TArray<UDuckRelicData*> RollShopRelics(int32 Count) const;
+
 	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
 	const TArray<UDuckEnemyData*>& GetAllEnemies() const { return Enemies; }
 
@@ -59,6 +68,7 @@ protected:
 	UPROPERTY() TArray<TObjectPtr<UDuckCharacterClassData>> Classes;
 	UPROPERTY() TArray<TObjectPtr<UDuckItemData>> Items;
 	UPROPERTY() TArray<TObjectPtr<UDuckRelicData>> Relics;
+	UPROPERTY() TArray<TObjectPtr<UDuckRelicData>> Sacrifices;
 	UPROPERTY() TArray<TObjectPtr<UDuckEnemyData>> Enemies;
 	UPROPERTY() TArray<TObjectPtr<UDuckStageThemeData>> StageThemes;
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GAS/DuckProc.h"
 #include "GameFramework/Actor.h"
 #include "GameplayTagContainer.h"
 #include "DuckTypes.h"
@@ -115,6 +116,9 @@ public:
 	float BounceRange = 750.f;
 	int32 SplitCount = 0;
 	float SplitDamageRatio = 0.55f;
+	float SplitProcCoefficient = 0.f;
+	FDuckProcChain ProcChain;		// Relics that led to this shot
+	float SawProcCoefficient = 0.f;	// Pulses of a hovering scythe
 	float ChillDuration = 0.f;
 	float SlowFraction = 0.35f;		// Move speed removed while ChillDuration lasts
 

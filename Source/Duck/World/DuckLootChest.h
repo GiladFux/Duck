@@ -8,6 +8,15 @@
 class USphereComponent;
 class UDuckRelicData;
 
+UENUM(BlueprintType)
+enum class EDuckChestKind : uint8
+{
+	Relic,
+	Twin,	// Two relics for a higher price
+	Cursed,	// Costs health instead of gold
+	Gamble	// Cheap, but holds nothing, one relic or two
+};
+
 UCLASS()
 class DUCK_API ADuckLootChest : public AActor, public IDuckInteractableInterface
 {
@@ -50,6 +59,16 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Chest")
 	bool bEquipmentChest = false;
 
+	// Also assigned before FinishSpawning. Vaults and equipment chests stay on Relic.
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Chest")
+	EDuckChestKind Kind = EDuckChestKind::Relic;
+
+	/** Chance from 0 to 1 that a relic becomes the Sacrifice of its rarity. Below 0 uses the balance file. */
+	float SacrificeChance = -1.f;
+
+	/** Health a cursed chest takes from this hero */
+	float GetHealthCost(const ADuckPlayerCharacter* Interactor) const;
+
 	UPROPERTY(ReplicatedUsing = OnRep_Opened, BlueprintReadOnly, Category = "Chest")
 	bool bIsOpened = false;
 
@@ -67,6 +86,7 @@ protected:
 	uint32 StackSeed = 0;
 
 	void OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData* SelectedRelic);
+	int32 RollRelicCount() const;
 
 	bool bUsingCustomMesh = false;
 	bool bUsingSplitCustomMesh = false;

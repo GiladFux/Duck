@@ -6,6 +6,7 @@
 #include "InputCoreTypes.h"
 #include "GameplayTagContainer.h"
 #include "DuckTypes.h"
+#include "Haven/DuckHaven.h"
 #include "UI/DuckSandboxCatalog.h"
 #include "DuckPlayerController.generated.h"
 
@@ -67,6 +68,16 @@ public:
 	bool bSandboxLeftAltDown = false;
 	bool bSandboxRightAltDown = false;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+
+	/** The Duck Haven screen on display: the fountain or the altar */
+	TOptional<EDuckHavenStation> HavenPanel;
+
+	/** Any screen that takes the mouse away from the hero */
+	bool IsPanelOpen() const { return bSandboxPanelOpen || HavenPanel.IsSet(); }
+
+	UFUNCTION(Client, Reliable)
+	void ClientOpenHavenPanel(EDuckHavenStation Station);
+	void CloseHavenPanel();
 
 	void EmbarkSandbox();
 	void ToggleSandboxPanel();
@@ -253,7 +264,7 @@ public:
 	virtual void PawnLeavingGame() override;
 
 	/** Typed characters from the viewport, so every keyboard layout works. */
-	bool HandleTextFieldChar(TCHAR Character);
+	bool HandleTextFieldChar(TCHAR Typed);
 
 	virtual void ClientReturnToMainMenuWithTextReason_Implementation(const FText& ReturnReason) override;
 
@@ -306,6 +317,9 @@ protected:
 	float MenuCamElapsed = 0.f;
 	FName ShowcaseClassId;
 	float ShowcaseTime = 0.f;
+
+	/** The key that opened a Haven screen must not close it in the same frame */
+	uint64 HavenPanelFrame = 0;
 
 	/** The click that closed a menu must not also attack */
 	bool bIgnorePrimaryUntilReleased = false;

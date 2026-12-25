@@ -1,6 +1,8 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
+#include "Haven/DuckHavenComponent.h"
 #include "TimerManager.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
@@ -23,6 +25,7 @@ ADuckPlayerState::ADuckPlayerState()
 	AttributeSet = CreateDefaultSubobject<UDuckAttributeSet>(TEXT("AttributeSet"));
 	InventoryComponent = CreateDefaultSubobject<UDuckInventoryComponent>(TEXT("InventoryComponent"));
 	RelicComponent = CreateDefaultSubobject<UDuckRelicComponent>(TEXT("RelicComponent"));
+	HavenComponent = CreateDefaultSubobject<UDuckHavenComponent>(TEXT("HavenComponent"));
 }
 
 void ADuckPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -120,7 +123,6 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 		FMath::Min(NewClass->BaseMaxShield * 0.5f, AttributeSet->GetMaxHealth()));
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackSpeedAttribute(), NewClass->BaseAttackSpeed);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), NewClass->BaseCritChance);
-	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), NewClass->BaseMoveSpeed);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetBonusJumpsAttribute(), NewClass->BaseBonusJumps);
 
 	// Equip the class weapon & a starter active item if the slot is empty
@@ -189,7 +191,8 @@ static bool IsRunActive(const ADuckGameState* State)
 	return State && (State->StagePhase == EDuckStagePhase::Exploring ||
 		State->StagePhase == EDuckStagePhase::PortalCountdown ||
 		State->StagePhase == EDuckStagePhase::BossFight ||
-		State->StagePhase == EDuckStagePhase::StageCleared);
+		State->StagePhase == EDuckStagePhase::StageCleared ||
+		State->StagePhase == EDuckStagePhase::Haven);
 }
 
 void ADuckPlayerState::RegenerateHealth()
@@ -207,10 +210,18 @@ void ADuckPlayerState::ApplyLevelStats()
 	HealthRegenPerSecond = Progression.StartingRegenPerSecond + Gains * Progression.RegenPerLevel;
 	if (!SelectedClass) return;
 	// Replace only class bases. Existing gear and temporary modifiers remain active.
-	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(),
-		SelectedClass->BaseMaxHealth * (1.f + Gains * Progression.MaxHealthPercent / 100.f));
-	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetAttackPowerAttribute(),
-		SelectedClass->BaseAttackPower * (1.f + Gains * Progression.AttackPowerPercent / 100.f));
+	const struct { FGameplayAttribute Attribute; float ClassBase; float PercentPerLevel; } Stats[] = {
+		{UDuckAttributeSet::GetMaxHealthAttribute(), SelectedClass->BaseMaxHealth, Progression.MaxHealthPercent},
+		{UDuckAttributeSet::GetAttackPowerAttribute(), SelectedClass->BaseAttackPower, Progression.AttackPowerPercent},
+		{UDuckAttributeSet::GetMoveSpeedAttribute(), SelectedClass->BaseMoveSpeed, 0.f},
+	};
+	static_assert(UE_ARRAY_COUNT(Stats) == UDuckHavenComponent::NumStats);
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Stats); ++I)
+	{
+		const float Base = Stats[I].ClassBase * (1.f + Gains * Stats[I].PercentPerLevel / 100.f);
+		HavenComponent->Gain[I] = Base * DuckBalance::RewardRules().StatPercent / 100.f;
+		AbilitySystemComponent->SetNumericAttributeBase(Stats[I].Attribute, Base + HavenComponent->Bonus[I]);
+	}
 }
 
 void ADuckPlayerState::AddRunXP(int32 Amount)
@@ -269,6 +280,7 @@ void ADuckPlayerState::ResetRunStats()
 		RunLevel = 1;
 		RunXP = 0;
 		XPToNextLevel = Progression.FirstLevelXP;
+		HavenComponent->ResetForNewRun();
 		ApplyLevelStats();
 		bIsDowned = false;
 	}

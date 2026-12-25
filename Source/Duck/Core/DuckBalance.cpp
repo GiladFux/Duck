@@ -15,8 +15,8 @@ namespace
 {
 TUniquePtr<FConfigFile> EnemyConfig;
 TArray<TArray<FName>> StageRosters;
-float EquipmentFraction = 0.08f;
 FRelicRules Rules;
+FRewardRules Rewards;
 #if WITH_EDITOR
 // PIE worlds share loaded asset pointers, including those replicated by inventory.
 // Change only the selected fields in memory, then undo them in reverse order.
@@ -158,7 +158,7 @@ void LoadRelicRules(const FConfigFile& File)
 {
 	Rules = FRelicRules{};
 	const FRow Drops{File, TEXT("RelicDrops")};
-	const TCHAR* Rarities[] = {TEXT("CommonChance"), TEXT("UncommonChance"), TEXT("RareChance"), TEXT("EpicChance"), TEXT("LegendaryChance")};
+	const TCHAR* Rarities[] = {TEXT("CommonChance"), TEXT("RareChance"), TEXT("EpicChance"), TEXT("LegendaryChance")};
 	static_assert(UE_ARRAY_COUNT(Rarities) == UE_ARRAY_COUNT(FRelicRules::RarityChances));
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Rarities); ++I) Drops.Integer(Rarities[I], Rules.RarityChances[I]);
 	const FRow Armory{File, TEXT("Relic.EchoArmory")};
@@ -177,6 +177,11 @@ void LoadRelicRules(const FConfigFile& File)
 	Armory.Number(TEXT("HalberdDamagePercent"), A.HalberdDamagePercent, 0, 1000);
 	Armory.Integer(TEXT("HalberdThorns"), A.HalberdThorns, 1);
 	Armory.Number(TEXT("HalberdStunDuration"), A.HalberdStunDuration, 0, 5);
+	Armory.Number(TEXT("SwordProcCoefficient"), A.SwordProc, 0, 1);
+	Armory.Number(TEXT("CarbineProcCoefficient"), A.CarbineProc, 0, 1);
+	Armory.Number(TEXT("StaffProcCoefficient"), A.StaffProc, 0, 1);
+	Armory.Number(TEXT("ScytheProcCoefficient"), A.ScytheProc, 0, 1);
+	Armory.Number(TEXT("HalberdProcCoefficient"), A.HalberdProc, 0, 1);
 	const FRow Seal{File, TEXT("Relic.ExecutionerSeal")};
 	Seal.Number(TEXT("BonusDamagePercent"), Rules.SealBonusPercent);
 	Seal.Number(TEXT("BonusDamagePercentPerExtraStack"), Rules.SealBonusPerExtraStack);
@@ -216,6 +221,47 @@ void LoadRelicRules(const FConfigFile& File)
 	Quiver.Integer(TEXT("BoltCount"), Rules.QuiverBolts, 1);
 	Quiver.Integer(TEXT("BoltsPerExtraStack"), Rules.QuiverBoltsPerExtraStack);
 	Quiver.Integer(TEXT("MaxBolts"), Rules.QuiverMaxBolts, 1);
+}
+
+void LoadRewardRules(const FConfigFile& Stages, const FConfigFile& Haven)
+{
+	Rewards = FRewardRules{};
+	const FRow Row{Stages, TEXT("Rewards")};
+	Row.Number(TEXT("EquipmentChestFraction"), Rewards.EquipmentChestFraction, 0.f, 1.f);
+	Row.Number(TEXT("TwinChestFraction"), Rewards.TwinChestFraction, 0.f, 1.f);
+	Row.Number(TEXT("CursedChestFraction"), Rewards.CursedChestFraction, 0.f, 1.f);
+	Row.Number(TEXT("GambleChestFraction"), Rewards.GambleChestFraction, 0.f, 1.f);
+	Row.Number(TEXT("TwinCostPercent"), Rewards.TwinCostPercent, 0.f, 1000.f);
+	Row.Number(TEXT("GambleCostPercent"), Rewards.GambleCostPercent, 0.f, 1000.f);
+	Row.Number(TEXT("GambleEmptyPercent"), Rewards.GambleEmptyPercent, 0.f, 100.f);
+	Row.Number(TEXT("GambleDoublePercent"), Rewards.GambleDoublePercent, 0.f, 100.f);
+	Row.Number(TEXT("CursedHealthPercent"), Rewards.CursedHealthPercent, 0.f, 99.f);
+	Row.Number(TEXT("SacrificeChancePercent"), Rewards.SacrificeChancePercent, 0.f, 100.f);
+	Row.Integer(TEXT("ShopsPerStage"), Rewards.ShopsPerStage);
+	const TCHAR* Costs[] = {TEXT("ShopCostCommon"), TEXT("ShopCostRare"), TEXT("ShopCostEpic"), TEXT("ShopCostLegendary")};
+	static_assert(UE_ARRAY_COUNT(Costs) == UE_ARRAY_COUNT(FRewardRules::ShopCosts));
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Costs); ++I) Row.Integer(Costs[I], Rewards.ShopCosts[I]);
+
+	FRow{Haven, TEXT("DuckPower")}.Number(TEXT("StatPercent"), Rewards.StatPercent, 0.f, 100.f);
+	const FRow Shop{Haven, TEXT("Shop")};
+	Shop.Integer(TEXT("ItemCost"), Rewards.HavenItemCost);
+	Shop.Integer(TEXT("ItemCount"), Rewards.HavenItemCount);
+	Rewards.HavenItemCount = FMath::Min(Rewards.HavenItemCount, 6);
+	const FRow Altar{Haven, TEXT("Altar")};
+	Altar.Integer(TEXT("EveryStages"), Rewards.AltarEveryStages, 1);
+	Altar.Integer(TEXT("ItemsGiven"), Rewards.AltarItemsGiven, 1);
+	Altar.Integer(TEXT("ItemsChosen"), Rewards.AltarItemsChosen, 1);
+	const FRow Race{Haven, TEXT("Race")};
+	Race.Integer(TEXT("EveryStages"), Rewards.RaceEveryStages, 1);
+	for (int32 I = 0; I < Rewards.Race.Num(); ++I)
+	{
+		auto& Tier = Rewards.Race[I];
+		const FString Prefix = FString::Printf(TEXT("Tier%d."), I + 1);
+		Race.Number(Prefix + TEXT("Seconds"), Tier.Seconds, 0.f, 600.f);
+		Race.Integer(*(Prefix + TEXT("DuckPower")), Tier.DuckPower);
+		Race.Integer(*(Prefix + TEXT("Items")), Tier.Relics);
+	}
+	Rewards.Race.StableSort([](const auto& A, const auto& B) { return A.Seconds > B.Seconds; });
 }
 
 void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
@@ -309,17 +355,16 @@ const FRelicRules& RelicRules()
 	return Rules;
 }
 
-float EquipmentChestFraction()
+const FRewardRules& RewardRules()
 {
-	return EquipmentFraction;
+	return Rewards;
 }
 
 void Apply(const UDuckContentRegistry& Registry)
 {
 	const auto Stages = Read(TEXT("Stages.ini"));
 	LoadStageRosters(Registry, *Stages);
-	EquipmentFraction = 0.08f;
-	FRow{*Stages, TEXT("Rewards")}.Number(TEXT("EquipmentChestFraction"), EquipmentFraction, 0.f, 1.f);
+	LoadRewardRules(*Stages, *Read(TEXT("Haven.ini")));
 	const auto Characters = Read(TEXT("Characters.ini"));
 	const auto Equipment = Read(TEXT("Relics.ini"));
 	LoadRelicRules(*Equipment);
@@ -370,6 +415,7 @@ void Apply(const UDuckContentRegistry& Registry)
 		Row.Number(TEXT("ActiveCooldown"), I->ActiveCooldown);
 		Row.Number(TEXT("ActiveEffectRadius"), I->ActiveEffectRadius);
 		Row.Number(TEXT("ActiveEffectMagnitude"), I->ActiveEffectMagnitude);
+		Row.Number(TEXT("ActiveProcCoefficient"), I->ActiveProcCoefficient, 0.f, 1.f);
 		Row.Number(TEXT("ConsumableHealAmount"), I->ConsumableHealAmount);
 		Row.Number(TEXT("ConsumableBarrierAmount"), I->ConsumableShieldAmount);
 		Row.Number(TEXT("ConsumableBuffDuration"), I->ConsumableBuffDuration, .01f);
@@ -426,6 +472,7 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("EffectDurationPercent"), Syn.EffectDuration, 500.f);
 			SynRow.Percent(TEXT("EffectDurationPercentPerExtraStack"), Syn.EffectDurationPerExtraStack, 500.f);
 			SynRow.Percent(TEXT("MoveSpeedPercentOfBase"), Syn.BaseMoveSpeed);
+			SynRow.Number(TEXT("ProcCoefficient"), Syn.ProcCoefficient, 0.f, 1.f);
 			Row.Set(R->Synergy, Syn);
 			// Reset PassiveStatBonus to clean defaults before INI load so removed keys never leave stale asset stats; keep PIE undo on the whole struct.
 			FDuckStatBonus Stats{};
@@ -448,6 +495,12 @@ void Apply(const UDuckContentRegistry& Registry)
 			LoadRelicEffect(FRow{*Equipment, Row.Section}, Procs[0]);
 			Row.Set(R->Procs, Procs);
 		}
+	}
+	for (auto* R : Registry.GetSacrifices())
+	{
+		const FRow Row{*Equipment, TEXT("Relic.") + R->RelicId.ToString(), R};
+		Row.Text(TEXT("DisplayName"), R->DisplayName);
+		Row.Text(TEXT("Description"), R->Description);
 	}
 	UE_LOG(LogTemp, Display, TEXT("DuckBalance: loaded Config/Balance for %d characters, %d enemies, %d equipment entries, %d relics."),
 		Registry.GetAllClasses().Num(), Registry.GetAllEnemies().Num(), Registry.GetAllItems().Num(), Registry.GetAllRelics().Num());
@@ -476,6 +529,7 @@ void RestoreEditorValues()
 	Undo.Reset();
 	EnemyConfig.Reset();
 	Rules = FRelicRules{};
+	Rewards = FRewardRules{};
 	StageRosters.Reset();
 }
 #endif

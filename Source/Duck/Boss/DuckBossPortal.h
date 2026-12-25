@@ -13,7 +13,8 @@ UENUM(BlueprintType)
 enum class EDuckPortalMode : uint8
 {
 	EnterBossArena,
-	AdvanceNextStage
+	AdvanceNextStage,	// After the boss: to Duck Haven
+	LeaveHaven
 };
 
 /** Stage Rift Portal: teleports the party to the dedicated Boss Arena, or advances to the next stage after Boss defeat */

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GAS/DuckProc.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
 #include "DuckTypes.h"
@@ -69,7 +70,11 @@ public:
 		FGameplayTag ElementTag,
 		float ProcCoefficient = 1.0f,
 		AActor* EffectCauser = nullptr,
-		const FHitResult* OptionalHit = nullptr);
+		const FHitResult* OptionalHit = nullptr,
+		const FDuckProcChain* ProcChain = nullptr);
+
+	/** The hit ApplyDamageToTarget is resolving right now. On-hit and on-crit effects read it during their event. */
+	const FDuckProcInfo& GetCurrentHit() const { return CurrentHit; }
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|GAS", meta = (DisplayName = "Apply Damage To Target"))
 	bool K2_ApplyDamageToTarget(
@@ -100,4 +105,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|GAS")
 	bool GetCooldownRemainingForTag(FGameplayTag CooldownTag, float& OutRemaining, float& OutTotal) const;
+
+private:
+	FDuckProcInfo CurrentHit;
 };

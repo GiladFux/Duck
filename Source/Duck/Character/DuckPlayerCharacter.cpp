@@ -907,7 +907,7 @@ FVector ADuckPlayerCharacter::GetFallRescueLocation() const
 
 	// A spot remembered from the other island is no use after the party has been teleported
 	const FVector Loc = GetActorLocation();
-	if (LastSafeLocation.IsSet() && WorldBuilder->IsNearBossArena(*LastSafeLocation) == WorldBuilder->IsNearBossArena(Loc))
+	if (LastSafeLocation.IsSet() && WorldBuilder->GetIslandEntryPoint(*LastSafeLocation) == WorldBuilder->GetIslandEntryPoint(Loc))
 	{
 		return *LastSafeLocation + FVector(0.f, 0.f, 10.f);
 	}

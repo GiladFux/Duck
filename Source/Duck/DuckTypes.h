@@ -8,7 +8,6 @@ UENUM(BlueprintType)
 enum class EDuckRarity : uint8
 {
 	Common		UMETA(DisplayName = "Common"),
-	Uncommon	UMETA(DisplayName = "Uncommon"),
 	Rare		UMETA(DisplayName = "Rare"),
 	Epic		UMETA(DisplayName = "Epic"),
 	Legendary	UMETA(DisplayName = "Legendary")
@@ -143,7 +142,8 @@ enum class EDuckStagePhase : uint8
 	BossFight		UMETA(DisplayName = "Boss Arena"),
 	StageCleared	UMETA(DisplayName = "Stage Cleared"),
 	TeamWipe		UMETA(DisplayName = "Run Ended (Team Wipe)"),
-	GameOver		UMETA(DisplayName = "Game Over")
+	GameOver		UMETA(DisplayName = "Game Over"),
+	Haven			UMETA(DisplayName = "Duck Haven")
 };
 
 UENUM(BlueprintType)
@@ -229,7 +229,6 @@ namespace DuckColors
 		switch (Rarity)
 		{
 		case EDuckRarity::Common:    return FLinearColor(0.78f, 0.84f, 0.90f, 1.f);
-		case EDuckRarity::Uncommon:  return FLinearColor(0.22f, 0.88f, 0.45f, 1.f);
 		case EDuckRarity::Rare:      return FLinearColor(0.20f, 0.62f, 1.00f, 1.f);
 		case EDuckRarity::Epic:      return FLinearColor(0.78f, 0.28f, 1.00f, 1.f);
 		case EDuckRarity::Legendary: return FLinearColor(1.00f, 0.68f, 0.12f, 1.f);
@@ -242,7 +241,6 @@ namespace DuckColors
 		switch (Rarity)
 		{
 		case EDuckRarity::Common:    return TEXT("Common");
-		case EDuckRarity::Uncommon:  return TEXT("Uncommon");
 		case EDuckRarity::Rare:      return TEXT("Rare");
 		case EDuckRarity::Epic:      return TEXT("Epic");
 		case EDuckRarity::Legendary: return TEXT("Legendary");

@@ -60,6 +60,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Active Equipment")
 	float ActiveEffectMagnitude = 120.f;
 
+	/** How strongly the effect's hits trigger on-hit relics. Below zero = it deals no damage. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Active Equipment")
+	float ActiveProcCoefficient = -1.f;
+
+	/** Description plus the proc coefficient, for tooltips. */
+	FString GetTooltipText() const;
+
 	/** Seconds before active equipment can be used again */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Active Equipment")
 	float ActiveCooldown = 45.f;

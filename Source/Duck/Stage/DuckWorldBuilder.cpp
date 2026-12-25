@@ -1,4 +1,5 @@
 #include "Stage/DuckWorldBuilder.h"
+#include "Haven/DuckHaven.h"
 #include "Core/DuckParty.h"
 #include "Core/DuckCampaign.h"
 #include "ProceduralMeshComponent.h"
@@ -264,6 +265,7 @@ float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float Fall
 
 FVector ADuckWorldBuilder::GetIslandEntryPoint(const FVector& Loc) const
 {
+	if (ADuckHaven::IsNear(Loc)) return ADuckHaven::GetEntry();
 	return IsNearBossArena(Loc) ? BossArenaCenter + FVector(-1950.f, 0.f, -25.f) : StageSpawnCenter;
 }
 

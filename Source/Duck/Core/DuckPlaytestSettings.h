@@ -46,6 +46,13 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Run", meta = (ClampMin = 1, ClampMax = 20, UIMax = 6))
 	int32 StartingStage = 1;
 
+	/** Start in Duck Haven, as if the Starting Stage was just cleared. The altar opens after stages 2, 4 and 6, the race after 3 and 6. */
+	UPROPERTY(EditAnywhere, config, Category = "Run")
+	bool bStartInDuckHaven = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "Run", meta = (ClampMin = 0, ClampMax = 1000, UIMax = 50))
+	int32 StartingDuckPower = 0;
+
 	UPROPERTY(EditAnywhere, config, Category = "Run", meta = (InlineEditConditionToggle))
 	bool bOverrideDifficulty = false;
 

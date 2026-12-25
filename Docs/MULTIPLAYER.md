@@ -23,7 +23,9 @@ Allow the game through the host's firewall: **UDP 7777** to play, **UDP 47777** 
 - Enemies, bosses, chests, vaults, shrines and boss relics grow with the party. Tune them in `[Party]` in `Config/Balance/Progression.ini`.
 - Everyone is paid from every gold drop. Relics go to whoever picks them up.
 - When you fall, you watch teammates (attack buttons switch) until one revives you at your totem.
-- Opening a rift starts a countdown for the whole party: 5 seconds to a boss, 8 to the next stage.
+- Opening a rift starts a countdown for the whole party: 5 seconds to a boss, 8 to Duck Haven.
+- In Duck Haven everyone has their own Duck Power, altar uses and race, and a bought relic stays on sale for the others. The next stage starts once every player has used the rift there. Friends who join during a visit arrive in the garden.
+- Shops in a stage sell each relic once, to whoever pays first.
 - Only the host can start, restart or return the party to the lobby. If the host quits, the run ends for everyone.
 
 ## Try it on one computer

@@ -8,8 +8,10 @@ class UDuckThreatDirectorComponent;
 class UDuckStageThemeComponent;
 class ADuckWorldBuilder;
 class ADuckPlayerState;
+class ADuckPlayerCharacter;
 class ADuckEnemyCharacter;
 class ADuckBossCharacter;
+class ADuckHaven;
 
 UCLASS()
 class DUCK_API ADuckGameMode : public AGameModeBase
@@ -57,6 +59,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	void OnBossDefeated(const FVector& BossDeathLocation);
 
+	/** After the boss this leads to Duck Haven, and from there to the next stage */
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void AdvanceToNextStage();
 
@@ -74,6 +77,12 @@ protected:
 	UPROPERTY()
 	TWeakObjectPtr<ADuckBossCharacter> ActiveBoss;
 
+	UPROPERTY()
+	TObjectPtr<ADuckHaven> Haven;
+
+	/** Price of a regular chest when the party left the stage. Gold is converted at this rate. */
+	int32 StageChestPrice = 0;
+
 	FTimerHandle PortalCountdownHandle;
 	bool bHasFreshMenuWorld = false;
 	bool bSandbox = false;
@@ -84,8 +93,10 @@ protected:
 	void UpdatePartySize(const AController* Leaving = nullptr);
 	void BeginRiftCountdown(float Seconds);
 	void ClearRiftCountdown();
-	void DepartToNextStage();
 	void StartPlaytestRun();
+	void StartPlaytestStage();
+	void EnterHaven();
+	void MoveToHaven(ADuckPlayerCharacter* Player, int32 Lane);
 	void EnterMainMenuWorld(bool bGenerateFreshWorld);
 	void PositionPlayersForMenuShowcase();
 	void TeleportPartyToBossArena();

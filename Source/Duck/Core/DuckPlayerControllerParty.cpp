@@ -247,14 +247,14 @@ void ADuckPlayerController::EndTextEdit(bool bCommit)
 	}
 }
 
-bool ADuckPlayerController::HandleTextFieldChar(TCHAR Character)
+bool ADuckPlayerController::HandleTextFieldChar(TCHAR Typed)
 {
 	if (ActiveTextField == EDuckTextField::None) return false;
 	const bool bAddress = ActiveTextField == EDuckTextField::JoinAddress;
 	const bool bAllowed = bAddress
-		? Character < 128 && (FChar::IsAlnum(Character) || Character == TEXT('.') || Character == TEXT(':') || Character == TEXT('-'))
-		: FChar::IsPrint(Character) && !FChar::IsControl(Character) && Character != TEXT('|');
-	if (bAllowed && TextEditBuffer.Len() < (bAddress ? 64 : 16)) TextEditBuffer.AppendChar(Character);
+		? Typed < 128 && (FChar::IsAlnum(Typed) || Typed == TEXT('.') || Typed == TEXT(':') || Typed == TEXT('-'))
+		: FChar::IsPrint(Typed) && !FChar::IsControl(Typed) && Typed != TEXT('|');
+	if (bAllowed && TextEditBuffer.Len() < (bAddress ? 64 : 16)) TextEditBuffer.AppendChar(Typed);
 	return true;
 }
 

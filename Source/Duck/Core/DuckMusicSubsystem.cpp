@@ -229,6 +229,7 @@ void UDuckMusicSubsystem::UpdateMusicForPhase(EDuckStagePhase Phase, int32 Stage
 	switch (Phase)
 	{
 	case EDuckStagePhase::MainMenu:
+	case EDuckStagePhase::Haven:
 		CrossfadeToTrack(DuckMusicPaths::MainMenu, TEXT("BGM_MainMenu"), 0.40f, 1.35f);
 		break;
 

@@ -111,7 +111,7 @@ void ADuckEmberOrb::Burn(float Seconds)
 	}
 	for (AActor* Victim : Victims)
 	{
-		if (IsValid(Victim)) Source->ApplyDamageToTarget(Victim, 0.f, DamagePerSecond * Seconds, DuckTags::Damage_Fire, 0.f, this, nullptr);
+		if (IsValid(Victim)) Source->ApplyDamageToTarget(Victim, 0.f, DamagePerSecond * Seconds, DuckTags::Damage_Fire, Proc.Coefficient, this, nullptr, &Proc.Chain);
 	}
 }
 

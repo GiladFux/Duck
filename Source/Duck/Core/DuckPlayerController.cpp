@@ -896,6 +896,15 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 			return;
 		}
 		if (bSandboxPanelOpen) return;
+		if (HavenPanel.IsSet())
+		{
+			const auto* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
+			const bool bClose = GFrameCounter > HavenPanelFrame && (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P) ||
+				WasInputKeyJustPressed(GetBoundKey(EDuckBindableAction::Interact)) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right));
+			// Also closes when the party moves on.
+			if (bClose || !ADuckHaven::IsAtStation(Hero, *HavenPanel)) CloseHavenPanel();
+			return;
+		}
 		// Gameplay: Esc, P, or Start opens Options pause overlay
 		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::P)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
@@ -971,6 +980,7 @@ void ADuckPlayerController::ClearSoloPause()
 
 void ADuckPlayerController::OpenMainMenu()
 {
+	HavenPanel.Reset();
 	// Connected players have a lobby instead of a title screen.
 	if (IsInParty())
 	{
@@ -1048,8 +1058,26 @@ void ADuckPlayerController::OpenOptionsFromMenu(EDuckMenuScreen ReturnTo)
 	}
 }
 
+void ADuckPlayerController::ClientOpenHavenPanel_Implementation(EDuckHavenStation Station)
+{
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	HandleAbilityReleased(DuckTags::Ability_Secondary);
+	HandleAbilityReleased(DuckTags::Ability_Primary);
+	bShowInventoryOverlay = false;
+	bShowClassSelectOverlay = false;
+	ApplyMenuInputMode(true);
+	HavenPanel = Station;
+	HavenPanelFrame = GFrameCounter;
+}
+
+void ADuckPlayerController::CloseHavenPanel()
+{
+	if (HavenPanel.IsSet()) CloseMenusToGameplay();
+}
+
 void ADuckPlayerController::CloseMenusToGameplay()
 {
+	HavenPanel.Reset();
 	bSandboxPanelOpen = false;
 	bSandboxSearching = false;
 	bSandboxLeftCtrlDown = false;
@@ -1286,7 +1314,7 @@ void ADuckPlayerController::SetupInputComponent()
 
 void ADuckPlayerController::HandleMove(const FInputActionValue& Value)
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	APawn* P = GetPawn();
 	if (!P) return;
@@ -1302,7 +1330,7 @@ void ADuckPlayerController::HandleMove(const FInputActionValue& Value)
 
 void ADuckPlayerController::HandleLook(const FInputActionValue& Value)
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	// The mouse drives the cursor while Tab is held
 	if (bShowInventoryOverlay) return;
@@ -1314,7 +1342,7 @@ void ADuckPlayerController::HandleLook(const FInputActionValue& Value)
 
 void ADuckPlayerController::HandleJump()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 	{
@@ -1324,7 +1352,7 @@ void ADuckPlayerController::HandleJump()
 
 void ADuckPlayerController::HandleJumpReleased()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 	{
@@ -1334,7 +1362,7 @@ void ADuckPlayerController::HandleJumpReleased()
 
 void ADuckPlayerController::HandleSprintToggle()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 	{
@@ -1344,7 +1372,7 @@ void ADuckPlayerController::HandleSprintToggle()
 
 void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	if (bIgnorePrimaryUntilReleased && InputTag == DuckTags::Ability_Primary) return;
 
 	// Mouse buttons belong to the cursor while Tab is held; movement skills still work
@@ -1381,7 +1409,7 @@ void ADuckPlayerController::HandleAbilityReleased(FGameplayTag InputTag)
 
 void ADuckPlayerController::HandleInteract()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	// Enhanced Input may dispatch Interact before Inventory when both start on the same frame.
 	if (bShowInventoryOverlay || IsInputKeyDown(GetBoundKey(EDuckBindableAction::Inventory)) ||
 		IsInputKeyDown(EKeys::Gamepad_Special_Left))
@@ -1403,19 +1431,19 @@ void ADuckPlayerController::HandleInteract()
 
 void ADuckPlayerController::HandleActiveItem()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	ServerUseActiveItem();
 }
 
 void ADuckPlayerController::HandleInventoryPressed()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	SetInventoryOverlay(true);
 }
 
 void ADuckPlayerController::HandleInventoryReleased()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	SetInventoryOverlay(false);
 }
 
@@ -1449,7 +1477,7 @@ void ADuckPlayerController::SetInventoryOverlay(bool bShow)
 
 void ADuckPlayerController::HandleToggleClassMenu()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
 	const ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn());
@@ -1471,7 +1499,7 @@ void ADuckPlayerController::HandleToggleClassMenu()
 
 void ADuckPlayerController::HandleSlotSelect(int32 SlotIndex)
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	if (bShowClassSelectOverlay)
 	{
@@ -1482,19 +1510,19 @@ void ADuckPlayerController::HandleSlotSelect(int32 SlotIndex)
 
 void ADuckPlayerController::HandleDebugBoss()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	ServerWarpToBossDebug();
 }
 
 void ADuckPlayerController::HandleDebugRestart()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	ServerRestartRun();
 }
 
 void ADuckPlayerController::HandleDebugLoot()
 {
-	if (bSandboxPanelOpen || ActiveMenuScreen != EDuckMenuScreen::None) return;
+	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 	ServerGrantTestLootDebug();
 }
 
@@ -1635,7 +1663,6 @@ namespace
 		switch (Rarity)
 		{
 		case EDuckRarity::Common:    return 0.95f;
-		case EDuckRarity::Uncommon:  return 1.02f;
 		case EDuckRarity::Rare:      return 1.09f;
 		case EDuckRarity::Epic:      return 1.16f;
 		case EDuckRarity::Legendary: return 1.22f;

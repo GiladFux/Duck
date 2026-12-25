@@ -47,6 +47,7 @@
 #include "UnrealClient.h"
 #include "InputKeyEventArgs.h"
 #include "World/DuckLootChest.h"
+#include "World/DuckShop.h"
 #include "World/DuckLootPickup.h"
 #include "World/DuckRiskShrine.h"
 
@@ -405,8 +406,8 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Two kites still fire one crescent"), DiveWaves.Num(), 1);
 			for (const ADuckProjectile* Wave : DiveWaves)
 			{
-				Test.TestTrue(TEXT("Kite dive wave uses CrescentWave style and Proc=0"),
-					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave && Wave->ProcCoefficient == 0.f);
+				Test.TestTrue(TEXT("Kite crescent triggers on-hit relics, but not the Kite again"),
+					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave && Wave->ProcCoefficient == 1.f && Wave->ProcChain.Contains(TEXT("KingsKite")));
 			}
 			ClearProjectiles();
 			ASC->SetNumericAttributeBase(Chance, SavedChance);
@@ -576,8 +577,8 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Two masks fire 2 crescents from behind"), MaskWaves.Num(), 2);
 			for (const ADuckProjectile* Wave : MaskWaves)
 			{
-				Test.TestTrue(TEXT("Mask wave is a plain CrescentWave with Proc=0"),
-					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave && Wave->RemainingPierces == 0 && Wave->ProcCoefficient == 0.f);
+				Test.TestTrue(TEXT("Mask wave is a plain CrescentWave with Proc=0.5"),
+					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave && Wave->RemainingPierces == 0 && Wave->ProcCoefficient == 0.5f);
 			}
 			ClearProjectiles();
 			Hit(1);
@@ -715,8 +716,72 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			});
 			if (Test.TestTrue(Id.ToString() + TEXT(" Synergy asset"), Entry != nullptr)) Relics->AddRelic(*Entry, Count);
 		};
-		auto Strike = [&]() { ASC->ApplyDamageToTarget(Targets[0], 10.f, 0.f, DuckTags::Damage_Physical); };
+		auto Strike = [&]() { Relics->NotifyPrimaryAttackFired(Hero->GetActorLocation(), Hero->GetActorForwardVector(), true, 1.f, nullptr); };
 		ClearProjectiles();
+		// Proc coefficients: chances scale with the hit, and a relic never triggers itself.
+		{
+			auto* Dummy = World->SpawnActor<ADuckEnemyCharacter>(Hero->GetActorLocation() + FVector(0.f, 0.f, 2500.f), FRotator::ZeroRotator, Params);
+			Dummy->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
+			Dummy->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 1.e6f);
+			Dummy->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1.e6f);
+			Relics->ClearRelics();
+			Give(TEXT("SunfireLantern"));
+			auto Marks = [&](int32 Hits, float Coefficient, const FDuckProcChain& Chain = FDuckProcChain())
+			{
+				const float Before = Dummy->GetBonusDamageTaken();
+				for (int32 I = 0; I < Hits; ++I) ASC->ApplyDamageToTarget(Dummy, 1.f, 0.f, DuckTags::Damage_Physical, Coefficient, nullptr, nullptr, &Chain);
+				return FMath::RoundToInt((Dummy->GetBonusDamageTaken() - Before) / 0.02f);
+			};
+			Test.TestEqual(TEXT("Coefficient 0 never marks"), Marks(100, 0.f), 0);
+			Test.TestEqual(TEXT("Coefficient 1 always marks"), Marks(20, 1.f), 20);
+			const int32 Partial = Marks(400, 0.3f);
+			Test.TestTrue(FString::Printf(TEXT("Coefficient 0.3 marks about 120 of 400 (%d)"), Partial), Partial > 80 && Partial < 160);
+			Test.TestEqual(TEXT("A relic already in the chain stays quiet"), Marks(20, 1.f, {FName(TEXT("SunfireLantern"))}), 0);
+			Test.TestEqual(TEXT("Another relic's hit still marks"), Marks(20, 1.f, {FName(TEXT("KingsKite"))}), 20);
+
+			Relics->ClearRelics();
+			Give(TEXT("AetherPrism"));
+			const FDuckProcChain PrismChain{FName(TEXT("AetherPrism"))};
+			ASC->SetNumericAttributeBase(Chance, 1.f);
+			ASC->ApplyDamageToTarget(Dummy, 1.f, 0.f, DuckTags::Damage_Physical, 0.f);
+			ASC->ApplyDamageToTarget(Dummy, 1.f, 0.f, DuckTags::Damage_Physical, 1.f, nullptr, nullptr, &PrismChain);
+			Test.TestEqual(TEXT("Area crits and prism crits launch no prisms"), CollectFriendlyProjectiles().Num(), 0);
+			ASC->ApplyDamageToTarget(Dummy, 1.f, 0.f, DuckTags::Damage_Physical, 1.f);
+			const auto Prisms = CollectFriendlyProjectiles();
+			Test.TestEqual(TEXT("A full crit launches both prisms"), Prisms.Num(), 2);
+			for (const auto* Prism : Prisms) Test.TestTrue(TEXT("Prisms carry 0.3 and their chain"),
+				FMath::IsNearlyEqual(Prism->ProcCoefficient, 0.3f) && Prism->ProcChain.Contains(TEXT("AetherPrism")));
+			ASC->SetNumericAttributeBase(Chance, -1.f);
+			ClearProjectiles();
+			Dummy->Destroy();
+			Relics->ClearRelics();
+
+			// Only left clicks count toward "every Nth attack".
+			Give(TEXT("ExecutionerSeal"));
+			auto* Pylon = World->SpawnActor<ADuckTurretActor>(Hero->GetActorLocation(), FRotator::ZeroRotator, Params);
+			for (int32 I = 0; I < 9; ++I) ASC->ApplyDamageToTarget(Targets[0], 1.f, 0.f, DuckTags::Damage_Lightning, 1.f, Pylon);
+			Pylon->Destroy();
+			Strike();
+			Strike();
+			Test.TestEqual(TEXT("Pylon and other hits do not count as attacks"), CollectFriendlyProjectiles().Num(), 0);
+			Strike();
+			Test.TestEqual(TEXT("The third left click fires"), CollectFriendlyProjectiles().Num(), 1);
+			ClearProjectiles();
+			Relics->ClearRelics();
+
+			// Every damaging ability states its coefficient.
+			for (const auto* Class : Registry->GetAllClasses())
+			{
+				for (const auto& Ability : {Class->PrimaryAbility, Class->SecondaryAbility, Class->UtilityAbility, Class->SpecialAbility, Class->SignatureAbility})
+				{
+					const auto* CDO = Ability ? Ability->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
+					if (!CDO) continue;
+					const FString Text = CDO->GetFormattedDescription().ToString();
+					Test.TestTrue(CDO->AbilityDisplayName.ToString() + TEXT(" shows its proc coefficient"), Text.Contains(TEXT("Proc coefficient: ")) && !Text.Contains(TEXT("{")));
+					UE_LOG(LogTemp, Display, TEXT("PROC %s | %s | %s"), *Class->DisplayName.ToString(), *CDO->AbilityDisplayName.ToString(), *Text.RightChop(Text.Find(TEXT("Proc coefficient: ")) + 18));
+				}
+			}
+		}
 		Give(TEXT("ExecutionerSeal"), 2);
 		Give(TEXT("KingfisherBeak"));
 		{
@@ -735,10 +800,10 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Two ExecutionerSeals launch 2 Crescent Waves on third hit"), Waves.Num(), 2);
 			for (const ADuckProjectile* Wave : Waves)
 			{
-				Test.TestTrue(TEXT("Wave carries CrescentWave style, 1 pierce and Proc=0"),
+				Test.TestTrue(TEXT("Wave carries CrescentWave style, 1 pierce and Proc=0.5"),
 					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave
 					&& Wave->RemainingPierces == 1
-					&& Wave->ProcCoefficient == 0.f);
+					&& Wave->ProcCoefficient == 0.5f);
 			}
 		}
 		ClearProjectiles();
@@ -800,8 +865,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 					Test.TestEqual(TEXT("Dash wave pierce"), Wave->RemainingPierces, Profile.PierceCount);
 					Test.TestEqual(TEXT("Dash wave split"), Wave->SplitCount, Profile.SplitCount);
 					Test.TestEqual(TEXT("Dash wave split damage"), Wave->SplitDamageRatio, Profile.SplitDamage);
-					Test.TestEqual(TEXT("Dash wave slow"), Wave->SlowFraction, Profile.SlowFraction);
-					Test.TestEqual(TEXT("Dash wave loop-safe Proc=0"), Wave->ProcCoefficient, 0.f);
+					Test.TestEqual(TEXT("Gale Fan crescent is a full hit"), Wave->ProcCoefficient, 1.f);
 				}
 			}
 			ClearProjectiles();
@@ -1026,11 +1090,18 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		CheckGround(TEXT(" spawn"), Journey.Start, Builder->StageSpawnCenter, 115.);
 		CheckGround(TEXT(" portal"), Journey.Rift, Portal->GetActorLocation(), 0.);
 
-		int32 Chests = 0, Vaults = 0, Shrines = 0, Equipment = 0;
+		int32 Chests = 0, Vaults = 0, Shrines = 0, Equipment = 0, Kinds[4] = {};
 		for (TActorIterator<ADuckLootChest> It(World); It; ++It)
 		{
 			++Chests;
 			if (It->bGuaranteedRareOrBetter) ++Vaults;
+			++Kinds[static_cast<uint8>(It->Kind)];
+			TestNotNull(TEXT("Chest base model"), It->BaseMesh->GetStaticMesh().Get());
+			if (It->Kind != EDuckChestKind::Relic)
+			{
+				TestFalse(TEXT("Special chests are neither vaults nor equipment chests"), It->bGuaranteedRareOrBetter || It->bEquipmentChest);
+				TestEqual(TEXT("Only cursed chests are free"), It->GoldCost == 0, It->Kind == EDuckChestKind::Cursed);
+			}
 			if (It->bEquipmentChest)
 			{
 				++Equipment;
@@ -1040,8 +1111,30 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 			}
 		}
 		AddInfo(FString::Printf(TEXT("Equipment chests %d of %d"), Equipment, Chests));
-		const float Expected = FMath::Min(float(Chests - Vaults), Chests * DuckBalance::EquipmentChestFraction());
-		TestTrue(TEXT("Equipment share rounded to whole chests"), Equipment == FMath::FloorToInt(Expected) || Equipment == FMath::CeilToInt(Expected));
+		const auto& Rules = DuckBalance::RewardRules();
+		auto CheckShare = [&](const TCHAR* Name, int32 Count, float Fraction)
+		{
+			TestTrue(FString::Printf(TEXT("%s: %d of %d chests"), Name, Count, Chests),
+				Count == FMath::FloorToInt(Chests * Fraction) || Count == FMath::CeilToInt(Chests * Fraction));
+		};
+		CheckShare(TEXT("Equipment"), Equipment, Rules.EquipmentChestFraction);
+		CheckShare(TEXT("Twin"), Kinds[static_cast<uint8>(EDuckChestKind::Twin)], Rules.TwinChestFraction);
+		CheckShare(TEXT("Cursed"), Kinds[static_cast<uint8>(EDuckChestKind::Cursed)], Rules.CursedChestFraction);
+		CheckShare(TEXT("Gamble"), Kinds[static_cast<uint8>(EDuckChestKind::Gamble)], Rules.GambleChestFraction);
+		int32 Shops = 0;
+		for (TActorIterator<ADuckShop> It(World); It; ++It)
+		{
+			++Shops;
+			TestEqual(*(Label + TEXT(" shop stock")), It->GetOffers().Num(), ADuckShop::Slots);
+			TSet<FName> Sold;
+			for (const ADuckShopOffer* Offer : It->GetOffers())
+			{
+				Sold.Add(Offer->Relic->RelicId);
+				TestTrue(TEXT("Shop offer has a price and is no Sacrifice"), Offer->Price > 0 && !Offer->bDuckPower && !Offer->Relic->IsSacrifice());
+			}
+			TestEqual(TEXT("Shop offers differ"), Sold.Num(), ADuckShop::Slots);
+		}
+		TestEqual(*(Label + TEXT(" shops")), Shops, Rules.ShopsPerStage);
 		for (TActorIterator<ADuckRiskShrine> It(World); It; ++It) ++Shrines;
 		AddInfo(FString::Printf(TEXT("%s encoded %d route %d->%d chests %d vaults %d shrines %d"),
 			*Label, Builder->StageLayoutSeed, Journey.Start, Journey.Rift, Chests, Vaults, Shrines));
@@ -1071,7 +1164,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		CollectStats(Stats, Item->ConsumableTempBuff);
 		TestTrue(Item->ItemId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
 	}
-	int32 RarityCounts[5] = {0, 0, 0, 0, 0};
+	int32 RarityCounts[4] = {};
 	for (const UDuckRelicData* Relic : Registry->GetAllRelics())
 	{
 		if (static_cast<uint8>(Relic->Rarity) < UE_ARRAY_COUNT(RarityCounts))
@@ -1097,11 +1190,19 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("Relic catalog holds 34 relics"), Registry->GetAllRelics().Num(), 34);
 	TestEqual(TEXT("Common relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Common)], 9);
-	TestEqual(TEXT("Uncommon relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Uncommon)], 9);
-	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 8);
+	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 17);
 	TestEqual(TEXT("Epic relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Epic)], 5);
 	TestEqual(TEXT("Legendary relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Legendary)], 3);
-	for (const UDuckRelicData* Relic : Registry->GetAllRelics())
+	TArray<UDuckRelicData*> Shown = Registry->GetAllRelics();
+	Shown.Append(Registry->GetSacrifices());
+	TestEqual(TEXT("Every rarity has a Sacrifice"), Shown.Num(), 34 + 4);
+	for (int32 Tier = 0; Tier < 4; ++Tier)
+	{
+		const auto* Token = Registry->GetSacrifice(static_cast<EDuckRarity>(Tier));
+		TestTrue(TEXT("Sacrifice is a saved asset of its own rarity"), Token && Token->IsAsset() && Token->IsSacrifice() && Token->Rarity == static_cast<EDuckRarity>(Tier));
+		TestTrue(TEXT("Sacrifice is found by ID only"), Token && Registry->FindRelic(Token->RelicId) == Token && !Registry->GetAllRelics().Contains(Token));
+	}
+	for (const UDuckRelicData* Relic : Shown)
 	{
 		const FString Icon = DuckIconPaths::ForRelic(Relic);
 		FString Key = FPackageName::ObjectPathToObjectName(Icon);
@@ -1119,16 +1220,16 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		Drop->Destroy();
 	}
 	{
-		// 60 / 25 / 10 / 4 / 1, within about five standard deviations of 20000 rolls.
+		// 70 / 22 / 7 / 1, within about five standard deviations of 20000 rolls.
 		constexpr int32 Rolls = 20000;
-		int32 Seen[5] = {}, RareSeen[5] = {};
+		int32 Seen[4] = {}, RareSeen[4] = {};
 		for (int32 I = 0; I < Rolls; ++I)
 		{
 			++Seen[static_cast<uint8>(Registry->GetRandomRelic(false)->Rarity)];
 			++RareSeen[static_cast<uint8>(Registry->GetRandomRelic(true)->Rarity)];
 		}
-		const float Expected[5] = {.60f, .25f, .10f, .04f, .01f}, RareExpected[5] = {0.f, 0.f, 10.f / 15.f, 4.f / 15.f, 1.f / 15.f};
-		for (int32 I = 0; I < 5; ++I)
+		const float Expected[4] = {.70f, .22f, .07f, .01f}, RareExpected[4] = {0.f, 22.f / 30.f, 7.f / 30.f, 1.f / 30.f};
+		for (int32 I = 0; I < 4; ++I)
 		{
 			const float Share = Seen[I] / float(Rolls), RareShare = RareSeen[I] / float(Rolls);
 			TestTrue(FString::Printf(TEXT("Rarity %d drops %.1f%% of the time"), I, Share * 100.f), FMath::Abs(Share - Expected[I]) <= 5.f * FMath::Sqrt(Expected[I] * (1.f - Expected[I]) / Rolls));
@@ -1274,7 +1375,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		if (!Hero) return true;
 		for (TActorIterator<ADuckLootChest> It(Game); It; ++It)
 		{
-			if (It->bEquipmentChest || It->bGuaranteedRareOrBetter) continue;
+			if (It->bEquipmentChest || It->bGuaranteedRareOrBetter || It->Kind != EDuckChestKind::Relic) continue;
 			const FVector Eye = It->GetActorLocation() + FVector(200, 0, 110);
 			Hero->SetActorLocationAndRotation(Eye, FRotator(0, 180, 0), false, nullptr, ETeleportType::TeleportPhysics);
 			PC->SetControlRotation(FRotator(-18, 180, 0));
@@ -1362,9 +1463,15 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		{
 			Inv->AddGold(Chest->GoldCost);
 			const int32 Before = Inv->Gold;
+			auto* Stats = PC->GetPlayerState<ADuckPlayerState>();
+			const float Health = Stats->GetDuckAttributeSet()->GetMaxHealth();
+			Stats->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Health);
+			const float HealthCost = Chest->GetHealthCost(Hero);
+			TestEqual(TEXT("Only cursed chests cost health"), HealthCost > 0.f, Chest->Kind == EDuckChestKind::Cursed);
 			Chest->Interact_Implementation(Hero);
 			Chest->Interact_Implementation(Hero);
 			TestEqual(TEXT("One payment per chest"), Inv->Gold, Before - Chest->GoldCost);
+			TestEqual(TEXT("One health payment per chest"), Stats->GetDuckAttributeSet()->GetHealth(), Health - HealthCost, 0.6f);
 			int32 Drops = 0;
 			for (TActorIterator<ADuckLootPickup> It(Game); It; ++It)
 			{
@@ -1377,7 +1484,8 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 					TestTrue(TEXT("Relic only, respecting vault rarity"), It->RelicData && !It->ItemData &&
 						(!Chest->bGuaranteedRareOrBetter || It->RelicData->Rarity >= EDuckRarity::Rare));
 			}
-			TestEqual(TEXT("One main reward"), Drops, 1);
+			if (Chest->Kind == EDuckChestKind::Gamble) TestTrue(TEXT("A gamble holds up to two relics"), Drops <= 2);
+			else TestEqual(TEXT("Main reward count"), Drops, Chest->Kind == EDuckChestKind::Twin ? 2 : 1);
 		}
 		for (int32 Index = 1; Index <= DuckCampaign::Length + 1; ++Index)
 		{

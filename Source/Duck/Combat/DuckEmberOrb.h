@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GAS/DuckProc.h"
 #include "GameFramework/Actor.h"
 #include "DuckEmberOrb.generated.h"
 
@@ -29,6 +30,7 @@ public:
 	FLinearColor Color = FLinearColor(1.f, 0.4f, 0.1f);
 
 	/** Fraction of the owner's Attack Power dealt each second. Server only. */
+	FDuckProcInfo Proc{0.f};
 	float DamagePerSecond = 0.2f;
 
 protected:

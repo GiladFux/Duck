@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GAS/DuckProc.h"
 #include "GameFramework/Actor.h"
 #include "GameplayTagContainer.h"
 #include "DuckTypes.h"
@@ -68,6 +69,9 @@ public:
 
 	/** Move speed kept while slowed by this zone. */
 	float ChillSpeedMultiplier = 0.55f;
+
+	/** Area damage triggers no on-hit effects unless its owner raises this. */
+	FDuckProcInfo Proc{0.f};
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard")
 	bool bKnockbackOnDetonate = false;

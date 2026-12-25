@@ -11,6 +11,7 @@ Older entries (2026-12-14 to 2026-12-17) live in [IMPROVEMENTS_ARCHIVE.md](IMPRO
 2026-12-23 single-model loot builds. `build_loot_models.py` could only render a whole module, so changing two items meant re-exporting nine. Added `--only=Name,Name`. A run for KingfisherBeak and CometFletching wrote only those two GLBs and icons (256 and 248 triangles, limit 500). Rollback: remove the `--only=` loop.
 
 2026-12-25 co-op QA. `coop.py` ran one host + client pair that skipped the lobby, menus and late join. It now runs three pairs in parallel, stops a pair as soon as one side fails and passed all three in 68 s (run 2aa773e6911047648d5e15d09842abe7 covers menus). Rendering the menu pair exposed a lobby that opened before the connection was live. Two harness faults were fixed on the way: an idle host died before a slow guest arrived, and pairs could discover each other's host. Rollback: `git checkout ae0427c -- Tools/qa/coop.py Source/Duck/Private/Tests/DuckCoopTest.cpp` together with the co-op feature.
+2026-12-25 co-op Haven visit. `coop.py` never left stage one, so nothing checked shops, Duck Power or stage travel between two machines. A fourth pair now joins in Duck Haven, uses every station through its own RPCs, leaves with the host and returns through the rift countdown. Both peers must report the same bought attack. At most three pairs run at once. Rollback: remove `FHavenScenario` and `-DuckCoopHaven` in DuckCoopTest.cpp and "haven" in coop.py.
 
 ## 2026-12-20 · Wave 2 context & token reduction
 

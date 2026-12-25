@@ -2,6 +2,9 @@
 #include "UI/DuckHUDStyle.h"
 #include "Core/DuckCampaign.h"
 #include "UI/DuckIconPaths.h"
+#include "Haven/DuckHaven.h"
+#include "Haven/DuckHavenComponent.h"
+#include "World/DuckShop.h"
 #include "Misc/PackageName.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
@@ -36,33 +39,6 @@
 
 namespace DuckHudHelpers
 {
-	static FLinearColor GetRichRarityColor(EDuckRarity Rarity, float A = 1.f)
-	{
-		switch (Rarity)
-		{
-		case EDuckRarity::Common:    return SRGB(188, 196, 210, A);
-		case EDuckRarity::Uncommon:  return SRGB(72, 204, 132, A);
-		case EDuckRarity::Rare:      return SRGB(79, 170, 238, A);
-		case EDuckRarity::Epic:      return SRGB(184, 112, 244, A);
-		case EDuckRarity::Legendary: return SRGB(246, 186, 68, A);
-		default:                     return ParchmentIvory(A);
-		}
-	}
-
-	static float EaseOutCubic(float T)
-	{
-		const float Clamped = FMath::Clamp(T, 0.f, 1.f);
-		return 1.f - FMath::Pow(1.f - Clamped, 3.f);
-	}
-
-	static float EaseOutBack(float T)
-	{
-		const float Clamped = FMath::Clamp(T, 0.f, 1.f);
-		const float C1 = 2.10f;
-		const float C3 = C1 + 1.f;
-		return 1.f + C3 * FMath::Pow(Clamped - 1.f, 3.f) + C1 * FMath::Pow(Clamped - 1.f, 2.f);
-	}
-
 	static TArray<FString> ExtractStatChips(const FDuckStatBonus& Bonus, int32 MaxChips = 3)
 	{
 		TArray<FString> Parts;
@@ -121,7 +97,7 @@ namespace DuckHudHelpers
 		TArray<FString> Hints;
 		if (Profile.bHasWaveTrigger)
 		{
-			Hints.Add(FString::Printf(TEXT("Full-range volley ×%d every %d attacks"), Profile.WaveCount, Profile.WaveHitsRequired));
+			Hints.Add(FString::Printf(TEXT("Full-range volley ×%d every %d left clicks"), Profile.WaveCount, Profile.WaveHitsRequired));
 		}
 		if (Profile.bHasDashTrigger) Hints.Add(TEXT("Dash"));
 		if (Profile.bHasOrbitalTrigger) Hints.Add(Profile.CritOrbitalCount > 0 ? TEXT("Crit or use secondary / special") : TEXT("Use secondary / special"));
@@ -792,6 +768,14 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_EchoArmory.T_Icon_EchoArmory");
 	if (Relic->RelicId == TEXT("EvergreenBonsai"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_EvergreenBonsai.T_Icon_EvergreenBonsai");
+	if (Relic->RelicId == TEXT("CommonSacrifice"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_CommonSacrifice.T_Icon_CommonSacrifice");
+	if (Relic->RelicId == TEXT("RareSacrifice"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_RareSacrifice.T_Icon_RareSacrifice");
+	if (Relic->RelicId == TEXT("EpicSacrifice"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_EpicSacrifice.T_Icon_EpicSacrifice");
+	if (Relic->RelicId == TEXT("LegendarySacrifice"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_LegendarySacrifice.T_Icon_LegendarySacrifice");
 	if (Relic->RelicId == TEXT("IronKnuckle"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_IronKnuckle.T_Icon_IronKnuckle");
 	if (Relic->RelicId == TEXT("SwiftSpool"))
@@ -1388,6 +1372,13 @@ void ADuckHUD::DrawHUD()
 		return;
 	}
 
+	if (PC && PC->HavenPanel.IsSet())
+	{
+		DrawHavenPanel(PC, PS);
+		DrawLootRevealBanner(DeltaTime);
+		return;
+	}
+
 	if (PC && PC->bShowClassSelectOverlay)
 	{
 		// CRITICAL: Zero HUD elements bleed through behind [C]!
@@ -1417,6 +1408,7 @@ void ADuckHUD::DrawHUD()
 	DrawBossBarAndBanner();
 	DrawPylonWaypoints();
 	DrawPortalCompassIndicator();
+	DrawHavenStatus(PS);
 	DrawTeammateMarkers();
 	DrawPartyFrames();
 	DrawInteractPrompt();
@@ -1598,13 +1590,18 @@ void ADuckHUD::DrawBottomLeftVitals()
 	}
 
 	const float InfoY = Y + 94.f * S;
-	const float StatW = TrackW * 0.45f;
+	const float StatW = TrackW * 0.32f;
 	DrawCombatLabel(FString::Printf(TEXT("Slain  %d"), PS->GetKills()), ParchmentIvory(),
 		Right, InfoY, StatW, 14.f * S, EDuckTextAlign::Right);
 	if (Inv)
 	{
 		DrawCombatLabel(FString::Printf(TEXT("Gold  %d"), Inv->Gold), BurnishedGold(),
 			Left, InfoY, StatW, 14.f * S);
+	}
+	if (const int32 Power = PS->GetHaven()->DuckPower; Power > 0)
+	{
+		DrawCombatLabel(FString::Printf(TEXT("Duck Power  %d"), Power), CelestialAzure(),
+			(Left + Right) * 0.5f, InfoY, TrackW * 0.34f, 14.f * S, EDuckTextAlign::Center);
 	}
 }
 
@@ -1705,7 +1702,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 				ItemX, ItemY, ItemSz,
 				Item->DisplayName.ToString(),
 				FString::Printf(TEXT("[%s]  ·  Equipment  ·  %.0fs cooldown"), *ActiveKey, Item->ActiveCooldown),
-				BuildItemSummaryLine(Item),
+				Item->ActiveProcCoefficient >= 0.f ? Item->GetTooltipText() : BuildItemSummaryLine(Item),
 				GetRichRarityColor(Item->Rarity));
 			Target.KeyBadgeW = KeyW;
 		}
@@ -2144,6 +2141,9 @@ void ADuckHUD::DrawPortalCompassIndicator()
 	// Hide the marker as soon as the boss re-enters the camera view.
 	AActor* Target = nullptr;
 	bool bExit = false;
+	const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
+	const auto* Visit = PS && GS && GS->StagePhase == EDuckStagePhase::Haven ? PS->GetHaven() : nullptr;
+	const bool bRacing = Visit && (Visit->RacePhase == EDuckRacePhase::Ready || Visit->RacePhase == EDuckRacePhase::Running);
 	if (bInBossFight)
 	{
 		if (!GS->bBossActive || GS->bBossBarrierActive) return;
@@ -2158,17 +2158,20 @@ void ADuckHUD::DrawPortalCompassIndicator()
 		{
 			if (!It->bPortalActive) continue;
 			Target = *It;
-			bExit = It->PortalMode == EDuckPortalMode::AdvanceNextStage;
+			bExit = It->PortalMode != EDuckPortalMode::EnterBossArena;
 			break;
 		}
 	}
-	if (!Target) return;
-	const FVector TargetPoint = Target->GetActorLocation() + FVector::UpVector * (bInBossFight ? 0.f : 340.f);
-	const float DistUU = FVector::Dist(PlayerPawn->GetActorLocation(), Target->GetActorLocation());
+	if (!Target && !bRacing) return;
+	const FVector TargetBase = bRacing ? ADuckHaven::GetGate(Visit->NextGate).GetLocation() : Target->GetActorLocation();
+	const FVector TargetPoint = TargetBase + FVector::UpVector * (bInBossFight ? 0.f : 340.f);
+	const float DistUU = FVector::Dist(PlayerPawn->GetActorLocation(), TargetBase);
 	const int32 DistMeters = FMath::Max(1, FMath::RoundToInt(DistUU / 100.f));
-	const TCHAR* Marker = bInBossFight ? TEXT("BOSS") : bExit ? (DuckCampaign::IsFinale(GS->StageIndex) ? TEXT("LOOP RIFT") : TEXT("NEXT RIFT")) : TEXT("BOSS RIFT");
+	const TCHAR* Marker = bInBossFight ? TEXT("BOSS") :
+		bRacing ? (Visit->NextGate == 0 ? TEXT("START") : Visit->NextGate == ADuckHaven::NumGates ? TEXT("FINISH") : TEXT("NEXT GATE")) :
+		Visit ? TEXT("NEXT STAGE") : bExit ? TEXT("DUCK HAVEN") : TEXT("BOSS RIFT");
 	const FString Label = FString::Printf(TEXT("%s · %dm"), Marker, DistMeters);
-	const FLinearColor Accent = bExit ? JadeVital(.96f) : BurnishedGold(.96f);
+	const FLinearColor Accent = bExit && !bRacing ? JadeVital(.96f) : BurnishedGold(.96f);
 
 	FVector CamLoc;
 	FRotator CamRot;
@@ -2315,19 +2318,31 @@ void ADuckHUD::DrawInteractPrompt()
 			}
 		}
 
-		FString CopyLabel;
+		// Lines under the prompt: the copy choice of a chest or what a shop item does
+		TArray<TPair<FString, FLinearColor>> Extra;
 		const auto* Chest = Cast<ADuckLootChest>(Focus);
 		if (const auto* Offer = Chest ? Chest->GetStackOffer(Char) : nullptr)
 		{
 			const FString InvKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Inventory) : TEXT("TAB");
 			CleanLabel = FString::Printf(TEXT("Random relic · %d Gold"), Cost);
-			CopyLabel = FString::Printf(TEXT("[%s + %s]  Copy %s · %d Gold"), *InvKey, *KeyLabel, *Offer->DisplayName.ToString(), Cost);
+			Extra.Emplace(FString::Printf(TEXT("[%s + %s]  Copy %s · %d Gold"), *InvKey, *KeyLabel, *Offer->DisplayName.ToString(), Cost), BurnishedGold());
 		}
 
 		const float S = GetCombatHudScale();
 		const float PillScale = FMath::Clamp(S, 0.90f, 1.25f);
 		const float RowH = FMath::RoundToFloat(40.f * PillScale);
-		const float PillH = CopyLabel.IsEmpty() ? RowH : RowH + 27.f * PillScale;
+		const float ExtraPt = 14.f * PillScale / CachedUiScale;
+		if (const auto* Shop = Cast<ADuckShopOffer>(Focus); Shop && Shop->Relic)
+		{
+			const int32 Held = Char->GetPlayerState<ADuckPlayerState>()->GetRelicComponent()->GetRelicStacks(Shop->Relic);
+			Extra.Emplace(DuckColors::GetRarityName(Shop->Relic->Rarity) + (Held ? FString::Printf(TEXT("  ·  You have %d"), Held) : FString()),
+				GetRichRarityColor(Shop->Relic->Rarity));
+			for (const FString& Line : WrapStyledText(Shop->Relic->GetTooltipText(), 340.f * PillScale, EDuckTextStyle::BodyReadable, ExtraPt))
+			{
+				Extra.Emplace(Line, ParchmentIvory(0.9f));
+			}
+		}
+		const float PillH = Extra.IsEmpty() ? RowH : RowH + (7.f + 20.f * Extra.Num()) * PillScale;
 		const float KeyH = FMath::RoundToFloat(26.f * PillScale);
 		const FVector2D KeyM = MeasureStyledText(KeyLabel, EDuckTextStyle::BadgeCompact, 13.f);
 		const float KeyW = FMath::Max(KeyH, KeyM.X + 14.f);
@@ -2343,9 +2358,9 @@ void ADuckHUD::DrawInteractPrompt()
 		// Place cleanly right of center & hero silhouette, well below Stage Card and above Ability Dock
 		const float PreferredX = Canvas->ClipX * 0.5f + 116.f * S;
 		const float MaxAvailW = FMath::Max(160.f, Canvas->ClipX - PreferredX - 20.f * S);
-		const float CopyW = CopyLabel.IsEmpty() ? 0.f :
-			MeasureStyledText(CopyLabel, EDuckTextStyle::BodyReadable, 14.f * PillScale / CachedUiScale).X;
-		const float DesiredW = LeftPad + FMath::Max(KeyW + Gap + float(TextM.X), CopyW) + RightPad;
+		float ExtraW = 0.f;
+		for (const auto& Line : Extra) ExtraW = FMath::Max(ExtraW, float(MeasureStyledText(Line.Key, EDuckTextStyle::BodyReadable, ExtraPt).X));
+		const float DesiredW = LeftPad + FMath::Max(KeyW + Gap + float(TextM.X), ExtraW) + RightPad;
 		const float PillW = FMath::Clamp(DesiredW, 180.f * PillScale, FMath::Min(420.f * PillScale, MaxAvailW));
 		const float PillX = FMath::Clamp(PreferredX, Canvas->ClipX * 0.5f + 64.f * S, Canvas->ClipX - PillW - 18.f * S);
 		const FBox2D StageCard = GetStageCardRect();
@@ -2388,9 +2403,9 @@ void ADuckHUD::DrawInteractPrompt()
 			TextPt,
 			EDuckTextAlign::Left,
 			EDuckTextStyle::BodyReadable);
-		if (!CopyLabel.IsEmpty())
+		for (int32 I = 0; I < Extra.Num(); ++I)
 		{
-			DrawCombatLabel(CopyLabel, BurnishedGold(), KeyX, PillY + RowH + 9.f * PillScale,
+			DrawCombatLabel(Extra[I].Key, Extra[I].Value, KeyX, PillY + RowH + (9.f + 20.f * I) * PillScale,
 				PillW - LeftPad - RightPad, 14.f * PillScale, EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
 		}
 	}
@@ -2420,7 +2435,14 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 
 	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
 	const bool bBossActive = (GS && GS->bBossActive);
-	const float BaseY = bBossActive ? 118.f : 96.f;
+	float BaseY = bBossActive ? 118.f : 96.f;
+	if (const auto* PC = Cast<ADuckPlayerController>(GetOwningPlayerController()))
+	{
+		// Leave the altar's tiles and the race clock readable.
+		const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
+		if (PC->HavenPanel.IsSet()) BaseY = Canvas->ClipY * 0.715f;
+		else if (PS && (PS->GetHaven()->RacePhase == EDuckRacePhase::Ready || PS->GetHaven()->RacePhase == EDuckRacePhase::Running)) BaseY = Canvas->ClipY * 0.21f;
+	}
 
 	const float T = Banner.Elapsed;
 	constexpr float Phase1End = 0.32f;
@@ -2923,7 +2945,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		const auto& Selected = Choices[SandboxSelection];
 		const auto Rarity = Selected.Relic ? Selected.Relic->Rarity : Selected.Item->Rarity;
 		const auto Tint = GetRichRarityColor(Rarity);
-		const FString Desc = (Selected.Relic ? Selected.Relic->Description : Selected.Item->Description).ToString();
+		const FString Desc = Selected.Relic ? Selected.Relic->GetTooltipText() : Selected.Item->GetTooltipText();
 		const FString SynergyChip = Selected.Relic ? DuckSandbox::TagLine(Selected.Tags) : FString();
 		Label(DuckColors::GetRarityName(Rarity).ToUpper(), 934.f, 118.f, 262.f, 14.f, Tint, EDuckTextStyle::BadgeCompact);
 		Label(Selected.Name, 934.f, 145.f, 262.f, 21.f, ParchmentIvory(), EDuckTextStyle::SectionHeader);
@@ -3323,7 +3345,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 					*ActiveKey, *DuckColors::GetRarityName(Active->Rarity), Active->ActiveCooldown);
 				FDuckHudHoverTarget& T = AddHoverTargetRect(
 					X + ColX * S, Y + CardY * S, ColW * S, CardH * S,
-					Active->DisplayName.ToString(), ActSub, BuildItemSummaryLine(Active), ActRarity);
+					Active->DisplayName.ToString(), ActSub, Active->ActiveProcCoefficient >= 0.f ? Active->GetTooltipText() : BuildItemSummaryLine(Active), ActRarity);
 				T.bInInventoryPanel = true;
 			}
 		}
@@ -3489,7 +3511,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 					X + IX * S, Y + IY * S, TileSz * S, TileSz * S,
 					Entry.Relic->DisplayName.ToString(),
 					Sub,
-					BuildRelicSummaryLine(Entry.Relic),
+					Entry.Relic->GetTooltipText(),
 					RarityCol);
 				Target.Panel = FBox2D(FVector2D(X, Y), FVector2D(X + PanelW, Y + PanelH));
 				Target.bInInventoryPanel = true;
@@ -4107,7 +4129,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		const bool bHover = Hover(Left - 6.f, CY - 35.f, InnerW + 12.f, 70.f);
 		if (bHover)
 		{
-			Detail = Ability->GetFormattedDescription().ToString();
+			Detail = Ability->GetFormattedDescription(false).ToString();
 			DrawHorizontalFadeRect((Left - 6.f) * S, (CY - 34.f) * S, (InnerW + 12.f) * S, 68.f * S, AgedGold(0.19f), AgedGold(0.02f));
 		}
 		DrawRect(InkRecessed(), Left * S, IconY * S, IconSize * S, IconSize * S);

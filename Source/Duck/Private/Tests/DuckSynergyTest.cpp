@@ -8,6 +8,7 @@
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckProjectile.h"
+#include "Combat/DuckHazardZone.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
@@ -449,10 +450,9 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		for (const ADuckProjectile* Wave : Waves)
 		{
 			TestTrue(TEXT("Melee synergy wave uses CrescentWave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
-			TestTrue(TEXT("Melee synergy wave slows"), Wave->ChillDuration >= 1.f && FMath::IsNearlyEqual(Wave->SlowFraction, 0.35f));
 			TestTrue(TEXT("Melee synergy wave inherits BriarMirror SplitCount >= 2"), Wave->SplitCount >= 2);
 			TestTrue(TEXT("Melee synergy wave inherits CometFletching speed"), Wave->MovementComp->InitialSpeed >= 2399.f);
-			TestEqual(TEXT("Melee synergy wave enforces ProcCoefficient == 0 (no infinite loop)"), Wave->ProcCoefficient, 0.f);
+			TestEqual(TEXT("Melee synergy wave carries the Seal's coefficient"), Wave->ProcCoefficient, 0.5f);
 		}
 	}, 0.25f));
 	QueueCapture(TEXT("melee-wave.png"), 0.08f);
@@ -527,7 +527,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Sideways dash still fires the crescent at the crosshair"),
 					FVector::DotProduct(Proj->MovementComp->Velocity.GetSafeNormal(), Pawn->GetAimDirectionFromPoint(Proj->GetActorLocation())) > 0.99);
 				TestTrue(TEXT("Dash wave inherits Split >= 2"), Proj->SplitCount >= 2);
-				TestEqual(TEXT("Dash wave enforces ProcCoefficient == 0"), Proj->ProcCoefficient, 0.f);
+				TestEqual(TEXT("Dash wave is a full hit"), Proj->ProcCoefficient, 1.f);
 			}
 		}
 		TestEqual(TEXT("Strider dash spawns one Gale Fan crescent"), DashWaveCount, 1);
@@ -609,8 +609,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		for (const ADuckProjectile* Orb : Orbs)
 		{
 			TestTrue(TEXT("Orbital projectile uses PrismOrb style"), Orb->VisualStyle == EDuckProjectileStyle::PrismOrb);
-			TestTrue(TEXT("Orbital projectile slows"), Orb->ChillDuration >= 1.f);
-			TestEqual(TEXT("Orbital projectile enforces ProcCoefficient == 0"), Orb->ProcCoefficient, 0.f);
+			TestEqual(TEXT("Orbital projectile carries 0.3"), Orb->ProcCoefficient, 0.3f);
+			TestTrue(TEXT("Prisms cannot launch prisms"), Orb->ProcChain.Contains(TEXT("AetherPrism")));
 		}
 		ClearProjectiles(Game);
 
@@ -620,6 +620,37 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Relic slow applies State_Chilled"), OrbTarget->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
 		ClearEnemies(Game);
 	}, 0.1f));
+
+	// Glacial Heart slows by the hit's proc coefficient.
+	auto Slowed = MakeShared<TArray<TWeakObjectPtr<ADuckEnemyCharacter>>>();
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Slowed]()
+	{
+		UWorld* Game = WeakState.IsValid() ? WeakState->GetWorld() : nullptr;
+		auto* Controller = Game ? Cast<ADuckPlayerController>(Game->GetFirstPlayerController()) : nullptr;
+		auto* PlayerState = Controller ? Controller->GetPlayerState<ADuckPlayerState>() : nullptr;
+		APawn* Pawn = Controller ? Controller->GetPawn().Get() : nullptr;
+		if (!TestTrue(TEXT("Slow setup"), PlayerState && Pawn)) return;
+		// Earlier steps may have left a frost field here.
+		TArray<ADuckHazardZone*> Fields;
+		for (TActorIterator<ADuckHazardZone> It(Game); It; ++It) Fields.Add(*It);
+		for (auto* Field : Fields) Field->Destroy();
+		PlayerState->GetRelicComponent()->ClearRelics();
+		PlayerState->GetRelicComponent()->AddRelic(FindRelic(UDuckContentRegistry::Get(Game), TEXT("GlacialHeart")), 1);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			// Far apart, so the frost field of one cannot chill the other.
+			auto* Foe = SpawnDummyEnemy(Game, UDuckContentRegistry::Get(Game), Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * (500.f + 1200.f * I));
+			Slowed->Add(Foe);
+			PlayerState->GetDuckASC()->ApplyDamageToTarget(Foe, 1.f, 0.f, DuckTags::Damage_Physical, float(I));
+		}
+	}, 0.1f));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Slowed]()
+	{
+		if (Slowed->Num() != 2 || !TestTrue(TEXT("Slow targets alive"), (*Slowed)[0].IsValid() && (*Slowed)[1].IsValid())) return;
+		TestFalse(TEXT("Area hits do not slow"), (*Slowed)[0]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
+		TestTrue(TEXT("Full hits slow"), (*Slowed)[1]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
+		ClearEnemies(WeakState->GetWorld());
+	}, 0.2f));
 
 	// =========================================================================
 	// 4A. Volt Coil orb and Briar Mirror echo slashes, over real time
@@ -863,17 +894,16 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 				DuckASC->AbilityInputTagReleased(DuckTags::Ability_Primary);
 			}
 
-			// Keep only the relic's own shots (Proc 0), so later damage can only come from them.
+			// Keep only the relic's own shots, so later damage can only come from them.
 			int32 Found = 0;
 			for (ADuckProjectile* Shot : CollectFriendlyProjectiles(Game))
 			{
-				if (Shot->ProcCoefficient > 0.f)
+				if (Shot->VisualStyle != Case.Style)
 				{
 					Shot->Destroy();
 					continue;
 				}
 				++Found;
-				TestTrue(Label + TEXT(" shot style"), Shot->VisualStyle == Case.Style);
 				if (Case.Kind == EDuckWeaponKind::Carbine) TestTrue(Label + TEXT(" bounces"), Shot->RemainingBounces >= 4);
 			}
 			TestEqual(Label + TEXT(" shots after three attacks"), Found, Case.Shots);

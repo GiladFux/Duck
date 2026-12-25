@@ -607,11 +607,7 @@ void ADuckProjectile::ExecuteBoomerangSawPulse()
 			HitSet.Add(Target);
 			if (SourceASC)
 			{
-				SourceASC->ApplyDamageToTarget(Target, 0.f, BoomerangSawDamageScale, ElementTag, 0.35f, this, nullptr);
-			}
-			if (ADuckEnemyCharacter* EnemyVictim = Cast<ADuckEnemyCharacter>(Target))
-			{
-				EnemyVictim->ApplyRelicSlow(ChillDuration, SlowFraction);
+				SourceASC->ApplyDamageToTarget(Target, 0.f, BoomerangSawDamageScale, ElementTag, SawProcCoefficient, this, nullptr, &ProcChain);
 			}
 		}
 	}
@@ -1035,7 +1031,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				DamagedSet.Add(HitActor);
 				if (SourceASC)
 				{
-					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult);
+					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain);
 				}
 				ApplyBioLeechAndFriendlyChill(HitActor);
 				ApplyOnHitEffects(HitActor);
@@ -1096,7 +1092,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 	{
 		if (SourceASC)
 		{
-			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult);
+			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain);
 		}
 		ApplyBioLeechAndFriendlyChill(HitActor);
 		ApplyOnHitEffects(HitActor);
@@ -1112,10 +1108,11 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		SourceASC->RemoveActiveGameplayEffect(ForcedCritHandle);
 	}
 
-	// 2. Split / Refract into Crystal Shards on first enemy impact (Generation < 2)
+	// 2. Briar Mirror: the first hit may split the shot, by its proc coefficient (Generation < 2)
+	const FDuckProcInfo ThisHit{ProcCoefficient, ProcChain};
 	if (HitActor && bFriendlyToPlayers && SplitCount > 0 && SynergyGeneration < 2 && GetWorld())
 	{
-		const int32 NumSplits = FMath::Clamp(SplitCount, 1, 4);
+		const int32 NumSplits = ThisHit.Roll(TEXT("BriarMirror")) ? FMath::Clamp(SplitCount, 1, 4) : 0;
 		SplitCount = 0; // Consume immediately so piercing never re-splits on later targets!
 
 		const FVector TravelDir = (MovementComp && !MovementComp->Velocity.IsNearlyZero())
@@ -1165,7 +1162,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 					ProjectileColor,
 					true,
 					ElementTag,
-					0.f,
+					SplitProcCoefficient,
 					FMath::Min(RemainingPierces, 1),
 					ExplosionRadius * 0.6f,
 					nullptr);
@@ -1178,6 +1175,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 					HomingTurnRate * 0.85f,
 					ChillDuration);
 				Child->SlowFraction = SlowFraction;
+				Child->ProcChain = ThisHit.Next(TEXT("BriarMirror"), SplitProcCoefficient).Chain;
 				Child->FinishSpawning(ChildTransform);
 				if (RelicComp)
 				{

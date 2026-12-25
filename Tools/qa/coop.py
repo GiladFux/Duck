@@ -1,7 +1,8 @@
 """Run host and guest DuckEditor -game processes after building the Development editor.
 
 One pair covers the lobby, start rules, shared gold, revive, restart and the host leaving. Another covers joining mid-run.
-A third starts both players on the title and covers typing an address, a failed join and LAN discovery."""
+A third starts both players on the title and covers typing an address, a failed join and LAN discovery.
+The last one joins in Duck Haven, uses every station there and travels with the host."""
 import json
 import math
 import re
@@ -25,6 +26,9 @@ def launch(directory, port, host, scenario="run"):
             f"-Abslog={directory / (role + '.log')}"]
     if scenario == "late":
         args.append("-DuckCoopLate")
+    if scenario == "haven":
+        args[args.index("-nullrhi")] = "-RenderOffscreen"
+        args.extend(["-DuckCoopHaven", "-windowed", "-ResX=1280", "-ResY=720"])
     if scenario == "menu":
         # Both sides start on the title, draw their real screens and connect through the menus.
         args[2] = "/Game/Duck/Maps/L_DuckArena"
@@ -54,9 +58,11 @@ def validate(report, scenario):
         data = report[role]
         if data["issues"] or not data["complete"] or report["exit_codes"][role] != 0:
             raise ValueError(f"Failed {role}. See summary.json and {role}.log")
+        stages = data["records"]
+        if scenario == "haven" and list(stages) != ["haven"]:
+            raise ValueError(f"Incomplete {role} milestones")
         if scenario != "run":
             continue
-        stages = data["records"]
         if list(stages) != ["joined", "PyreSeer", "UmbraBlade", "VerdantWarden", "Strider", "buff", "expired", "restarted"]:
             raise ValueError(f"Incomplete {role} milestones")
         seed, max_health, speed, power = stages["expired"]
@@ -64,14 +70,14 @@ def validate(report, scenario):
                 and math.isclose(stages["buff"][2], speed * 0.75, abs_tol=0.01)
                 and stages["restarted"][0] != seed and stages["restarted"][1:] == [max_health, speed, power]):
             raise ValueError(f"Incorrect {role} modifiers or restart")
-    if scenario == "run" and report["host"]["records"] != report["client"]["records"]:
+    if report["host"]["records"] != report["client"]["records"]:
         raise ValueError("Replicated state differs from authority")
 
 
 def run(scenario):
     directory = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     directory.mkdir(parents=True)
-    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery"}[scenario]
+    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven"}[scenario]
     print(f"Evidence for {name} in {directory}", flush=True)
     report = {"status": "FAIL", "scenario": name, "exit_codes": {}}
     processes = {}
@@ -84,7 +90,7 @@ def run(scenario):
             processes["host"] = launch(directory, port, True, scenario)
             log = directory / "host.log"
             # A late guest may only connect once the host is already exploring.
-            ready = (lambda: (directory / "in-run").exists()) if scenario == "late" else (
+            ready = (lambda: (directory / "in-run").exists()) if scenario in ("late", "haven") else (
                 lambda: log.exists() and "DuckCoop ready" in log.read_text(errors="replace"))
             while not ready():
                 if processes["host"].poll() is not None or time.monotonic() - start > 90:
@@ -125,7 +131,7 @@ def run(scenario):
 def main():
     # Separate ports and evidence folders, so the pairs can run together.
     with ThreadPoolExecutor(3) as pool:
-        return 0 if all(list(pool.map(run, ("run", "late", "menu")))) else 1
+        return 0 if all(list(pool.map(run, ("run", "late", "menu", "haven")))) else 1
 
 
 if __name__ == "__main__":

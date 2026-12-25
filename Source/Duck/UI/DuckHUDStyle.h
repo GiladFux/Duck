@@ -1,8 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DuckTypes.h"
 
-/** Palette shared by the HUD's drawing files. Internal to UI. */
+/** Palette and easing shared by the HUD's drawing files. Internal to UI. */
 namespace DuckHudHelpers
 {
 	// Convert intended sRGB display color (0..255) into true linear space so Canvas DrawRect
@@ -44,4 +45,30 @@ namespace DuckHudHelpers
 	inline FLinearColor AmethystAccent(float A = 1.f)    { return SRGB(172, 112, 232, A); }
 	inline FLinearColor MoltenCritGold(float A = 1.f)    { return SRGB(255, 208, 90, A); }    // #FFD05A
 	inline FLinearColor IronRim(float A = 1.f)           { return SRGB(46, 52, 66, A); }
+
+	inline FLinearColor GetRichRarityColor(EDuckRarity Rarity, float A = 1.f)
+	{
+		switch (Rarity)
+		{
+		case EDuckRarity::Common:    return SRGB(188, 196, 210, A);
+		case EDuckRarity::Rare:      return SRGB(79, 170, 238, A);
+		case EDuckRarity::Epic:      return SRGB(184, 112, 244, A);
+		case EDuckRarity::Legendary: return SRGB(246, 186, 68, A);
+		default:                     return ParchmentIvory(A);
+		}
+	}
+
+	inline float EaseOutCubic(float T)
+	{
+		const float Clamped = FMath::Clamp(T, 0.f, 1.f);
+		return 1.f - FMath::Pow(1.f - Clamped, 3.f);
+	}
+
+	inline float EaseOutBack(float T)
+	{
+		const float Clamped = FMath::Clamp(T, 0.f, 1.f);
+		const float C1 = 2.10f;
+		const float C3 = C1 + 1.f;
+		return 1.f + C3 * FMath::Pow(Clamped - 1.f, 3.f) + C1 * FMath::Pow(Clamped - 1.f, 2.f);
+	}
 }

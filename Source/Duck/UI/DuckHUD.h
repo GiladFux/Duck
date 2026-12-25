@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Haven/DuckHavenComponent.h"
 #include "DuckTypes.h"
 #include "Core/DuckSessionSubsystem.h"
 #include "Core/DuckPlayerController.h"
@@ -302,6 +303,30 @@ protected:
 	void DrawCharacterSelectScreen(ADuckPlayerController* PC);
 	void DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS);
 	int32 SandboxSelection = 0;
+
+	// --- Duck Haven (DuckHavenHud.cpp) ---
+	struct FHavenPanel;
+	void DrawHavenPanel(ADuckPlayerController* PC, ADuckPlayerState* PS);
+	void DrawHavenStats(FHavenPanel& Panel, ADuckPlayerState* PS);
+	void DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS);
+	/** Gold conversion on arrival and the race clock */
+	void DrawHavenStatus(ADuckPlayerState* PS);
+
+	// Buttons of the last frame let a gamepad move between them.
+	TArray<FBox2D> HavenButtons;
+	int32 HavenFocus = 0;
+	bool bHavenGamepad = false;
+	double HavenLastDraw = -10.;
+	// Stat cards count up to the new value and flash when a purchase arrives.
+	float HavenShown[UDuckHavenComponent::NumStats] = {};
+	float HavenBonusSeen[UDuckHavenComponent::NumStats] = {};
+	float HavenGained[UDuckHavenComponent::NumStats] = {};
+	double HavenBoughtAt[UDuckHavenComponent::NumStats] = {-10., -10., -10.};
+	EDuckRarity AltarTier = EDuckRarity::Common;
+	TArray<FName> AltarGiven, AltarChosen;
+	double HavenArrival = -1.;
+	double RaceResultAt = -10.;
+	EDuckRacePhase RacePhaseSeen = EDuckRacePhase::Idle;
 	void DrawOptionsMenu(ADuckPlayerController* PC);
 	void DrawOverlays();
 	void DrawInventoryDashboard(ADuckPlayerState* PS);

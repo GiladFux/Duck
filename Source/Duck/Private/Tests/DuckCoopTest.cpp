@@ -1,4 +1,5 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Boss/DuckBossPortal.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckContentRegistry.h"
@@ -29,9 +30,12 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "HAL/IConsoleManager.h"
+#include "Haven/DuckHaven.h"
+#include "Haven/DuckHavenComponent.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckItemData.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "World/DuckShop.h"
 
 namespace DuckCoopQA
 {
@@ -214,7 +218,7 @@ namespace DuckCoopQA
 						UE_LOG(LogTemp, Error, TEXT("DuckCoop expected 1 Synergy pierce for 1x KingfisherBeak"));
 					}
 					PS->GetInventoryComponent()->AddGold(100);
-					World->SpawnActor<ADuckLootChest>(PC->GetPawn()->GetActorLocation() + FVector(0, 80, 0), FRotator::ZeroRotator);
+					World->SpawnActor<ADuckLootChest>(PC->GetPawn()->GetActorLocation() + FVector(0, 80, 0), FRotator::ZeroRotator)->SacrificeChance = 0.f;
 				}
 				Step = bHost ? EStep::Copy : EStep::Offer;
 				break;
@@ -377,7 +381,8 @@ namespace DuckCoopQA
 					}
 					PS->AddRunXP(500);
 					// Nobody plays the host while the guest loads, and a wiped party cannot be joined.
-					PS->GetDuckASC()->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
+					// Added on top of the spawn protection, whose end would take a count of one back to zero.
+					PS->GetDuckASC()->AddLooseGameplayTag(DuckTags::State_Invulnerable);
 					FFileHelper::SaveStringToFile(TEXT("ready"), *(FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename())) / TEXT("in-run")));
 					Step = 2;
 				}
@@ -438,6 +443,221 @@ namespace DuckCoopQA
 			else if (Step == 3 && PS->IsDowned()) return Finish(true);
 			return true;
 		}
+	};
+
+	// The guest joins while the host is in Duck Haven, uses every station, leaves together with the host
+	// and comes back through the party's rift countdown.
+	struct FHavenScenario : FLateScenario
+	{
+		bool bSent = false;
+
+		void Next()
+		{
+			++Step;
+			StepTime = Now();
+			bSent = false;
+		}
+
+		void Shot(const TCHAR* Name) const
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()))
+				/ FString::Printf(TEXT("%s-%s.png"), bHost ? TEXT("host") : TEXT("guest"), Name), true, false);
+		}
+
+		/** Puts the guest in front of something on the host. +X faces the visitor. */
+		static void Visit(ADuckPlayerController* PC, const AActor* Target, float Distance)
+		{
+			const FVector Spot = Target->GetActorTransform().TransformPosition(FVector(Distance, 0., 115.));
+			PC->GetPawn()->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+			PC->ClientSetRotation(FRotator(0., (Target->GetActorLocation() - Spot).Rotation().Yaw, 0.), true);
+		}
+
+		static void VisitStation(ADuckPlayerController* PC, EDuckHavenStation Kind, float Distance)
+		{
+			for (TActorIterator<ADuckHavenStation> It(PC->GetWorld()); It; ++It) if (It->Kind == Kind) Visit(PC, *It, Distance);
+		}
+
+		/** The guest interacts once with the first thing of this class in reach, like the E key does */
+		template <typename T> void InteractWith(ADuckPlayerController* PC)
+		{
+			FText Prompt;
+			int32 Cost = 0;
+			auto* Hero = Cast<ADuckPlayerCharacter>(PC->GetPawn());
+			if (bHost || bSent || !Hero || !Cast<T>(Hero->FindFocusedInteractable(Prompt, Cost))) return;
+			PC->ServerInteract();
+			bSent = true;
+		}
+
+		static void ClearStage(ADuckGameMode* Mode, ADuckGameState* GS, int32 Stage)
+		{
+			Mode->ThreatDirector->SetDirectorPaused(true);
+			Mode->ThreatDirector->ClearAllNonBossEnemies();
+			GS->StageIndex = Stage;
+			GS->StagePhase = EDuckStagePhase::StageCleared;
+			Mode->AdvanceToNextStage();
+		}
+
+		bool Tick()
+		{
+			if (Now() > Deadline) return Finish(false);
+			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			if (!World || World->GetNetMode() != (bHost ? NM_ListenServer : NM_Client)) return true;
+			auto* GS = World->GetGameState<ADuckGameState>();
+			auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+			auto* Mode = World->GetAuthGameMode<ADuckGameMode>();
+			// The guest's controller on both sides
+			ADuckPlayerController* PC = bHost ? nullptr : Local;
+			for (auto It = World->GetPlayerControllerIterator(); It && bHost; ++It)
+			{
+				if (!It->Get()->IsLocalController()) PC = Cast<ADuckPlayerController>(It->Get());
+			}
+			auto* PS = PC ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
+			if (!GS || !Local) return true;
+
+			if (bHost && Step == 0)
+			{
+				const auto* Own = Local->GetPlayerState<ADuckPlayerState>();
+				if (!Local->IsInLobby() || !Own || !Own->GetSelectedClass() || !Local->CanStartRun()) return true;
+				Local->ConfirmChampion();
+				Next();
+				return true;
+			}
+			if (bHost && Step == 1)
+			{
+				if (GS->StagePhase != EDuckStagePhase::Exploring) return true;
+				// The visit after stage 6 has every station open.
+				ClearStage(Mode, GS, 6);
+				FScenario::Check(GS->StagePhase == EDuckStagePhase::Haven, TEXT("a lone host travels without a countdown"));
+				FFileHelper::SaveStringToFile(TEXT("ready"), *(FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename())) / TEXT("in-run")));
+				Next();
+				return true;
+			}
+			if (!PS) return true;
+			auto* Haven = PS->GetHaven();
+			const float Power = PS->GetDuckAttributeSet()->GetAttackPower();
+
+			if (Step <= 2)
+			{
+				if (!PS->IsChoosingChampion() || (!bHost && Local->ActiveMenuScreen != EDuckMenuScreen::CharacterSelect)) return true;
+				if (bHost)
+				{
+					int32 Ready = 0, Total = 0;
+					UDuckHavenComponent::CountReady(GS, Ready, Total);
+					FScenario::Check(!PC->GetPawn() && Total == 1, TEXT("a choosing guest does not hold the party in Haven"));
+				}
+				Step = 2;
+				Next();
+				return true;
+			}
+			switch (Step)
+			{
+			case 3:	// Arrival
+				if (!bHost && !bSent && Now() - StepTime > 1.5)
+				{
+					Local->ConfirmChampion();
+					bSent = true;
+				}
+				if (PS->IsChoosingChampion() || !PC->GetPawn() || GS->PartySize != 2 || Haven->ChestPrice <= 0) break;
+				if (Now() - StepTime < 4.) break;	// Both sides get to see the garden.
+				FScenario::Check(ADuckHaven::IsInGarden(PC->GetPawn()->GetActorLocation()), TEXT("late joiner arrives in the garden"));
+				for (TActorIterator<ADuckPlayerCharacter> It(World); It; ++It)
+				{
+					FScenario::Check(ADuckHaven::IsInGarden(It->GetActorLocation()), TEXT("both players see each other in the garden"));
+				}
+				Shot(TEXT("1-garden"));
+				if (bHost)
+				{
+					Haven->DuckPower = 10;
+					VisitStation(PC, EDuckHavenStation::Stats, 310.f);
+				}
+				PowerBefore = Power;
+				Next();
+				break;
+			case 4:	// Fountain
+				if (!bHost && !bSent && Haven->DuckPower > 0 && ADuckHaven::IsAtStation(Cast<ADuckPlayerCharacter>(PC->GetPawn()), EDuckHavenStation::Stats))
+				{
+					Haven->ServerBuyStat(EDuckHavenStat::Attack, 1);
+					bSent = true;
+				}
+				if (Haven->Bonus[1] <= 0.f || Power <= PowerBefore + 0.01f) break;
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop haven seed=0 max_health=%.3f speed=%.3f power=%.3f"),
+					PS->GetDuckAttributeSet()->GetMaxHealth(), PS->GetDuckAttributeSet()->GetMoveSpeed(), Power);
+				// One Duck Power adds 2% of the hero's own attack. The weapon's share does not count.
+				FScenario::Check(FMath::IsNearlyEqual(Haven->Bonus[1], PS->GetSelectedClass()->BaseAttackPower * 0.02f, 0.001f), TEXT("fountain adds 2% of the base attack"));
+				if (bHost)
+				{
+					for (TActorIterator<ADuckShop> It(World); It; ++It) if (ADuckHaven::IsNear(It->GetActorLocation())) Visit(PC, *It, 190.f);
+				}
+				Next();
+				break;
+			case 5:	// Shop
+				InteractWith<ADuckShopOffer>(PC);
+				if (!Haven->BoughtOffers) break;
+				if (bHost)
+				{
+					FScenario::Check(!Local->GetPlayerState<ADuckPlayerState>()->GetHaven()->BoughtOffers, TEXT("the relic is still for sale to the host"));
+					VisitStation(PC, EDuckHavenStation::Race, 190.f);
+				}
+				Next();
+				break;
+			case 6:	// Race board
+				InteractWith<ADuckHavenStation>(PC);
+				if (Haven->RacePhase == EDuckRacePhase::Idle) break;
+				if (Now() - StepTime < 2.) break;
+				if (!bHost || !bSent) Shot(TEXT("2-race"));
+				bSent = true;
+				if (bHost && Now() - StepTime > 3.) Haven->FinishRace(9.9f);
+				if (bHost && Haven->RacePhase != EDuckRacePhase::Finished) break;
+				Next();
+				break;
+			case 7:	// The payout, then the way back to the garden
+				if (Haven->RacePhase != EDuckRacePhase::Finished || !ADuckHaven::IsInGarden(PC->GetPawn()->GetActorLocation())) break;
+				FScenario::Check(Haven->RacePowerWon == 15 && Haven->RaceRelicsWon == 2, TEXT("race payout"));
+				if (bHost)
+				{
+					Local->GetPlayerState<ADuckPlayerState>()->GetHaven()->bReady = true;
+					for (TActorIterator<ADuckBossPortal> It(World); It; ++It) if (It->PortalMode == EDuckPortalMode::LeaveHaven) Visit(PC, *It, 290.f);
+				}
+				Next();
+				break;
+			case 8:	// Everyone is ready
+				InteractWith<ADuckBossPortal>(PC);
+				if (GS->StageIndex != 7 || GS->StagePhase != EDuckStagePhase::Exploring) break;
+				Next();
+				break;
+			case 9:	// Shared countdown, once the guest has seen the new stage
+				if (bHost && !bSent)
+				{
+					if (Now() - StepTime < 2.) break;
+					PS->GetInventoryComponent()->AddGold(5000);
+					Mode->SetRiftOpener(PC->GetPawn());
+					ClearStage(Mode, GS, 7);
+					FScenario::Check(GS->StagePhase == EDuckStagePhase::StageCleared, TEXT("a party gets a countdown before Haven"));
+					bSent = true;
+				}
+				if (GS->RiftDepartServerTime <= 0.f) break;
+				if (GS->RiftDepartServerTime - GS->GetServerWorldTimeSeconds() > 6.) break;
+				Shot(TEXT("3-countdown"));
+				Next();
+				break;
+			case 10:	// Second visit
+				if (GS->StagePhase != EDuckStagePhase::Haven || Haven->ConvertedPower <= 0) break;
+				if (Now() - StepTime < 9.) break;
+				FScenario::Check(!Haven->BoughtOffers && !Haven->bReady && Haven->RacePhase == EDuckRacePhase::Idle, TEXT("a new visit starts fresh"));
+				FScenario::Check(GS->RiftDepartServerTime <= 0.f, TEXT("the countdown is over"));
+				FScenario::Check(ADuckHaven::IsInGarden(PC->GetPawn()->GetActorLocation()), TEXT("the party travels together"));
+				Shot(TEXT("4-second-visit"));
+				Next();
+				break;
+			case 11:
+				if (Now() - StepTime > 1.) return Finish(true);
+				break;
+			default: break;
+			}
+			return true;
+		}
+
+		float PowerBefore = 0.f;
 	};
 
 	// Both players start on the title and use only the co-op screen.
@@ -598,6 +818,11 @@ namespace DuckCoopQA
 			{
 				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 					[Scenario = FLateScenario{bHost}](float) mutable { return Scenario.Tick(); });
+			}
+			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopHaven")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+					[Scenario = FHavenScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
 			}
 			else FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 				[Scenario = FScenario{bHost}](float) mutable { return Scenario.Tick(); });

@@ -1277,7 +1277,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 
 		if (SourceASC)
 		{
-			SourceASC->ApplyDamageToTarget(Actor, Amount, 0.f, ElementTag, bFriendlyFrost ? 0.f : 0.25f, this, nullptr);
+			SourceASC->ApplyDamageToTarget(Actor, Amount, 0.f, ElementTag, Proc.Coefficient, this, nullptr, &Proc.Chain);
 		}
 		else if (TargetASC)
 		{

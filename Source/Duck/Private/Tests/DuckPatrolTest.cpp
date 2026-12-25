@@ -5,6 +5,9 @@
 #include "Core/DuckBalance.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
+#include "GAS/DuckGameplayTags.h"
+#include "GAS/DuckAbilitySystemComponent.h"
+#include "Core/DuckPlayerState.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -96,6 +99,8 @@ bool FDuckPatrolTest::RunTest(const FString& Parameters)
 				if (Seed > 32) GM->ReturnToMainMenu();
 				Layout->GenerateStageLayout(1, Seed);
 				GM->StartSinglePlayerRun(0);
+				// The walk checks the road. Enemies must not end the run.
+				if (auto* PS = PC->GetPlayerState<ADuckPlayerState>()) PS->GetDuckASC()->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
 				Sample->bStarted = true;
 				return false;
 			}

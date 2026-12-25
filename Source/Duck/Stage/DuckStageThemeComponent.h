@@ -20,6 +20,8 @@ public:
 	void SetActiveTheme(UDuckStageThemeData* NewTheme);
 	UDuckStageThemeData* GetActiveTheme() const { return ActiveTheme; }
 
+	/** Passed instead of a stage for the bright noon over Duck Haven */
+	static constexpr int32 HavenSky = 0;
 	static void ApplyAtmosphereVisuals(UWorld* World, const UDuckStageThemeData* Theme, bool bBossArena = false, int32 StageIndex = 1);
 
 protected:

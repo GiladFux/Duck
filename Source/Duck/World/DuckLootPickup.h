@@ -58,6 +58,9 @@ public:
 	UPROPERTY(Replicated)
 	double InteractableTime = 0.0;
 
+	/** The world model that belongs to a HUD icon, or the missing marker */
+	static UStaticMesh* LoadModel(const TCHAR* IconPath);
+
 	void InitAsGold(int32 InGold);
 	void InitAsActiveItem(UDuckItemData* InItem);
 	void InitAsRelic(UDuckRelicData* InRelic);

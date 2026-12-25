@@ -117,7 +117,8 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	FGameplayTag ElementTag,
 	float ProcCoefficient,
 	AActor* EffectCauser,
-	const FHitResult* OptionalHit)
+	const FHitResult* OptionalHit,
+	const FDuckProcChain* ProcChain)
 {
 	if (!TargetActor || !GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -154,6 +155,8 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 		Spec.AddDynamicAssetTag(ElementTag);
 	}
 
+	// Effects of this hit may deal damage of their own, so restore the outer hit afterwards.
+	TGuardValue<FDuckProcInfo> Guard(CurrentHit, FDuckProcInfo{ProcCoefficient, ProcChain ? *ProcChain : FDuckProcChain()});
 	ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
 	return true;
 }

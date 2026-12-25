@@ -1,5 +1,6 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckBalance.h"
+#include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckParty.h"
 #include "Core/DuckProgression.h"
@@ -10,6 +11,7 @@
 #include "World/DuckCraftingStation.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckRiskShrine.h"
+#include "World/DuckShop.h"
 
 void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageIndex)
 {
@@ -374,16 +376,22 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	// Randomly round the fractional chest, then sample ordinary sites without replacement.
 	// A separate stream keeps the layout and shrine rolls independent of the reward split.
 	FRandomStream Rewards(Stream.GetCurrentSeed() ^ 0x45717569);
-	const float Expected = Chests.Num() * DuckBalance::EquipmentChestFraction();
-	const int32 EquipmentCount = FMath::Min(RegularChests.Num(), FMath::FloorToInt(Expected + Rewards.FRand()));
+	const auto& Rules = DuckBalance::RewardRules();
+	auto Portion = [&](float Fraction) { return FMath::FloorToInt(Chests.Num() * Fraction + Rewards.FRand()); };
+	const int32 EquipmentCount = FMath::Min(RegularChests.Num(), Portion(Rules.EquipmentChestFraction));
+	const int32 TwinEnd = EquipmentCount + Portion(Rules.TwinChestFraction);
+	const int32 CursedEnd = TwinEnd + Portion(Rules.CursedChestFraction);
+	const int32 GambleEnd = CursedEnd + Portion(Rules.GambleChestFraction);
 	for (int32 Index = 0; Index < RegularChests.Num(); ++Index)
 	{
-		if (Index < EquipmentCount) RegularChests.Swap(Index, Rewards.RandRange(Index, RegularChests.Num() - 1));
+		if (Index < GambleEnd) RegularChests.Swap(Index, Rewards.RandRange(Index, RegularChests.Num() - 1));
 		const FTransform& Pose = RegularChests[Index];
 		if (ADuckLootChest* Chest = World->SpawnActorDeferred<ADuckLootChest>(
 			ADuckLootChest::StaticClass(), Pose, nullptr, nullptr, Params.SpawnCollisionHandlingOverride))
 		{
 			Chest->bEquipmentChest = Index < EquipmentCount;
+			Chest->Kind = Index < EquipmentCount || Index >= GambleEnd ? EDuckChestKind::Relic :
+				Index < TwinEnd ? EDuckChestKind::Twin : Index < CursedEnd ? EDuckChestKind::Cursed : EDuckChestKind::Gamble;
 			Chest->BaseGoldCost = RegularBaseCost;
 			Chest->GoldCost = BaseCost;
 			Chest->FinishSpawning(Pose);
@@ -454,8 +462,9 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		return false;
 	};
 
-	TArray<FVector2D> Forges;
-	auto TryPlaceForge = [&](EDuckStationAction Action, const FVector2D& XY, const FVector2D& FaceTowards) -> bool
+	// Forges and shops share these checks and keep apart from each other.
+	TArray<FVector2D> Stations;
+	auto FindStationGround = [&](const FVector2D& XY, float Clearance, FVector& Ground) -> bool
 	{
 		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || FVector2D::Distance(Portal, XY) < 1400.)
 		{
@@ -473,18 +482,20 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		{
 			if (FVector2D::Distance(Shrine, XY) < 800.) return false;
 		}
-		for (const FVector2D& OtherForge : Forges)
+		for (const FVector2D& Other : Stations)
 		{
-			if (FVector2D::Distance(OtherForge, XY) < 2400.) return false;
+			if (FVector2D::Distance(Other, XY) < 2400.) return false;
 		}
 
 		FVector Normal;
 		const float Z = SampleGroundZWithNormal(XY, -500.f, Normal);
-		const FVector Ground(XY, Z);
-		if (Z < -180.f || Normal.Z < 0.84f || !IsClearOfFoliage(Ground, 220.f) || !IsSafeStandingSpot(Ground))
-		{
-			return false;
-		}
+		Ground = FVector(XY, Z);
+		return Z >= -180.f && Normal.Z >= 0.84f && IsClearOfFoliage(Ground, Clearance) && IsSafeStandingSpot(Ground);
+	};
+	auto TryPlaceForge = [&](EDuckStationAction Action, const FVector2D& XY, const FVector2D& FaceTowards) -> bool
+	{
+		FVector Ground;
+		if (!FindStationGround(XY, 220.f, Ground)) return false;
 
 		const FRotator Facing = FVector(FaceTowards - XY, 0.).Rotation();
 		const FTransform Pose(Facing, Ground);
@@ -494,7 +505,19 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		Forge->StationAction = Action;
 		Forge->FinishSpawning(Pose);
 		DynamicStageActors.Add(Forge);
-		Forges.Add(XY);
+		Stations.Add(XY);
+		return true;
+	};
+	auto TryPlaceShop = [&](const FVector2D& XY, const FVector2D& FaceTowards) -> bool
+	{
+		FVector Ground;
+		const auto* Registry = UDuckContentRegistry::Get(World);
+		if (!Registry || !FindStationGround(XY, 300.f, Ground)) return false;
+		ADuckShop* Shop = World->SpawnActor<ADuckShop>(Ground, FVector(FaceTowards - XY, 0.).Rotation(), Params);
+		if (!Shop) return false;
+		Shop->Stock(Registry->RollShopRelics(ADuckShop::Slots));
+		DynamicStageActors.Add(Shop);
+		Stations.Add(XY);
 		return true;
 	};
 
@@ -518,7 +541,27 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		};
 		PlaceDistrictForge(EDuckStationAction::UpgradeWeapon, false);
 		PlaceDistrictForge(EDuckStationAction::ForgeRandomRelic, true);
-		ensureMsgf(Forges.Num() == 2, TEXT("District forge placement incomplete in stage %d"), StageIndex);
+		ensureMsgf(Stations.Num() == 2, TEXT("District forge placement incomplete in stage %d"), StageIndex);
+
+		auto PlaceDistrictShop = [&](int32 Shop)
+		{
+			// Spread the shops along the route, then take any district that still has room.
+			const int32 Stops = Districts.Num() - 2;
+			const int32 First = Stops * (2 * Shop + 1) / (2 * Rules.ShopsPerStage);
+			for (int32 I = 0; I < Stops; ++I)
+			{
+				const FVector2D Center(Districts[1 + (First + I) % Stops]);
+				for (double Radius : {1100., 760., 1350., 520.})
+				{
+					for (int32 Step = 0; Step < 24; ++Step)
+					{
+						if (TryPlaceShop(Center + FVector2D(Radius, 0.).GetRotated(Step * 15.), Center)) return;
+					}
+				}
+			}
+			UE_LOG(LogTemp, Warning, TEXT("No room for shop %d in stage %d"), Shop + 1, StageIndex);
+		};
+		for (int32 Shop = 0; Shop < Rules.ShopsPerStage; ++Shop) PlaceDistrictShop(Shop);
 		return;
 	}
 
@@ -620,4 +663,27 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	int32 FirstForgeClearing = INDEX_NONE;
 	PlaceForgeWithFallbacks(EDuckStationAction::UpgradeWeapon, FirstForgeClearing, true);
 	PlaceForgeWithFallbacks(EDuckStationAction::ForgeRandomRelic, FirstForgeClearing, false);
+
+	// Shops stand by the clearings, the first ones closest to the start.
+	Plazas.Sort([](const FPlazaCandidate& A, const FPlazaCandidate& B) { return A.DistFromSpawn < B.DistFromSpawn; });
+	auto PlaceShop = [&](int32 Shop)
+	{
+		for (int32 I = 0; I < Plazas.Num(); ++I)
+		{
+			const FPlazaCandidate& Plaza = Plazas[(I + Plazas.Num() * Shop / Rules.ShopsPerStage) % Plazas.Num()];
+			for (double Radius : {900., 1150., 1400., 1700.})
+			{
+				for (double Angle : {65., -65., 100., -100., 40., -40., 140., -140.})
+				{
+					if (TryPlaceShop(Plaza.Center + Plaza.Inward.GetRotated(Angle) * Radius, Plaza.Center)) return;
+				}
+			}
+		}
+		for (int32 Step = 0; Step < 240; ++Step)
+		{
+			if (TryPlaceShop(Forward.GetRotated(Step * 137.508) * (3400. + (Step % 8) * 1450.), FVector2D::ZeroVector)) return;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("No room for shop %d in stage %d"), Shop + 1, StageIndex);
+	};
+	for (int32 Shop = 0; Shop < Rules.ShopsPerStage; ++Shop) PlaceShop(Shop);
 }

@@ -10,6 +10,7 @@ class UDuckAbilitySystemComponent;
 class UDuckAttributeSet;
 class UDuckInventoryComponent;
 class UDuckRelicComponent;
+class UDuckHavenComponent;
 class UDuckCharacterClassData;
 
 UCLASS()
@@ -36,6 +37,11 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Relics")
 	UDuckRelicComponent* GetRelicComponent() const { return RelicComponent; }
+
+	UDuckHavenComponent* GetHaven() const { return HavenComponent; }
+
+	/** Sets the base health, attack and speed from the class, the level and what was bought in Duck Haven */
+	void ApplyLevelStats();
 
 	UFUNCTION(BlueprintCallable, Category = "Class")
 	UDuckCharacterClassData* GetSelectedClass() const { return SelectedClass; }
@@ -87,7 +93,6 @@ public:
 
 protected:
 	FDuckProgression Progression;
-	void ApplyLevelStats();
 	void RegenerateHealth();
 
 	UPROPERTY(Replicated)
@@ -113,6 +118,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Relics")
 	TObjectPtr<UDuckRelicComponent> RelicComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Haven")
+	TObjectPtr<UDuckHavenComponent> HavenComponent;
 
 	UPROPERTY(Replicated)
 	bool bReady = false;

@@ -9,6 +9,9 @@
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckPlayerState.h"
+#include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckGameplayTags.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/HitResult.h"
@@ -43,6 +46,8 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 	const FString Output = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / Run);
 	IFileManager::Get().MakeDirectory(*Output, true);
 	Mode->StartSinglePlayerRun(0);
+	// Nobody plays this hero, and a death would end the run.
+	if (auto* PS = World->GetFirstPlayerController()->GetPlayerState<ADuckPlayerState>()) PS->GetDuckASC()->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
 
 	auto QueueWaitForShot = [this](const FString& ShotPath)
 	{
@@ -311,6 +316,12 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 			for (TActorIterator<ADuckBossCharacter> It(World); It; ++It) It->Destroy();
 			Mode->OnBossDefeated(Layout->BossArenaCenter);
 			TestTrue(TEXT("Exit open"), Layout->NextStagePortal && Layout->NextStagePortal->bPortalActive);
+		}, .45f));
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([=, this]()
+		{
+			Mode->AdvanceToNextStage();
+			TestTrue(TEXT("The rift leads to Duck Haven"), State->StagePhase == EDuckStagePhase::Haven && State->StageIndex == Index);
+			TestFalse(TEXT("The arena rift closed"), Layout->NextStagePortal->bPortalActive);
 		}, .45f));
 		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Mode]() { Mode->AdvanceToNextStage(); }, .45f));
 	}

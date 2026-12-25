@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GAS/DuckProc.h"
 #include "Components/ActorComponent.h"
 #include "Net/Serialization/FastArraySerializer.h"
 #include "ActiveGameplayEffectHandle.h"
@@ -51,6 +52,12 @@ struct DUCK_API FDuckSynergyProfile
 
 	// Multiplies how long relic and ability effects last. SlowDuration above already includes it.
 	float DurationScale = 1.f;
+
+	// Proc coefficients. Relics sharing one volley use the highest.
+	float WaveProc = 0.f;
+	float DashProc = 0.f;
+	float OrbitalProc = 0.f;
+	float SplitProc = 0.f;
 
 	// Trigger booleans
 	bool bHasWaveTrigger = false;
@@ -130,6 +137,7 @@ public:
 		int32 Count,
 		float FanHalfAngleDeg,
 		float DamageScale,
+		const FDuckProcInfo& Proc,
 		EDuckProjectileStyle Style,
 		uint8 Generation,
 		EDuckAttackOrigin AttackOrigin,
@@ -153,7 +161,7 @@ public:
 	void StampRangedProjectile(ADuckProjectile* Projectile, int32 VolleySize = 1) const;
 
 	/** Briar Mirror: a sword hit is followed by one echo slash on the same foe */
-	void NotifyMeleeHit(AActor* Target, float AttackScale);
+	void NotifyMeleeHit(AActor* Target, float AttackScale, float ProcCoefficient);
 
 	/** Riptide Comb: rolls whether the owner dodges a hit that is about to land */
 	bool TryDodgeHit();
@@ -166,7 +174,8 @@ public:
 	void SetSuppressNextAbilityUsedOrbital(bool bSuppress) { bSuppressNextAbilityUsedOrbital = bSuppress; }
 
 	/** Launches ready orbiting prisms toward AimDir / PreferredTarget. Crits leave prisms from ability-only relics in orbit. */
-	bool TryLaunchReadyOrbitals(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr, bool bFromCrit = false);
+	bool TryLaunchReadyOrbitals(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr, bool bFromCrit = false,
+		const FDuckProcInfo& Trigger = FDuckProcInfo());
 
 	/** Syncs server orbital count/color to the avatar hero (called on possession, relic changes, resets) */
 	void SyncOrbitalStateToHero(bool bGrantNewOrbitals = false);
@@ -216,7 +225,6 @@ protected:
 	int32 AbacusTallies = 0;
 	int32 WaveAttackCounter = 0;
 	int32 WeaponShotCounter = 0;
-	double LastPrimaryAttackWaveTime = -10.0;
 	bool bResolvingNova = false;
 	bool bSuppressNextAbilityUsedOrbital = false;
 
@@ -237,7 +245,7 @@ protected:
 	AActor* PickCoilTarget(const AActor* From) const;
 
 	void HandleCombatEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
-	void ExecuteProc(const UDuckRelicData* Relic, const FDuckRelicProcDefinition& Proc, int32 Stacks, const FGameplayEventData* Payload);
+	void ExecuteProc(const UDuckRelicData* Relic, const FDuckRelicProcDefinition& Proc, int32 Stacks, const FGameplayEventData* Payload, const FDuckProcInfo& Trigger);
 
 	UFUNCTION()
 	void OnRep_Relics();
