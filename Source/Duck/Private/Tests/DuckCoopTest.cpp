@@ -5,11 +5,24 @@
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
 #include "World/DuckLootChest.h"
+#include "World/DuckLootPickup.h"
+#include "World/DuckInteractableInterface.h"
+#include "Stage/DuckThreatDirectorComponent.h"
+#include "Engine/World.h"
+#include "World/DuckReviveTotem.h"
+#include "Core/DuckGameMode.h"
+#include "Core/DuckParty.h"
+#include "Core/DuckSessionSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
 #include "Engine/Engine.h"
+#include "HAL/PlatformOutputDevices.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "InputKeyEventArgs.h"
+#include "UnrealClient.h"
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -22,7 +35,9 @@
 
 namespace DuckCoopQA
 {
-	enum class EStep { Join, Select, Embark, Buff, Expire, Offer, Copy, Restart, Menu, Done };
+	enum class EStep { Join, Select, Refused, Launch, Embark, Buff, Expire, Offer, Copy, Gold, Downed, Revive, RefusedRestart, Restart, Lobby, Farewell, Done };
+
+	double Now() { return FPlatformTime::Seconds(); }
 
 	// The owning client drives real RPCs. The host observes its remote player
 	// state, applies test effects and waits for the client's menu acknowledgement.
@@ -32,7 +47,23 @@ namespace DuckCoopQA
 		EStep Step = EStep::Join;
 		int32 InitialSeed = 0;
 		int32 Selection = 0;
-		double Deadline = FPlatformTime::Seconds() + 100.;
+		double Deadline = Now() + 110.;
+		double StepTime = 0.;
+		int32 GoldBefore[2] = {};
+
+		static void Check(bool bOk, const TCHAR* What)
+		{
+			if (!bOk)
+			{
+				UE_LOG(LogTemp, Error, TEXT("DuckCoop failed: %s"), What);
+			}
+		}
+
+		void Advance(EStep Next)
+		{
+			Step = Next;
+			StepTime = Now();
+		}
 
 		bool Tick()
 		{
@@ -47,10 +78,24 @@ namespace DuckCoopQA
 			}
 
 			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			if (Step == EStep::Farewell && World && !bHost)
+			{
+				// The host closed the party: a guest must land on its own title screen and be told why.
+				const auto* Session = UDuckSessionSubsystem::Get(World);
+				const auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+				if (World->GetNetMode() != NM_Standalone || !Local || !Session || Session->IsOnline() || Session->IsBusy()) return true;
+				if (Local->ActiveMenuScreen != EDuckMenuScreen::MainMenu && Local->ActiveMenuScreen != EDuckMenuScreen::Multiplayer) return true;
+				Check(Session->GetNotice().Contains(TEXT("host closed")), TEXT("guest is told the host closed the game"));
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop PASS"));
+				Step = EStep::Done;
+				return true;
+			}
 			if (!World || World->GetNetMode() != (bHost ? NM_ListenServer : NM_Client)) return true;
 			ADuckGameState* GS = World->GetGameState<ADuckGameState>();
 			if (!GS || GS->PlayerArray.Num() != 2) return true;
 			ADuckPlayerController* PC = nullptr;
+			auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+			auto* Mode = World->GetAuthGameMode<ADuckGameMode>();
 			for (auto It = World->GetPlayerControllerIterator(); It; ++It)
 			{
 				auto* Candidate = Cast<ADuckPlayerController>(It->Get());
@@ -81,6 +126,8 @@ namespace DuckCoopQA
 			{
 			case EStep::Join:
 				if (!bMenu || ClassId != TEXT("Aegis")) break;
+				if (!Local || !Local->IsInLobby() || Local->ActiveMenuScreen != EDuckMenuScreen::CharacterSelect || GS->PartySize != 2) break;
+				Check(Local->IsPartyHost() == bHost && Local->IsInParty(), TEXT("host flag"));
 				Record(TEXT("joined"));
 				if (!bHost) PC->ServerSelectClassByIndex(ClassIndices[Selection]);
 				Step = EStep::Select;
@@ -97,8 +144,31 @@ namespace DuckCoopQA
 					if (!bHost) PC->ServerSelectClassByIndex(ClassIndices[Selection]);
 					break;
 				}
+				// A guest cannot launch the run, and the host cannot leave an unready guest behind.
 				if (!bHost) PC->ServerStartSinglePlayerRun(1);
-				Step = EStep::Embark;
+				else
+				{
+					Check(!Local->CanStartRun(), TEXT("host blocked until the guest is ready"));
+					Local->ConfirmChampion();
+				}
+				Advance(EStep::Refused);
+				break;
+			case EStep::Refused:
+				if (!bMenu)
+				{
+					Check(false, TEXT("run started before everyone was ready"));
+					Advance(EStep::Embark);
+					break;
+				}
+				if (Now() - StepTime < 1.5) break;
+				if (!bHost) PC->ConfirmChampion();
+				Advance(EStep::Launch);
+				break;
+			case EStep::Launch:
+				if (!bHost) { Advance(EStep::Embark); break; }
+				if (!PS->IsReady() || !Local->CanStartRun()) break;
+				Local->ConfirmChampion();
+				Advance(EStep::Embark);
 				break;
 			case EStep::Embark:
 				if (GS->StagePhase != EDuckStagePhase::Exploring || ClassId != TEXT("Strider")) break;
@@ -109,6 +179,10 @@ namespace DuckCoopQA
 					{
 						UE_LOG(LogTemp, Error, TEXT("DuckCoop Embark overwrote host class"));
 					}
+					int32 Chests = 0;
+					for (TActorIterator<ADuckLootChest> It(World); It; ++It) ++Chests;
+					Check(Chests >= DuckParty::ChestCount(16, 2) && Chests <= DuckParty::ChestCount(20, 2), TEXT("stage one chests match a party of two"));
+					Check(FVector::Dist2D(Local->GetPawn()->GetActorLocation(), PC->GetPawn()->GetActorLocation()) > 80.f, TEXT("party spawns side by side"));
 				}
 				InitialSeed = Seed;
 				if (bHost)
@@ -162,32 +236,349 @@ namespace DuckCoopQA
 				if (PS->GetRelicComponent()->GetRelicStacksById(TEXT("KingfisherBeak")) != 2 ||
 					PS->GetRelicComponent()->GetSynergyProfile().PierceCount != 2) break;
 				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified chest copy and 2 Synergy pierces"));
-				if (!bHost) PC->ServerRestartRun();
-				Step = EStep::Restart;
+				Advance(EStep::Gold);
+				if (bHost)
+				{
+					GoldBefore[0] = Local->GetPlayerState<ADuckPlayerState>()->GetInventoryComponent()->Gold;
+					GoldBefore[1] = PS->GetInventoryComponent()->Gold;
+					Mode->ThreatDirector->SetDirectorPaused(true);
+					Mode->ThreatDirector->ClearAllNonBossEnemies();
+					if (auto* Coin = World->SpawnActor<ADuckLootPickup>(PC->GetPawn()->GetActorLocation() + FVector(0, 0, 60), FRotator::ZeroRotator)) Coin->InitAsGold(100);
+				}
+				break;
+			case EStep::Gold:
+			{
+				if (!bHost) { Advance(EStep::Downed); break; }
+				const int32 Share = DuckParty::GoldPerMember(100, 2);
+				if (PS->GetInventoryComponent()->Gold < GoldBefore[1] + Share && Now() - StepTime < 6.) break;
+				Check(PS->GetInventoryComponent()->Gold == GoldBefore[1] + Share
+					&& Local->GetPlayerState<ADuckPlayerState>()->GetInventoryComponent()->Gold == GoldBefore[0] + Share, TEXT("both players paid once"));
+				if (auto* Guest = Cast<ADuckPlayerCharacter>(PC->GetPawn())) Guest->EnterDownedState(nullptr);
+				Advance(EStep::Downed);
+				break;
+			}
+			case EStep::Downed:
+				if (!PS->IsDowned()) break;
+				if (!bHost)
+				{
+					if (!Local->GetSpectateTarget()) break;
+					Check(Local->GetSpectateTarget() != Local->GetPawn(), TEXT("downed guest spectates the host"));
+					UE_LOG(LogTemp, Display, TEXT("DuckCoop verified spectating"));
+					Advance(EStep::Revive);
+					break;
+				}
+				Check(GS->StagePhase == EDuckStagePhase::Exploring, TEXT("one downed player is not a wipe"));
+				if (Now() - StepTime < 2.5) break; // Let the guest observe the spectator camera.
+				if (TActorIterator<ADuckReviveTotem> Totem(World); Totem)
+				{
+					IDuckInteractableInterface::Execute_Interact(*Totem, Cast<ADuckPlayerCharacter>(Local->GetPawn()));
+				}
+				else Check(false, TEXT("revive totem exists"));
+				Advance(EStep::Revive);
+				break;
+			case EStep::Revive:
+				if (PS->IsDowned() || (!bHost && Local->GetSpectateTarget())) break;
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified revive"));
+				if (!bHost)
+				{
+					PC->ServerRestartRun();
+					PC->ServerWarpToBossDebug();
+				}
+				Advance(EStep::RefusedRestart);
+				break;
+			case EStep::RefusedRestart:
+				if (!bHost) { Advance(EStep::Restart); break; }
+				if (Now() - StepTime < 2.) break;
+				Check(Seed == InitialSeed && GS->StagePhase == EDuckStagePhase::Exploring, TEXT("guest cannot restart or warp the run"));
+				Local->ServerRestartRun();
+				Advance(EStep::Restart);
 				break;
 			case EStep::Restart:
 				if (Seed == InitialSeed || GS->StageIndex != 1 || GS->StagePhase != EDuckStagePhase::Exploring ||
 					ClassId != TEXT("Strider")) break;
+				if (bHost && Now() - StepTime < 2.) break; // Let the guest see the restarted stage.
 				Record(TEXT("restarted"));
-				if (!bHost) PC->ServerReturnToMainMenu();
-				Step = EStep::Menu;
+				if (bHost) Local->ServerReturnToMainMenu();
+				Advance(EStep::Lobby);
 				break;
-			case EStep::Menu:
-				if (!bMenu) break;
+			case EStep::Lobby:
+				if (!bMenu || !Local->IsInLobby() || Local->ActiveMenuScreen != EDuckMenuScreen::CharacterSelect || PS->IsReady()) break;
+				if (!bHost) { Advance(EStep::Farewell); break; }
+				if (Now() - StepTime < 3.) break;
 				UE_LOG(LogTemp, Display, TEXT("DuckCoop PASS"));
 				Step = EStep::Done;
-				// Give the client time to observe the menu before the host leaves.
+				Local->LeaveParty();
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoopExit"), 4.f, [](float)
+				{
+					FPlatformMisc::RequestExit(false);
+					return false;
+				});
+				return false;
+			default: break;
+			}
+			return true;
+		}
+	};
+
+	// The host is already exploring when the guest connects.
+	struct FLateScenario
+	{
+		bool bHost;
+		int32 Step = 0;
+		int32 RelicsGiven = 0;
+		double StepTime = 0.;
+		double Deadline = Now() + 100.;
+
+		bool Finish(bool bOk)
+		{
+			if (bOk)
+			{
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop PASS"));
+			}
+			else
+			{
+				UE_LOG(LogTemp, Error, TEXT("DuckCoop late join timeout at step %d"), Step);
+			}
+			FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoopExit"), bHost ? 4.f : 1.f, [bOk](float)
+			{
+				FPlatformMisc::RequestExitWithStatus(false, bOk ? 0 : 1);
+				return false;
+			});
+			return false;
+		}
+
+		bool Tick()
+		{
+			if (Now() > Deadline) return Finish(false);
+			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			if (!World || World->GetNetMode() != (bHost ? NM_ListenServer : NM_Client)) return true;
+			auto* GS = World->GetGameState<ADuckGameState>();
+			auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+			auto* PS = Local ? Local->GetPlayerState<ADuckPlayerState>() : nullptr;
+			if (!GS || !PS) return true;
+
+			if (bHost)
+			{
+				ADuckPlayerController* Guest = nullptr;
+				for (auto It = World->GetPlayerControllerIterator(); It; ++It)
+				{
+					if (!It->Get()->IsLocalController()) Guest = Cast<ADuckPlayerController>(It->Get());
+				}
+				if (Step == 0 && Local->IsInLobby() && PS->GetSelectedClass() && Local->CanStartRun())
+				{
+					Local->ConfirmChampion();
+					Step = 1;
+				}
+				else if (Step == 1 && GS->StagePhase == EDuckStagePhase::Exploring)
+				{
+					if (const auto* Registry = UDuckContentRegistry::Get(World))
+					{
+						for (int32 I = 0; I < 5; ++I, ++RelicsGiven) PS->GetRelicComponent()->AddRelic(Registry->GetAllRelics()[I]);
+					}
+					PS->AddRunXP(500);
+					// Nobody plays the host while the guest loads, and a wiped party cannot be joined.
+					PS->GetDuckASC()->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
+					FFileHelper::SaveStringToFile(TEXT("ready"), *(FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename())) / TEXT("in-run")));
+					Step = 2;
+				}
+				else if (Step == 2 && Guest && Guest->GetPlayerState<ADuckPlayerState>() && Guest->GetPlayerState<ADuckPlayerState>()->IsChoosingChampion())
+				{
+					FScenario::Check(!Guest->GetPawn() && GS->PartySize == 1, TEXT("choosing guest has no body and does not scale the run"));
+					Step = 3;
+				}
+				else if (Step == 3 && Guest && Guest->GetPawn() && GS->PartySize == 2)
+				{
+					const auto* GuestState = Guest->GetPlayerState<ADuckPlayerState>();
+					int32 Relics = 0;
+					for (const FDuckRelicEntry& Entry : GuestState->GetRelicComponent()->Relics.Entries) Relics += Entry.StackCount;
+					FScenario::Check(Relics == FMath::FloorToInt(RelicsGiven * DuckParty::Get().LateJoinRelicFraction), TEXT("late joiner catch-up relics"));
+					FScenario::Check(GuestState->GetRunLevel() == PS->GetRunLevel() && PS->GetRunLevel() > 1, TEXT("late joiner matches party level"));
+					FScenario::Check(FVector::Dist2D(Guest->GetPawn()->GetActorLocation(), Local->GetPawn()->GetActorLocation()) < 1500.f, TEXT("late joiner arrives beside the party"));
+					StepTime = Now();
+					Step = 4;
+				}
+				else if (Step == 4 && Guest && Guest->GetPawn() && Now() - StepTime > 3.)
+				{
+					// The guest quits as soon as it sees itself downed.
+					CastChecked<ADuckPlayerCharacter>(Guest->GetPawn())->EnterDownedState(nullptr);
+					FScenario::Check(!!TActorIterator<ADuckReviveTotem>(World), TEXT("downed guest leaves a totem"));
+					Step = 5;
+				}
+				else if (Step == 5 && !Guest)
+				{
+					StepTime = Now();
+					Step = 6;
+				}
+				else if (Step == 6 && Now() - StepTime > .5)
+				{
+					FScenario::Check(!TActorIterator<ADuckReviveTotem>(World), TEXT("totem leaves with its player"));
+					FScenario::Check(GS->PartySize == 1 && GS->StagePhase == EDuckStagePhase::Exploring, TEXT("host plays on alone"));
+					return Finish(true);
+				}
+				return true;
+			}
+
+			if (Step == 0 && Local->IsChoosingChampion() && Local->ActiveMenuScreen == EDuckMenuScreen::CharacterSelect)
+			{
+				FScenario::Check(!Local->GetPawn(), TEXT("no pawn while choosing"));
+				Local->PreviewMenuClass(3);
+				StepTime = Now();
+				Step = 1;
+			}
+			else if (Step == 1 && PS->GetSelectedClass() && PS->GetSelectedClass()->ClassId == TEXT("UmbraBlade") && Now() - StepTime > 1.)
+			{
+				Local->ConfirmChampion();
+				Step = 2;
+			}
+			else if (Step == 2 && Local->GetPawn() && !Local->IsChoosingChampion() && Local->ActiveMenuScreen == EDuckMenuScreen::None)
+			{
+				FScenario::Check(PS->GetSelectedClass() && PS->GetSelectedClass()->ClassId == TEXT("UmbraBlade"), TEXT("late joiner keeps the chosen champion"));
+				Step = 3;
+			}
+			else if (Step == 3 && PS->IsDowned()) return Finish(true);
+			return true;
+		}
+	};
+
+	// Both players start on the title and use only the co-op screen.
+	struct FMenuScenario
+	{
+		bool bHost;
+		int32 Step = 0;
+		double StepTime = Now();
+		double Deadline = Now() + 100.;
+
+		void Next() { ++Step; StepTime = Now(); }
+
+		static void Press(ADuckPlayerController* PC, const FKey& Key) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f)); }
+
+		void Shot(const TCHAR* Name) const
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()))
+				/ FString::Printf(TEXT("%s-%s.png"), bHost ? TEXT("host") : TEXT("guest"), Name), true, false);
+		}
+
+		bool Tick()
+		{
+			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			auto* PC = World ? Cast<ADuckPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			auto* Session = UDuckSessionSubsystem::Get(PC);
+			if (Now() > Deadline)
+			{
+				UE_LOG(LogTemp, Error, TEXT("DuckCoop menu timeout at step %d, notice '%s'"), Step, Session ? *Session->GetNotice() : TEXT("none"));
+				FPlatformMisc::RequestExitWithStatus(false, 1);
+				return false;
+			}
+			const auto* GS = World ? World->GetGameState<ADuckGameState>() : nullptr;
+			if (!PC || !Session || !GS || Now() - StepTime < 1.) return true;
+			const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
+
+			switch (Step)
+			{
+			case 0:
+				if (PC->ActiveMenuScreen != EDuckMenuScreen::MainMenu) break;
+				if (!bHost)
+				{
+					FString Host;
+					int32 Port = 0;
+					FScenario::Check(UDuckSessionSubsystem::ParseAddress(TEXT(" 192.168.1.20 "), Host, Port) && Host == TEXT("192.168.1.20") && Port == 7777, TEXT("plain address"));
+					FScenario::Check(UDuckSessionSubsystem::ParseAddress(TEXT("duck-pc.local:7780"), Host, Port) && Port == 7780, TEXT("host name and port"));
+					for (const TCHAR* Bad : { TEXT(""), TEXT("1.2.3"), TEXT("1.2.3.400"), TEXT("1.2.3.4:"), TEXT("1.2.3.4:99999"), TEXT("host?listen"), TEXT("a/b"), TEXT("a b"), TEXT("a#b"), TEXT("::1") })
+					{
+						FScenario::Check(!UDuckSessionSubsystem::ParseAddress(Bad, Host, Port), Bad);
+					}
+				}
+				Session->SetPlayerName(bHost ? TEXT("Host Duck") : TEXT("Guest Duck"));
+				PC->OpenMultiplayer();
+				Next();
+				break;
+			case 1:
+				Shot(TEXT("join-screen"));
+				if (bHost) PC->ActivateMultiplayerRow(0);
+				else
+				{
+					// Type an address nobody is hosting on, including keys that double as shortcuts elsewhere.
+					PC->BeginTextEdit(EDuckTextField::JoinAddress);
+					Press(PC, EKeys::Delete);
+					for (const TCHAR* C = TEXT("127.0/.0.1:9p"); *C; ++C) GEngine->GameViewport->InputChar(GEngine->GameViewport->Viewport, 0, *C);
+					Press(PC, EKeys::BackSpace);
+					FScenario::Check(PC->GetTextField(EDuckTextField::JoinAddress) == TEXT("127.0.0.1:9"), TEXT("typed address"));
+					Press(PC, EKeys::Enter);
+					FScenario::Check(Session->GetConnection() == EDuckConnection::Joining, TEXT("Enter joins"));
+				}
+				Next();
+				break;
+			case 2:
 				if (bHost)
 				{
-					FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoopExit"), 2.f, [](float)
+					if (!PC->IsInLobby() || GS->PlayerArray.Num() != 2 || !PC->CanStartRun()) break;
+					for (const APlayerState* Member : GS->PlayerArray)
 					{
-						FPlatformMisc::RequestExit(false);
-						return false;
-					});
-					return false;
+						FScenario::Check(Member->GetPlayerName() == (Member == PS ? TEXT("Host Duck") : TEXT("Guest Duck")), TEXT("chosen names reach the host"));
+					}
+					Shot(TEXT("lobby"));
+					Next();
+					break;
+				}
+				if (Session->GetConnection() != EDuckConnection::Offline || PC->ActiveMenuScreen != EDuckMenuScreen::Multiplayer) break;
+				FScenario::Check(Session->GetNotice().Contains(TEXT("127.0.0.1:9")), TEXT("failed join explains itself"));
+				Shot(TEXT("failed-join"));
+				Next();
+				break;
+			case 3:
+				if (bHost)
+				{
+					PC->ConfirmChampion();
+					Next();
+					break;
+				}
+				{
+					// The screen searches on its own. Other test pairs may be hosting too, so match our host's port.
+					FString Port;
+					FParse::Value(FCommandLine::Get(), TEXT("DuckCoopPort="), Port);
+					if (const int32 Found = Session->GetFoundGames().IndexOfByPredicate([&](const FDuckFoundGame& Game) { return Game.Address.EndsWith(TEXT(":") + Port); }); Found != INDEX_NONE)
+					{
+						FScenario::Check(Session->GetFoundGames()[Found].HostName == TEXT("Host Duck"), TEXT("host name in the list"));
+						FScenario::Check(Session->GetFoundGames()[Found].StageIndex == 0 && Session->GetFoundGames()[Found].Players == 1, TEXT("listed as an open lobby"));
+						PC->ActivateMultiplayerRow(ADuckPlayerController::FirstFoundGameRow + Found);
+						Next();
+					}
 				}
 				break;
-			default: break;
+			case 4:
+				if (bHost)
+				{
+					if (GS->StagePhase != EDuckStagePhase::Exploring || Now() - StepTime < 4.) break;
+					Shot(TEXT("run"));
+				}
+				else
+				{
+					if (Session->GetConnection() != EDuckConnection::Joined)
+					{
+						FScenario::Check(!PC->IsInParty(), TEXT("no lobby before the connection is live"));
+						break;
+					}
+					if (!PC->IsInLobby() || !PS || PC->ActiveMenuScreen != EDuckMenuScreen::CharacterSelect || !PC->GetPawn()) break;
+					PC->PreviewMenuClass(3);
+					PC->ConfirmChampion();
+				}
+				Next();
+				break;
+			case 5:
+				if (!bHost && (!PS || !PS->IsReady() || GS->PlayerArray.Num() != 2)) break;
+				if (!bHost) Shot(TEXT("lobby"));
+				Next();
+				break;
+			case 6:
+				if (!bHost && (GS->StagePhase != EDuckStagePhase::Exploring || PC->ActiveMenuScreen != EDuckMenuScreen::None || Now() - StepTime < 4.)) break;
+				if (!bHost) Shot(TEXT("run"));
+				Next();
+				break;
+			case 7:
+				if (Now() - StepTime < (bHost ? 6. : 1.5)) break;
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop PASS"));
+				FPlatformMisc::RequestExitWithStatus(false, 0);
+				return false;
 			}
 			return true;
 		}
@@ -198,7 +589,17 @@ namespace DuckCoopQA
 		{
 			if (GIsEditor || !FParse::Param(FCommandLine::Get(), TEXT("DuckCoopQA"))) return;
 			const bool bHost = FParse::Param(FCommandLine::Get(), TEXT("DuckCoopHost"));
-			FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+			if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopMenu")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+					[Scenario = FMenuScenario{bHost}](float) mutable { return Scenario.Tick(); });
+			}
+			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopLate")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+					[Scenario = FLateScenario{bHost}](float) mutable { return Scenario.Tick(); });
+			}
+			else FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 				[Scenario = FScenario{bHost}](float) mutable { return Scenario.Tick(); });
 			UE_LOG(LogTemp, Display, TEXT("DuckCoop ready"));
 		}));

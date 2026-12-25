@@ -1,4 +1,7 @@
-"""Run two local DuckEditor -game processes after building the Development editor."""
+"""Run host and guest DuckEditor -game processes after building the Development editor.
+
+One pair covers the lobby, start rules, shared gold, revive, restart and the host leaving. Another covers joining mid-run.
+A third starts both players on the title and covers typing an address, a failed join and LAN discovery."""
 import json
 import math
 import re
@@ -6,12 +9,13 @@ import socket
 import subprocess
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from duck_platform import HOST
 from highlands import PROJECT, ROOT, scan_log, unreal_env
 
 
-def launch(directory, port, host):
+def launch(directory, port, host, scenario="run"):
     role = "host" if host else "client"
     editor = HOST.editor
     url = "/Game/Duck/Maps/L_DuckArena?listen" if host else f"127.0.0.1:{port}"
@@ -19,6 +23,14 @@ def launch(directory, port, host):
             "-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False",
             "-multihome=127.0.0.1", "-DuckCoopQA", "-ExecCmds=t.MaxFPS 60,Duck.CoopQA", "-ForceLogFlush",
             f"-Abslog={directory / (role + '.log')}"]
+    if scenario == "late":
+        args.append("-DuckCoopLate")
+    if scenario == "menu":
+        # Both sides start on the title, draw their real screens and connect through the menus.
+        args[2] = "/Game/Duck/Maps/L_DuckArena"
+        args[args.index("-nullrhi")] = "-RenderOffscreen"
+        args.remove("-multihome=127.0.0.1")  # Discovery hands out the LAN address
+        args.extend(["-DuckCoopMenu", f"-DuckCoopPort={port}", "-windowed", "-ResX=1280", "-ResY=720"])
     if host:
         args.extend([f"-port={port}", "-DuckCoopHost"])
     with (directory / f"{role}.console.log").open("w") as console:
@@ -37,11 +49,13 @@ def inspect(log):
                         for step, seed, max_health, speed, power in records}}
 
 
-def validate(report):
+def validate(report, scenario):
     for role in ("host", "client"):
         data = report[role]
         if data["issues"] or not data["complete"] or report["exit_codes"][role] != 0:
             raise ValueError(f"Failed {role}. See summary.json and {role}.log")
+        if scenario != "run":
+            continue
         stages = data["records"]
         if list(stages) != ["joined", "PyreSeer", "UmbraBlade", "VerdantWarden", "Strider", "buff", "expired", "restarted"]:
             raise ValueError(f"Incomplete {role} milestones")
@@ -50,15 +64,16 @@ def validate(report):
                 and math.isclose(stages["buff"][2], speed * 0.75, abs_tol=0.01)
                 and stages["restarted"][0] != seed and stages["restarted"][1:] == [max_health, speed, power]):
             raise ValueError(f"Incorrect {role} modifiers or restart")
-    if report["host"]["records"] != report["client"]["records"]:
+    if scenario == "run" and report["host"]["records"] != report["client"]["records"]:
         raise ValueError("Replicated state differs from authority")
 
 
-def main():
+def run(scenario):
     directory = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     directory.mkdir(parents=True)
-    print(f"Evidence in {directory}", flush=True)
-    report = {"status": "FAIL", "exit_codes": {}}
+    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery"}[scenario]
+    print(f"Evidence for {name} in {directory}", flush=True)
+    report = {"status": "FAIL", "scenario": name, "exit_codes": {}}
     processes = {}
     start = time.monotonic()
     try:
@@ -66,15 +81,23 @@ def main():
             probe.bind(("127.0.0.1", 0))
             port = report["port"] = probe.getsockname()[1]
         try:
-            processes["host"] = launch(directory, port, True)
+            processes["host"] = launch(directory, port, True, scenario)
             log = directory / "host.log"
-            while not log.exists() or "DuckCoop ready" not in log.read_text(errors="replace"):
+            # A late guest may only connect once the host is already exploring.
+            ready = (lambda: (directory / "in-run").exists()) if scenario == "late" else (
+                lambda: log.exists() and "DuckCoop ready" in log.read_text(errors="replace"))
+            while not ready():
                 if processes["host"].poll() is not None or time.monotonic() - start > 90:
                     raise RuntimeError("Host did not start. Check host.console.log and rebuild DuckEditor")
                 time.sleep(0.3)
-            processes["client"] = launch(directory, port, False)
-            for process in processes.values():
-                process.wait(timeout=125)
+            processes["client"] = launch(directory, port, False, scenario)
+            deadline = time.monotonic() + 135
+            while any(process.poll() is None for process in processes.values()):
+                if any(process.poll() for process in processes.values()):
+                    break  # One side failed, so the other can only time out
+                if time.monotonic() > deadline:
+                    raise RuntimeError("Timed out")
+                time.sleep(0.3)
         finally:
             for role, process in processes.items():
                 if process.poll() is None:
@@ -88,18 +111,21 @@ def main():
                 path = directory / f"{role}.log"
                 if path.exists():
                     report[role] = inspect(path)
-        validate(report)
+        validate(report, scenario)
         report["status"] = "PASS"
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report["error"] = str(error)
-        print(f"FAIL {error}")
     finally:
         report["seconds"] = round(time.monotonic() - start, 2)
         (directory / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
-    if report["status"] == "PASS":
-        print("PASS co-op join, class selection, embark, timed bonus, slow, expiry, restart and menu")
-        return 0
-    return 1
+    print(f"{report['status']} {name} ({report['seconds']} s) {report.get('error', '')}".rstrip(), flush=True)
+    return report["status"] == "PASS"
+
+
+def main():
+    # Separate ports and evidence folders, so the pairs can run together.
+    with ThreadPoolExecutor(3) as pool:
+        return 0 if all(list(pool.map(run, ("run", "late", "menu")))) else 1
 
 
 if __name__ == "__main__":

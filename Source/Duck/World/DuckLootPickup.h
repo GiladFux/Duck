@@ -78,4 +78,5 @@ protected:
 	void OnRep_PickupData();
 
 	void RefreshVisuals();
+	void PayParty() const;
 };

@@ -5,6 +5,7 @@
 #include "Items/DuckRelicComponent.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckParty.h"
 #include "Core/DuckPlayerController.h"
 #include "Combat/DuckVfxBurst.h"
 #include "UI/DuckIconPaths.h"
@@ -376,9 +377,25 @@ FText ADuckLootPickup::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 	}
 }
 
+void ADuckLootPickup::PayParty() const
+{
+	const AGameStateBase* GS = GetWorld()->GetGameState();
+	if (!GS) return;
+	// The coin flies to one player but everyone is paid, downed or not. A late
+	// joiner still picking a champion isn't in the party yet.
+	const int32 Share = DuckParty::GoldPerMember(Amount, DuckParty::Size(GetWorld()));
+	for (APlayerState* Member : GS->PlayerArray)
+	{
+		const ADuckPlayerState* PS = Cast<ADuckPlayerState>(Member);
+		if (!PS || PS->IsOnlyASpectator() || PS->IsChoosingChampion()) continue;
+		if (UDuckInventoryComponent* Inventory = PS->GetInventoryComponent()) Inventory->AddGold(Share);
+	}
+}
+
 void ADuckLootPickup::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
-	if (!HasAuthority() || !Interactor || Interactor->IsDead()) return;
+	// Two presses can land in one frame. Only the first takes it.
+	if (!HasAuthority() || IsActorBeingDestroyed() || !Interactor || Interactor->IsDead()) return;
 
 	ADuckPlayerState* PS = Interactor->GetPlayerState<ADuckPlayerState>();
 	if (!PS) return;
@@ -390,7 +407,7 @@ void ADuckLootPickup::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 	switch (PickupKind)
 	{
 	case EDuckPickupKind::Gold:
-		if (PS->GetInventoryComponent()) PS->GetInventoryComponent()->AddGold(Amount);
+		PayParty();
 		break;
 	case EDuckPickupKind::ActiveItem:
 		if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())

@@ -480,13 +480,14 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	}
 
 	const float SafeThreat = FMath::Max(1.f, ThreatLevel);
-	BossHealthScale = DuckScaling::ComputeBossHealthMult(SafeThreat);
+	const int32 PartySize = DuckParty::Size(GetWorld());
+	BossHealthScale = DuckScaling::ComputeBossHealthMult(SafeThreat) * DuckParty::BossHealthMult(PartySize);
 	const float BaseHP = DuckBalance::BossValue(StageIndex, TEXT("BaseHealth"), DefaultHP);
 	const float MaxHP = FMath::RoundToFloat(BaseHP * BossHealthScale);
 	AttributeSet->InitMaxHealth(MaxHP);
 	AttributeSet->InitHealth(MaxHP);
 	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), DefaultAP);
-	AttributeSet->InitAttackPower(BaseAttack * DuckScaling::ComputeBossDamageMult(SafeThreat));
+	AttributeSet->InitAttackPower(BaseAttack * DuckScaling::ComputeBossDamageMult(SafeThreat) * DuckParty::BossDamageMult(PartySize));
 	const float Speed = FMath::RoundToFloat(DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"), DefaultSpeed) * DuckScaling::ComputeBossMoveSpeedMult(SafeThreat));
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), Speed);
 	GetCharacterMovement()->MaxWalkSpeed = Speed;
@@ -707,6 +708,30 @@ ADuckPlayerCharacter* ADuckBossCharacter::FindNearestLivingPlayer() const
 	return Target;
 }
 
+ADuckPlayerCharacter* ADuckBossCharacter::GetFocusTarget() const
+{
+	ADuckPlayerCharacter* Focus = FocusTarget.Get();
+	return Focus && !Focus->IsDead() ? Focus : FindNearestLivingPlayer();
+}
+
+void ADuckBossCharacter::AdvanceFocus()
+{
+	// Whoever stands closest would otherwise draw every cast. Take turns, and hold
+	// one target for a whole move so its tell stays readable.
+	TArray<ADuckPlayerCharacter*, TInlineAllocator<4>> Living;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead()) Living.Add(*It);
+	}
+	if (Living.Num() < 2)
+	{
+		FocusTarget.Reset();
+		return;
+	}
+	const int32 Current = Living.IndexOfByKey(FocusTarget.Get());
+	FocusTarget = Current == INDEX_NONE ? FindNearestLivingPlayer() : Living[(Current + 1) % Living.Num()];
+}
+
 FVector ADuckBossCharacter::PredictTargetLocation(const ADuckPlayerCharacter* Target, float ProjectileSpeed, float LeadFraction) const
 {
 	if (!Target) return LockedTarget;
@@ -881,7 +906,7 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 	}
 	if (Move == EDuckBossMove::Pursue)
 	{
-		ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+		ADuckPlayerCharacter* Target = GetFocusTarget();
 		if (Target)
 		{
 			const FVector Delta = Target->GetActorLocation() - GetActorLocation();
@@ -890,7 +915,9 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 			SetActorRotation(FMath::RInterpTo(GetActorRotation(), Forward.Rotation(), DeltaTime, TurnRate));
 			const bool bGrounded = GetCharacterMovement()->IsMovingOnGround();
 			const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
-			const FVector VictimFeet = Target->GetCharacterMovement()->GetActorFeetLocation();
+			// Anyone crowding the boss provokes the counter, whoever it is chasing.
+			ADuckPlayerCharacter* Closest = FindNearestLivingPlayer();
+			const FVector VictimFeet = Closest->GetCharacterMovement()->GetActorFeetLocation();
 
 			const float CloseTriggerRadius =
 				Form == EDuckBossForm::Caldera ? 540.f :
@@ -901,9 +928,10 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 				FVector::Dist2D(Feet, VictimFeet) < CloseTriggerRadius && FMath::Abs(Feet.Z - VictimFeet.Z) < 155.f &&
 				!AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned) &&
 				!GetWorld()->LineTraceTestByObjectType(Feet + FVector::UpVector * 90.f,
-					Target->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic)))
+					Closest->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic)))
 			{
-				CounterTarget = Target;
+				CounterTarget = Closest;
+				FocusTarget = Closest;
 				CounterCooldown = IsFastSkirmisher()
 					? (2.0f - 0.35f * BossPhase)
 					: (2.5f - 0.35f * BossPhase);
@@ -960,6 +988,7 @@ void ADuckBossCharacter::Tick(float DeltaTime)
 		if (MoveTimer <= 0.f)
 		{
 			Move = EDuckBossMove::Pursue;
+			AdvanceFocus();
 			if (GimmickState == EDuckBossGimmickState::PylonBarrierPhase)
 			{
 				MoveTimer = 0.30f;
@@ -1399,7 +1428,7 @@ void ADuckBossCharacter::ReleaseMove()
 		break;
 	case EDuckBossMove::Moonstep:
 	{
-		ADuckPlayerCharacter* LiveTarget = FindNearestLivingPlayer();
+		ADuckPlayerCharacter* LiveTarget = GetFocusTarget();
 		if (LiveTarget) LockedTarget = LiveTarget->GetActorLocation();
 
 		if (Form == EDuckBossForm::Malcor && BossPhase >= 3)
@@ -1574,7 +1603,7 @@ void ADuckBossCharacter::ReleaseMove()
 	case EDuckBossMove::AstralCollapse:
 	{
 		// Chain straight into fast aimed Prism Rays while eclipse sky pillars detonate into gravity wells!
-		if (ADuckPlayerCharacter* LiveTarget = FindNearestLivingPlayer())
+		if (ADuckPlayerCharacter* LiveTarget = GetFocusTarget())
 		{
 			LockedTarget = LiveTarget->GetActorLocation();
 		}
@@ -1860,7 +1889,7 @@ void ADuckBossCharacter::FireSpiralBarrageBeat(int32 BeatIndex)
 
 void ADuckBossCharacter::FireGroundSpikeStep(int32 StepIndex)
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1600.f, 0.45f) : LockedTarget;
 	FVector StepDir = (AimLoc - SpellAnchor).GetSafeNormal2D();
 	if (StepDir.IsNearlyZero()) StepDir = GetActorForwardVector().GetSafeNormal2D();
@@ -1890,7 +1919,7 @@ void ADuckBossCharacter::FireGroundSpikeStep(int32 StepIndex)
 
 void ADuckBossCharacter::FireFrostCrescents()
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1500.f, 0.65f) : LockedTarget;
 	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
 	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
@@ -1927,7 +1956,7 @@ void ADuckBossCharacter::FireFrostCrescents()
 
 void ADuckBossCharacter::SpawnBlizzardZones()
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector Focus = Target ? Target->GetCharacterMovement()->GetActorFeetLocation() : LockedTarget;
 	const FVector Forward = (Focus - GetActorLocation()).GetSafeNormal2D();
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward.IsNearlyZero() ? FVector::ForwardVector : Forward);
@@ -1963,7 +1992,7 @@ void ADuckBossCharacter::SpawnBlizzardZones()
 
 void ADuckBossCharacter::FireEclipseVolley()
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1620.f, 0.72f) : LockedTarget;
 	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
 	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
@@ -2030,7 +2059,7 @@ void ADuckBossCharacter::FireEclipseVolley()
 
 void ADuckBossCharacter::CastAstralCollapse()
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector Focus = Target ? PredictTargetLocation(Target, 1100.f, 0.65f) : LockedTarget;
 	const int32 PillarCount = FMath::Clamp(2 + BossPhase, 3, 5);
 	const float RingRadius = 380.f;
@@ -2100,7 +2129,7 @@ void ADuckBossCharacter::CastMagmaFissures()
 
 void ADuckBossCharacter::CastMeteorShower()
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector TargetLoc = Target ? Target->GetCharacterMovement()->GetActorFeetLocation() : LockedTarget;
 	const FVector VelDir = (Target && !Target->GetVelocity().IsNearlyZero())
 		? Target->GetVelocity().GetSafeNormal2D()
@@ -2136,7 +2165,7 @@ void ADuckBossCharacter::CastMeteorShower()
 
 void ADuckBossCharacter::FireMoltenCleavers()
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1450.f, 0.55f) : LockedTarget;
 	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 92.f;
 	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
@@ -2168,7 +2197,7 @@ void ADuckBossCharacter::FireMoltenCleavers()
 
 void ADuckBossCharacter::FireFeatherBarrage(bool bIncludeOrbs)
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1850.f, 0.75f) : LockedTarget;
 	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
 	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
@@ -2228,7 +2257,7 @@ void ADuckBossCharacter::FireFeatherBarrage(bool bIncludeOrbs)
 
 void ADuckBossCharacter::CastCrowRifts()
 {
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector OriginFeet = GetCharacterMovement()->GetActorFeetLocation();
 	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1400.f, 0.65f) : LockedTarget;
 	const FVector Forward = (AimLoc - OriginFeet).GetSafeNormal2D();
@@ -2294,7 +2323,7 @@ void ADuckBossCharacter::FireSovereignGaleBeat(int32 BeatIndex)
 	}
 
 	// Follow each gale pulse with aimed sweeping crescent wind-blades!
-	ADuckPlayerCharacter* Target = FindNearestLivingPlayer();
+	ADuckPlayerCharacter* Target = GetFocusTarget();
 	const FVector AimLoc = Target ? PredictTargetLocation(Target, 1750.f, 0.65f) : LockedTarget;
 	const FVector Origin = GetCharacterMovement()->GetActorFeetLocation() + FVector::UpVector * 90.f;
 	const float BaseYaw = (AimLoc - Origin).Rotation().Yaw;
@@ -2381,9 +2410,24 @@ void ADuckBossCharacter::DrawSigils()
 	const bool bWarden = Form == EDuckBossForm::PrismWarden;
 	const bool bFire = Form == EDuckBossForm::Caldera;
 
+	// Every player is marked. Teammates standing together share seals, so a
+	// group is never hit several times by the same cast.
+	TArray<FVector> Seals;
+	int32 SealsFromOthers = 0;
+	auto IsShared = [&](const FVector& Point)
+	{
+		for (int32 I = 0; I < SealsFromOthers; ++I)
+		{
+			if (FVector::Dist2D(Seals[I], Point) < 210.) return true;
+		}
+		Seals.Add(Point);
+		return false;
+	};
+
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead()) continue;
+		SealsFromOthers = Seals.Num();
 		const FVector Feet = It->GetCharacterMovement()->GetActorFeetLocation();
 		const FVector VelDir = It->GetVelocity().GetSafeNormal2D();
 		const FVector EscapeDir = VelDir.IsNearlyZero() ? (Feet - GetActorLocation()).GetSafeNormal2D() : VelDir;
@@ -2408,7 +2452,7 @@ void ADuckBossCharacter::DrawSigils()
 						Dir = (EscapeDir * FwdSign + Right * SideSign).GetSafeNormal2D();
 					}
 					FVector FloorPt;
-					if (ProjectToBossFloor(Feet + Dir * Dist, FloorPt))
+					if (ProjectToBossFloor(Feet + Dir * Dist, FloorPt) && !IsShared(FloorPt))
 					{
 						MoveTimer = FMath::Max(MoveTimer, Delay);
 						SpawnBossHazard(FloorPt, 225.f, Delay, 0.f, 0.94f, EDuckHazardVisualStyle::GroundSpike,
@@ -2426,7 +2470,7 @@ void ADuckBossCharacter::DrawSigils()
 			{
 				const FVector Probe = Feet + EscapeDir * (I * LeadStep);
 				FVector FloorPt;
-				if (ProjectToBossFloor(Probe, FloorPt))
+				if (ProjectToBossFloor(Probe, FloorPt) && !IsShared(FloorPt))
 				{
 					const float Delay = 0.92f + I * 0.16f;
 					MoveTimer = FMath::Max(MoveTimer, Delay);
@@ -2442,7 +2486,7 @@ void ADuckBossCharacter::DrawSigils()
 			for (int32 I = 0; I <= Extra; ++I)
 			{
 				FVector FloorPt;
-				if (ProjectToBossFloor(Feet + EscapeDir * (I * 440.f), FloorPt))
+				if (ProjectToBossFloor(Feet + EscapeDir * (I * 440.f), FloorPt) && !IsShared(FloorPt))
 				{
 					const float Delay = 1.08f + I * 0.17f;
 					MoveTimer = FMath::Max(MoveTimer, Delay);

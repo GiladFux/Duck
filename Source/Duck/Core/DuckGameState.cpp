@@ -19,6 +19,9 @@ void ADuckGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckGameState, ActiveThemeName);
 	DOREPLIFETIME(ADuckGameState, ActiveThemeDesc);
 	DOREPLIFETIME(ADuckGameState, ActiveThemeColor);
+	DOREPLIFETIME(ADuckGameState, PartySize);
+	DOREPLIFETIME(ADuckGameState, RiftDepartServerTime);
+	DOREPLIFETIME(ADuckGameState, RiftOpenedBy);
 	DOREPLIFETIME(ADuckGameState, bBossActive);
 	DOREPLIFETIME(ADuckGameState, BossTitle);
 	DOREPLIFETIME(ADuckGameState, BossGimmickPrompt);

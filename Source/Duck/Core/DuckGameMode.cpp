@@ -1,7 +1,9 @@
 #include "Core/DuckGameMode.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckParty.h"
 #include "Core/DuckProgression.h"
+#include "Core/DuckSessionSubsystem.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckContentRegistry.h"
@@ -23,7 +25,9 @@
 #include "UI/DuckHUD.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
 
 ADuckGameMode::ADuckGameMode()
 {
@@ -84,6 +88,135 @@ void ADuckGameMode::StartPlaytestRun()
 	if (Playtest->StartingStage > 1) StartStage(Playtest->StartingStage);
 }
 
+bool ADuckGameMode::IsRunInProgress() const
+{
+	const ADuckGameState* GS = GetGameState<ADuckGameState>();
+	return GS && GS->StagePhase != EDuckStagePhase::MainMenu;
+}
+
+void ADuckGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (ErrorMessage.IsEmpty() && GetNumPlayers() >= DuckParty::MaxPlayers) ErrorMessage = TEXT("This party is full.");
+}
+
+FString ADuckGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
+{
+	const FString Error = Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+	// PreLogin and login are separate steps, so two guests could race for the last place.
+	if (Error.IsEmpty() && IsParty() && GetNumPlayers() > DuckParty::MaxPlayers) return TEXT("This party is full.");
+	if (IsParty() && NewPlayerController && NewPlayerController->PlayerState)
+	{
+		FString Name = UDuckSessionSubsystem::DecodeName(UGameplayStatics::ParseOption(Options, TEXT("DuckName")));
+		if (Name.IsEmpty()) Name = UDuckSessionSubsystem::SanitizeName(NewPlayerController->PlayerState->GetPlayerName());
+		ChangeName(NewPlayerController, Name.IsEmpty() ? FString(TEXT("Duck")) : Name, false);
+	}
+	return Error;
+}
+
+void ADuckGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
+{
+	ADuckPlayerState* PS = NewPlayer ? NewPlayer->GetPlayerState<ADuckPlayerState>() : nullptr;
+	if (PS && IsParty() && !NewPlayer->IsLocalController() && IsRunInProgress())
+	{
+		// No body until a champion is chosen, so enemies and wipes ignore the newcomer.
+		PS->SetChoosingChampion(true);
+		return;
+	}
+	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+}
+
+void ADuckGameMode::UpdatePartySize(const AController* Leaving)
+{
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (!GS) return;
+	int32 Players = 0;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		const ADuckPlayerState* PS = PC && PC != Leaving ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
+		if (PS && !PS->IsChoosingChampion()) ++Players;
+	}
+	GS->PartySize = FMath::Clamp(Players, 1, DuckParty::MaxPlayers);
+}
+
+void ADuckGameMode::Logout(AController* Exiting)
+{
+	const ADuckPlayerState* PS = Exiting ? Exiting->GetPlayerState<ADuckPlayerState>() : nullptr;
+	const FString Name = PS ? PS->GetPlayerName() : FString();
+	Super::Logout(Exiting);
+	if (!IsParty() || !GetWorld() || GetWorld()->bIsTearingDown || Exiting->IsLocalController()) return;
+
+	UpdatePartySize(Exiting);
+	// A wipe keeps its own banner until the host restarts.
+	if (!IsRunInProgress() || GetGameState<ADuckGameState>()->StagePhase == EDuckStagePhase::TeamWipe) return;
+	GetGameState<ADuckGameState>()->SetStageBanner(Name + TEXT(" left the party"), TEXT(""), 3.f);
+	// Their body is still in the world during this call.
+	GetWorldTimerManager().SetTimerForNextTick(this, &ADuckGameMode::CheckTeamWipe);
+}
+
+void ADuckGameMode::SpawnLateJoiner(APlayerController* Joiner)
+{
+	ADuckPlayerState* PS = Joiner ? Joiner->GetPlayerState<ADuckPlayerState>() : nullptr;
+	if (!PS || !PS->IsChoosingChampion() || Joiner->GetPawn() || !IsRunInProgress()) return;
+
+	ADuckPlayerCharacter* Friend = nullptr;
+	int32 Relics = 0, Members = 0;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (!Friend && !It->IsDead()) Friend = *It;
+		if (const ADuckPlayerState* Member = It->GetPlayerState<ADuckPlayerState>())
+		{
+			++Members;
+			for (const FDuckRelicEntry& Entry : Member->GetRelicComponent()->Relics.Entries) Relics += Entry.StackCount;
+		}
+	}
+	// After a wipe there is nobody to join. The champion screen waits for the host to restart.
+	if (!Friend) return;
+
+	// Take the first clear, level spot around the teammate.
+	const UCapsuleComponent* Body = GetDefault<ADuckPlayerCharacter>()->GetCapsuleComponent();
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Body->GetUnscaledCapsuleRadius(), Body->GetUnscaledCapsuleHalfHeight());
+	FVector Spot = Friend->GetActorLocation() + FVector(0.f, 0.f, 20.f);
+	for (int32 Turn = 0; Turn < 16; ++Turn)
+	{
+		const FVector Side = FRotator(0.f, Friend->GetActorRotation().Yaw + 90.f + Turn * 45.f, 0.f).Vector() * (Turn < 8 ? 170.f : 300.f);
+		const FVector Try = Friend->GetActorLocation() + Side;
+		FHitResult Floor;
+		if (!GetWorld()->LineTraceSingleByObjectType(Floor, Try + FVector(0.f, 0.f, 120.f), Try - FVector(0.f, 0.f, 320.f), FCollisionObjectQueryParams(ECC_WorldStatic)) || Floor.ImpactNormal.Z < .75f) continue;
+		const FVector Stand = Floor.ImpactPoint + FVector(0.f, 0.f, Shape.GetCapsuleHalfHeight() + 6.f);
+		if (GetWorld()->OverlapBlockingTestByChannel(Stand, FQuat::Identity, ECC_Pawn, Shape)) continue;
+		Spot = Stand;
+		break;
+	}
+
+	PS->SetChoosingChampion(false);
+	PS->MatchPartyProgress();
+	const FRotator Facing(0.f, Friend->GetControlRotation().Yaw, 0.f);
+	RestartPlayerAtTransform(Joiner, FTransform(Facing, Spot));
+	if (!Joiner->GetPawn())
+	{
+		PS->SetChoosingChampion(true);
+		return;
+	}
+	Joiner->ClientSetRotation(Facing, true);
+
+	const int32 CatchUp = Members > 0 ? FMath::FloorToInt(float(Relics) / Members * DuckParty::Get().LateJoinRelicFraction + KINDA_SMALL_NUMBER) : 0;
+	if (const UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
+	{
+		for (int32 I = 0; I < CatchUp; ++I)
+		{
+			if (UDuckRelicData* Relic = Reg->GetRandomRelic(false)) PS->GetRelicComponent()->AddRelic(Relic, 1);
+		}
+	}
+	// Refill health and shield now that level and relics are in place.
+	PS->SelectCharacterClass(PS->GetSelectedClass());
+	PS->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3.5f, 1.0f);
+	UpdatePartySize();
+	GetGameState<ADuckGameState>()->SetStageBanner(PS->GetPlayerName() + TEXT(" joined the party"), TEXT(""), 3.f);
+	if (ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(Joiner)) DuckPC->ClientCloseMenusToGameplay();
+}
+
 void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
 {
 	Super::PostLogin(NewPlayer);
@@ -95,7 +228,9 @@ void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
 			PS->MatchPartyProgress();
 			PS->SelectCharacterClass(Reg->GetClassByIndex(0));
 		}
+		PS->SetPartyHost(IsParty() && NewPlayer->IsLocalController());
 	}
+	UpdatePartySize();
 
 	const ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (GS && GS->StagePhase == EDuckStagePhase::MainMenu)
@@ -194,6 +329,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
 	if (!GS || !Reg) return;
 
 	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+	ClearRiftCountdown();
 
 	// Clean up any leftover boss, pylons, or enemies
 	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
@@ -221,6 +357,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
 	{
 		ADuckPlayerState* PS = *It;
 		if (!PS) continue;
+		PS->SetReady(false);
 		PS->ResetRunStats();
 		if (UDuckRelicComponent* Rel = PS->GetRelicComponent())
 		{
@@ -327,6 +464,20 @@ void ADuckGameMode::ReturnToMainMenu()
 		StageThemeComponent->SetComponentTickEnabled(true);
 	}
 	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+	ClearRiftCountdown();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		ADuckPlayerState* PS = It->Get() ? It->Get()->GetPlayerState<ADuckPlayerState>() : nullptr;
+		if (!PS) continue;
+		PS->SetReady(false);
+		if (PS->IsChoosingChampion())
+		{
+			// The run they were joining is over. They become a regular lobby member.
+			PS->SetChoosingChampion(false);
+			RestartPlayer(It->Get());
+		}
+	}
+	UpdatePartySize();
 
 	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 	{
@@ -376,6 +527,8 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
 
+	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+	ClearRiftCountdown();
 	GS->StageIndex = FMath::Max(1, NewStageIndex);
 	GS->StagePhase = EDuckStagePhase::Exploring;
 	// Refresh ThreatLevel immediately so newly spawned chests & anvils inherit this floor's exponential scale
@@ -440,13 +593,39 @@ void ADuckGameMode::ActivateBossPortal()
 		ThreatDirector->SetDirectorPaused(true);
 	}
 
-	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::TeleportPartyToBossArena, 2.0f, false);
+	const float Delay = GS->PartySize > 1 ? 5.f : 2.f;
+	BeginRiftCountdown(Delay);
+	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::TeleportPartyToBossArena, Delay, false);
+}
+
+void ADuckGameMode::SetRiftOpener(const APawn* Opener)
+{
+	RiftOpener = Opener && Opener->GetPlayerState() ? Opener->GetPlayerState()->GetPlayerName() : FString();
+}
+
+void ADuckGameMode::BeginRiftCountdown(float Seconds)
+{
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (!GS || GS->PartySize <= 1) return;
+	GS->RiftOpenedBy = RiftOpener;
+	GS->RiftDepartServerTime = GS->GetServerWorldTimeSeconds() + Seconds;
+}
+
+void ADuckGameMode::ClearRiftCountdown()
+{
+	RiftOpener.Reset();
+	if (ADuckGameState* GS = GetGameState<ADuckGameState>())
+	{
+		GS->RiftOpenedBy.Reset();
+		GS->RiftDepartServerTime = 0.f;
+	}
 }
 
 void ADuckGameMode::TeleportPartyToBossArena()
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || !WorldBuilder) return;
+	ClearRiftCountdown();
 
 	if (ThreatDirector)
 	{
@@ -520,15 +699,16 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 			FString::Printf(TEXT("Claim your loot · Enter the Rift to %s"), *Next->DisplayName.ToString()), 6.f);
 	}
 
-	// Spawn Boss Loot Fountain (2 Rare/Epic Relics + Gold)
+	// Spawn Boss Loot Fountain (solo: 2 Rare/Epic Relics + Gold)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	for (int32 i = 0; i < 2; ++i)
+	const int32 RelicCount = DuckParty::RewardRelics(2, GS->PartySize);
+	for (int32 i = 0; i < RelicCount; ++i)
 	{
 		if (UDuckRelicData* Relic = Reg->GetRandomRelic(true))
 		{
-			if (ADuckLootPickup* P = GetWorld()->SpawnActor<ADuckLootPickup>(BossDeathLocation + FVector((i == 0 ? -90.f : 90.f), 0.f, 60.f), FRotator::ZeroRotator, Params))
+			if (ADuckLootPickup* P = GetWorld()->SpawnActor<ADuckLootPickup>(BossDeathLocation + FVector((i - (RelicCount - 1) * 0.5f) * 180.f, 0.f, 60.f), FRotator::ZeroRotator, Params))
 			{
 				P->InitAsRelic(Relic);
 			}
@@ -552,7 +732,21 @@ void ADuckGameMode::AdvanceToNextStage()
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::StageCleared) return;
-	StartStage(GS->StageIndex + 1);
+	if (GS->PartySize <= 1)
+	{
+		DepartToNextStage();
+		return;
+	}
+	// Leave teammates time to pick up their boss loot.
+	if (GetWorldTimerManager().IsTimerActive(PortalCountdownHandle)) return;
+	BeginRiftCountdown(8.f);
+	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::DepartToNextStage, 8.f, false);
+}
+
+void ADuckGameMode::DepartToNextStage()
+{
+	const ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (GS && GS->StagePhase == EDuckStagePhase::StageCleared) StartStage(GS->StageIndex + 1);
 }
 
 void ADuckGameMode::TeleportPartyToStageStart()
@@ -587,6 +781,7 @@ void ADuckGameMode::TeleportPartyToStageStart()
 		if (AController* Ctrl = Player->GetController())
 		{
 			Ctrl->SetControlRotation(InwardRot);
+			if (IsParty()) Ctrl->ClientSetRotation(InwardRot, true);
 		}
 
 		if (UDuckAbilitySystemComponent* ASC = Player->GetDuckASC())
@@ -601,7 +796,7 @@ void ADuckGameMode::TeleportPartyToStageStart()
 void ADuckGameMode::CheckTeamWipe()
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
-	if (!GS) return;
+	if (!GS || (IsParty() && (!IsRunInProgress() || GS->StagePhase == EDuckStagePhase::TeamWipe))) return;
 
 	int32 TotalPlayers = 0;
 	int32 LivingPlayers = 0;
@@ -616,6 +811,12 @@ void ADuckGameMode::CheckTeamWipe()
 
 	if (TotalPlayers > 0 && LivingPlayers == 0)
 	{
+		if (IsParty())
+		{
+			// A pending rift would otherwise revive everyone after the defeat.
+			GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+			ClearRiftCountdown();
+		}
 		GS->StagePhase = EDuckStagePhase::TeamWipe;
 		GS->OnRep_StageLighting();
 		GS->SetStageBanner(TEXT("FALLEN"), TEXT("Press [F6] to Rise Again"), 30.f);

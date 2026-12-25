@@ -21,7 +21,16 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
+	virtual void Logout(AController* Exiting) override;
+
+	/** Gives a player who joined mid-run a body beside a living teammate. */
+	void SpawnLateJoiner(APlayerController* Joiner);
+	/** Named in the party's rift countdown. */
+	void SetRiftOpener(const APawn* Opener);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stage")
 	TObjectPtr<UDuckThreatDirectorComponent> ThreatDirector;
@@ -69,6 +78,13 @@ protected:
 	bool bHasFreshMenuWorld = false;
 	bool bSandbox = false;
 
+	FString RiftOpener;
+	bool IsParty() const { return GetWorld()->GetNetDriver() != nullptr; }
+	bool IsRunInProgress() const;
+	void UpdatePartySize(const AController* Leaving = nullptr);
+	void BeginRiftCountdown(float Seconds);
+	void ClearRiftCountdown();
+	void DepartToNextStage();
 	void StartPlaytestRun();
 	void EnterMainMenuWorld(bool bGenerateFreshWorld);
 	void PositionPlayersForMenuShowcase();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/DuckParty.h"
 
 struct FDuckScalingConfig
 {
@@ -31,6 +32,8 @@ struct FDuckScalingConfig
 
 	// Enemy gold lags behind chest/anvil exponent so kills-per-chest escalates with time & floors
 	float EnemyGoldExponent = 0.80f;
+
+	FDuckPartyConfig Party;
 };
 
 struct FDuckProgression

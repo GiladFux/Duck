@@ -3,6 +3,7 @@
 #include "Core/DuckBalance.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckParty.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckPlaytestSettings.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -155,7 +156,10 @@ void UDuckThreatDirectorComponent::SetDirectorPaused(bool bPaused)
 void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
 {
 	ClearAllNonBossEnemies();
-	DirectorCredits = 80.f * FMath::Pow(1.45f, static_cast<float>(FMath::Max(0, StageIndex - 1)));
+	DirectorCredits = 80.f * FMath::Pow(1.45f, static_cast<float>(FMath::Max(0, StageIndex - 1)))
+		* DuckParty::DirectorIncomeMult(DuckParty::Size(GetWorld()));
+	// Stage one reuses the layout built behind the menu, before the lobby filled up.
+	if (TActorIterator<ADuckWorldBuilder> Land(GetWorld()); Land) Land->RefreshRewardsForParty();
 	NextEntryTimer = 0.f;
 	// Preserve 7s opening road grace on Stage 1, then hit fast on every subsequent floor.
 	StageGraceTimer = StageIndex == 1 ? 7.0f : 2.0f;
@@ -198,8 +202,9 @@ void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick Tic
 
 	// Aggressive exponential director income & credit cap from the very first minute
 	const float SafeThreat = FMath::Max(1.f, GS->ThreatLevel);
-	const float CreditsPerSecond = 9.0f * FMath::Pow(SafeThreat, 1.05f);
-	const float CreditCap = FMath::Min(1200.f, 180.f * FMath::Pow(SafeThreat, 0.95f));
+	const float PartyIncome = DuckParty::DirectorIncomeMult(DuckParty::Size(GetWorld()));
+	const float CreditsPerSecond = 9.0f * FMath::Pow(SafeThreat, 1.05f) * PartyIncome;
+	const float CreditCap = FMath::Min(1200.f, 180.f * FMath::Pow(SafeThreat, 0.95f)) * PartyIncome;
 	DirectorCredits = FMath::Min(DirectorCredits + CreditsPerSecond * DeltaTime, CreditCap);
 	NextEntryTimer -= DeltaTime;
 	if (NextEntryTimer > 0.f) return;
@@ -238,8 +243,11 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 
 	// Scale active enemy budget & pack size aggressively right from Stage 1
 	const int32 ThreatBonusCap = FMath::FloorToInt(FMath::Log2(FMath::Max(1.f, ThreatLevel)) * 6.5f + ThreatLevel * 1.6f);
-	const int32 Limit = bFixedLimit ? Playtest->MaxEnemies : FMath::Min(MaxActiveEnemies - ShrinePackSize,
-		11 + ThreatBonusCap + (Party.Num() - 1) * 5);
+	// Budgets follow the connected party, so a downed teammate doesn't thin the fight. Targets come from the living.
+	const int32 PartySize = DuckParty::Size(GetWorld());
+	const int32 Limit = bFixedLimit ? Playtest->MaxEnemies : FMath::Min(
+		MaxActiveEnemies + DuckParty::ExtraActiveEnemies(PartySize) - DuckParty::ShrineGuards(ShrinePackSize, PartySize),
+		11 + ThreatBonusCap + DuckParty::ExtraRoamingEnemies(PartySize));
 	const int32 Slots = Limit - CountEnemies(GetWorld());
 	if (Slots <= 0)
 	{
@@ -258,20 +266,39 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	}
 	if (!Target)
 	{
-		// Rotate through scouts, skipping anyone already pinned by close attackers.
+		// Skip anyone already pinned by close attackers, then send the pack to the least
+		// pressed scout. A cluster can hold more enemies than a player off on their own.
+		// Ties rotate.
+		int32 Best = INDEX_NONE;
+		float LowestPressure = 0.f;
 		for (int32 Attempt = 0; Attempt < Party.Num(); ++Attempt)
 		{
-			NextPlayerIndex %= Party.Num();
-			ADuckPlayerCharacter* Scout = Party[NextPlayerIndex++];
+			const int32 Index = (NextPlayerIndex + Attempt) % Party.Num();
+			const ADuckPlayerCharacter* Scout = Party[Index];
 			if (bProtectStart && FVector::Dist2D(Scout->GetActorLocation(), Land->StageSpawnCenter) < 650.f) continue;
 			int32 Nearby = 0;
 			for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 			{
 				if (!It->IsDead() && FVector::Dist2D(It->GetActorLocation(), Scout->GetActorLocation()) < 1800.f) ++Nearby;
 			}
-			if (!bFixedLimit && Nearby >= FMath::Min(11, 5 + FMath::FloorToInt(ThreatLevel * 1.5f))) continue;
-			PackTarget = Scout;
-			break;
+			int32 Pinned = FMath::Min(11, 5 + FMath::FloorToInt(ThreatLevel * 1.5f));
+			for (const ADuckPlayerCharacter* Mate : Party)
+			{
+				if (Mate != Scout && FVector::Dist2D(Mate->GetActorLocation(), Scout->GetActorLocation()) < 1800.f)
+				{
+					Pinned += DuckParty::Get().RoamingEnemiesPerPlayer;
+				}
+			}
+			if (!bFixedLimit && Nearby >= Pinned) continue;
+			const float Pressure = float(Nearby) / Pinned;
+			if (Best != INDEX_NONE && Pressure >= LowestPressure) continue;
+			Best = Index;
+			LowestPressure = Pressure;
+		}
+		if (Best != INDEX_NONE)
+		{
+			PackTarget = Party[Best];
+			NextPlayerIndex = Best + 1;
 		}
 		Target = PackTarget.Get();
 		if (!Target) return;
@@ -352,7 +379,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	PackTarget.Reset();
 	if (MembersSpawned > 0)
 	{
-		const float Pace = FMath::Clamp(1.04f - FMath::Log2(FMath::Max(1.f, ThreatLevel)) * 0.16f - (Party.Num() - 1) * 0.06f, 0.35f, 1.f);
+		const float Pace = FMath::Clamp(1.04f - FMath::Log2(FMath::Max(1.f, ThreatLevel)) * 0.16f - (PartySize - 1) * 0.06f, 0.35f, 1.f);
 		NextEntryTimer = FMath::FRandRange(3.0f, 5.2f) * Pace;
 	}
 }
@@ -391,10 +418,13 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 	const TArray<ADuckPlayerCharacter*> Party = LivingParty(GetWorld());
 	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
 	const bool bFixedLimit = Playtest && Playtest->bOverrideMaxEnemies;
-	if (Party.IsEmpty() || (!bFixedLimit && CountEnemies(GetWorld()) + ShrinePackSize > MaxActiveEnemies)) return Result;
+	const int32 PartySize = DuckParty::Size(GetWorld());
+	const int32 Guards = DuckParty::ShrineGuards(ShrinePackSize, PartySize);
+	if (Party.IsEmpty() || (!bFixedLimit &&
+		CountEnemies(GetWorld()) + Guards > MaxActiveEnemies + DuckParty::ExtraActiveEnemies(PartySize))) return Result;
 	const float BaseYaw = FMath::FRandRange(0.f, 360.f);
 	FName Previous;
-	for (int32 i = 0; i < ShrinePackSize; ++i)
+	for (int32 i = 0; i < Guards; ++i)
 	{
 		UDuckEnemyData* Pick = PickEnemy(*Registry, GS->StageIndex, ThreatLevel + 0.6f, MAX_flt,
 			i % 2 == 0 ? ERole::Vanguard : ERole::Support, Previous);
@@ -403,7 +433,7 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 		for (int32 Attempt = 0; Attempt < 14; ++Attempt)
 		{
 			const float Arc = Attempt < 6 ? 35.f : 180.f;
-			const float Yaw = BaseYaw + i * 90.f + FMath::FRandRange(-Arc, Arc);
+			const float Yaw = BaseYaw + i * 360.f / Guards + FMath::FRandRange(-Arc, Arc);
 			const FVector Candidate = AroundLocation + FRotator(0.f, Yaw, 0.f).Vector() * FMath::FRandRange(750.f, 1250.f);
 			FVector Entry;
 			if (!CanEnter(**Land, Party, Candidate, *Pick, Affix, true, Entry)) continue;

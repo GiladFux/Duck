@@ -29,6 +29,9 @@ void ADuckPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckPlayerState, SelectedClassId);
+	DOREPLIFETIME(ADuckPlayerState, bReady);
+	DOREPLIFETIME(ADuckPlayerState, bPartyHost);
+	DOREPLIFETIME(ADuckPlayerState, bChoosingChampion);
 	DOREPLIFETIME(ADuckPlayerState, Kills);
 	DOREPLIFETIME(ADuckPlayerState, RunLevel);
 	DOREPLIFETIME(ADuckPlayerState, RunXP);
@@ -249,7 +252,7 @@ void ADuckPlayerState::MatchPartyProgress()
 	for (APlayerState* Member : State->PlayerArray)
 	{
 		const auto* Player = Cast<ADuckPlayerState>(Member);
-		if (!Player || Player == this || Player->IsOnlyASpectator()) continue;
+		if (!Player || Player == this || Player->IsOnlyASpectator() || Player->IsChoosingChampion()) continue;
 		RunLevel = Player->RunLevel;
 		RunXP = Player->RunXP;
 		XPToNextLevel = Player->XPToNextLevel;

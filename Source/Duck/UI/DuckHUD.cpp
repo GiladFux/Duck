@@ -1,4 +1,5 @@
 #include "UI/DuckHUD.h"
+#include "UI/DuckHUDStyle.h"
 #include "Core/DuckCampaign.h"
 #include "UI/DuckIconPaths.h"
 #include "Misc/PackageName.h"
@@ -35,46 +36,6 @@
 
 namespace DuckHudHelpers
 {
-	// Convert intended sRGB display color (0..255) into true linear space so Canvas DrawRect
-	// renders rich dark-mythic obsidian/ink instead of gamma-washed grey.
-	static FLinearColor SRGB(uint8 R, uint8 G, uint8 B, float A = 1.f)
-	{
-		FLinearColor Out = FLinearColor::FromSRGBColor(FColor(R, G, B, 255));
-		Out.A = A;
-		return Out;
-	}
-
-	static FLinearColor WithAlpha(const FLinearColor& C, float A)
-	{
-		return FLinearColor(C.R, C.G, C.B, A);
-	}
-
-	static FLinearColor ScaleRGB(const FLinearColor& C, float Mult, float A)
-	{
-		return FLinearColor(
-			FMath::Clamp(C.R * Mult, 0.f, 4.f),
-			FMath::Clamp(C.G * Mult, 0.f, 4.f),
-			FMath::Clamp(C.B * Mult, 0.f, 4.f),
-			A);
-	}
-
-	// --- Wukong-Inspired Dark-Mythic Ink / Parchment / Aged-Gold Palette ---
-	static FLinearColor InkDeep(float A = 0.96f)         { return SRGB(9, 10, 14, A); }       // #090A0E
-	static FLinearColor InkPanel(float A = 0.95f)        { return SRGB(17, 19, 26, A); }      // #11131A
-	static FLinearColor InkRecessed(float A = 0.98f)     { return SRGB(6, 7, 11, A); }        // #06070B
-	static FLinearColor ParchmentIvory(float A = 1.f)    { return SRGB(240, 231, 213, A); }   // #F0E7D5
-	static FLinearColor MutedStone(float A = 1.f)        { return SRGB(154, 163, 181, A); }   // #9AA3B5 (>=4.8:1)
-	static FLinearColor WeatheredSlate(float A = 1.f)    { return SRGB(111, 123, 147, A); }   // #6F7B93 (>=3.6:1)
-	static FLinearColor AgedGold(float A = 1.f)          { return SRGB(216, 182, 115, A); }   // #D8B673
-	static FLinearColor BurnishedGold(float A = 1.f)     { return SRGB(243, 213, 141, A); }   // #F3D58D
-	static FLinearColor JadeVital(float A = 1.f)         { return SRGB(60, 168, 114, A); }    // #3CA872
-	static FLinearColor CinnabarRed(float A = 1.f)       { return SRGB(201, 66, 59, A); }     // #C9423B
-	static FLinearColor CelestialAzure(float A = 1.f)    { return SRGB(79, 170, 209, A); }    // #4FAAD1
-	static FLinearColor ImperialCrimson(float A = 1.f)   { return SRGB(184, 53, 48, A); }     // #B83530
-	static FLinearColor AmethystAccent(float A = 1.f)    { return SRGB(172, 112, 232, A); }
-	static FLinearColor MoltenCritGold(float A = 1.f)    { return SRGB(255, 208, 90, A); }    // #FFD05A
-	static FLinearColor IronRim(float A = 1.f)           { return SRGB(46, 52, 66, A); }
-
 	static FLinearColor GetRichRarityColor(EDuckRarity Rarity, float A = 1.f)
 	{
 		switch (Rarity)
@@ -1399,6 +1360,8 @@ void ADuckHUD::DrawHUD()
 	ADuckPlayerController* PC = Cast<ADuckPlayerController>(GetOwningPlayerController());
 	ADuckPlayerState* PS = PC ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
 
+	RefreshPartyView(PC);
+
 	// Full-Screen Elden Ring Menus suppress ALL gameplay HUD cleanly!
 	if (PC && PC->ActiveMenuScreen != EDuckMenuScreen::None)
 	{
@@ -1414,6 +1377,10 @@ void ADuckHUD::DrawHUD()
 		else if (PC->ActiveMenuScreen == EDuckMenuScreen::Options)
 		{
 			DrawOptionsMenu(PC);
+		}
+		else if (PC->ActiveMenuScreen == EDuckMenuScreen::Multiplayer)
+		{
+			DrawMultiplayerScreen(PC);
 		}
 		return;
 	}
@@ -1465,8 +1432,12 @@ void ADuckHUD::DrawHUD()
 	DrawBossBarAndBanner();
 	DrawPylonWaypoints();
 	DrawPortalCompassIndicator();
+	DrawTeammateMarkers();
+	DrawPartyFrames();
 	DrawInteractPrompt();
 	DrawLootRevealBanner(DeltaTime);
+	DrawRiftCountdown();
+	DrawSpectateBar();
 }
 
 // ============================================================================
@@ -1534,7 +1505,7 @@ void ADuckHUD::DrawTopRightStageInfo()
 		Left, Y + 19.f * S, LineW * 0.56f, 16.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	DrawCombatLabel(FString::Printf(TEXT("%02d:%02d"), Elapsed / 60, Elapsed % 60), ParchmentIvory(),
 		Right, Y + 19.f * S, LineW * 0.4f, 17.f * S, EDuckTextAlign::Right);
-	const bool bVictory = GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex);
+	const bool bVictory = GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex) && !IsPartyGuest();
 	DrawCombatLabel(bVictory ? FString(TEXT("[Home] RETURN WITH EGG")) : GS->ActiveThemeName.ToUpper(), ParchmentIvory(), (Left + Right) * 0.5f,
 		Y + 48.f * S, LineW, 17.f * S, EDuckTextAlign::Center);
 	DrawInkRule(Left, Y + 66.f * S, LineW, AgedGold(0.85f));
@@ -2019,7 +1990,15 @@ void ADuckHUD::DrawBossBarAndBanner()
 		}
 	}
 
-	const float Remaining = GS->BannerExpireServerTime - GS->GetServerWorldTimeSeconds();
+	// Only the host can restart, so a fallen party's banner stays up and reads by role.
+	const bool bPartyWipe = PartyView.bInParty && GS->StagePhase == EDuckStagePhase::TeamWipe;
+	FString Subtitle = bPartyWipe ? GetPartyWipePrompt() : GS->BannerSubtitle;
+	if (!bPartyWipe && PartyView.bInParty && !PartyView.bHost)
+	{
+		// The finale offers [Home], which only the host can use.
+		Subtitle.ReplaceInline(TEXT("[Home] Bring the Egg home or take the Rift"), TEXT("The host can bring the Egg home, or take the Rift"));
+	}
+	const float Remaining = bPartyWipe ? 1.f : GS->BannerExpireServerTime - GS->GetServerWorldTimeSeconds();
 	if (Remaining > 0.f && !GS->BannerTitle.IsEmpty())
 	{
 		const float Alpha = FMath::Clamp(Remaining / 0.65f, 0.f, 1.f);
@@ -2029,7 +2008,7 @@ void ADuckHUD::DrawBossBarAndBanner()
 		const float Edge = 38.f * S;
 		const float TextW = W - 2.f * Edge;
 		const float CaptionSize = 15.f * S;
-		const TArray<FString> Lines = WrapStyledText(GS->BannerSubtitle, TextW, EDuckTextStyle::MenuSerif, CaptionSize / CachedUiScale);
+		const TArray<FString> Lines = WrapStyledText(Subtitle, TextW, EDuckTextStyle::MenuSerif, CaptionSize / CachedUiScale);
 		const float H = (53.f + 26.f * Lines.Num()) * S;
 
 		const FLinearColor Wash = InkDeep(0.78f * Alpha);
@@ -2132,7 +2111,7 @@ void ADuckHUD::DrawPylonWaypoints()
 		else if (Dir2D.Y > KINDA_SMALL_NUMBER) ScaleT = FMath::Min(ScaleT, HalfBotH / Dir2D.Y);
 
 		const float AX = FMath::Clamp(CenterX + Dir2D.X * ScaleT, MarginX, Canvas->ClipX - MarginX);
-		const float AY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
+		float AY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
 
 		const FString Label = FString::Printf(TEXT("PYLON · %dm"), DistMeters);
 		const FVector2D LabelM = MeasureStyledText(Label, EDuckTextStyle::BadgeCompact, 13.f);
@@ -2140,6 +2119,7 @@ void ADuckHUD::DrawPylonWaypoints()
 		const float PillH = 24.f;
 		const float SafeEdgeX = FMath::Max(MarginX, PillW * 0.5f + 24.f);
 		const float ClampedAX = FMath::Clamp(AX, SafeEdgeX, Canvas->ClipX - SafeEdgeX);
+		if (PartyView.bInParty) AY = PlaceMarker(ClampedAX, AY, PillW + 24.f, PillH + 12.f, Canvas->ClipY - MarginBot);
 
 		const FLinearColor PillBg(0.05f, 0.07f, 0.11f, 0.78f);
 		const float PillLeft = ClampedAX - PillW * 0.5f;
@@ -2247,7 +2227,8 @@ void ADuckHUD::DrawPortalCompassIndicator()
 			DrawLine(PX - R, PY, PX, PY - R, Accent, 1.6f);
 			DrawRect(BurnishedGold(0.95f), PX - 1.5f, PY - 1.5f, 3.f, 3.f);
 
-			const float TagY = PY - PillH - 8.f;
+			float TagY = PY - PillH - 8.f;
+			if (PartyView.bInParty) TagY = PlaceMarker(PX, TagY + PillH * 0.5f, PillW, PillH, Canvas->ClipY - MarginBot, true) - PillH * 0.5f;
 			DrawTaperedInkRibbon(PX - PillW * 0.5f, TagY, PillW, PillH, InkDeep(0.72f), 10);
 			DrawStyledText(Label, Accent, PX, TagY + (PillH - LabelM.Y) * 0.5f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
 		}
@@ -2294,7 +2275,8 @@ void ADuckHUD::DrawPortalCompassIndicator()
 	// Keep edge-clamped pill + arrow chevron at least 14px clear of left/right viewport borders
 	const float SafeClampX = FMath::Max(MarginX, PillW * 0.5f + 22.f);
 	const float AnchorX = FMath::Clamp(CenterX + Dir2D.X * ScaleT, SafeClampX, Canvas->ClipX - SafeClampX);
-	const float AnchorY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
+	float AnchorY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
+	if (PartyView.bInParty) AnchorY = PlaceMarker(AnchorX, AnchorY, PillW + 24.f, PillH + 12.f, Canvas->ClipY - MarginBot);
 
 	// Tapered dark-ink compass pill + directional arrow chevron
 	DrawTaperedInkRibbon(AnchorX - PillW * 0.5f, AnchorY - PillH * 0.5f, PillW, PillH, InkDeep(0.80f), 10);
@@ -2693,7 +2675,7 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 		const auto* Stage = GetWorld()->GetGameState<ADuckGameState>();
 		const bool bFinale = Stage && DuckCampaign::IsFinale(Stage->StageIndex);
 		const FString Tag = Portal->PortalMode == EDuckPortalMode::EnterBossArena ? TEXT("BOSS RIFT")
-			: bFinale ? TEXT("LOOP RIFT   ·   [Home] RETURN WITH THE EGG") : TEXT("NEXT STAGE RIFT");
+			: bFinale && !IsPartyGuest() ? TEXT("LOOP RIFT   ·   [Home] RETURN WITH THE EGG") : bFinale ? TEXT("LOOP RIFT") : TEXT("NEXT STAGE RIFT");
 		const FLinearColor Col = (Portal->PortalMode == EDuckPortalMode::EnterBossArena) ? AgedGold(1.f) : JadeVital(1.f);
 		DrawStyledText(Tag, Col, Proj.X, Proj.Y, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 14.f);
 	}
@@ -3956,7 +3938,7 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 	DrawStyledText(TEXT("S H A T T E R E D   R E A L M S"), ParchmentIvory(0.96f),
 		CenterX, RuleY + 17.f * Scale, EDuckTextStyle::MenuSerif, EDuckTextAlign::Center, 17.f * FontScale);
 
-	static const FString Labels[] = { TEXT("PLAY"), TEXT("OPTIONS"), TEXT("QUIT") };
+	static const FString Labels[] = { TEXT("PLAY"), TEXT("CO-OP"), TEXT("OPTIONS"), TEXT("QUIT") };
 	constexpr int32 LabelCount = UE_ARRAY_COUNT(Labels);
 	const float FirstY = ClipY * 0.48f;
 	const float RowH = 56.f * Scale;
@@ -3981,8 +3963,9 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 				switch (Index)
 				{
 				case 0: PC->OpenCharacterSelect(); break;
-				case 1: PC->OpenOptionsFromMenu(EDuckMenuScreen::MainMenu); break;
-				case 2: PC->QuitToDesktop(); break;
+				case 1: PC->OpenMultiplayer(); break;
+				case 2: PC->OpenOptionsFromMenu(EDuckMenuScreen::MainMenu); break;
+				case 3: PC->QuitToDesktop(); break;
 				}
 				return;
 			}
@@ -4008,6 +3991,8 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 		DrawStyledText(Labels[Index], bSelected ? BurnishedGold() : ParchmentIvory(0.9f),
 			CenterX, MidY - Size.Y * 0.5f, EDuckTextStyle::MenuSerif, EDuckTextAlign::Center, LabelSize);
 	}
+
+	DrawTitleNotice(CenterX, RuleY + 44.f * Scale, FirstY - 6.f * Scale, HalfWidth * 2.f, Scale);
 
 	DrawStyledText(TEXT("Click or Enter to select"), ParchmentIvory(0.78f), CenterX, ClipY - 54.f * Scale,
 		EDuckTextStyle::MenuSerif, EDuckTextAlign::Center, 14.f * FontScale);
@@ -4087,6 +4072,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		Diamond(X + Width * 0.5f, Y, 4.f, 6.f, Gold);
 	};
 
+	if (PartyView.bChoosingChampion) DrawChampionBackdrop(Hero, S, PanelX);
 	DrawGradientRect(0.f, 0.f, Canvas->ClipX, 120.f * S, InkDeep(0.91f), InkDeep(0.f));
 	DrawGradientRect(0.f, 502.f * S, Canvas->ClipX, 218.f * S, InkDeep(0.f), InkDeep(0.96f));
 	DrawHorizontalFadeRect(0.f, 0.f, W * 0.16f * S, Canvas->ClipY, InkDeep(0.48f), InkDeep(0.f));
@@ -4204,6 +4190,10 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 	DrawHorizontalFadeRect((Mid + 82.f) * S, 258.f * S, (InnerW * 0.5f - 82.f) * S, Hairline, AgedGold(0.8f), AgedGold(0.f));
 
 	Divider(Left, 632.f, InnerW);
+	if (PartyView.bInParty)
+	{
+		if (DrawPartyLobby(PC, S, PanelX, Left, Right)) return;
+	}
 	auto Action = [&](float X, float Width, const TCHAR* Label, bool bPrimary)
 	{
 		const bool bHover = Hover(X, 640.f, Width, 50.f);
@@ -4219,22 +4209,24 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		Lettering(Label, CX, 665.f, Width * 0.70f, bPrimary ? 20.f : 17.f, bHover || bPrimary ? Gold : Ivory);
 		return bClick && bHover;
 	};
-	const bool bSolo = GetNetMode() == NM_Standalone;
-	if (Action(Left, InnerW * (bSolo ? 0.21f : 0.36f), TEXT("BACK"), false))
+	if (!PartyView.bInParty)
 	{
-		PC->OpenMainMenu();
-		return;
-	}
-	if (bSolo && Action(Left + InnerW * 0.22f, InnerW * 0.39f, TEXT("[B] SANDBOX"), false))
-	{
-		PC->EmbarkSandbox();
-		return;
-	}
-	const float EmbarkW = InnerW * (bSolo ? 0.38f : 0.60f);
-	if (Action(Right - EmbarkW, EmbarkW, bSolo ? TEXT("EMBARK") : TEXT("E M B A R K"), true))
-	{
-		PC->EmbarkSelectedClass();
-		return;
+		if (Action(Left, InnerW * 0.21f, TEXT("BACK"), false))
+		{
+			PC->OpenMainMenu();
+			return;
+		}
+		if (Action(Left + InnerW * 0.22f, InnerW * 0.39f, TEXT("[B] SANDBOX"), false))
+		{
+			PC->EmbarkSandbox();
+			return;
+		}
+		const float EmbarkW = InnerW * 0.38f;
+		if (Action(Right - EmbarkW, EmbarkW, TEXT("EMBARK"), true))
+		{
+			PC->EmbarkSelectedClass();
+			return;
+		}
 	}
 
 	// Square portraits preserve the painted aspect ratio. Keep a small gutter for the lifted selection.
@@ -4333,28 +4325,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		DrawStyledText(Text, Color, X + TX * S, Y + CY * S - Extent.Y * Fit * 0.5f, Style, Align, Pt, Fit);
 	};
 
-	DrawRect(InkDeep(0.54f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
-	DrawRect(InkRecessed(0.46f), X - 4.f * S, Y - 2.f * S, (PanelW + 8.f) * S, (PanelH + 10.f) * S);
-	DrawGradientRect(X, Y, PanelW * S, PanelH * S, SRGB(31, 29, 25, 0.96f), InkDeep(0.98f));
-	if (UTexture2D* Grain = LoadCachedTexture(TEXT("/Game/Duck/Textures/UI/T_UI_ObsidianPanelBg.T_UI_ObsidianPanelBg")))
-	{
-		DrawTexture(Grain, X, Y, PanelW * S, PanelH * S, 0.f, 0.f, 1.f, 1.f, SRGB(245, 224, 191, 0.40f));
-	}
-
-	// Inlaid corner diamonds and a central pair of interlocking lozenges on each divider.
-	for (float Side : { -1.f, 1.f })
-	{
-		const float EdgeX = MidX - Side * (MidX - 11.f);
-		const float EdgeY = MidY - Side * (MidY - 11.f);
-		Line(EdgeX, 35.f, EdgeX, PanelH - 35.f, AgedGold(0.44f));
-		Line(35.f, EdgeY, PanelW - 35.f, EdgeY, AgedGold(0.60f));
-		for (float Vertical : { -1.f, 1.f })
-		{
-			const float CornerY = MidY - Vertical * (MidY - 11.f);
-			Line(EdgeX, CornerY + Vertical * 24.f, EdgeX + Side * 24.f, CornerY, AgedGold(0.90f));
-			Diamond(EdgeX + Side * 12.f, CornerY + Vertical * 12.f, 6.f, 6.f, BurnishedGold());
-		}
-	}
+	DrawEngravedPanel(X, Y, S, PanelW, PanelH);
 
 	// Header Title + Solo Pause / Live Co-op Status Crest
 	const bool bIsSoloPaused = PC->IsSoloPaused();
@@ -4668,7 +4639,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 	// =========================================================================
 	// BOTTOM ACTION BAR (RESET DEFAULTS on Controls tab + RESUME / MAIN MENU / BACK)
 	// =========================================================================
-	auto Action = [&](const TCHAR* Label, float CX, float HalfW)
+	auto Action = [&](const TCHAR* Label, float CX, float HalfW, float Size = 18.f)
 	{
 		const bool bHover = bHasMouse && !PC->bAwaitingRebind && FMath::Abs(MX - CX) < HalfW && FMath::Abs(MY - ActionY) < 26.f;
 		if (bHover)
@@ -4680,11 +4651,51 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		{
 			Diamond(CX + Side * DiaOffset, ActionY, 8.f, 4.f, AgedGold(bHover ? 1.f : 0.55f));
 		}
-		Inscription(Label, CX, ActionY, 18.f, HalfW * 1.42f, bHover ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center);
+		Inscription(Label, CX, ActionY, Size, HalfW * 1.42f, bHover ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center);
 		return bHover && bClick;
 	};
 
-	if (PC->ActiveOptionsTab == 1)
+	const auto GoBack = [PC]()
+	{
+		// The title never appears while connected, so return to the screen that opened Options.
+		if (PC->OptionsReturnScreen == EDuckMenuScreen::CharacterSelect) PC->OpenCharacterSelect();
+		else if (PC->OptionsReturnScreen == EDuckMenuScreen::Multiplayer) PC->OpenMultiplayer();
+		else PC->OpenMainMenu();
+	};
+
+	if (PartyView.bInParty)
+	{
+		if (IsLeaveArmed(PC))
+		{
+			Inscription(TEXT("End the game for everyone?"), 60.f, ActionY, 17.f, 320.f, BurnishedGold(), EDuckTextAlign::Left);
+			if (Action(TEXT("END GAME"), 502.f, 104.f)) RequestLeaveParty(PC);
+			else if (Action(TEXT("CANCEL"), 690.f, 84.f)) DisarmLeave();
+			return;
+		}
+		struct FPartyAction { const TCHAR* Label; TFunction<void()> Run; };
+		TArray<FPartyAction, TInlineAllocator<4>> Actions;
+		if (ActiveTab == 1) Actions.Add({ TEXT("RESET DEFAULTS"), [PC]() { PC->ResetKeybindsToDefault(); } });
+		if (bInGameplay)
+		{
+			Actions.Add({ TEXT("RESUME"), [PC]() { PC->CloseMenusToGameplay(); } });
+			if (PartyView.bHost) Actions.Add({ TEXT("TO LOBBY"), [PC]() { PC->ServerReturnToMainMenu(); } });
+		}
+		else
+		{
+			Actions.Add({ TEXT("BACK"), GoBack });
+		}
+		Actions.Add({ TEXT("LEAVE PARTY"), [this, PC]() { RequestLeaveParty(PC); } });
+		const float Cell = (PanelW - 76.f) / Actions.Num();
+		for (int32 I = 0; I < Actions.Num(); ++I)
+		{
+			if (Action(Actions[I].Label, 38.f + Cell * (I + 0.5f), FMath::Min(127.f, Cell * 0.5f - 4.f), Actions.Num() > 3 ? 14.f : 18.f))
+			{
+				Actions[I].Run();
+				return;
+			}
+		}
+	}
+	else if (PC->ActiveOptionsTab == 1)
 	{
 		if (PC->OptionsReturnScreen == EDuckMenuScreen::None)
 		{
@@ -4695,7 +4706,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		else
 		{
 			if (Action(TEXT("RESET DEFAULTS"), 256.f, 126.f)) PC->ResetKeybindsToDefault();
-			if (Action(TEXT("BACK"),           564.f, 126.f)) PC->OpenMainMenu();
+			if (Action(TEXT("BACK"),           564.f, 126.f)) GoBack();
 		}
 	}
 	else
@@ -4707,7 +4718,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		}
 		else if (Action(TEXT("BACK"), MidX, 127.f))
 		{
-			PC->OpenMainMenu();
+			GoBack();
 		}
 	}
 }

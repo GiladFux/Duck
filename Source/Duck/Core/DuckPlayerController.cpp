@@ -4,6 +4,7 @@
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckMusicSubsystem.h"
+#include "Core/DuckSessionSubsystem.h"
 #include "Core/DuckContentRegistry.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Character/DuckCharacterClassData.h"
@@ -496,7 +497,9 @@ void ADuckPlayerController::BeginPlay()
 		const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
 		if (!GS || GS->StagePhase == EDuckStagePhase::MainMenu)
 		{
-			OpenMainMenu();
+			auto* Session = UDuckSessionSubsystem::Get(this);
+			if (Session && !IsInParty() && Session->ConsumeReopenJoinScreen()) OpenMultiplayer();
+			else OpenMainMenu();
 		}
 		else
 		{
@@ -533,7 +536,8 @@ void ADuckPlayerController::Tick(float DeltaTime)
 	if (ActiveMenuScreen == EDuckMenuScreen::None && WasInputKeyJustPressed(EKeys::Home))
 	{
 		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
-		if (GS && GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex))
+		if (GS && ((GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex)) ||
+			(GS->StagePhase == EDuckStagePhase::TeamWipe && IsPartyHost())))
 		{
 			ServerReturnToMainMenu();
 			return;
@@ -556,6 +560,7 @@ void ADuckPlayerController::Tick(float DeltaTime)
 	{
 		HandleMenuKeyboardNavigation();
 	}
+	TickParty();
 
 	if (ActiveMenuScreen != EDuckMenuScreen::None)
 	{
@@ -609,6 +614,7 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 
 	const bool bShowWorldCamera =
 		(ActiveMenuScreen == EDuckMenuScreen::MainMenu) ||
+		(ActiveMenuScreen == EDuckMenuScreen::Multiplayer) ||
 		(ActiveMenuScreen == EDuckMenuScreen::CharacterSelect) ||
 		(ActiveMenuScreen == EDuckMenuScreen::Options && OptionsReturnScreen == EDuckMenuScreen::MainMenu);
 
@@ -675,9 +681,9 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		TargetCamRot = FRotator(-11.f, Yaw + 6.f * (1.f - Ease), 0.f);
 		const FRotationMatrix Axes(TargetCamRot);
 		const FVector Torso = HeroLoc - FVector::UpVector * (10.f * Scale);
-		// Leave space on the left for the raised bracer and equipment.
+		// Leave space on the left for the raised bracer and equipment, and move right of the party roster.
 		TargetCamLoc = Torso - Axes.GetUnitAxis(EAxis::X) * Distance
-			+ Axes.GetUnitAxis(EAxis::Y) * (0.15f * Width)
+			+ Axes.GetUnitAxis(EAxis::Y) * ((IsInParty() ? 0.11f : 0.15f) * Width)
 			- Axes.GetUnitAxis(EAxis::Z) * (0.09f * Height);
 		TargetFov = FMath::RadiansToDegrees(2.f * FMath::Atan(Width / (2.f * Distance)));
 		if (MenuLens)
@@ -787,23 +793,28 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 {
 	if (!IsLocalController()) return;
 
-	if (ActiveMenuScreen == EDuckMenuScreen::MainMenu)
+	if (ActiveMenuScreen == EDuckMenuScreen::Multiplayer)
+	{
+		HandleMultiplayerNavigation();
+	}
+	else if (ActiveMenuScreen == EDuckMenuScreen::MainMenu)
 	{
 		if (WasInputKeyJustPressed(EKeys::Up) || WasInputKeyJustPressed(EKeys::W)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Up) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Up))
 		{
-			HoveredMainMenuIndex = (HoveredMainMenuIndex + 2) % 3;
+			HoveredMainMenuIndex = (HoveredMainMenuIndex + 3) % 4;
 		}
 		else if (WasInputKeyJustPressed(EKeys::Down) || WasInputKeyJustPressed(EKeys::S)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Down))
 		{
-			HoveredMainMenuIndex = (HoveredMainMenuIndex + 1) % 3;
+			HoveredMainMenuIndex = (HoveredMainMenuIndex + 1) % 4;
 		}
 		else if (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
 		{
 			if (HoveredMainMenuIndex == 0) OpenCharacterSelect();
-			else if (HoveredMainMenuIndex == 1) OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
+			else if (HoveredMainMenuIndex == 1) OpenMultiplayer();
+			else if (HoveredMainMenuIndex == 2) OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
 			else QuitToDesktop();
 		}
 		else if (WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
@@ -841,12 +852,14 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 		else if (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
 		{
-			EmbarkSelectedClass();
+			ConfirmChampion();
 		}
 		else if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::BackSpace)
-			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right))
+			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right) || WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
 		{
-			OpenMainMenu();
+			// Options holds LEAVE PARTY, so one stray key cannot drop the connection.
+			if (IsInParty()) OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
+			else OpenMainMenu();
 		}
 	}
 	else if (ActiveMenuScreen == EDuckMenuScreen::Options)
@@ -958,6 +971,13 @@ void ADuckPlayerController::ClearSoloPause()
 
 void ADuckPlayerController::OpenMainMenu()
 {
+	// Connected players have a lobby instead of a title screen.
+	if (IsInParty())
+	{
+		OpenCharacterSelect();
+		return;
+	}
+	ActiveTextField = EDuckTextField::None;
 	bSandboxPanelOpen = false;
 	bSandboxSearching = false;
 	bSandboxLeftCtrlDown = false;
@@ -983,6 +1003,15 @@ void ADuckPlayerController::OpenCharacterSelect()
 	CancelRebind();
 	ClearSoloPause();
 	ActiveMenuScreen = EDuckMenuScreen::CharacterSelect;
+	if (IsInParty())
+	{
+		// The class may have been swapped during the last run.
+		const auto* PS = GetPlayerState<ADuckPlayerState>();
+		const auto* Registry = UDuckContentRegistry::Get(GetWorld());
+		const int32 Current = PS && Registry ? Registry->GetAllClasses().IndexOfByKey(PS->GetSelectedClass()) : INDEX_NONE;
+		if (Current != INDEX_NONE) SelectedMenuClassIndex = Current;
+	}
+	else if (auto* Session = UDuckSessionSubsystem::Get(this)) Session->ClearNotice();
 	// Some seeds place tall blooms between the portrait lens and the champion.
 	// Only this local view hides them. The generated landscape is unchanged.
 	if (TActorIterator<ADuckWorldBuilder> Builder(GetWorld()); Builder)
@@ -1498,13 +1527,14 @@ void ADuckPlayerController::ServerInteract_Implementation()
 void ADuckPlayerController::ServerSelectClassByIndex_Implementation(int32 ClassIndex)
 {
 	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
-	if (GS && GS->StagePhase == EDuckStagePhase::TeamWipe)
+	if (GS && GS->StagePhase == EDuckStagePhase::TeamWipe && !IsChoosingChampion())
 	{
 		return;
 	}
 
+	// A late joiner picks before getting a body.
 	const ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn());
-	if (!Char || Char->IsDead())
+	if (!IsChoosingChampion() && (!Char || Char->IsDead()))
 	{
 		return;
 	}
@@ -1520,6 +1550,7 @@ void ADuckPlayerController::ServerSelectClassByIndex_Implementation(int32 ClassI
 	{
 		if (UDuckCharacterClassData* Cls = Reg->GetClassByIndex(ClassIndex))
 		{
+			if (PS->GetSelectedClass() != Cls) PS->SetReady(false);
 			PS->SelectCharacterClass(Cls);
 		}
 	}
@@ -1527,6 +1558,7 @@ void ADuckPlayerController::ServerSelectClassByIndex_Implementation(int32 ClassI
 
 void ADuckPlayerController::ServerStartSinglePlayerRun_Implementation(int32 ClassIndex)
 {
+	if (!MayCommandRun() || (IsInParty() && !CanStartRun())) return;
 	if (ADuckGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr)
 	{
 		if (ADuckPlayerState* Initiator = GetPlayerState<ADuckPlayerState>())
@@ -1538,6 +1570,7 @@ void ADuckPlayerController::ServerStartSinglePlayerRun_Implementation(int32 Clas
 
 void ADuckPlayerController::ServerReturnToMainMenu_Implementation()
 {
+	if (!MayCommandRun()) return;
 	ClearSoloPause();
 	if (ADuckGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr)
 	{
@@ -1579,6 +1612,7 @@ void ADuckPlayerController::ServerUseActiveItem_Implementation()
 
 void ADuckPlayerController::ServerWarpToBossDebug_Implementation()
 {
+	if (!MayCommandRun() || IsInLobby()) return;
 	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{
 		GM->ActivateBossPortal();
@@ -1587,6 +1621,7 @@ void ADuckPlayerController::ServerWarpToBossDebug_Implementation()
 
 void ADuckPlayerController::ServerRestartRun_Implementation()
 {
+	if (!MayCommandRun() || IsInLobby()) return;
 	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{
 		GM->RestartRun();
@@ -1611,6 +1646,7 @@ namespace
 
 void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 {
+	if (!MayCommandRun() || IsInLobby()) return;
 	ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!PS || !Reg) return;

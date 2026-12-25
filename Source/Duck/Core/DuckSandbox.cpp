@@ -22,6 +22,7 @@
 
 bool ADuckPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (HandleTextFieldKey(Params)) return true;
 	const FKey& Key = Params.Key;
 	if (Params.Event == IE_Pressed || Params.Event == IE_Repeat)
 	{

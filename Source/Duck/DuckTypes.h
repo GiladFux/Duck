@@ -152,7 +152,8 @@ enum class EDuckMenuScreen : uint8
 	None			UMETA(DisplayName = "In Gameplay"),
 	MainMenu		UMETA(DisplayName = "Main Menu"),
 	CharacterSelect	UMETA(DisplayName = "Character Selection"),
-	Options			UMETA(DisplayName = "Options")
+	Options			UMETA(DisplayName = "Options"),
+	Multiplayer		UMETA(DisplayName = "Host or Join")
 };
 
 USTRUCT(BlueprintType)

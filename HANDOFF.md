@@ -45,12 +45,12 @@ done
 
 ## Historical status from 2026-12-14
 The latest Linux Development editor and packaged builds passed automated QA (`Tools/qa/highlands.py`, `highlands.py --patrols`, `coop.py`, `package.py`) with zero runtime errors:
-- **Co-op:** Two-player listen-server + client passed join, all 5 classes (including C++ fallbacks), Embark, timed stat/speed `SetByCaller` effects, expiry, restart, and menu return.
+- **Co-op:** Host/join menus, LAN discovery, lobby, late join, party scaling, spectating and disconnect handling ([Docs/MULTIPLAYER.md](Docs/MULTIPLAYER.md)). `coop.py` passes with two processes on one computer. Not yet tried: two real computers, 3-4 players, the internet, a packaged co-op build, or balance.
 - **Highlands & patrols:** 20/20 layouts, exact Belfry GLB/UE bounds + 8 slots (`test_highlands.py` 8/8), and `W` arch traversal + off-screen patrol arrivals on seeds 32–35.
 - **Packaged Linux:** 456/456 cooked assets (`DirectoriesToAlwaysCook` configured), 36/36 live `Data` catalog entries, clean menu/gameplay captures, 11.6–12.8 ms median frame time at 1280×720 Vulkan SM6 offscreen.
 
 ## Earlier priorities from 2026-12-14
-1. **Extended co-op:** Verify relic pickups, shrines, revive totems, and all three boss fights across listen-server + client.
+1. **Extended co-op:** Play all boss fights, shrines and rifts with 2-4 people on separate computers, and tune `[Party]` in `Config/Balance/Progression.ini`.
 2. **Unassisted balance & audio mix:** Play from Embark through all three bosses with sound enabled (automated checks use `-NoSound`) to evaluate melee/ranged balance, patrol pressure, quake escapes, 30% Warden barrier, and rapid-cast volume buildup.
 3. **Interactive packaged & visual sign-off:** Human sign-off on reference captures (`opening.png`, `belfry.png`, packaged `menu.png`/`gameplay.png`) and interactive packaged play.
 

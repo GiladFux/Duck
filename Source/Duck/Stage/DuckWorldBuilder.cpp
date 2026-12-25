@@ -1,4 +1,5 @@
 #include "Stage/DuckWorldBuilder.h"
+#include "Core/DuckParty.h"
 #include "Core/DuckCampaign.h"
 #include "ProceduralMeshComponent.h"
 #include "Boss/DuckBossPortal.h"
@@ -2015,9 +2016,22 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Re
 		NextStagePortal->SetPortalActive(false);
 	}
 
+	RewardStream = Rng;
+	RewardStage = StageIndex;
+	PlaceStageRewards();
+}
+
+void ADuckWorldBuilder::RefreshRewardsForParty()
+{
+	if (HasAuthority() && RewardStage > 0 && RewardPartySize != DuckParty::Size(GetWorld())) PlaceStageRewards();
+}
+
+void ADuckWorldBuilder::PlaceStageRewards()
+{
 	// =========================================================================
-	// 4. RANDOMIZED INTERACTABLES (16-20 Chests, 5-6 Risk Shrines, 2 Rift Forges, 1 Starter Free Relic)
+	// 4. RANDOMIZED INTERACTABLES (solo: 16-20 Chests, 5-6 Risk Shrines, 2 Rift Forges, 1 Starter Free Relic)
 	// =========================================================================
+	RewardPartySize = DuckParty::Size(GetWorld());
 	for (const TWeakObjectPtr<AActor>& WeakActor : DynamicStageActors)
 	{
 		if (WeakActor.IsValid())
@@ -2033,22 +2047,29 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Re
 		It->Destroy();
 	}
 
-	PlaceHighlandRewards(Rng, StageIndex);
+	FRandomStream Rng = RewardStream;
+	PlaceHighlandRewards(Rng, RewardStage);
 
-	// --- 4C. 1 Starter Free Relic placed 420 uu ahead of StageSpawnCenter along inward sightline ---
-	if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
+	// --- 4C. Starter Free Relics 420 uu ahead of StageSpawnCenter along the inward sightline.
+	// One per player, side by side and far enough apart to take each on its own ---
+	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
+	if (!Reg) return;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector2D SpawnXY(StageSpawnCenter);
+	const FVector2D Sightline(SpawnFacingRotation.Vector().GetSafeNormal2D());
+	const int32 StarterRelics = DuckParty::RewardRelics(1, RewardPartySize);
+	for (int32 Index = 0; Index < StarterRelics; ++Index)
 	{
-		if (UDuckRelicData* StarterRelic = Reg->GetRandomRelic(false))
+		UDuckRelicData* StarterRelic = Reg->GetRandomRelic(false);
+		if (!StarterRelic) continue;
+		const FVector2D RelicXY = SpawnXY + Sightline * 420.f + Sightline.GetRotated(90.) * ((Index - (StarterRelics - 1) * 0.5) * 190.);
+		const float RelicZ = SampleGroundZ(RelicXY, StageSpawnCenter.Z - 115.f);
+		if (ADuckLootPickup* FreeRelic = GetWorld()->SpawnActor<ADuckLootPickup>(FVector(RelicXY.X, RelicXY.Y, RelicZ + 12.f), FRotator::ZeroRotator, Params))
 		{
-			const FVector SightlineDir = SpawnFacingRot.Vector().GetSafeNormal2D();
-			const FVector2D RelicXY = SpawnXY + FVector2D(SightlineDir.X, SightlineDir.Y) * 420.f;
-			const float RelicZ = SampleGroundZ(RelicXY, SpawnGroundZ);
-			if (ADuckLootPickup* FreeRelic = GetWorld()->SpawnActor<ADuckLootPickup>(FVector(RelicXY.X, RelicXY.Y, RelicZ + 12.f), FRotator::ZeroRotator, Params))
-			{
-				FreeRelic->InitAsRelic(StarterRelic);
-				FreeRelic->SetLaunchVelocity(FVector(0.f, 0.f, 120.f));
-				DynamicStageActors.Add(FreeRelic);
-			}
+			FreeRelic->InitAsRelic(StarterRelic);
+			FreeRelic->SetLaunchVelocity(FVector(0.f, 0.f, 120.f));
+			DynamicStageActors.Add(FreeRelic);
 		}
 	}
 }

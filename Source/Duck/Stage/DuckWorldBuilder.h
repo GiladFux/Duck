@@ -126,6 +126,9 @@ public:
 	void GenerateStageLayout(int32 StageIndex, int32 NewSeed);
 	void PopulateStageInteractables(int32 StageIndex);
 
+	/** Places the current layout's rewards again if the party has changed size since. Server only. */
+	void RefreshRewardsForParty();
+
 	/** Traces vertically downward against WorldStatic terrain to snap props, interactables, and spawns onto rolling hills */
 	float SampleGroundZ(const FVector2D& XY, float FallbackZ = 0.f) const;
 
@@ -204,6 +207,12 @@ protected:
 	void ConfigureBiomeISMs();
 	void BuildSanctumPerimeter();
 	void PlaceHighlandRewards(FRandomStream& Stream, int32 StageIndex);
+	void PlaceStageRewards();
+
+	// What the current rewards were placed with.
+	FRandomStream RewardStream;
+	int32 RewardStage = 0;
+	int32 RewardPartySize = 0;
 	void RebuildFoliageFromSeed(int32 Seed, FVector2D& OutSpawnXY, FVector2D& OutPortalXY, FRotator& OutPortalRot, int32& OutSpawnLandmarkIdx, int32& OutPortalLandmarkIdx, FRandomStream& OutRng);
 
 	UStaticMeshComponent* AddWorldBlock(

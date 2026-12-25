@@ -200,6 +200,9 @@ void ADuckLootChest::OnRep_Opened()
 	bAnimatingOpen = true;
 	OpenAnimElapsed = 0.f;
 
+	// Someone joining late receives old chests already open.
+	if (!HasActorBegunPlay()) return;
+
 	// Light shaft VFX bursting out of the opened chest
 	ADuckVfxBurst::SpawnNiagaraEffect(
 		GetWorld(),

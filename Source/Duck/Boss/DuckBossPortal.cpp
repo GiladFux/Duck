@@ -297,7 +297,9 @@ void ADuckBossPortal::Tick(float DeltaTime)
 
 bool ADuckBossPortal::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return bPortalActive && Interactor && !Interactor->IsDead();
+	// One player opens the rift for the whole party. Nobody can restart its countdown.
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	return bPortalActive && Interactor && !Interactor->IsDead() && (!GS || GS->RiftDepartServerTime <= 0.f);
 }
 
 FText ADuckBossPortal::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
@@ -315,12 +317,13 @@ FText ADuckBossPortal::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 
 void ADuckBossPortal::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
-	if (!HasAuthority() || !bPortalActive) return;
+	if (!HasAuthority() || !CanInteract_Implementation(Interactor)) return;
 
 	MulticastPlayActivationSurge();
 
 	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{
+		GM->SetRiftOpener(Interactor);
 		if (PortalMode == EDuckPortalMode::EnterBossArena)
 		{
 			GM->ActivateBossPortal();

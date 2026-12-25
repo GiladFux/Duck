@@ -74,3 +74,9 @@ Imported assets are already saved in [Content/Duck](../Content/Duck). Regenerate
 | Materials and Niagara | [build_field_materials.py](../Tools/unreal/build_field_materials.py) rebuilds the graphs of `M_FieldWind`, `M_CloudStep` and `M_GildedMote` in Unreal. It also tunes foliage and terrain instances. Preserve `HitFlash` on character material slots. Check `NS_DashBurst`, `NS_FootstepDust` and `NS_ArcaneBoltBurst` after edits. |
 | Sound | Run `python3 Tools/audio/generate_spell_sfx.py` and reimport the five WAVs into `/Game/Duck/Audio`. The cues are RuneCast, EmberCast, GaleCast, ShadowCast and RuneBreak with the `SFX_` prefix. `generate_enemy_sfx.py` does the same for HexBlast, MoonBlast and StoneSlam. |
 | UI | The atlas source is `AssetsStaging/Textures/Icons/T_AbilityEmblems.png`. Keep the cell order and verify the select screen and combat dock. Fonts live under `/Game/Duck/UI/Fonts`. |
+
+## Co-op
+- `UDuckSessionSubsystem` owns hosting (`?listen`), joining, notices and LAN discovery (UDP 47777 query/answer). Names travel hex-encoded in `?DuckName=`.
+- `ADuckPlayerController::IsInParty()` checks for a live net driver. Do not use `GetNetMode()` for this: it already reads as client while a join is pending.
+- The lobby is `EDuckStagePhase::MainMenu` with a net driver. `MayCommandRun()` guards host-only server RPCs.
+- `ADuckGameState::PartySize` drives all scaling through `DuckParty`. Late joiners have no pawn and do not count until they confirm a champion.

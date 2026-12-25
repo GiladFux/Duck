@@ -39,6 +39,19 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	FLinearColor ActiveThemeColor = FLinearColor(1.f, 0.45f, 0.15f, 1.f);
 
+	// --- Party ---
+	/** Connected players, 1..DuckParty::MaxPlayers. The server owns it. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Party")
+	int32 PartySize = 1;
+
+	/** A shared rift is about to carry the party away. 0 when no departure is pending. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Party")
+	float RiftDepartServerTime = 0.f;
+
+	/** Who opened that rift. Empty in solo. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Party")
+	FString RiftOpenedBy;
+
 	// --- Boss HUD State ---
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
 	bool bBossActive = false;

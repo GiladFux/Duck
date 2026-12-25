@@ -407,7 +407,9 @@ void UDuckStageThemeComponent::TriggerThemeEvent(float ThreatLevel)
 		}
 
 		// Drop 2 telegraphed meteors at Threat 1.0, scaling up with Threat, with minimum spread so they don't stack on one pixel
-		const int32 Count = FMath::Clamp(2 + FMath::FloorToInt(FMath::Max(0.f, ThreatLevel - 1.0f) * 0.65f), 2, 5);
+		// Never fewer than one each, so a larger party can't leave half its members ignored.
+		const int32 Count = FMath::Max(MeteorTargets.Num(),
+			FMath::Clamp(2 + FMath::FloorToInt(FMath::Max(0.f, ThreatLevel - 1.0f) * 0.65f), 2, 5));
 		TArray<FVector> SpawnedMeteorLocs;
 		constexpr float MinMeteorSpread = 380.f;
 

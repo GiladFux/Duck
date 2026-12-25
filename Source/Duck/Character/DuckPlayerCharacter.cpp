@@ -36,6 +36,8 @@ namespace DuckHeroPartMounts
 
 ADuckPlayerCharacter::ADuckPlayerCharacter()
 {
+	// Party frames, markers and spectating need teammates at any distance.
+	bAlwaysRelevant = true;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = true;
 	bUseControllerRotationRoll = false;
@@ -1239,4 +1241,10 @@ void ADuckPlayerCharacter::ReviveAtLocation(const FVector& Location)
 	}
 
 	MulticastSpawnVfx(GetActorLocation(), FLinearColor(0.25f, 1.0f, 0.65f, 1.f), 30.f, 340.f, 0.55f, EDuckVfxShape::ShockwaveRing);
+}
+
+void ADuckPlayerCharacter::RemoveReviveTotem()
+{
+	if (ActiveReviveTotem.IsValid()) ActiveReviveTotem->Destroy();
+	ActiveReviveTotem.Reset();
 }

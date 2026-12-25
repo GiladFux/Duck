@@ -111,6 +111,8 @@ protected:
 	float CounterCooldown = 1.2f;
 	float SweepRadius = 0.f;
 	TWeakObjectPtr<ADuckPlayerCharacter> CounterTarget;
+	// Set only in a party. Solo always resolves to the one living player.
+	TWeakObjectPtr<ADuckPlayerCharacter> FocusTarget;
 	FVector RushEnd = FVector::ZeroVector;
 	FVector RushLastWakeLoc = FVector::ZeroVector;
 	FVector LockedTarget = FVector::ZeroVector;
@@ -173,6 +175,8 @@ protected:
 	void BeginQuake(const FVector& Point);
 	void ApplyQuake();
 	ADuckPlayerCharacter* FindNearestLivingPlayer() const;
+	ADuckPlayerCharacter* GetFocusTarget() const;
+	void AdvanceFocus();
 	FVector PredictTargetLocation(const ADuckPlayerCharacter* Target, float ProjectileSpeed, float LeadFraction) const;
 	bool ProjectToBossFloor(const FVector& Point, FVector& OutFloorPoint) const;
 	ADuckHazardZone* SpawnBossHazard(

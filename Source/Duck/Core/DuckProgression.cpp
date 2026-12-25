@@ -42,6 +42,33 @@ namespace
 		ReadFloat(TEXT("BossMoveSpeedMaxBonus"), Out.BossMoveSpeedMaxBonus, 0.f, 2.f);
 
 		ReadFloat(TEXT("EnemyGoldExponent"), Out.EnemyGoldExponent, 0.f, 3.f);
+
+		auto PartyFloat = [&](const TCHAR* Key, float& Value, float MaxVal)
+		{
+			float Number = 0.f;
+			if (Config.GetFloat(TEXT("Party"), Key, Number) && FMath::IsFinite(Number) && Number >= 0.f && Number <= MaxVal) Value = Number;
+		};
+		auto PartyInt = [&](const TCHAR* Key, int32& Value, int32 MaxVal)
+		{
+			int32 Number = 0;
+			if (Config.GetInt(TEXT("Party"), Key, Number) && Number >= 0 && Number <= MaxVal) Value = Number;
+		};
+		FDuckPartyConfig& Party = Out.Party;
+		PartyFloat(TEXT("EnemyHealthPerPlayer"), Party.EnemyHealthPerPlayer, 5.f);
+		PartyFloat(TEXT("EnemyDamagePerPlayer"), Party.EnemyDamagePerPlayer, 2.f);
+		PartyFloat(TEXT("BossHealthPerPlayer"), Party.BossHealthPerPlayer, 5.f);
+		PartyFloat(TEXT("BossDamagePerPlayer"), Party.BossDamagePerPlayer, 2.f);
+		PartyFloat(TEXT("DirectorIncomePerPlayer"), Party.DirectorIncomePerPlayer, 5.f);
+		PartyFloat(TEXT("ChestsPerPlayer"), Party.ChestsPerPlayer, 0.5f);
+		PartyFloat(TEXT("GoldShareFalloff"), Party.GoldShareFalloff, 5.f);
+		PartyFloat(TEXT("LateJoinRelicFraction"), Party.LateJoinRelicFraction, 1.f);
+		PartyInt(TEXT("RoamingEnemiesPerPlayer"), Party.RoamingEnemiesPerPlayer, 20);
+		PartyInt(TEXT("ActiveEnemyCapPerPlayer"), Party.ActiveEnemyCapPerPlayer, 20);
+		// The ceilings on placed rewards are what the smallest stage can hold.
+		PartyInt(TEXT("VaultsPerPlayer"), Party.VaultsPerPlayer, 3);
+		PartyInt(TEXT("ShrinesPerPlayer"), Party.ShrinesPerPlayer, 1);
+		PartyInt(TEXT("ShrineGuardsPerPlayer"), Party.ShrineGuardsPerPlayer, 4);
+		PartyInt(TEXT("RewardRelicsPerPlayer"), Party.RewardRelicsPerPlayer, 4);
 	}
 }
 

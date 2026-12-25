@@ -105,6 +105,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Health")
 	void EnterDownedState(AActor* Killer);
 
+	/** The player left while downed. */
+	void RemoveReviveTotem();
+
 	UFUNCTION(BlueprintCallable, Category = "Health")
 	void ReviveAtLocation(const FVector& Location);
 

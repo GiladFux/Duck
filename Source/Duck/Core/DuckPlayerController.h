@@ -38,6 +38,14 @@ enum class EDuckBindableAction : uint8
 	MAX UMETA(Hidden)
 };
 
+/** Text fields drawn by the HUD and typed into through ADuckPlayerController::InputKey. */
+enum class EDuckTextField : uint8
+{
+	None,
+	PlayerName,
+	JoinAddress
+};
+
 UCLASS()
 class DUCK_API ADuckPlayerController : public APlayerController
 {
@@ -132,6 +140,44 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
 	bool OptionInvertLook = false;
 
+	// --- Multiplayer. The HUD draws from these and calls them; the controller owns every rule. ---
+	/** Host/join screen, reached from CO-OP on the title screen. Starts a LAN search. */
+	void OpenMultiplayer();
+	void HostGame();
+	void JoinFoundGame(int32 Index);
+	void JoinTypedAddress();
+	/** Leave the lobby or run. The host closes it for everyone. */
+	void LeaveParty();
+
+	/** Connected as host or guest, as opposed to solo. */
+	bool IsInParty() const;
+	bool IsPartyHost() const;
+	/** The party is in the champion lobby rather than a run. */
+	bool IsInLobby() const;
+	/** Joined mid-run and choosing a champion before spawning. */
+	bool IsChoosingChampion() const;
+	bool IsLocalReady() const;
+	void ToggleReady();
+	/** Host only: everyone else is ready. */
+	bool CanStartRun() const;
+	/** What the main lobby button does now: host starts, guest toggles ready, late joiner enters the run, solo embarks. */
+	void ConfirmChampion();
+
+	/** Focused row on the host/join screen: 0 host, 1 name, 2 address, 3 join address, 4 refresh, 5 back, 6+ found games. */
+	int32 FocusedMultiplayerRow = 0;
+	static constexpr int32 FirstFoundGameRow = 6;
+	void ActivateMultiplayerRow(int32 Row);
+
+	EDuckTextField ActiveTextField = EDuckTextField::None;
+	/** Text being edited, or the stored value when the field is idle. */
+	FString GetTextField(EDuckTextField Field) const;
+	void BeginTextEdit(EDuckTextField Field);
+	void EndTextEdit(bool bCommit);
+
+	/** While downed with living teammates the camera follows one of them. Null otherwise. */
+	class ADuckPlayerCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
+	void CycleSpectateTarget(int32 Step);
+
 	/** Options are kept per machine in GameUserSettings.ini */
 	void LoadOptions();
 	void SaveOptions() const;
@@ -194,6 +240,23 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerReturnToMainMenu();
 
+	UFUNCTION(Server, Reliable)
+	void ServerSetReady(bool bNewReady);
+
+	UFUNCTION(Server, Reliable)
+	void ServerConfirmLateJoin();
+
+	UFUNCTION(Server, Reliable)
+	void ServerWatch(class ADuckPlayerCharacter* Hero);
+
+	/** The engine destroys the pawn here, before GameMode::Logout. */
+	virtual void PawnLeavingGame() override;
+
+	/** Typed characters from the viewport, so every keyboard layout works. */
+	bool HandleTextFieldChar(TCHAR Character);
+
+	virtual void ClientReturnToMainMenuWithTextReason_Implementation(const FText& ReturnReason) override;
+
 	UFUNCTION(Client, Reliable)
 	void ClientCloseMenusToGameplay();
 
@@ -223,6 +286,17 @@ public:
 	void ClientNotifyItemRefused();
 
 protected:
+	/** Server check: solo player or party host. */
+	bool MayCommandRun() const;
+	void HandleMultiplayerNavigation();
+	bool HandleTextFieldKey(const FInputKeyEventArgs& Params);
+	void TickParty();
+	double NextGameSearch = 0.;
+	bool bSpectating = false;
+	FString TextEditBuffer;
+	FString TypedJoinAddress;
+	TWeakObjectPtr<class ADuckPlayerCharacter> SpectateTarget;
+
 	UPROPERTY() TObjectPtr<ACameraActor> MenuCameraActor;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> ShowcaseFill;
 	TWeakObjectPtr<UPrimitiveComponent> ShowcaseHiddenFlowers;

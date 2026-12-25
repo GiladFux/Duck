@@ -4,6 +4,8 @@
 #include "GameFramework/HUD.h"
 #include "Fonts/SlateFontInfo.h"
 #include "DuckTypes.h"
+#include "Core/DuckSessionSubsystem.h"
+#include "Core/DuckPlayerController.h"
 #include "DuckHUD.generated.h"
 
 class UTexture2D;
@@ -16,7 +18,7 @@ class UDuckAttributeSet;
 class UDuckInventoryComponent;
 class UDuckRelicComponent;
 class ADuckPlayerState;
-class ADuckPlayerController;
+class ADuckPlayerCharacter;
 
 UENUM()
 enum class EDuckTextStyle : uint8
@@ -82,6 +84,29 @@ struct FDuckHudHoverTarget
 	bool bInInventoryPanel = false;
 };
 
+/** Everything the party screens draw, read once per frame from the controller, session and player states. */
+struct FDuckPartyView
+{
+	bool bInParty = false;
+	bool bHost = false;
+	bool bInLobby = false;
+	bool bChoosingChampion = false;
+	bool bReady = false;
+	bool bCanStart = false;
+	EDuckConnection Connection = EDuckConnection::Offline;
+	bool bSearching = false;
+	TArray<FDuckFoundGame> Games;
+	TArray<FString> InviteAddresses;
+	FString NameText;
+	FString AddressText;
+	FString Target;		// Where a pending join is heading
+	FString Notice;
+	EDuckTextField ActiveField = EDuckTextField::None;
+	TWeakObjectPtr<ADuckPlayerCharacter> SpectateTarget;
+	/** Host first, then by player id. Every screen and every player sees the same order. */
+	TArray<TWeakObjectPtr<ADuckPlayerState>> Members;
+};
+
 UCLASS()
 class DUCK_API ADuckHUD : public AHUD
 {
@@ -97,6 +122,18 @@ public:
 
 	void EnqueueRelicReveal(const UDuckRelicData* Relic, int32 NewStackCount);
 	void EnqueueItemReveal(const UDuckItemData* Item);
+
+	/** A remote player's name made safe to draw: one line, at most 16 characters, never empty. */
+	static FString CleanPlayerName(const FString& Raw);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Stand-in connection state for screenshots. Members still come from the game state. */
+	TOptional<FDuckPartyView> PartyPreview;
+	const FDuckPartyView& GetPartyView() const { return PartyView; }
+	FBox2D GetPartyFramesRectForTest() const { return PartyFramesRect; }
+	const TArray<FBox2D>& GetMarkerRectsForTest() const { return MarkerRects; }
+	void ArmLeaveForTest(EDuckMenuScreen Screen) { bLeaveArmed = true; LeaveArmedScreen = Screen; }
+#endif
 
 protected:
 	TArray<FDuckActiveDamageNumber> ActiveDamageNumbers;
@@ -273,6 +310,46 @@ protected:
 	FDuckHudHoverTarget& AddHoverTargetRect(float X, float Y, float W, float H, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
 	void DrawHoverTooltip();
 	void DrawClassSelectionModal(ADuckPlayerState* PS);
+
+	// --- Party (DuckHUDParty.cpp). Nothing here draws in solo. ---
+	struct FMenuSpace;
+	FDuckPartyView PartyView;
+	void RefreshPartyView(ADuckPlayerController* PC);
+	bool IsPartyGuest() const { return PartyView.bInParty && !PartyView.bHost; }
+	FString GetPartyWipePrompt() const;
+
+	void DrawMultiplayerScreen(ADuckPlayerController* PC);
+	void DrawConnectingCard(ADuckPlayerController* PC, FMenuSpace& U, bool bClick);
+	void DrawTitleNotice(float CenterX, float Top, float Bottom, float Width, float Scale);
+	/** Roster, invite and action buttons on the champion screen, in its 720p units. True when an action ran. */
+	bool DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, float Left, float Right);
+	void DrawChampionBackdrop(const UDuckCharacterClassData* Hero, float S, float PanelX);
+
+	void DrawPartyFrames();
+	void DrawTeammateMarkers();
+	void DrawRiftCountdown();
+	void DrawSpectateBar();
+
+	/** Moves a label vertically until it clears the party frames, stage card and labels already placed. Returns its Y. */
+	float PlaceMarker(float X, float Y, float W, float H, float MaxY, bool bUpFirst = false);
+	TArray<FBox2D> MarkerRects;
+	FBox2D PartyFramesRect = FBox2D(ForceInit);
+	FBox2D RiftCardRect = FBox2D(ForceInit);
+
+	/** Leaving as host ends the game for everyone, so it takes a second click. */
+	void RequestLeaveParty(ADuckPlayerController* PC);
+	bool IsLeaveArmed(const ADuckPlayerController* PC) const;
+	void DisarmLeave() { LeaveArmedScreen = EDuckMenuScreen::None; bLeaveArmed = false; }
+	bool bLeaveArmed = false;
+	EDuckMenuScreen LeaveArmedScreen = EDuckMenuScreen::None;
+
+	double CopiedUntil = 0.0;
+	bool bCopyWorked = false;
+	int32 GameListOffset = 0;
+	float RiftCountdownSpan = 0.f;
+
+	/** Engraved obsidian panel shared by Options and the host/join screen */
+	void DrawEngravedPanel(float X, float Y, float S, float PanelW, float PanelH);
 
 	/** Helper for word-wrapping body copy inside menu panels */
 	TArray<FString> WrapStyledText(const FString& Text, float MaxWidth, EDuckTextStyle Style, float PointSize);

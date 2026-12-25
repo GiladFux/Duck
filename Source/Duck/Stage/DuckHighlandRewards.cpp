@@ -1,6 +1,7 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckParty.h"
 #include "Core/DuckProgression.h"
 #include "Stage/DuckHighlandPaths.h"
 #include "Boss/DuckBossPortal.h"
@@ -27,6 +28,11 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	const int32 ChestTarget = Stream.RandRange(16, 20);
 	const int32 ShrineTarget = Stream.RandRange(5, 6);
 	constexpr int32 VaultTarget = 4;
+	// A party gets the whole solo layout first. The extra stops then fill around
+	// it without drawing from the stream.
+	const int32 PartyChests = DuckParty::ChestCount(ChestTarget, RewardPartySize);
+	const int32 PartyVaults = DuckParty::VaultCount(VaultTarget, RewardPartySize);
+	const int32 PartyShrines = DuckParty::ShrineCount(ShrineTarget, RewardPartySize);
 
 	using namespace DuckStageLandmarks;
 	auto NearestClearing = [](const FVector2D& XY)
@@ -109,6 +115,9 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	TArray<FTransform> RegularChests;
 	TArray<FVector2D> Shrines;
 	int32 Vaults = 0;
+	// Solo spacing. Only the last party passes tighten it, never below 1050 between chests.
+	double ChestSpacing = bDistrictMap ? 1050. : 1800.;
+	double ShrineSpacing = 2600.;
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	auto TryPlace = [&](EReward Kind, const FVector2D& XY, const FVector2D& FaceTowards)
@@ -119,11 +128,11 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			FVector2D::Distance(Portal, XY) < (bShrine ? 1400. : 1200.)) return false;
 		for (const FVector2D& Chest : Chests)
 		{
-			if (FVector2D::Distance(Chest, XY) < (bDistrictMap ? 1050. : (bShrine ? 2600. : 1800.))) return false;
+			if (FVector2D::Distance(Chest, XY) < (bShrine ? (bDistrictMap ? 1050. : ShrineSpacing) : ChestSpacing)) return false;
 		}
 		for (const FVector2D& Shrine : Shrines)
 		{
-			if (FVector2D::Distance(Shrine, XY) < (bDistrictMap && !bShrine ? 1050. : 2600.)) return false;
+			if (FVector2D::Distance(Shrine, XY) < (bDistrictMap && !bShrine ? 1050. : ShrineSpacing)) return false;
 		}
 
 		FVector Normal;
@@ -174,19 +183,29 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		if (!Chests.IsEmpty()) break;
 	}
 
+	// Spread the extra vaults through the extra chests, and never run out of stops for them.
+	int32 SoloChests = 0, SoloVaults = 0;
+	auto ExtraKind = [&]()
+	{
+		const int32 VaultsLeft = PartyVaults - Vaults;
+		if (VaultsLeft <= 0) return EReward::Chest;
+		const bool bDue = (Chests.Num() - SoloChests) * (PartyVaults - SoloVaults) >= (Vaults - SoloVaults) * (PartyChests - SoloChests);
+		return bDue || PartyChests - Chests.Num() <= VaultsLeft ? EReward::Vault : EReward::Chest;
+	};
+
 	if (bDistrictMap)
 	{
 		// Keep every interaction on a broad, flat landing. Sloped spans remain
 		// open for patrols. A shrine's 10 m guard ring fits inside its district.
 		const int32 Stops = Districts.Num() - 2;
 		const double Phase = Stream.FRandRange(0.f, 360.f);
-		auto PlaceInDistrict = [&](int32 Index, EReward Kind, double Radius)
+		auto PlaceInDistrict = [&](int32 Index, EReward Kind, double Radius, double Twist = 0.)
 		{
 			const FVector2D Center(Districts[Index]);
 			const FVector2D Offset(Radius, 0.);
 			for (int32 Turn = 0; Turn < 16; ++Turn)
 			{
-				const double Angle = Phase + Index * 137.508 + Turn * 22.5;
+				const double Angle = Phase + Index * 137.508 + Turn * 22.5 + Twist;
 				if (TryPlace(Kind, Center + Offset.GetRotated(Angle), Center)) return true;
 			}
 			return false;
@@ -211,8 +230,40 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 				++Visited;
 			}
 		}
-		ensureMsgf(Chests.Num() == ChestTarget && Vaults == VaultTarget && Shrines.Num() == ShrineTarget,
-			TEXT("District reward placement incomplete in stage %d (%d/%d chests, %d/%d shrines, %d vaults)"), StageIndex, Chests.Num(), ChestTarget, Shrines.Num(), ShrineTarget, Vaults);
+
+		if (RewardPartySize > 1)
+		{
+			// Shrines claim their guard rings first. The smallest stages have fewer
+			// districts than shrines, so the last one shares the widest landing.
+			for (double Spacing : {2600., 1900.})
+			{
+				ShrineSpacing = Spacing;
+				for (double Radius : {690., 460., 870., 1100., 1350., 1600., 1850.})
+				{
+					for (int32 I = 1; I <= Stops && Shrines.Num() < PartyShrines; ++I)
+					{
+						PlaceInDistrict(I, EReward::Shrine, Radius);
+					}
+				}
+			}
+
+			// One more stop per district each pass, working out to the rim. Repeat
+			// passes find the gaps the first ones left.
+			SoloChests = Chests.Num();
+			SoloVaults = Vaults;
+			for (int32 Pass = 0; Pass < 6; ++Pass)
+			{
+				for (double Radius : {1290., 1750., 1500., 1950., 980., 2150., 700., 2400.})
+				{
+					for (int32 I = 1; I <= Stops && Chests.Num() < PartyChests; ++I)
+					{
+						PlaceInDistrict(I, ExtraKind(), Radius, Pass * 7.5);
+					}
+				}
+			}
+		}
+		ensureMsgf(Chests.Num() == PartyChests && Vaults == PartyVaults && Shrines.Num() == PartyShrines,
+			TEXT("District reward placement incomplete in stage %d (%d/%d chests, %d/%d shrines, %d vaults)"), StageIndex, Chests.Num(), PartyChests, Shrines.Num(), PartyShrines, Vaults);
 	}
 	else
 	{
@@ -279,6 +330,44 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			{
 				TryPlace(Vaults < VaultTarget ? EReward::Vault : EReward::Chest, XY, FVector2D::ZeroVector);
 			}
+		}
+
+		if (RewardPartySize > 1)
+		{
+			// Roadside first, then the open hills. Tighten the spacing only if
+			// a crowded layout still falls short.
+			SoloChests = Chests.Num();
+			SoloVaults = Vaults;
+			auto NeedsMore = [&]() { return Chests.Num() < PartyChests || Shrines.Num() < PartyShrines; };
+			auto PlaceExtra = [&](const FVector2D& XY, const FVector2D& Face)
+			{
+				if (Shrines.Num() < PartyShrines && TryPlace(EReward::Shrine, XY, Face)) return true;
+				return Chests.Num() < PartyChests && TryPlace(ExtraKind(), XY, Face);
+			};
+			for (double Spacing : {1800., 1400., 1050.})
+			{
+				ChestSpacing = Spacing;
+				ShrineSpacing = Spacing + 800.;
+				for (double Fraction : {0.46, 0.66, 0.24, 0.84, 0.14})
+				{
+					for (const auto& Road : DuckStageLandmarks::Roads)
+					{
+						if (!NeedsMore()) break;
+						const FVector2D Stop = Road.At(Fraction);
+						const FVector2D Across = Road.Direction(Fraction).GetRotated(90.);
+						for (double Offset : {650., -650., 1100., -1100., 1700., -1700.})
+						{
+							if (PlaceExtra(Stop + Across * Offset, Stop)) break;
+						}
+					}
+				}
+				for (int32 Step = 0; Step < 700 && NeedsMore(); ++Step)
+				{
+					PlaceExtra(Forward.GetRotated(Step * 137.508) * (2600. + (Step % 23) * 600.), FVector2D::ZeroVector);
+				}
+			}
+			ensureMsgf(!NeedsMore() && Vaults >= PartyVaults, TEXT("Highlands party rewards incomplete (%d/%d chests, %d/%d shrines, %d vaults)"),
+				Chests.Num(), PartyChests, Shrines.Num(), PartyShrines, Vaults);
 		}
 	}
 

@@ -67,6 +67,15 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Progression")
 	void AddRunXP(int32 Amount);
 
+	// --- Lobby (replicated to everyone, written by the server) ---
+	bool IsReady() const { return bReady; }
+	bool IsPartyHost() const { return bPartyHost; }
+	/** Joined a run in progress and is still picking a champion. Has no pawn yet. */
+	bool IsChoosingChampion() const { return bChoosingChampion; }
+	void SetReady(bool bNewReady) { if (HasAuthority()) bReady = bNewReady; }
+	void SetPartyHost(bool bNewHost) { if (HasAuthority()) bPartyHost = bNewHost; }
+	void SetChoosingChampion(bool bNewChoosing) { if (HasAuthority()) bChoosingChampion = bNewChoosing; }
+
 	void ShareKillXP(bool bBoss, bool bElite);
 	void MatchPartyProgress();
 
@@ -104,6 +113,15 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Relics")
 	TObjectPtr<UDuckRelicComponent> RelicComponent;
+
+	UPROPERTY(Replicated)
+	bool bReady = false;
+
+	UPROPERTY(Replicated)
+	bool bPartyHost = false;
+
+	UPROPERTY(Replicated)
+	bool bChoosingChampion = false;
 
 	// Built-in classes are local registry objects, so send their stable IDs.
 	UPROPERTY(ReplicatedUsing = OnRep_SelectedClass)

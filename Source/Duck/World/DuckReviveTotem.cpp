@@ -13,6 +13,7 @@ ADuckReviveTotem::ADuckReviveTotem()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
+	bAlwaysRelevant = true;	// Teammates get a marker to it from anywhere
 
 	InteractSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractSphere"));
 	InteractSphere->InitSphereRadius(200.f);
@@ -119,17 +120,28 @@ void ADuckReviveTotem::BindToDownedPlayer(ADuckPlayerCharacter* InPlayer)
 
 bool ADuckReviveTotem::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
 {
+	// Only the server knows who is bound here.
+	if (HasAuthority() && (!DownedPlayer.IsValid() || !DownedPlayer->IsDead())) return false;
 	return Interactor && !Interactor->IsDead() && Interactor != DownedPlayer.Get();
 }
 
 FText ADuckReviveTotem::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
+	const ADuckPlayerState* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
+	const UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
+	// Interact charges nothing when the helper can't cover it, so a poor party is never stuck.
+	if (Inv && Inv->Gold < ReviveGoldCost)
+	{
+		return FText::FromString(FString::Printf(TEXT("[E] Revive %s · Free (you have under %d Gold)"), *DownedPlayerName, ReviveGoldCost));
+	}
 	return FText::FromString(FString::Printf(TEXT("[E] Revive %s · %d Gold"), *DownedPlayerName, ReviveGoldCost));
 }
 
 void ADuckReviveTotem::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
-	if (!HasAuthority() || !Interactor || !DownedPlayer.IsValid()) return;
+	// A second helper in the same frame must not pay for a teammate already on their feet.
+	if (!HasAuthority() || IsActorBeingDestroyed() || !CanInteract_Implementation(Interactor) ||
+		!DownedPlayer.IsValid() || !DownedPlayer->IsDead()) return;
 
 	if (ADuckPlayerState* PS = Interactor->GetPlayerState<ADuckPlayerState>())
 	{
