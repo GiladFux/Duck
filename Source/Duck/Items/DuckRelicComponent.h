@@ -10,6 +10,7 @@
 #include "DuckTypes.h"
 #include "DuckRelicComponent.generated.h"
 
+struct FDuckSynergyContrib;
 class UDuckRelicData;
 class UDuckAbilitySystemComponent;
 class ADuckProjectile;
@@ -145,6 +146,9 @@ public:
 		FGameplayTag ElementTag = FGameplayTag(),
 		float MaxRange = 0.f,
 		const TFunction<void(ADuckProjectile&)>& Customize = nullptr);
+
+	/** The relic behind each shot of a volley that several relics add to, for the run summary. */
+	TArray<FName> GetShotSources(int32 FDuckSynergyContrib::* Count, float FDuckSynergyContrib::* PerExtraStack, bool bCritOnly = false) const;
 
 	/** Weapon family of the equipped weapon. Works on clients too. */
 	EDuckWeaponKind GetWeaponKind() const;

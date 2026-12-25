@@ -17,6 +17,7 @@ TUniquePtr<FConfigFile> EnemyConfig;
 TArray<TArray<FName>> StageRosters;
 FRelicRules Rules;
 FRewardRules Rewards;
+FEventRules Events;
 #if WITH_EDITOR
 // PIE worlds share loaded asset pointers, including those replicated by inventory.
 // Change only the selected fields in memory, then undo them in reverse order.
@@ -264,6 +265,50 @@ void LoadRewardRules(const FConfigFile& Stages, const FConfigFile& Haven)
 	Rewards.Race.StableSort([](const auto& A, const auto& B) { return A.Seconds > B.Seconds; });
 }
 
+void LoadEventRules(const FConfigFile& File)
+{
+	Events = FEventRules{};
+	const FRow Row{File, TEXT("Events")};
+	Row.Number(TEXT("ChancePercent"), Events.ChancePercent, 0.f, 100.f);
+	Row.Integer(TEXT("SecondEventFromStage"), Events.SecondEventFromStage, 1);
+	Row.Number(TEXT("SecondEventChancePercent"), Events.SecondEventChancePercent, 0.f, 100.f);
+
+	const FRow Trove{File, TEXT("CursedTrove")};
+	Trove.Integer(TEXT("Relics"), Events.Trove.Relics, 1);
+	Trove.Integer(TEXT("Gold"), Events.Trove.Gold);
+	Trove.Number(TEXT("CurseSeconds"), Events.Trove.CurseSeconds, 1.f, 600.f);
+	Trove.Number(TEXT("FrailtyHealthPercent"), Events.Trove.FrailtyHealthPercent, 0.f, 90.f);
+	Trove.Number(TEXT("FrenzySpeedPercent"), Events.Trove.FrenzySpeedPercent, 0.f, 200.f);
+	Trove.Number(TEXT("FrenzyAttackPercent"), Events.Trove.FrenzyAttackPercent, 0.f, 500.f);
+	Trove.Number(TEXT("HuntedPackSeconds"), Events.Trove.HuntedPackSeconds, 5.f, 600.f);
+
+	const FRow Rival{File, TEXT("RivalDuck")};
+	Rival.Number(TEXT("ArriveSeconds"), Events.Rival.ArriveSeconds, 0.f, 3600.f);
+	Rival.Integer(TEXT("ChestsToSteal"), Events.Rival.ChestsToSteal, 1);
+	Rival.Number(TEXT("LootSeconds"), Events.Rival.LootSeconds, 0.5f, 60.f);
+	Rival.Number(TEXT("EscapeSeconds"), Events.Rival.EscapeSeconds, 1.f, 120.f);
+	Rival.Number(TEXT("MaxStaySeconds"), Events.Rival.MaxStaySeconds, 10.f, 3600.f);
+	Rival.Number(TEXT("Health"), Events.Rival.Health, 1.f);
+	Rival.Number(TEXT("AttackPower"), Events.Rival.AttackPower);
+	Rival.Number(TEXT("MoveSpeed"), Events.Rival.MoveSpeed, 180.f, 2000.f);
+	Rival.Number(TEXT("DodgeChancePercent"), Events.Rival.DodgeChancePercent, 0.f, 100.f);
+	Rival.Integer(TEXT("Relics"), Events.Rival.Relics, 1);
+	Rival.Integer(TEXT("Gold"), Events.Rival.Gold);
+
+	const FRow Trial{File, TEXT("Trial")};
+	Trial.Number(TEXT("SlaySeconds"), Events.Trial.SlaySeconds, 5.f, 600.f);
+	Trial.Integer(TEXT("SlayKills"), Events.Trial.SlayKills, 1);
+	Trial.Integer(TEXT("SlayKillsPerPlayer"), Events.Trial.SlayKillsPerPlayer);
+	Trial.Number(TEXT("RingRadius"), Events.Trial.RingRadius, 800.f, 3000.f);
+	Trial.Integer(TEXT("FeatherCount"), Events.Trial.FeatherCount, 1);
+	Trial.Number(TEXT("FeatherStartSeconds"), Events.Trial.FeatherStartSeconds, 0.f, 120.f);
+	Trial.Number(TEXT("FeatherPace"), Events.Trial.FeatherPace, 50.f, 2000.f);
+	Trial.Integer(TEXT("Relics"), Events.Trial.Relics, 1);
+	Trial.Integer(TEXT("FastRelics"), Events.Trial.FastRelics, 1);
+	Trial.Number(TEXT("FastPercent"), Events.Trial.FastPercent, 0.f, 100.f);
+	Trial.Integer(TEXT("Gold"), Events.Trial.Gold);
+}
+
 void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 {
 	using E = EDuckRelicProcType;
@@ -360,11 +405,17 @@ const FRewardRules& RewardRules()
 	return Rewards;
 }
 
+const FEventRules& EventRules()
+{
+	return Events;
+}
+
 void Apply(const UDuckContentRegistry& Registry)
 {
 	const auto Stages = Read(TEXT("Stages.ini"));
 	LoadStageRosters(Registry, *Stages);
 	LoadRewardRules(*Stages, *Read(TEXT("Haven.ini")));
+	LoadEventRules(*Read(TEXT("Events.ini")));
 	const auto Characters = Read(TEXT("Characters.ini"));
 	const auto Equipment = Read(TEXT("Relics.ini"));
 	LoadRelicRules(*Equipment);
@@ -530,6 +581,7 @@ void RestoreEditorValues()
 	EnemyConfig.Reset();
 	Rules = FRelicRules{};
 	Rewards = FRewardRules{};
+	Events = FEventRules{};
 	StageRosters.Reset();
 }
 #endif

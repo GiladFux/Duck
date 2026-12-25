@@ -1,0 +1,132 @@
+{
+  "M_PyreSeerPlate": {
+    "color": [
+      0.03847274632019464,
+      0.0697270844425988,
+      0.267358060183772
+    ],
+    "metallic": 0.35,
+    "roughness": 0.36,
+    "emissive": 0.0
+  },
+  "M_PyreSeerTrim": {
+    "color": [
+      0.4647411349738896,
+      0.5417983559501369,
+      0.6940805197968822
+    ],
+    "metallic": 0.85,
+    "roughness": 0.26,
+    "emissive": 0.0
+  },
+  "M_PyreSeerAccent": {
+    "color": [
+      0.8591735696585323,
+      0.8912620368134188,
+      1.0
+    ],
+    "metallic": 0.1,
+    "roughness": 0.25,
+    "emissive": 0.0
+  },
+  "M_PyreSeerDown": {
+    "color": [
+      0.7969165429079781,
+      0.8355277914608409,
+      0.9322768502645428
+    ],
+    "metallic": 0.0,
+    "roughness": 0.55,
+    "emissive": 0.0
+  },
+  "M_PyreSeerLight": {
+    "color": [
+      0.39929329990267437,
+      0.5604991522043282,
+      1.0
+    ],
+    "metallic": 0.05,
+    "roughness": 0.14,
+    "emissive": 1.5
+  },
+  "M_PyreSeerCloth": {
+    "color": [
+      0.005028203456855535,
+      0.008373117745148581,
+      0.05637409755197975
+    ],
+    "metallic": 0.06,
+    "roughness": 0.55,
+    "emissive": 0.0
+  },
+  "M_PortraitBill": {
+    "color": [
+      0.8355277914608409,
+      0.27583283346124515,
+      0.018912983423721504
+    ],
+    "metallic": 0.02,
+    "roughness": 0.32,
+    "emissive": 0.0
+  },
+  "M_PortraitLeather": {
+    "color": [
+      0.002262953160706434,
+      0.003302703032003638,
+      0.018912983423721504
+    ],
+    "metallic": 0.08,
+    "roughness": 0.42,
+    "emissive": 0.0
+  },
+  "M_PyreSeerMoon": {
+    "color": [
+      0.4313402138074096,
+      0.5295232224172772,
+      0.8355277914608409
+    ],
+    "metallic": 0.1,
+    "roughness": 0.4,
+    "emissive": 0.22
+  },
+  "M_PyreSeerCrater": {
+    "color": [
+      0.20835965596076741,
+      0.2801243652610849,
+      0.5731588750675233
+    ],
+    "metallic": 0.1,
+    "roughness": 0.5,
+    "emissive": 0.05
+  },
+  "M_WepGold": {
+    "color": [
+      0.4647411349738896,
+      0.5417983559501369,
+      0.6940805197968822
+    ],
+    "metallic": 0.85,
+    "roughness": 0.26,
+    "emissive": 0.0
+  },
+  "M_WepGlowEmber": {
+    "color": [
+      0.39929329990267437,
+      0.5604991522043282,
+      1.0
+    ],
+    "metallic": 0.05,
+    "roughness": 0.14,
+    "emissive": 1.6
+  },
+  "M_WepGlowArcane": {
+    "color": [
+      0.16044351072534352,
+      0.33445780792388924,
+      1.0
+    ],
+    "metallic": 0.05,
+    "roughness": 0.14,
+    "emissive": 1.5
+  }
+}

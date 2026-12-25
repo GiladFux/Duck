@@ -17,6 +17,10 @@ struct FDuckProcInfo
 {
 	float Coefficient = 1.f;
 	FDuckProcChain Chain;
+	/** The relic that dealt this hit, when that is not simply the last one in Chain. */
+	FName Source;
+
+	FName GetSource() const { return !Source.IsNone() || Chain.IsEmpty() ? Source : Chain.Last(); }
 
 	bool Roll(FName RelicId) const
 	{
@@ -27,7 +31,7 @@ struct FDuckProcInfo
 	/** The hit dealt by an effect of RelicId that this hit triggered. */
 	FDuckProcInfo Next(FName RelicId, float InCoefficient) const
 	{
-		FDuckProcInfo Result{InCoefficient, Chain};
+		FDuckProcInfo Result{InCoefficient, Chain, RelicId};
 		Result.Chain.AddUnique(RelicId);
 		return Result;
 	}

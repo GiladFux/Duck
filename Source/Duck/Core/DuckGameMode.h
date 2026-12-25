@@ -2,10 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "Core/DuckRunSummary.h"
 #include "DuckGameMode.generated.h"
 
 class UDuckThreatDirectorComponent;
 class UDuckStageThemeComponent;
+class UDuckStageEventComponent;
 class ADuckWorldBuilder;
 class ADuckPlayerState;
 class ADuckPlayerCharacter;
@@ -40,15 +42,21 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stage")
 	TObjectPtr<UDuckStageThemeComponent> StageThemeComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stage")
+	TObjectPtr<UDuckStageEventComponent> StageEvents;
+
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void StartStage(int32 NewStageIndex);
 
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void StartSinglePlayerRun(int32 ClassIndex);
 
-	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator);
+	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted = false);
 	bool StartSandbox(int32 ClassIndex);
 	bool IsSandbox() const { return bSandbox; }
+	/** Debug keys were used: nothing counts for achievements until the next embark. */
+	void MarkAssistedRun() { bAssistedRun = true; }
+	bool IsAssistedRun() const { return bAssistedRun; }
 
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void ReturnToMainMenu();
@@ -67,6 +75,13 @@ public:
 	void RestartRun();
 
 	void CheckTeamWipe();
+
+	// --- Run summary (DuckRunSummary.cpp) ---
+	/** Remembers who downed a player, in case it ends the run. */
+	void NoteBlow(const AActor* Killer);
+	/** Keeps the numbers of a player who disconnects during a run. */
+	void RecordLeaver(const ADuckPlayerState* Leaving);
+
 	const ADuckWorldBuilder* GetWorldBuilder() const { return WorldBuilder; }
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> SpawnShrineAmbush(const FVector& Location);
 
@@ -86,6 +101,15 @@ protected:
 	FTimerHandle PortalCountdownHandle;
 	bool bHasFreshMenuWorld = false;
 	bool bSandbox = false;
+	bool bAssistedRun = false;
+
+	// --- Run summary (DuckRunSummary.cpp) ---
+	/** Publishes every player's totals. Call before anything resets them. */
+	void FinishRun(bool bVictory);
+	/** A new run starts: nothing is left to show or to add. */
+	void ClearRunSummary();
+	TArray<FDuckRunSummaryRow> Leavers;
+	FString LastBlow;
 
 	FString RiftOpener;
 	bool IsParty() const { return GetWorld()->GetNetDriver() != nullptr; }

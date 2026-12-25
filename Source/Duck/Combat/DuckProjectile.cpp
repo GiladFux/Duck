@@ -607,7 +607,7 @@ void ADuckProjectile::ExecuteBoomerangSawPulse()
 			HitSet.Add(Target);
 			if (SourceASC)
 			{
-				SourceASC->ApplyDamageToTarget(Target, 0.f, BoomerangSawDamageScale, ElementTag, SawProcCoefficient, this, nullptr, &ProcChain);
+				SourceASC->ApplyDamageToTarget(Target, 0.f, BoomerangSawDamageScale, ElementTag, SawProcCoefficient, this, nullptr, &ProcChain, SourceRelic);
 			}
 		}
 	}
@@ -1031,7 +1031,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				DamagedSet.Add(HitActor);
 				if (SourceASC)
 				{
-					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain);
+					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain, SourceRelic);
 				}
 				ApplyBioLeechAndFriendlyChill(HitActor);
 				ApplyOnHitEffects(HitActor);
@@ -1067,7 +1067,9 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 							ElementTag,
 							0.f,
 							this,
-							&HitResult);
+							&HitResult,
+							nullptr,
+							SourceRelic);
 					}
 					if (SynergyGeneration <= 1)
 					{
@@ -1092,7 +1094,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 	{
 		if (SourceASC)
 		{
-			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain);
+			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain, SourceRelic);
 		}
 		ApplyBioLeechAndFriendlyChill(HitActor);
 		ApplyOnHitEffects(HitActor);
@@ -1176,6 +1178,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 					ChillDuration);
 				Child->SlowFraction = SlowFraction;
 				Child->ProcChain = ThisHit.Next(TEXT("BriarMirror"), SplitProcCoefficient).Chain;
+				Child->SourceRelic = TEXT("BriarMirror");
 				Child->FinishSpawning(ChildTransform);
 				if (RelicComp)
 				{
@@ -1200,6 +1203,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		if (RemainingPierces > 0)
 		{
 			RemainingPierces--;
+			if (SourceRelic.IsNone() && RemainingPierces < RelicPierces) SourceRelic = TEXT("KingfisherBeak");
 		}
 		else if (bFriendlyToPlayers && RemainingBounces > 0 && MovementComp && GetWorld())
 		{

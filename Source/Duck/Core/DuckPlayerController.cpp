@@ -1,6 +1,9 @@
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckCampaign.h"
+#include "Core/DuckCommsComponent.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckProfileSubsystem.h"
+#include "Core/DuckSkins.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckMusicSubsystem.h"
@@ -14,6 +17,7 @@
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
 #include "Items/DuckItemData.h"
+#include "UI/DuckCollectionCatalog.h"
 #include "UI/DuckHUD.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckInteractableInterface.h"
@@ -63,6 +67,8 @@ namespace
 		case EDuckBindableAction::Interact:     return EKeys::E;
 		case EDuckBindableAction::Inventory:    return EKeys::Tab;
 		case EDuckBindableAction::ClassMenu:    return EKeys::C;
+		case EDuckBindableAction::Ping:         return EKeys::MiddleMouseButton;
+		case EDuckBindableAction::Emote:        return EKeys::T;
 		default:                                return EKeys::Invalid;
 		}
 	}
@@ -86,6 +92,8 @@ namespace
 		case EDuckBindableAction::Interact:     return TEXT("Interact");
 		case EDuckBindableAction::Inventory:    return TEXT("Inventory");
 		case EDuckBindableAction::ClassMenu:    return TEXT("ClassMenu");
+		case EDuckBindableAction::Ping:         return TEXT("Ping");
+		case EDuckBindableAction::Emote:        return TEXT("Emote");
 		default:                                return TEXT("");
 		}
 	}
@@ -216,6 +224,8 @@ FString ADuckPlayerController::GetBindableActionDisplayName(EDuckBindableAction 
 	case EDuckBindableAction::Interact:     return TEXT("Interact");
 	case EDuckBindableAction::Inventory:    return TEXT("Inventory");
 	case EDuckBindableAction::ClassMenu:    return TEXT("Class Menu");
+	case EDuckBindableAction::Ping:         return TEXT("Ping");
+	case EDuckBindableAction::Emote:        return TEXT("Emote Wheel");
 	default:                                return TEXT("Unknown");
 	}
 }
@@ -239,6 +249,8 @@ FString ADuckPlayerController::GetGamepadBindLabel(EDuckBindableAction Action)
 	case EDuckBindableAction::Interact:     return TEXT("X / Square");
 	case EDuckBindableAction::Inventory:    return TEXT("View");
 	case EDuckBindableAction::ClassMenu:    return TEXT("D-Left");
+	case EDuckBindableAction::Ping:         return TEXT("R3");
+	case EDuckBindableAction::Emote:        return TEXT("D-Down");
 	default:                                return TEXT("---");
 	}
 }
@@ -343,6 +355,8 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	IA_ActiveItem = MakeAction(TEXT("IA_DuckActiveItem"), EInputActionValueType::Boolean);
 	IA_HoldInventory = MakeAction(TEXT("IA_DuckInv"), EInputActionValueType::Boolean);
 	IA_ToggleClassMenu = MakeAction(TEXT("IA_DuckClass"), EInputActionValueType::Boolean);
+	IA_Ping = MakeAction(TEXT("IA_DuckPing"), EInputActionValueType::Boolean);
+	IA_Emote = MakeAction(TEXT("IA_DuckEmote"), EInputActionValueType::Boolean);
 	IA_Slot1 = MakeAction(TEXT("IA_DuckSlot1"), EInputActionValueType::Boolean);
 	IA_Slot2 = MakeAction(TEXT("IA_DuckSlot2"), EInputActionValueType::Boolean);
 	IA_Slot3 = MakeAction(TEXT("IA_DuckSlot3"), EInputActionValueType::Boolean);
@@ -402,6 +416,9 @@ void ADuckPlayerController::RebuildInputMappings()
 	DefaultIMC->MapKey(IA_HoldInventory, GetBoundKey(EDuckBindableAction::Inventory));
 	DefaultIMC->MapKey(IA_ToggleClassMenu, GetBoundKey(EDuckBindableAction::ClassMenu));
 
+	DefaultIMC->MapKey(IA_Ping, GetBoundKey(EDuckBindableAction::Ping));
+	DefaultIMC->MapKey(IA_Emote, GetBoundKey(EDuckBindableAction::Emote));
+
 	// Fixed Class Slots & Debug Keys
 	DefaultIMC->MapKey(IA_Slot1, EKeys::One);
 	DefaultIMC->MapKey(IA_Slot2, EKeys::Two);
@@ -458,6 +475,8 @@ void ADuckPlayerController::RebuildInputMappings()
 	DefaultIMC->MapKey(IA_Interact, EKeys::Gamepad_FaceButton_Left);
 	DefaultIMC->MapKey(IA_HoldInventory, EKeys::Gamepad_Special_Left);
 	DefaultIMC->MapKey(IA_ToggleClassMenu, EKeys::Gamepad_DPad_Left);
+	DefaultIMC->MapKey(IA_Ping, EKeys::Gamepad_RightThumbstick);
+	DefaultIMC->MapKey(IA_Emote, EKeys::Gamepad_DPad_Down);
 
 	if (IsLocalController())
 	{
@@ -484,6 +503,14 @@ void ADuckPlayerController::BeginPlay()
 		if (ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr)
 		{
 			UDuckMusicSubsystem::SyncForPhase(GetWorld(), GS->StagePhase, GS->StageIndex);
+		}
+		// The server keeps every champion's pick, so later class changes never show the default look first.
+		if (const auto* Profile = UDuckProfileSubsystem::Get(this))
+		{
+			for (const FDuckSkinDef& Skin : DuckSkins::GetAll())
+			{
+				if (!Skin.IsDefault() && Profile->GetEquippedSkin(Skin.ClassId) == Skin.SkinId) ServerSetSkin(Skin.SkinId);
+			}
 		}
 		BuildDefaultEnhancedInput();
 		if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
@@ -537,7 +564,7 @@ void ADuckPlayerController::Tick(float DeltaTime)
 	{
 		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 		if (GS && ((GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex)) ||
-			(GS->StagePhase == EDuckStagePhase::TeamWipe && IsPartyHost())))
+			(GS->StagePhase == EDuckStagePhase::TeamWipe && !IsSandbox() && (!IsInParty() || IsPartyHost()))))
 		{
 			ServerReturnToMainMenu();
 			return;
@@ -561,6 +588,8 @@ void ADuckPlayerController::Tick(float DeltaTime)
 		HandleMenuKeyboardNavigation();
 	}
 	TickParty();
+	TickRunSummary();
+	TickEmoteWheel();
 
 	if (ActiveMenuScreen != EDuckMenuScreen::None)
 	{
@@ -612,10 +641,13 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 {
 	if (!IsLocalController() || !GetWorld()) return;
 
+	const auto* State = GetWorld()->GetGameState<ADuckGameState>();
 	const bool bShowWorldCamera =
 		(ActiveMenuScreen == EDuckMenuScreen::MainMenu) ||
 		(ActiveMenuScreen == EDuckMenuScreen::Multiplayer) ||
+		(ActiveMenuScreen == EDuckMenuScreen::Collection) ||
 		(ActiveMenuScreen == EDuckMenuScreen::CharacterSelect) ||
+		(ActiveMenuScreen == EDuckMenuScreen::RunSummary && State && State->StagePhase == EDuckStagePhase::MainMenu) ||
 		(ActiveMenuScreen == EDuckMenuScreen::Options && OptionsReturnScreen == EDuckMenuScreen::MainMenu);
 
 	if (!bShowWorldCamera)
@@ -674,7 +706,10 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		int32 SizeX = 0, SizeY = 0;
 		GetViewportSize(SizeX, SizeY);
 		const float Aspect = SizeX > 0 && SizeY > 0 ? float(SizeX) / SizeY : 16.f / 9.f;
-		const float Height = FMath::Max(314.f, 464.f / Aspect) * Scale * (1.1f - 0.1f * Ease);
+		// Skins with tall headgear step back a little so it clears the title.
+		const UStaticMesh* Body = Hero ? Hero->GetSculptedMesh() : nullptr;
+		const float Tall = Body ? FMath::Clamp(Body->GetBoundingBox().Max.Z / 172.f, 1.f, 1.2f) : 1.f;
+		const float Height = FMath::Max(314.f, 464.f / Aspect) * Scale * Tall * (1.1f - 0.1f * Ease);
 		const float Width = Height * Aspect;
 		const float Distance = 545.f * Scale;
 		const double Yaw = SightDir.Rotation().Yaw;
@@ -684,7 +719,7 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		// Leave space on the left for the raised bracer and equipment, and move right of the party roster.
 		TargetCamLoc = Torso - Axes.GetUnitAxis(EAxis::X) * Distance
 			+ Axes.GetUnitAxis(EAxis::Y) * ((IsInParty() ? 0.11f : 0.15f) * Width)
-			- Axes.GetUnitAxis(EAxis::Z) * (0.09f * Height);
+			- Axes.GetUnitAxis(EAxis::Z) * ((0.09f - 0.25f * (Tall - 1.f)) * Height);
 		TargetFov = FMath::RadiansToDegrees(2.f * FMath::Atan(Width / (2.f * Distance)));
 		if (MenuLens)
 		{
@@ -797,24 +832,33 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 	{
 		HandleMultiplayerNavigation();
 	}
+	else if (ActiveMenuScreen == EDuckMenuScreen::Collection)
+	{
+		HandleCollectionNavigation();
+	}
+	else if (ActiveMenuScreen == EDuckMenuScreen::RunSummary)
+	{
+		HandleSummaryNavigation();
+	}
 	else if (ActiveMenuScreen == EDuckMenuScreen::MainMenu)
 	{
 		if (WasInputKeyJustPressed(EKeys::Up) || WasInputKeyJustPressed(EKeys::W)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Up) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Up))
 		{
-			HoveredMainMenuIndex = (HoveredMainMenuIndex + 3) % 4;
+			HoveredMainMenuIndex = (HoveredMainMenuIndex + 4) % 5;
 		}
 		else if (WasInputKeyJustPressed(EKeys::Down) || WasInputKeyJustPressed(EKeys::S)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Down))
 		{
-			HoveredMainMenuIndex = (HoveredMainMenuIndex + 1) % 4;
+			HoveredMainMenuIndex = (HoveredMainMenuIndex + 1) % 5;
 		}
 		else if (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar)
 			|| WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
 		{
 			if (HoveredMainMenuIndex == 0) OpenCharacterSelect();
 			else if (HoveredMainMenuIndex == 1) OpenMultiplayer();
-			else if (HoveredMainMenuIndex == 2) OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
+			else if (HoveredMainMenuIndex == 2) OpenCollection();
+			else if (HoveredMainMenuIndex == 3) OpenOptionsFromMenu(EDuckMenuScreen::MainMenu);
 			else QuitToDesktop();
 		}
 		else if (WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
@@ -843,6 +887,16 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 			|| WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder))
 		{
 			PreviewMenuClass((SelectedMenuClassIndex + 1) % NumClasses);
+		}
+		else if (WasInputKeyJustPressed(EKeys::Up) || WasInputKeyJustPressed(EKeys::W)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Up) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Up))
+		{
+			DuckCollection::CycleSkin(*this, -1);
+		}
+		else if (WasInputKeyJustPressed(EKeys::Down) || WasInputKeyJustPressed(EKeys::S)
+			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Down))
+		{
+			DuckCollection::CycleSkin(*this, 1);
 		}
 		else if (WasInputKeyJustPressed(EKeys::One))   PreviewMenuClass(0);
 		else if (WasInputKeyJustPressed(EKeys::Two))   PreviewMenuClass(1);
@@ -1199,11 +1253,13 @@ void ADuckPlayerController::LoadOptions()
 	ApplyAudioOptions();
 
 	InitDefaultKeybinds();
+	TArray<EDuckBindableAction> Unsaved;
 	for (uint8 Idx = 0; Idx < static_cast<uint8>(EDuckBindableAction::MAX); ++Idx)
 	{
 		const EDuckBindableAction Action = static_cast<EDuckBindableAction>(Idx);
 		FString KeyNameStr;
-		if (GConfig->GetString(DuckKeybindsSection, GetKeybindConfigName(Action), KeyNameStr, GGameUserSettingsIni) && !KeyNameStr.IsEmpty())
+		if (!GConfig->GetString(DuckKeybindsSection, GetKeybindConfigName(Action), KeyNameStr, GGameUserSettingsIni)) Unsaved.Add(Action);
+		else if (!KeyNameStr.IsEmpty())
 		{
 			const FKey LoadedKey(*KeyNameStr);
 			if (IsValidRebindableKey(LoadedKey))
@@ -1212,6 +1268,7 @@ void ADuckPlayerController::LoadOptions()
 			}
 		}
 	}
+	SettleNewKeybinds(Unsaved);
 
 	if (DefaultIMC)
 	{
@@ -1301,6 +1358,10 @@ void ADuckPlayerController::SetupInputComponent()
 		EIC->BindAction(IA_HoldInventory, ETriggerEvent::Completed, this, &ADuckPlayerController::HandleInventoryReleased);
 		EIC->BindAction(IA_HoldInventory, ETriggerEvent::Canceled, this, &ADuckPlayerController::HandleInventoryReleased);
 		EIC->BindAction(IA_ToggleClassMenu, ETriggerEvent::Started, this, &ADuckPlayerController::HandleToggleClassMenu);
+		EIC->BindAction(IA_Ping, ETriggerEvent::Started, this, &ADuckPlayerController::HandlePing);
+		EIC->BindAction(IA_Emote, ETriggerEvent::Started, this, &ADuckPlayerController::HandleEmotePressed);
+		EIC->BindAction(IA_Emote, ETriggerEvent::Completed, this, &ADuckPlayerController::HandleEmoteReleased);
+		EIC->BindAction(IA_Emote, ETriggerEvent::Canceled, this, &ADuckPlayerController::HandleEmoteCanceled);
 		EIC->BindAction(IA_Slot1, ETriggerEvent::Started, this, &ADuckPlayerController::HandleSlotSelect, 0);
 		EIC->BindAction(IA_Slot2, ETriggerEvent::Started, this, &ADuckPlayerController::HandleSlotSelect, 1);
 		EIC->BindAction(IA_Slot3, ETriggerEvent::Started, this, &ADuckPlayerController::HandleSlotSelect, 2);
@@ -1336,6 +1397,12 @@ void ADuckPlayerController::HandleLook(const FInputActionValue& Value)
 	if (bShowInventoryOverlay) return;
 
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (bEmoteHeld)
+	{
+		// The camera rests while the emote wheel is aimed.
+		WheelAim = (WheelAim + Axis).GetClampedToMaxSize(WheelReach);
+		return;
+	}
 	AddYawInput(Axis.X * OptionMouseSensitivity);
 	AddPitchInput(Axis.Y * OptionMouseSensitivity * (OptionInvertLook ? -1.f : 1.f));
 }
@@ -1427,6 +1494,80 @@ void ADuckPlayerController::HandleInteract()
 		return;
 	}
 	ServerInteract();
+}
+
+void ADuckPlayerController::HandlePing()
+{
+	if (IsCommsBlocked()) return;
+	auto* PS = GetPlayerState<ADuckPlayerState>();
+	if (PS && !PS->GetComms()->PingAim()) ClientNotifyItemRefused_Implementation();
+}
+
+void ADuckPlayerController::HandleEmotePressed()
+{
+	if (IsCommsBlocked()) return;
+	bEmoteHeld = true;
+	EmoteHeldSince = FPlatformTime::Seconds();
+	WheelAim = FVector2D::ZeroVector;
+}
+
+EDuckEmote ADuckPlayerController::GetWheelEmote() const
+{
+	if (WheelAim.Size() < WheelReach * 0.35) return EDuckEmote::MAX;
+	// The first emote sits at the top and the rest follow clockwise.
+	const double Turn = FMath::Atan2(WheelAim.X, -WheelAim.Y) / UE_DOUBLE_TWO_PI;
+	constexpr int32 Num = UDuckCommsComponent::NumEmotes;
+	return static_cast<EDuckEmote>((FMath::RoundToInt(Turn * Num) + Num) % Num);
+}
+
+void ADuckPlayerController::HandleEmoteReleased()
+{
+	const bool bWasHeld = bEmoteHeld;
+	const bool bTap = !IsEmoteWheelOpen();
+	bEmoteHeld = false;
+	auto* PS = GetPlayerState<ADuckPlayerState>();
+	if (!bWasHeld || IsCommsBlocked() || !PS) return;
+	EDuckEmote Pick = GetWheelEmote();
+	if (Pick == EDuckEmote::MAX)
+	{
+		// Letting go in the middle of the open wheel sends nothing.
+		if (!bTap) return;
+		Pick = PS->GetComms()->LastEmote;
+	}
+	if (!PS->GetComms()->SendEmote(Pick)) ClientNotifyItemRefused_Implementation();
+}
+
+void ADuckPlayerController::TickEmoteWheel()
+{
+	if (!bEmoteHeld) return;
+	if (IsCommsBlocked())
+	{
+		bEmoteHeld = false;
+		return;
+	}
+	float X = 0.f, Y = 0.f;
+	GetInputAnalogStickState(EControllerAnalogStick::CAS_RightStick, X, Y);
+	const FVector2D Stick(X, -Y);
+	if (Stick.Size() > 0.5) WheelAim = Stick.GetSafeNormal() * WheelReach;
+}
+
+void ADuckPlayerController::SettleNewKeybinds(const TArray<EDuckBindableAction>& Unsaved)
+{
+	for (const EDuckBindableAction Action : Unsaved)
+	{
+		auto IsTaken = [&](const FKey& Key)
+		{
+			for (const auto& Bind : CustomKeybinds) if (Bind.Key != Action && Bind.Value == Key) return true;
+			return false;
+		};
+		if (!IsTaken(GetBoundKey(Action))) continue;
+		for (const FKey& Free : { EKeys::T, EKeys::G, EKeys::V, EKeys::X, EKeys::Z, EKeys::H, EKeys::MiddleMouseButton })
+		{
+			if (IsTaken(Free)) continue;
+			CustomKeybinds.Add(Action, Free);
+			break;
+		}
+	}
 }
 
 void ADuckPlayerController::HandleActiveItem()
@@ -1643,6 +1784,7 @@ void ADuckPlayerController::ServerWarpToBossDebug_Implementation()
 	if (!MayCommandRun() || IsInLobby()) return;
 	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{
+		GM->MarkAssistedRun();
 		GM->ActivateBossPortal();
 	}
 }
@@ -1677,6 +1819,7 @@ void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 	ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!PS || !Reg) return;
+	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>()) GM->MarkAssistedRun();
 
 	if (UDuckRelicComponent* Rel = PS->GetRelicComponent())
 	{
@@ -1697,6 +1840,26 @@ void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 			Inv->SetActiveItem(TestItem);
 			ClientNotifyItemAcquired(TestItem);
 		}
+	}
+}
+
+void ADuckPlayerController::ClientReportFeat_Implementation(uint8 Feat, int32 Value, FName ClassId, int32 Param)
+{
+	if (auto* Profile = UDuckProfileSubsystem::Get(this)) Profile->Report(EDuckFeat(Feat), Value, ClassId, Param);
+}
+
+void ADuckPlayerController::ClientDiscover_Implementation(FName Id, bool bRelic)
+{
+	auto* Profile = UDuckProfileSubsystem::Get(this);
+	const auto* Registry = UDuckContentRegistry::Get(this);
+	if (!Profile || !Registry) return;
+	if (bRelic)
+	{
+		for (const UDuckRelicData* Relic : Registry->GetAllRelics()) if (Relic && Relic->RelicId == Id) return Profile->Discover(Relic);
+	}
+	else
+	{
+		for (const UDuckItemData* Item : Registry->GetAllItems()) if (Item && Item->ItemId == Id) return Profile->Discover(Item);
 	}
 }
 

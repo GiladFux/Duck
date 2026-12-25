@@ -336,6 +336,11 @@ bool ADuckLootChest::CanInteract_Implementation(ADuckPlayerCharacter* Interactor
 	return !bIsOpened && Interactor && !Interactor->IsDead();
 }
 
+FString ADuckLootChest::GetPingName() const
+{
+	return bGuaranteedRareOrBetter ? TEXT("Rift Vault") : bEquipmentChest ? TEXT("Equipment Chest") : ChestLook(Kind).Name;
+}
+
 FText ADuckLootChest::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
 	const TCHAR* Name = bGuaranteedRareOrBetter ? TEXT("Rift Vault") : bEquipmentChest ? TEXT("Equipment Chest") : ChestLook(Kind).Name;
@@ -392,6 +397,13 @@ void ADuckLootChest::TryStackRelic(ADuckPlayerCharacter* Interactor, FName Relic
 	const auto* Relics = Interactor->GetPlayerState<ADuckPlayerState>()->GetRelicComponent();
 	if (Relics->GetRelicStacks(Offer) != ExpectedStacks) return;
 	OpenChest(Interactor, Offer);
+}
+
+void ADuckLootChest::Rob()
+{
+	if (!HasAuthority() || bIsOpened) return;
+	bIsOpened = true;
+	OnRep_Opened();
 }
 
 void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData* SelectedRelic)
@@ -451,6 +463,8 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 
 	bIsOpened = true;
 	OnRep_Opened();
+	PS->CountFeat(EDuckFeat::RunChests);
+	++PS->RunStats.Chests;
 	if (auto* ASC = PS->GetDuckASC())
 	{
 		FGameplayEventData Event;

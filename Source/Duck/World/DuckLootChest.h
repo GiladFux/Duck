@@ -76,8 +76,11 @@ public:
 	virtual FText GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const override;
 	virtual int32 GetInteractCost_Implementation() const override { return GoldCost; }
 	virtual void Interact_Implementation(ADuckPlayerCharacter* Interactor) override;
+	virtual FString GetPingName() const override;
 
 	UDuckRelicData* GetStackOffer(ADuckPlayerCharacter* Interactor) const;
+	/** The rival duck emptied it. Opens without paying anyone. */
+	void Rob();
 	void TryStackRelic(ADuckPlayerCharacter* Interactor, FName RelicId, int32 ExpectedStacks, int32 ExpectedCost);
 
 protected:

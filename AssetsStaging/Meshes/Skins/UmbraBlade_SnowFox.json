@@ -1,0 +1,132 @@
+{
+  "M_UmbraBladePlate": {
+    "color": [
+      0.8591735696585323,
+      0.8912620368134188,
+      0.940600707035753
+    ],
+    "metallic": 0.05,
+    "roughness": 0.45,
+    "emissive": 0.0
+  },
+  "M_UmbraBladeTrim": {
+    "color": [
+      0.2801243652610849,
+      0.48776520187781053,
+      0.7226724536002546
+    ],
+    "metallic": 0.3,
+    "roughness": 0.35,
+    "emissive": 0.0
+  },
+  "M_UmbraBladeDown": {
+    "color": [
+      0.907547199521614,
+      0.9322768502645428,
+      0.9743002023888613
+    ],
+    "metallic": 0.0,
+    "roughness": 0.6,
+    "emissive": 0.0
+  },
+  "M_UmbraBladeLight": {
+    "color": [
+      0.16044351072534352,
+      0.6387794556508168,
+      1.0
+    ],
+    "metallic": 0.05,
+    "roughness": 0.2,
+    "emissive": 1.2
+  },
+  "M_UmbraBladeCloth": {
+    "color": [
+      0.4590798924241601,
+      0.6320426176206414,
+      0.8122414898984895
+    ],
+    "metallic": 0.02,
+    "roughness": 0.6,
+    "emissive": 0.0
+  },
+  "M_PortraitBill": {
+    "color": [
+      0.8355277914608409,
+      0.27583283346124515,
+      0.018912983423721504
+    ],
+    "metallic": 0.02,
+    "roughness": 0.32,
+    "emissive": 0.0
+  },
+  "M_PortraitLeather": {
+    "color": [
+      0.013473396940142641,
+      0.027755279978126032,
+      0.07805658995810189
+    ],
+    "metallic": 0.08,
+    "roughness": 0.5,
+    "emissive": 0.0
+  },
+  "M_UmbraBladeCord": {
+    "color": [
+      0.5604991522043282,
+      0.010397802292555288,
+      0.020951131914781092
+    ],
+    "metallic": 0.05,
+    "roughness": 0.45,
+    "emissive": 0.0
+  },
+  "M_UmbraBladeBell": {
+    "color": [
+      0.8122414898984895,
+      0.4704402453042184,
+      0.06575388026033009
+    ],
+    "metallic": 0.85,
+    "roughness": 0.25,
+    "emissive": 0.0
+  },
+  "M_UmbraBladeTailTip": {
+    "color": [
+      0.04614884242235095,
+      0.35374090009662945,
+      0.7518950805830509
+    ],
+    "metallic": 0.05,
+    "roughness": 0.4,
+    "emissive": 0.25
+  },
+  "M_WepSilver": {
+    "color": [
+      0.8591735696585323,
+      0.8912620368134188,
+      0.940600707035753
+    ],
+    "metallic": 0.3,
+    "roughness": 0.3,
+    "emissive": 0.0
+  },
+  "M_WepObsidian": {
+    "color": [
+      0.013473396940142641,
+      0.027755279978126032,
+      0.07805658995810189
+    ],
+    "metallic": 0.3,
+    "roughness": 0.35,
+    "emissive": 0.0
+  },
+  "M_WepGlowVoid": {
+    "color": [
+      0.16044351072534352,
+      0.6387794556508168,
+      1.0
+    ],
+    "metallic": 0.05,
+    "roughness": 0.2,
+    "emissive": 1.4
+  }
+}

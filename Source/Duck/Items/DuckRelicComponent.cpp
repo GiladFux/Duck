@@ -293,6 +293,13 @@ void UDuckRelicComponent::AddRelic(UDuckRelicData* Relic, int32 Count)
 		Relics.Entries.Add(NewEntry);
 		Relics.MarkItemDirty(Relics.Entries.Last());
 	}
+	if (auto* PS = Relic->IsSacrifice() ? nullptr : Cast<ADuckPlayerState>(GetOwner()))
+	{
+		PS->AnnounceLoot(Relic->RelicId, true);
+		int32 Kinds = 0;
+		for (const FDuckRelicEntry& Entry : Relics.Entries) if (Entry.Relic && !Entry.Relic->IsSacrifice()) ++Kinds;
+		PS->ReportFeat(EDuckFeat::RunRelicKinds, Kinds);
+	}
 
 	ReapplyAllPassiveEffects();
 	const int32 NewOrbitalCap = GetSynergyProfile().OrbitalCount;
@@ -636,6 +643,29 @@ AActor* UDuckRelicComponent::FindBestHomingTarget(const FVector& Origin, const F
 	return Best;
 }
 
+TArray<FName> UDuckRelicComponent::GetShotSources(int32 FDuckSynergyContrib::* Count, float FDuckSynergyContrib::* PerExtraStack, bool bCritOnly) const
+{
+	TArray<FName> Out;
+	for (const FDuckRelicEntry& Entry : Relics.Entries)
+	{
+		if (!Entry.Relic || Entry.StackCount <= 0 || Entry.Relic->Synergy.*Count <= 0) continue;
+		const FDuckSynergyContrib& Syn = Entry.Relic->Synergy;
+		if (bCritOnly && Syn.OrbitalLaunchOnCrit <= 0) continue;
+		const int32 Shots = FMath::Min(16, FMath::FloorToInt(Syn.*Count + (Entry.StackCount - 1) * (Syn.*PerExtraStack)));
+		for (int32 I = 0; I < Shots; ++I) Out.Add(Entry.Relic->RelicId);
+	}
+	return Out;
+}
+
+/** Hands a volley's shots out to the relics that add to it, one after another. */
+static TFunction<void(ADuckProjectile&)> CreditShots(TArray<FName> Sources)
+{
+	return [Sources = MoveTemp(Sources), Shot = 0](ADuckProjectile& Projectile) mutable
+	{
+		if (Sources.Num() > 0) Projectile.SourceRelic = Sources[Shot++ % Sources.Num()];
+	};
+}
+
 void UDuckRelicComponent::LaunchSynergyVolley(
 	const FVector& Origin,
 	const FVector& Direction,
@@ -777,6 +807,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 			Proj->SplitDamageRatio = Profile.SplitDamage; // The shot already carries RelicDamageScale
 			Proj->SplitProcCoefficient = Profile.SplitProc;
 			Proj->ProcChain = Proc.Chain;
+			Proj->SourceRelic = Proc.GetSource();
 			if (Customize) Customize(*Proj);
 
 			Proj->FinishSpawning(SpawnTransform);
@@ -822,6 +853,7 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 	const float BlastScale = SafeVolley == 1 ? 1.f : (SafeVolley >= 3 ? 0.45f : 0.60f);
 
 	Projectile->RemainingPierces += Profile.PierceCount;
+	Projectile->RelicPierces += Profile.PierceCount;
 	if (Profile.BlastRadius > 0.f)
 	{
 		Projectile->ExplosionRadius = FMath::Sqrt(FMath::Square(Projectile->ExplosionRadius) + FMath::Square(Profile.BlastRadius * BlastScale));
@@ -887,7 +919,11 @@ void UDuckRelicComponent::NotifyPrimaryAttackFired(
 			FDuckProcInfo{Profile.WaveProc},
 			Style,
 			0,
-			OriginType);
+			OriginType,
+			nullptr,
+			FGameplayTag(),
+			0.f,
+			CreditShots(GetShotSources(&FDuckSynergyContrib::WaveCount, &FDuckSynergyContrib::WaveCountPerExtraStack)));
 	}
 
 	// A melee volley is already made of crescents, so the greatsword skips that swing.
@@ -995,7 +1031,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	if (Kind == EDuckWeaponKind::Greatsword)
 	{
 		LaunchSynergyVolley(Origin, Direction, 1, 0.f,
-			AttackScale * Rules.SwordDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.SwordProc},
+			AttackScale * Rules.SwordDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.SwordProc, {}, TEXT("EchoArmory")},
 			EDuckProjectileStyle::CrescentWave, 0, EDuckAttackOrigin::Melee,
 			nullptr, FGameplayTag(), Rules.SwordRange);
 		return;
@@ -1016,7 +1052,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	case EDuckWeaponKind::Carbine:
 		// A heavy round that jumps between foes and hits harder each time.
 		LaunchSynergyVolley(Origin + FVector(0.f, 0.f, 20.f), Aim, 1, 0.f,
-			Rules.CarbineDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.CarbineProc},
+			Rules.CarbineDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.CarbineProc, {}, TEXT("EchoArmory")},
 			EDuckProjectileStyle::Bolt, 0, EDuckAttackOrigin::Weapon, nullptr, DuckTags::Damage_Lightning, 0.f,
 			[&Rules](ADuckProjectile& Shot)
 			{
@@ -1069,7 +1105,7 @@ void UDuckRelicComponent::FireWeaponShot(
 		if (GetWorld()->LineTraceSingleByObjectType(Hit, Base, Sky, Terrain)) Sky = Base + (Sky - Base) * FMath::Max(0.f, Hit.Time - 0.08f);
 
 		LaunchSynergyVolley(Sky, Mark - Sky, 1, 0.f,
-			Rules.StaffDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.StaffProc},
+			Rules.StaffDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.StaffProc, {}, TEXT("EchoArmory")},
 			EDuckProjectileStyle::FallingStar, 0, EDuckAttackOrigin::Weapon, Target, DuckTags::Damage_Fire, 0.f,
 			[&](ADuckProjectile& Shot)
 			{
@@ -1084,7 +1120,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	case EDuckWeaponKind::Scythe:
 		// A slow orb that drags the pack together when it bursts.
 		LaunchSynergyVolley(Origin, Aim, 1, 0.f,
-			Rules.ScytheDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.ScytheProc},
+			Rules.ScytheDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.ScytheProc, {}, TEXT("EchoArmory")},
 			EDuckProjectileStyle::VoidOrb, 0, EDuckAttackOrigin::Weapon, nullptr, DuckTags::Damage_Arcane, 1800.f,
 			[&](ADuckProjectile& Shot)
 			{
@@ -1098,7 +1134,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	case EDuckWeaponKind::Halberd:
 		// Thorns race along the ground and stun whatever they reach.
 		LaunchSynergyVolley(Hero->GetActorLocation() + FlatAim * 70.f, FlatAim, Rules.HalberdThorns, 16.f,
-			Rules.HalberdDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.HalberdProc},
+			Rules.HalberdDamagePercent * 0.01f * Profile.WeaponShotScale, FDuckProcInfo{Rules.HalberdProc, {}, TEXT("EchoArmory")},
 			EDuckProjectileStyle::ThornSpike, 0, EDuckAttackOrigin::Weapon, nullptr, DuckTags::Damage_Physical, 1500.f,
 			[&Rules, &Profile](ADuckProjectile& Shot)
 			{
@@ -1148,7 +1184,9 @@ bool UDuckRelicComponent::TryLaunchReadyOrbitals(const FVector& Origin, const FV
 		0,
 		EDuckAttackOrigin::Orbital,
 		PreferredTarget,
-		DuckTags::Damage_Arcane);
+		DuckTags::Damage_Arcane,
+		0.f,
+		CreditShots(GetShotSources(&FDuckSynergyContrib::OrbitalCount, &FDuckSynergyContrib::OrbitalCountPerExtraStack, bFromCrit)));
 	return true;
 }
 
@@ -1266,7 +1304,11 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			FDuckProcInfo{Profile.DashProc},
 			EDuckProjectileStyle::CrescentWave,
 			0,
-			EDuckAttackOrigin::Dash);
+			EDuckAttackOrigin::Dash,
+			nullptr,
+			FGameplayTag(),
+			0.f,
+			CreditShots(GetShotSources(&FDuckSynergyContrib::DashCount, &FDuckSynergyContrib::DashCountPerExtraStack)));
 	}
 
 	// 2. Launch ready orbiting prisms on Secondary/Special use. Aether Prism also launches its own on crits.

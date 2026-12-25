@@ -2,6 +2,7 @@
 #include "Boss/DuckBossPortal.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "Core/DuckCommsComponent.h"
 #include "Core/DuckContentRegistry.h"
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
@@ -14,6 +15,8 @@
 #include "Core/DuckGameMode.h"
 #include "Core/DuckParty.h"
 #include "Core/DuckSessionSubsystem.h"
+#include "Core/DuckSkins.h"
+#include "Engine/StaticMesh.h"
 #include "Containers/Ticker.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerController.h"
@@ -25,7 +28,9 @@
 #include "InputKeyEventArgs.h"
 #include "UnrealClient.h"
 #include "Engine/GameViewportClient.h"
+#include "Enemies/DuckRivalDuck.h"
 #include "EngineUtils.h"
+#include "Stage/DuckStageEvents.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -39,9 +44,15 @@
 
 namespace DuckCoopQA
 {
-	enum class EStep { Join, Select, Refused, Launch, Embark, Buff, Expire, Offer, Copy, Gold, Downed, Revive, RefusedRestart, Restart, Lobby, Farewell, Done };
+	enum class EStep { Join, Select, Refused, Launch, Embark, Buff, Expire, Offer, Copy, Gold, Downed, Revive, RefusedRestart, Wipe, Restart, Victory, Lobby, Farewell, Done };
 
 	double Now() { return FPlatformTime::Seconds(); }
+
+	bool Wears(const APawn* Pawn, FName SkinId)
+	{
+		const auto* Hero = Cast<ADuckPlayerCharacter>(Pawn);
+		return Hero && Hero->GetSculptedMesh() && Hero->GetSculptedMesh()->GetPathName() == DuckSkins::Find(SkinId)->GetMeshPath();
+	}
 
 	// The owning client drives real RPCs. The host observes its remote player
 	// state, applies test effects and waits for the client's menu acknowledgement.
@@ -291,18 +302,47 @@ namespace DuckCoopQA
 				Advance(EStep::RefusedRestart);
 				break;
 			case EStep::RefusedRestart:
-				if (!bHost) { Advance(EStep::Restart); break; }
+				if (!bHost) { Advance(EStep::Wipe); break; }
 				if (Now() - StepTime < 2.) break;
 				Check(Seed == InitialSeed && GS->StagePhase == EDuckStagePhase::Exploring, TEXT("guest cannot restart or warp the run"));
-				Local->ServerRestartRun();
+				PS->RunStats.DamageDealt = 5000.f;
+				PS->RelicDamage.Add("VoltCoil", 1200.f);
+				Local->GetPlayerState<ADuckPlayerState>()->RunStats.DamageDealt = 3000.f;
+				for (const auto* Player : { Local, PC }) CastChecked<ADuckPlayerCharacter>(Player->GetPawn())->EnterDownedState(nullptr);
+				Advance(EStep::Wipe);
+				break;
+			case EStep::Wipe:
+			{
+				// The same page reaches both, and the host's restart takes it away from both.
+				if (Local->ActiveMenuScreen != EDuckMenuScreen::RunSummary) break;
+				if (bHost && Now() - StepTime < 5.) break;	// Let the guest see it
+				const auto& Rows = GS->LastRun.Rows;
+				Check(Rows.Num() == 2 && Rows[0].PlayerId == PS->GetPlayerId() && Rows[0].Stats.DamageDealt == 5000.f && Rows[0].Stats.Downs == 2
+					&& Rows[0].BestRelic == FName("VoltCoil") && Rows[0].BestRelicDamage == 1200.f && Rows[1].Stats.DamageDealt == 3000.f, TEXT("run summary rows"));
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified wipe summary"));
+				if (bHost) Local->ActivateSummaryAction(EDuckSummaryAction::RiseAgain);
 				Advance(EStep::Restart);
 				break;
+			}
 			case EStep::Restart:
 				if (Seed == InitialSeed || GS->StageIndex != 1 || GS->StagePhase != EDuckStagePhase::Exploring ||
 					ClassId != TEXT("Strider")) break;
 				if (bHost && Now() - StepTime < 2.) break; // Let the guest see the restarted stage.
 				Record(TEXT("restarted"));
-				if (bHost) Local->ServerReturnToMainMenu();
+				Check(Local->ActiveMenuScreen == EDuckMenuScreen::None && GS->LastRun.Rows.IsEmpty(), TEXT("restart clears the summary"));
+				if (bHost)
+				{
+					GS->StageIndex = 5;
+					GS->StagePhase = EDuckStagePhase::StageCleared;
+					Local->ServerReturnToMainMenu();
+				}
+				Advance(EStep::Victory);
+				break;
+			case EStep::Victory:
+				if (!bMenu || Local->ActiveMenuScreen != EDuckMenuScreen::RunSummary) break;
+				Check(GS->LastRun.bVictory && GS->LastRun.Rows.Num() == 2, TEXT("victory summary"));
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified victory summary"));
+				Local->ActivateSummaryAction(EDuckSummaryAction::Close);
 				Advance(EStep::Lobby);
 				break;
 			case EStep::Lobby:
@@ -330,6 +370,29 @@ namespace DuckCoopQA
 		bool bHost;
 		int32 Step = 0;
 		int32 RelicsGiven = 0;
+		bool bSawSkin = false;
+		bool bTalked = false, bSawPing = false, bSawEmote = false, bSawRival = false;
+
+		/** Sends one ping and one emote, and notes when the other player's arrive. */
+		void Talk(ADuckPlayerController* Local, const AGameStateBase* State, EDuckEmote Say, EDuckEmote Hear, bool bSpeak = true)
+		{
+			const auto* Mine = Local->GetPlayerState<ADuckPlayerState>();
+			if (!bTalked && bSpeak)
+			{
+				FRotator Look = Local->GetControlRotation();
+				Look.Pitch = -20.f;
+				Local->SetControlRotation(Look);
+				bTalked = Mine->GetComms()->PingAim() && Mine->GetComms()->SendEmote(Say);
+			}
+			for (const APlayerState* Member : State->PlayerArray)
+			{
+				const auto* Other = Cast<ADuckPlayerState>(Member);
+				if (!Other || Other == Mine) continue;
+				float Age = 0.f;
+				bSawPing |= Other->GetComms()->GetPing() != nullptr;
+				bSawEmote |= Other->GetComms()->GetEmote(Age) == Hear;
+			}
+		}
 		double StepTime = 0.;
 		double Deadline = Now() + 100.;
 
@@ -370,6 +433,7 @@ namespace DuckCoopQA
 				}
 				if (Step == 0 && Local->IsInLobby() && PS->GetSelectedClass() && Local->CanStartRun())
 				{
+					Local->ServerSetSkin("Aegis_DeepDiver");
 					Local->ConfirmChampion();
 					Step = 1;
 				}
@@ -396,17 +460,30 @@ namespace DuckCoopQA
 					const auto* GuestState = Guest->GetPlayerState<ADuckPlayerState>();
 					int32 Relics = 0;
 					for (const FDuckRelicEntry& Entry : GuestState->GetRelicComponent()->Relics.Entries) Relics += Entry.StackCount;
+					FScenario::Check(Wears(Guest->GetPawn(), "UmbraBlade_SnowFox"), TEXT("host sees the guest's skin"));
 					FScenario::Check(Relics == FMath::FloorToInt(RelicsGiven * DuckParty::Get().LateJoinRelicFraction), TEXT("late joiner catch-up relics"));
 					FScenario::Check(GuestState->GetRunLevel() == PS->GetRunLevel() && PS->GetRunLevel() > 1, TEXT("late joiner matches party level"));
 					FScenario::Check(FVector::Dist2D(Guest->GetPawn()->GetActorLocation(), Local->GetPawn()->GetActorLocation()) < 1500.f, TEXT("late joiner arrives beside the party"));
 					StepTime = Now();
 					Step = 4;
 				}
-				else if (Step == 4 && Guest && Guest->GetPawn() && Now() - StepTime > 3.)
+				else if (Step == 4 && Guest && Guest->GetPawn() && Now() - StepTime < 6.)
 				{
+					// The guest speaks as soon as it lands, so listen from the start.
+					Talk(Local, GS, EDuckEmote::Heart, EDuckEmote::Dance, Now() - StepTime > 3.);
+					if (Now() - StepTime > 3. && GS->Event.State == EDuckEventState::Idle)
+					{
+						World->GetAuthGameMode<ADuckGameMode>()->StageEvents->ForceEvent(EDuckStageEvent::RivalDuck, Local->GetPawn()->GetActorLocation());
+					}
+				}
+				else if (Step == 4 && Guest && Guest->GetPawn())
+				{
+					UE_LOG(LogTemp, Display, TEXT("DuckCoop talk sent=%d ping=%d emote=%d"), bTalked, bSawPing, bSawEmote);
+					FScenario::Check(bTalked && bSawPing && bSawEmote, TEXT("host gets the guest's ping and emote"));
 					// The guest quits as soon as it sees itself downed.
 					CastChecked<ADuckPlayerCharacter>(Guest->GetPawn())->EnterDownedState(nullptr);
 					FScenario::Check(!!TActorIterator<ADuckReviveTotem>(World), TEXT("downed guest leaves a totem"));
+					Guest->GetPlayerState<ADuckPlayerState>()->RunStats.DamageDealt = 777.f;
 					Step = 5;
 				}
 				else if (Step == 5 && !Guest)
@@ -418,6 +495,9 @@ namespace DuckCoopQA
 				{
 					FScenario::Check(!TActorIterator<ADuckReviveTotem>(World), TEXT("totem leaves with its player"));
 					FScenario::Check(GS->PartySize == 1 && GS->StagePhase == EDuckStagePhase::Exploring, TEXT("host plays on alone"));
+					CastChecked<ADuckPlayerCharacter>(Local->GetPawn())->EnterDownedState(nullptr);
+					const auto& Rows = GS->LastRun.Rows;
+					FScenario::Check(Rows.Num() == 2 && Rows.ContainsByPredicate([](const FDuckRunSummaryRow& Row) { return Row.bLeft && Row.Stats.DamageDealt == 777.f; }), TEXT("the summary keeps who left"));
 					return Finish(true);
 				}
 				return true;
@@ -426,6 +506,7 @@ namespace DuckCoopQA
 			if (Step == 0 && Local->IsChoosingChampion() && Local->ActiveMenuScreen == EDuckMenuScreen::CharacterSelect)
 			{
 				FScenario::Check(!Local->GetPawn(), TEXT("no pawn while choosing"));
+				Local->ServerSetSkin("UmbraBlade_SnowFox");
 				Local->PreviewMenuClass(3);
 				StepTime = Now();
 				Step = 1;
@@ -440,7 +521,24 @@ namespace DuckCoopQA
 				FScenario::Check(PS->GetSelectedClass() && PS->GetSelectedClass()->ClassId == TEXT("UmbraBlade"), TEXT("late joiner keeps the chosen champion"));
 				Step = 3;
 			}
-			else if (Step == 3 && PS->IsDowned()) return Finish(true);
+			else if (Step == 3 && !bSawSkin)
+			{
+				// Bodies replicate a moment after the player states.
+				for (TActorIterator<ADuckPlayerCharacter> It(World); It; ++It) bSawSkin |= *It != Local->GetPawn() && Wears(*It, "Aegis_DeepDiver");
+				if (bSawSkin) FScenario::Check(Wears(Local->GetPawn(), "UmbraBlade_SnowFox"), TEXT("guest wears its own skin"));
+			}
+			else if (Step == 3 && PS->IsDowned())
+			{
+				FScenario::Check(bTalked && bSawPing && bSawEmote, TEXT("guest gets the host's ping and emote"));
+				FScenario::Check(bSawRival, TEXT("guest sees the rival, its skin and the event card"));
+				return Finish(true);
+			}
+			else if (Step == 3)
+			{
+				Talk(Local, GS, EDuckEmote::Dance, EDuckEmote::Heart);
+				const auto* Rival = Cast<ADuckRivalDuck>(GS->Event.Marker);
+				bSawRival |= GS->Event.State == EDuckEventState::Active && Rival && Rival->GetSculptedMesh() && Rival->GetSculptedMesh()->GetName().StartsWith(TEXT("SM_DuckSkin_"));
+			}
 			return true;
 		}
 	};

@@ -1,6 +1,6 @@
 // Host/join screen, party lobby and in-run party HUD. Draws from FDuckPartyView and calls the controller; no rules live here.
 #include "UI/DuckHUD.h"
-#include "UI/DuckHUDStyle.h"
+#include "UI/DuckHUDMenuSpace.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -9,12 +9,9 @@
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckSessionSubsystem.h"
-#include "CanvasItem.h"
-#include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "GAS/DuckAttributeSet.h"
-#include "GlobalRenderResources.h"
 #include "World/DuckReviveTotem.h"
 
 using namespace DuckHudHelpers;
@@ -45,113 +42,6 @@ namespace DuckPartyHud
 }
 
 using namespace DuckPartyHud;
-
-/** Drawing in scaled design units with an offset, so lettering, ornaments and hit areas move together. */
-struct ADuckHUD::FMenuSpace
-{
-	ADuckHUD& Hud;
-	float X = 0.f;
-	float Y = 0.f;
-	float S = 1.f;
-	float Hair = 1.f;
-	float MX = -1.f;
-	float MY = -1.f;
-	bool bMouse = false;
-
-	FMenuSpace(ADuckHUD& InHud, float InX, float InY, float InS, const APlayerController* PC = nullptr)
-		: Hud(InHud), X(InX), Y(InY), S(InS), Hair(FMath::Max(1.f, InS))
-	{
-		bMouse = PC && PC->GetMousePosition(MX, MY);
-		MX = (MX - X) / S;
-		MY = (MY - Y) / S;
-	}
-
-	bool Over(float RX, float RY, float RW, float RH) const
-	{
-		return bMouse && MX >= RX && MX < RX + RW && MY >= RY && MY < RY + RH;
-	}
-	void Fill(FLinearColor C, float RX, float RY, float RW, float RH) const { Hud.DrawRect(C, X + RX * S, Y + RY * S, RW * S, RH * S); }
-	void Down(FLinearColor A, FLinearColor B, float RX, float RY, float RW, float RH) const { Hud.DrawGradientRect(X + RX * S, Y + RY * S, RW * S, RH * S, A, B); }
-	void Across(FLinearColor A, FLinearColor B, float RX, float RY, float RW, float RH) const { Hud.DrawHorizontalFadeRect(X + RX * S, Y + RY * S, RW * S, RH * S, A, B); }
-	void Frame(FLinearColor C, float RX, float RY, float RW, float RH, float Weight = 1.f) const
-	{
-		const float T = Weight * Hair;
-		Hud.DrawRect(C, X + RX * S, Y + RY * S, RW * S, T);
-		Hud.DrawRect(C, X + RX * S, Y + (RY + RH) * S - T, RW * S, T);
-		Hud.DrawRect(C, X + RX * S, Y + RY * S, T, RH * S);
-		Hud.DrawRect(C, X + (RX + RW) * S - T, Y + RY * S, T, RH * S);
-	}
-	void Diamond(FLinearColor C, float CX, float CY, float RX, float RY, float Weight = 1.4f) const
-	{
-		// Canvas lines render opaque, so mix faint tints with the ink behind them.
-		const FLinearColor Ink = FMath::Lerp(InkDeep(), WithAlpha(C, 1.f), C.A);
-		for (float Side : { -1.f, 1.f })
-		{
-			Hud.DrawLine(X + CX * S, Y + (CY - RY) * S, X + (CX + Side * RX) * S, Y + CY * S, Ink, Weight * Hair);
-			Hud.DrawLine(X + CX * S, Y + (CY + RY) * S, X + (CX + Side * RX) * S, Y + CY * S, Ink, Weight * Hair);
-		}
-	}
-	void SolidDiamond(FLinearColor C, float CX, float CY, float RX, float RY) const
-	{
-		const FVector2D Mid(X + CX * S, Y + CY * S);
-		const FVector2D Up(0.f, RY * S);
-		const FVector2D Over(RX * S, 0.f);
-		for (float Side : { -1.f, 1.f })
-		{
-			FCanvasTriangleItem Half(Mid - Up, Mid + Over * Side, Mid + Up, GWhiteTexture);
-			Half.SetColor(C);
-			Half.BlendMode = SE_BLEND_Translucent;
-			Hud.Canvas->DrawItem(Half);
-		}
-	}
-	void Divider(float RX, float CY, float RW) const
-	{
-		Across(AgedGold(0.f), AgedGold(0.8f), RX, CY, RW * 0.5f, 1.f);
-		Across(AgedGold(0.8f), AgedGold(0.f), RX + RW * 0.5f, CY, RW * 0.5f, 1.f);
-		Diamond(AgedGold(), RX + RW * 0.5f, CY, 12.f, 4.f);
-		Diamond(BurnishedGold(), RX + RW * 0.5f, CY, 4.f, 6.f);
-	}
-	float Width(const FString& Text, float Size, EDuckTextStyle Style = EDuckTextStyle::MenuSerif) const
-	{
-		return Hud.MeasureStyledText(Text, Style, Size * S / Hud.CachedUiScale).X / S;
-	}
-	void Text(const FString& In, float TX, float CY, float Size, float MaxW, FLinearColor C, EDuckTextAlign Align = EDuckTextAlign::Left,
-		EDuckTextStyle Style = EDuckTextStyle::MenuSerif) const
-	{
-		const float Pt = Size * S / Hud.CachedUiScale;
-		const FVector2D Extent = Hud.MeasureStyledText(In, Style, Pt);
-		if (Extent.X <= 0.0 || Extent.Y <= 0.0 || MaxW <= 0.f) return;
-		const float Fit = FMath::Min3(1.f, MaxW * S / float(Extent.X), 1.9f * Size * S / float(Extent.Y));
-		Hud.DrawStyledText(In, C, X + TX * S, Y + CY * S - Extent.Y * Fit * 0.5f, Style, Align, Pt, Fit);
-	}
-	/** A player's name: shrinks a little, then ends in an ellipsis so a wide one stays readable. */
-	void Name(const FString& In, float TX, float CY, float Size, float MaxW, FLinearColor C, EDuckTextStyle Style = EDuckTextStyle::MenuSerif) const
-	{
-		FString Shown = In;
-		for (int32 Keep = In.Len() - 1; Keep > 2 && Width(Shown, Size, Style) * 0.82f > MaxW; --Keep) Shown = In.Left(Keep) + TEXT("…");
-		Text(Shown, TX, CY, Size, MaxW, C, EDuckTextAlign::Left, Style);
-	}
-	/** Small spaced caption above a block */
-	void Caption(const TCHAR* Label, float TX, float CY, float MaxW) const
-	{
-		Text(Label, TX, CY, 14.f, MaxW, BurnishedGold(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	}
-	/** Three lozenges that light in turn while something is pending */
-	void Pulse(float CX, float CY, float Time, float R) const
-	{
-		for (int32 I = 0; I < 3; ++I)
-		{
-			const float Lit = FMath::Max(0.f, FMath::Sin(Time * 4.2f - I * 0.9f));
-			Diamond(BurnishedGold(0.25f + 0.75f * Lit), CX + (I - 1) * R * 3.2f, CY, R * (0.75f + 0.25f * Lit), R * (0.95f + 0.35f * Lit), 1.6f);
-		}
-	}
-	void Portrait(UTexture2D* Tex, float RX, float RY, float Side, FLinearColor Edge, FLinearColor Tint = FLinearColor::White) const
-	{
-		Fill(InkRecessed(), RX, RY, Side, Side);
-		if (Tex) Hud.DrawTexture(Tex, X + RX * S, Y + RY * S, Side * S, Side * S, 0.f, 0.f, 1.f, 1.f, Tint);
-		Frame(Edge, RX, RY, Side, Side, 1.2f);
-	}
-};
 
 FString ADuckHUD::CleanPlayerName(const FString& Raw)
 {
@@ -232,6 +122,11 @@ void ADuckHUD::RefreshPartyView(ADuckPlayerController* PC)
 		const FVector2D Corner(Canvas->ClipX * 0.5f - 215.f * S, FMath::Max(Canvas->ClipY * 0.29f, 206.f));
 		RiftCardRect = FBox2D(Corner, Corner + FVector2D(430.f * S, 84.f * S));
 	}
+}
+
+FLinearColor ADuckHUD::GetPlayerColor(const ADuckPlayerState* Player) const
+{
+	return SlotColor(PartyView.Members.IndexOfByPredicate([Player](const TWeakObjectPtr<ADuckPlayerState>& Member) { return Member.Get() == Player; }));
 }
 
 FString ADuckHUD::GetPartyWipePrompt() const
@@ -586,12 +481,13 @@ void ADuckHUD::DrawChampionBackdrop(const UDuckCharacterClassData* Hero, float S
 		DrawTexture(Grain, 0.f, 0.f, Canvas->ClipX, Canvas->ClipY, 0.f, 0.f, 1.f, 1.f, SRGB(245, 224, 191, 0.40f));
 	}
 	const float RosterRight = 18.f + LobbyRosterWidth(PanelX);
-	const float Side = FMath::Min(384.f, PanelX - RosterRight - 70.f);
-	const float X = (PanelX + RosterRight - Side) * 0.5f;
+	const float PaintingRight = PanelX - SkinPickerWidth;
+	const float Side = FMath::Clamp(PaintingRight - RosterRight - 44.f, 120.f, 384.f);
+	const float X = (PaintingRight + RosterRight - Side) * 0.5f;
 	const float Y = 290.f - Side * 0.5f;
 	U.Fill(SRGB(0, 0, 0, 0.55f), X - 14.f, Y - 8.f, Side + 28.f, Side + 28.f);
 	U.Fill(InkDeep(1.f), X - 10.f, Y - 10.f, Side + 20.f, Side + 20.f);
-	U.Portrait(GetPortraitForClass(Hero), X, Y, Side, BurnishedGold(0.9f));
+	U.Portrait(GetEquippedPortrait(Hero), X, Y, Side, BurnishedGold(0.9f));
 	U.Frame(AgedGold(0.55f), X - 10.f, Y - 10.f, Side + 20.f, Side + 20.f);
 	for (float DX : { X - 5.f, X + Side + 5.f })
 	{
@@ -655,7 +551,7 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 		if (bSelf) U.Across(WithAlpha(Tint, 0.20f), WithAlpha(Tint, 0.03f), X, Y, W, SlotH);
 		U.Frame(bSelf ? WithAlpha(Tint, 0.85f) : AgedGold(0.40f), X, Y, W, SlotH);
 		U.Fill(Tint, X, Y, 3.f, SlotH);
-		U.Portrait(GetPortraitForClass(Cls), X + 9.f, Y + 10.f, 54.f, WithAlpha(Tint, 0.8f));
+		U.Portrait(GetPortraitForPlayer(Member), X + 9.f, Y + 10.f, 54.f, WithAlpha(Tint, 0.8f));
 		const float TX = X + 74.f;
 		const float YouW = bSelf ? 40.f : 0.f;
 		U.Name(Name, TX, Y + 18.f, 16.f, W - 82.f - YouW, ParchmentIvory(), EDuckTextStyle::SectionHeader);
@@ -815,7 +711,7 @@ void ADuckHUD::DrawPartyFrames()
 		if (bDowned) U.Across(SRGB(150, 34, 28, 0.32f + 0.18f * Pulse), SRGB(150, 34, 28, 0.06f), 0.f, Y, W, H);
 		U.Down(Tint, WithAlpha(Tint, 0.35f), 0.f, Y, 3.f, H);
 		U.Across(WithAlpha(Tint, 0.7f), WithAlpha(Tint, 0.f), 0.f, Y, W, 1.f);
-		U.Portrait(GetPortraitForClass(Member->GetSelectedClass()), 9.f, Y + 6.f, 44.f, WithAlpha(Tint, 0.85f),
+		U.Portrait(GetPortraitForPlayer(Member), 9.f, Y + 6.f, 44.f, WithAlpha(Tint, 0.85f),
 			bDowned ? SRGB(168, 92, 86) : bChoosing ? SRGB(120, 122, 130) : FLinearColor::White);
 
 		constexpr float TX = 62.f;
@@ -875,6 +771,7 @@ float ADuckHUD::PlaceMarker(float X, float Y, float W, float H, float MaxY, bool
 		if (PartyFramesRect.bIsValid) MarkerRects.Add(PartyFramesRect.ExpandBy(4.f));
 		if (RiftCardRect.bIsValid) MarkerRects.Add(RiftCardRect);
 		MarkerRects.Add(GetStageCardRect().ExpandBy(4.f));
+		if (EventCardRect.bIsValid) MarkerRects.Add(EventCardRect.ExpandBy(4.f));
 	}
 
 	float Best = Y;

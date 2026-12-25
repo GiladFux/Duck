@@ -163,7 +163,7 @@ protected:
 	float WindupTime = 0.f;
 	float RecoveryTime = 0.f;
 	bool bPouncing = false;
-	void ReleaseAttack(AActor* Target, FVector AimPoint);
+	virtual void ReleaseAttack(AActor* Target, FVector AimPoint);
 	void CastMoonBloom(const FVector& Center);
 	void BeginPounce();
 
@@ -184,7 +184,7 @@ protected:
 	UFUNCTION()
 	void OnRep_EnemyConfig();
 
-	void RefreshEnemyVisuals();
+	virtual void RefreshEnemyVisuals();
 	virtual void HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation);
 	virtual void HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage);
 };

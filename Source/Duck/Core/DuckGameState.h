@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
 #include "DuckTypes.h"
+#include "Core/DuckRunSummary.h"
+#include "Stage/DuckStageEvents.h"
 #include "DuckGameState.generated.h"
 
 UCLASS()
@@ -67,6 +69,14 @@ public:
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
 	bool bBossBarrierActive = false;
+
+	/** The last finished run */
+	UPROPERTY(Replicated)
+	FDuckRunSummary LastRun;
+
+	/** The random event in progress */
+	UPROPERTY(Replicated)
+	FDuckEventHud Event;
 
 	// --- Announcement Banner ---
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "HUD")

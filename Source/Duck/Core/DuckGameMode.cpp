@@ -1,4 +1,5 @@
 #include "Core/DuckGameMode.h"
+#include "Stage/DuckStageEvents.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckParty.h"
@@ -44,6 +45,7 @@ ADuckGameMode::ADuckGameMode()
 
 	ThreatDirector = CreateDefaultSubobject<UDuckThreatDirectorComponent>(TEXT("ThreatDirector"));
 	StageThemeComponent = CreateDefaultSubobject<UDuckStageThemeComponent>(TEXT("StageThemeComponent"));
+	StageEvents = CreateDefaultSubobject<UDuckStageEventComponent>(TEXT("StageEvents"));
 }
 
 void ADuckGameMode::BeginPlay()
@@ -167,6 +169,7 @@ void ADuckGameMode::Logout(AController* Exiting)
 {
 	const ADuckPlayerState* PS = Exiting ? Exiting->GetPlayerState<ADuckPlayerState>() : nullptr;
 	const FString Name = PS ? PS->GetPlayerName() : FString();
+	if (PS && IsParty() && !GetWorld()->bIsTearingDown && !Exiting->IsLocalController()) RecordLeaver(PS);
 	Super::Logout(Exiting);
 	if (!IsParty() || !GetWorld() || GetWorld()->bIsTearingDown || Exiting->IsLocalController()) return;
 
@@ -241,6 +244,7 @@ void ADuckGameMode::SpawnLateJoiner(APlayerController* Joiner)
 	{
 		// Their friend may be out on the race track, so newcomers start in the nest like everyone else.
 		PS->GetHaven()->BeginVisit(StageChestPrice);
+		PS->ReportFeat(EDuckFeat::VisitHaven, 1);
 		MoveToHaven(Cast<ADuckPlayerCharacter>(Joiner->GetPawn()), GS->PlayerArray.IndexOfByKey(PS));
 	}
 	GetGameState<ADuckGameState>()->SetStageBanner(PS->GetPlayerName() + TEXT(" joined the party"), TEXT(""), 3.f);
@@ -276,6 +280,7 @@ void ADuckGameMode::PostLogin(APlayerController* NewPlayer)
 void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	StageEvents->EndStage();
 	Haven->Close();
 	if (GS)
 	{
@@ -352,12 +357,15 @@ void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
 	StartPartyRun(ClassIndex, nullptr);
 }
 
-void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
+void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted)
 {
 	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
+	bAssistedRun = bAssisted;
+	ClearRunSummary();
+	StageEvents->EndStage();
 
 	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
 	Haven->Close();
@@ -449,6 +457,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator)
 	}
 
 	TeleportPartyToStageStart();
+	StageEvents->BeginStage(1);
 
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -466,8 +475,9 @@ bool ADuckGameMode::StartSandbox(int32 ClassIndex)
 	if (GetNetMode() != NM_Standalone || !GS || GS->PlayerArray.Num() != 1 ||
 		GS->StagePhase != EDuckStagePhase::MainMenu || !Registry || !Registry->GetClassByIndex(ClassIndex)) return false;
 
-	StartSinglePlayerRun(ClassIndex);
+	StartPartyRun(ClassIndex, nullptr, true);
 	bSandbox = true;
+	StageEvents->EndStage();
 	GS->ActiveThemeName = TEXT("SANDBOX");
 	GS->BannerExpireServerTime = 0.f;
 	// Keep explicit shrine/pack summons available without automatic patrols or weather.
@@ -479,6 +489,8 @@ bool ADuckGameMode::StartSandbox(int32 ClassIndex)
 
 void ADuckGameMode::ReturnToMainMenu()
 {
+	const ADuckGameState* Finished = GetGameState<ADuckGameState>();
+	if (Finished && Finished->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(Finished->StageIndex)) FinishRun(true);
 	if (bSandbox)
 	{
 		if (auto* PC = Cast<ADuckPlayerController>(GetWorld()->GetFirstPlayerController()))
@@ -566,6 +578,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
+	StageEvents->EndStage();
 
 	Haven->Close();
 	StageChestPrice = 0;
@@ -580,6 +593,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 		GS->ThreatLevel = Playtest->Difficulty;
 	}
 	GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->ReportFeat(EDuckFeat::ReachStage, GS->StageIndex);
 
 	UDuckStageThemeData* Theme = Reg->GetThemeForStage(GS->StageIndex);
 	if (Theme && StageThemeComponent)
@@ -613,6 +627,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	}
 
 	TeleportPartyToStageStart();
+	StageEvents->BeginStage(GS->StageIndex);
 }
 
 void ADuckGameMode::ActivateBossPortal()
@@ -620,6 +635,7 @@ void ADuckGameMode::ActivateBossPortal()
 	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
+	StageEvents->EndStage();
 
 	StageChestPrice = DuckScaling::ComputeChestCost(GetDefault<ADuckLootChest>()->BaseGoldCost, GS->ThreatLevel);
 	GS->StagePhase = EDuckStagePhase::PortalCountdown;
@@ -677,6 +693,10 @@ void ADuckGameMode::TeleportPartyToBossArena()
 
 	GS->StagePhase = EDuckStagePhase::BossFight;
 	GS->OnRep_StageLighting();
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
+	{
+		if (It->GetPawn()) It->BeginBossFight();
+	}
 	const FVector ArenaCenter = WorldBuilder->BossArenaCenter;
 
 	int32 PlayerIdx = 0;
@@ -730,6 +750,7 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 
 	GS->StagePhase = EDuckStagePhase::StageCleared;
 	GS->OnRep_StageLighting();
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CreditBoss(DuckCampaign::Stage(GS->StageIndex), GS->PartySize > 1);
 	if (DuckCampaign::IsFinale(GS->StageIndex))
 	{
 		GS->SetStageBanner(TEXT("DAWN RESTORED"),
@@ -795,6 +816,7 @@ void ADuckGameMode::EnterHaven()
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::StageCleared) return;
+	StageEvents->EndStage();
 	ClearRiftCountdown();
 	if (StageChestPrice <= 0)
 	{
@@ -813,6 +835,7 @@ void ADuckGameMode::EnterHaven()
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->GetHaven()->BeginVisit(StageChestPrice);
 
 	GS->StagePhase = EDuckStagePhase::Haven;
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->ReportFeat(EDuckFeat::VisitHaven, 1);
 	GS->ActiveThemeName = TEXT("DUCK HAVEN");
 	GS->ActiveThemeDesc = TEXT("A quiet island between the stages");
 	GS->ActiveThemeColor = FLinearColor(1.f, 0.78f, 0.25f);
@@ -911,9 +934,16 @@ void ADuckGameMode::CheckTeamWipe()
 			GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
 			ClearRiftCountdown();
 		}
+		if (GS->StagePhase != EDuckStagePhase::TeamWipe) FinishRun(false);
 		GS->StagePhase = EDuckStagePhase::TeamWipe;
+		// Next tick: an event enemy may have landed the last blow and is still inside its attack.
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			const auto* State = GetGameState<ADuckGameState>();
+			if (State && State->StagePhase == EDuckStagePhase::TeamWipe) StageEvents->EndStage();
+		}));
 		GS->OnRep_StageLighting();
-		GS->SetStageBanner(TEXT("FALLEN"), TEXT("Press [F6] to Rise Again"), 30.f);
+		GS->SetStageBanner(TEXT("FALLEN"), bSandbox ? TEXT("Press [F6] to rise again") : TEXT("Press [F6] to rise again, or [Home] for the main menu"), 30.f);
 		if (ThreatDirector) ThreatDirector->SetDirectorPaused(true);
 	}
 }
@@ -934,6 +964,8 @@ void ADuckGameMode::RestartRun()
 		}
 	}
 
+	ClearRunSummary();
+	StageEvents->EndStage();
 	// F6 preserves the loadout but starts fresh progression.
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
 	{
@@ -958,7 +990,13 @@ void ADuckGameMode::RestartRun()
 		GS->ThreatLevel = 1.0f;
 	}
 	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
-	if (Playtest) StartPlaytestStage();
+	if (Playtest)
+	{
+		StartPlaytestStage();
+		// It keeps the current stage when that is the one to test.
+		const auto* State = GetGameState<ADuckGameState>();
+		if (State && State->StagePhase == EDuckStagePhase::Exploring && !StageEvents->IsStageOpen()) StageEvents->BeginStage(State->StageIndex);
+	}
 	else StartStage(1);
 }
 

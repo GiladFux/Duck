@@ -301,7 +301,8 @@ void ADuckPlayerController::TickParty()
 
 	// Replication and RPCs can arrive in any order while joining. Settle on the right screen.
 	const bool bOptions = ActiveMenuScreen == EDuckMenuScreen::Options;
-	if ((GS->StagePhase == EDuckStagePhase::MainMenu || PS->IsChoosingChampion()) && !bOptions && ActiveMenuScreen != EDuckMenuScreen::CharacterSelect)
+	if ((GS->StagePhase == EDuckStagePhase::MainMenu || PS->IsChoosingChampion()) && !bOptions && ActiveMenuScreen != EDuckMenuScreen::CharacterSelect &&
+		ActiveMenuScreen != EDuckMenuScreen::RunSummary)
 	{
 		OpenCharacterSelect();
 	}

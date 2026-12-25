@@ -2,6 +2,9 @@
 #include "Character/DuckCharacterClassData.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckSkins.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckGameMode.h"
 #include "Boss/DuckBossPylon.h"
@@ -546,13 +549,19 @@ void ADuckPlayerCharacter::InitAbilityActorInfoFromPlayerState()
 void ADuckPlayerCharacter::RefreshVisualsFromClass()
 {
 	const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
-	const UDuckCharacterClassData* ClassData = PS ? PS->GetSelectedClass() : nullptr;
+	DressAsHero(PS ? PS->GetSelectedClass() : nullptr, PS ? PS->GetSkin() : nullptr);
+	RefreshEquippedWeaponVisual();
+}
+
+void ADuckCharacterBase::DressAsHero(const UDuckCharacterClassData* ClassData, const FDuckSkinDef* Skin)
+{
 	const FString ClassId = ClassData ? ClassData->ClassId.ToString() : FString();
 	LocomotionGait = (ClassId == TEXT("PyreSeer"))
 		? EDuckLocomotionGait::OracleLevitate
 		: EDuckLocomotionGait::HeroBiped;
-	const bool bHasPortrait = ClassData && TryApplyCustomMesh(
-		FString::Printf(TEXT("/Game/Duck/Meshes/SM_DuckHero_%s.SM_DuckHero_%s"), *ClassId, *ClassId), 1.f);
+	if (Skin && (Skin->IsDefault() || !FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Skin->GetMeshPath())))) Skin = nullptr;
+	const bool bHasPortrait = ClassData && ((Skin && TryApplyCustomMesh(Skin->GetMeshPath(), 1.f)) || TryApplyCustomMesh(
+		FString::Printf(TEXT("/Game/Duck/Meshes/SM_DuckHero_%s.SM_DuckHero_%s"), *ClassId, *ClassId), 1.f));
 	if (!bHasPortrait)
 	{
 		TryApplyCustomMesh(TEXT("/Game/Duck/Meshes/SM_DuckHero.SM_DuckHero"), 1.f);
@@ -589,24 +598,58 @@ void ADuckPlayerCharacter::RefreshVisualsFromClass()
 	}
 	if (ClassData)
 	{
-		SetStylizedColors(ClassData->PrimaryColor, ClassData->AccentColor);
+		SetStylizedColors(Skin ? Skin->Primary : ClassData->PrimaryColor, Skin ? Skin->Accent : ClassData->AccentColor);
 		SetActorScale3D(FVector(ClassData->CharacterScale));
 	}
 	else
 	{
 		SetStylizedColors(FLinearColor(0.18f, 0.78f, 1.0f, 1.f), FLinearColor(1.0f, 0.85f, 0.25f, 1.f));
 	}
-	RefreshEquippedWeaponVisual();
 }
 
 void ADuckPlayerCharacter::RefreshEquippedWeaponVisual()
 {
+	UpdateWeaponMesh();	// Puts the weapon's own materials back
+
+	const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
+	PaintWeapon(PS ? PS->GetSkin() : nullptr);
+}
+
+void ADuckCharacterBase::PaintWeapon(const FDuckSkinDef* Skin)
+{
+	if (!Skin || Skin->IsDefault() || !bHasCustomWeapon) return;
+	if (WeaponPaintSkin != Skin->SkinId)
+	{
+		WeaponPaint.Reset();
+		WeaponPaintSkin = Skin->SkinId;
+	}
+	const TArray<FName> Slots = WeaponMesh->GetMaterialSlotNames();
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		// This runs on every inventory change, so remember which repaints exist.
+		TObjectPtr<UMaterialInterface>* Paint = WeaponPaint.Find(Slots[Index]);
+		if (!Paint)
+		{
+			FString Slot = Slots[Index].ToString();
+			Slot.RemoveFromStart(TEXT("M_"));
+			const FString Name = FString::Printf(TEXT("MI_Skin_%s_%s"), *Skin->SkinId.ToString(), *Slot);
+			const FString Package = TEXT("/Game/Duck/Materials/Skins/") + Name;
+			Paint = &WeaponPaint.Add(Slots[Index], FPackageName::DoesPackageExist(Package)
+				? LoadObject<UMaterialInterface>(nullptr, *(Package + TEXT(".") + Name)) : nullptr);
+		}
+		if (*Paint) WeaponMesh->SetMaterial(Index, *Paint);
+	}
+}
+
+void ADuckPlayerCharacter::UpdateWeaponMesh()
+{
 	const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
 	const UDuckInventoryComponent* Inv = PS ? PS->GetInventoryComponent() : nullptr;
-	const UDuckItemData* Weapon = Inv ? Inv->EquippedWeapon.Get() : nullptr;
+	HoldWeapon(Inv ? Inv->EquippedWeapon.Get() : nullptr, PS ? PS->GetSelectedClass() : nullptr);
+}
 
-	const UDuckCharacterClassData* ClassData = PS ? PS->GetSelectedClass() : nullptr;
-
+void ADuckCharacterBase::HoldWeapon(const UDuckItemData* Weapon, const UDuckCharacterClassData* ClassData)
+{
 	if (!Weapon)
 	{
 		if (ClassData && !ClassData->WeaponMeshPath.IsEmpty())
@@ -1178,6 +1221,7 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 	if (ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>())
 	{
 		PS->SetIsDowned(true);
+		++PS->RunStats.Downs;
 	}
 
 	GetCharacterMovement()->DisableMovement();
@@ -1204,6 +1248,7 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 
 	if (ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>())
 	{
+		GM->NoteBlow(Killer);
 		GM->CheckTeamWipe();
 	}
 }

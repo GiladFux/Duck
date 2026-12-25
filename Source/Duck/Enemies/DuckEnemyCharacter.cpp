@@ -1584,7 +1584,7 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 	{
 		if (ADuckPlayerState* PS = PlayerKiller->GetPlayerState<ADuckPlayerState>())
 		{
-			PS->AddKill();
+			PS->AddKill(EliteAffix != EDuckEliteAffix::None);
 			if (!bSandbox) PS->ShareKillXP(bIsBoss, EliteAffix != EDuckEliteAffix::None);
 		}
 	}

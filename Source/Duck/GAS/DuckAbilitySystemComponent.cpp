@@ -118,7 +118,8 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	float ProcCoefficient,
 	AActor* EffectCauser,
 	const FHitResult* OptionalHit,
-	const FDuckProcChain* ProcChain)
+	const FDuckProcChain* ProcChain,
+	FName SourceRelic)
 {
 	if (!TargetActor || !GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -156,7 +157,7 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	}
 
 	// Effects of this hit may deal damage of their own, so restore the outer hit afterwards.
-	TGuardValue<FDuckProcInfo> Guard(CurrentHit, FDuckProcInfo{ProcCoefficient, ProcChain ? *ProcChain : FDuckProcChain()});
+	TGuardValue<FDuckProcInfo> Guard(CurrentHit, FDuckProcInfo{ProcCoefficient, ProcChain ? *ProcChain : FDuckProcChain(), SourceRelic});
 	ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
 	return true;
 }

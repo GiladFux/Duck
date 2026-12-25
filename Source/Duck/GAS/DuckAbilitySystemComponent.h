@@ -71,7 +71,8 @@ public:
 		float ProcCoefficient = 1.0f,
 		AActor* EffectCauser = nullptr,
 		const FHitResult* OptionalHit = nullptr,
-		const FDuckProcChain* ProcChain = nullptr);
+		const FDuckProcChain* ProcChain = nullptr,
+		FName SourceRelic = NAME_None);
 
 	/** The hit ApplyDamageToTarget is resolving right now. On-hit and on-crit effects read it during their event. */
 	const FDuckProcInfo& GetCurrentHit() const { return CurrentHit; }

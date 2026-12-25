@@ -28,4 +28,7 @@ public:
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interaction")
 	void Interact(ADuckPlayerCharacter* Interactor);
+
+	/** Short name shown on a ping. Empty = let the ping pick one. */
+	virtual FString GetPingName() const { return FString(); }
 };

@@ -20,6 +20,8 @@ void ADuckGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckGameState, ActiveThemeDesc);
 	DOREPLIFETIME(ADuckGameState, ActiveThemeColor);
 	DOREPLIFETIME(ADuckGameState, PartySize);
+	DOREPLIFETIME(ADuckGameState, LastRun);
+	DOREPLIFETIME(ADuckGameState, Event);
 	DOREPLIFETIME(ADuckGameState, RiftDepartServerTime);
 	DOREPLIFETIME(ADuckGameState, RiftOpenedBy);
 	DOREPLIFETIME(ADuckGameState, bBossActive);

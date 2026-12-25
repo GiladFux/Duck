@@ -1,7 +1,12 @@
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckCommsComponent.h"
+#include "Core/DuckSkins.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckGameMode.h"
+#include "Core/DuckPlayerController.h"
+#include "Core/DuckPlaytestSettings.h"
 #include "Haven/DuckHavenComponent.h"
 #include "TimerManager.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -26,12 +31,14 @@ ADuckPlayerState::ADuckPlayerState()
 	InventoryComponent = CreateDefaultSubobject<UDuckInventoryComponent>(TEXT("InventoryComponent"));
 	RelicComponent = CreateDefaultSubobject<UDuckRelicComponent>(TEXT("RelicComponent"));
 	HavenComponent = CreateDefaultSubobject<UDuckHavenComponent>(TEXT("HavenComponent"));
+	CommsComponent = CreateDefaultSubobject<UDuckCommsComponent>(TEXT("CommsComponent"));
 }
 
 void ADuckPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckPlayerState, SelectedClassId);
+	DOREPLIFETIME(ADuckPlayerState, SelectedSkinId);
 	DOREPLIFETIME(ADuckPlayerState, bReady);
 	DOREPLIFETIME(ADuckPlayerState, bPartyHost);
 	DOREPLIFETIME(ADuckPlayerState, bChoosingChampion);
@@ -66,6 +73,8 @@ void ADuckPlayerState::BeginPlay()
 	{
 		FTimerHandle RegenTimer;
 		GetWorldTimerManager().SetTimer(RegenTimer, this, &ADuckPlayerState::RegenerateHealth, 1.f, true);
+		FTimerHandle FeatTimer;
+		GetWorldTimerManager().SetTimer(FeatTimer, this, &ADuckPlayerState::FlushFeats, 1.f, true);
 	}
 
 	if (RelicComponent && AbilitySystemComponent)
@@ -81,8 +90,15 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 		return;
 	}
 
+	if (SelectedClass != NewClass)
+	{
+		FlushFeats();
+		KillTimes.Reset();
+		LoseFlawless();
+	}
 	SelectedClass = NewClass;
 	SelectedClassId = NewClass->ClassId;
+	SelectedSkinId = ChampionSkins.FindRef(SelectedClassId);
 
 	// Clear existing class abilities and stale cooldown tags from the previous champion
 	AbilitySystemComponent->ClearAllAbilities();
@@ -178,12 +194,33 @@ void ADuckPlayerState::OnRep_SelectedClass()
 	}
 }
 
-void ADuckPlayerState::AddKill()
+const FDuckSkinDef* ADuckPlayerState::GetSkin() const
 {
-	if (HasAuthority())
-	{
-		Kills++;
-	}
+	return SelectedClass ? DuckSkins::Resolve(SelectedClass->ClassId, SelectedSkinId) : nullptr;
+}
+
+void ADuckPlayerState::SetSkin(FName NewSkinId)
+{
+	const FDuckSkinDef* Skin = DuckSkins::Find(NewSkinId);
+	if (!HasAuthority() || !Skin) return;
+	ChampionSkins.Add(Skin->ClassId, NewSkinId);
+	if (Skin->ClassId != SelectedClassId || SelectedSkinId == NewSkinId) return;
+	SelectedSkinId = NewSkinId;
+	OnRep_SelectedClass();
+}
+
+void ADuckPlayerState::AddKill(bool bElite)
+{
+	if (!HasAuthority()) return;
+	Kills++;
+	++RunStats.Kills;
+	if (bElite) ++RunStats.Elites;
+	CountFeat(EDuckFeat::RunKills);
+	if (bElite) CountFeat(EDuckFeat::RunElites);
+	const double Now = GetWorld()->GetTimeSeconds();
+	KillTimes.RemoveAll([Now](double Time) { return Now - Time > 4.0; });
+	KillTimes.Add(Now);
+	ReportFeat(EDuckFeat::MultiKill, KillTimes.Num());
 }
 
 static bool IsRunActive(const ADuckGameState* State)
@@ -193,6 +230,62 @@ static bool IsRunActive(const ADuckGameState* State)
 		State->StagePhase == EDuckStagePhase::BossFight ||
 		State->StagePhase == EDuckStagePhase::StageCleared ||
 		State->StagePhase == EDuckStagePhase::Haven);
+}
+
+bool ADuckPlayerState::CountsFeats() const
+{
+	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr;
+	return Mode && SelectedClass && !bChoosingChampion && !IsOnlyASpectator() && !Mode->IsAssistedRun() && !Mode->IsSandbox() &&
+		!UDuckPlaytestSettings::GetActive() && IsRunActive(GetWorld()->GetGameState<ADuckGameState>());
+}
+
+void ADuckPlayerState::ReportFeat(EDuckFeat Feat, int32 Value)
+{
+	if (!CountsFeats()) return;
+	int32& Best = RunFeats.FindOrAdd(SelectedClassId).Best[int32(Feat)];
+	if (Value <= Best) return;
+	Best = Value;
+	PendingFeats |= 1u << int32(Feat);
+}
+
+void ADuckPlayerState::CountFeat(EDuckFeat Feat)
+{
+	const FFeats* Feats = RunFeats.Find(SelectedClassId);
+	ReportFeat(Feat, Feats ? Feats->Best[int32(Feat)] + 1 : 1);
+}
+
+void ADuckPlayerState::SendFeat(EDuckFeat Feat, int32 Value, int32 Param)
+{
+	if (auto* PC = Cast<ADuckPlayerController>(GetPlayerController())) PC->ClientReportFeat(uint8(Feat), Value, SelectedClassId, Param);
+}
+
+void ADuckPlayerState::FlushFeats()
+{
+	const FFeats* Feats = PendingFeats ? RunFeats.Find(SelectedClassId) : nullptr;
+	for (int32 Feat = 0; Feats && Feat < UE_ARRAY_COUNT(Feats->Best); ++Feat)
+	{
+		if (PendingFeats & (1u << Feat)) SendFeat(EDuckFeat(Feat), Feats->Best[Feat]);
+	}
+	PendingFeats = 0;
+}
+
+void ADuckPlayerState::CreditBoss(int32 Chapter, bool bParty)
+{
+	if (!CountsFeats()) return;
+	SendFeat(EDuckFeat::DefeatCommander, 1, Chapter);
+	if (bParty) SendFeat(EDuckFeat::PartyCommander, 1);
+	if (bFlawlessFight && !bIsDowned && GetPawn()) SendFeat(EDuckFeat::FlawlessCommander, 1);
+	LoseFlawless();
+}
+
+void ADuckPlayerState::AnnounceLoot(FName Id, bool bRelic)
+{
+	if (Id.IsNone() || AnnouncedLoot.Contains(Id) || !CountsFeats()) return;
+	if (auto* PC = Cast<ADuckPlayerController>(GetPlayerController()))
+	{
+		AnnouncedLoot.Add(Id);
+		PC->ClientDiscover(Id, bRelic);
+	}
 }
 
 void ADuckPlayerState::RegenerateHealth()
@@ -276,7 +369,13 @@ void ADuckPlayerState::ResetRunStats()
 {
 	if (HasAuthority())
 	{
+		FlushFeats();
+		RunFeats.Reset();
+		KillTimes.Reset();
+		LoseFlawless();
 		Kills = 0;
+		RunStats = FDuckRunStats();
+		RelicDamage.Reset();
 		RunLevel = 1;
 		RunXP = 0;
 		XPToNextLevel = Progression.FirstLevelXP;

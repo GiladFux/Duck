@@ -9,6 +9,7 @@
 class UDuckAbilitySystemComponent;
 class UDuckAttributeSet;
 class UDuckCombatJuiceComponent;
+enum class EDuckEmote : uint8;
 
 UENUM(BlueprintType)
 enum class EDuckAnimAction : uint8
@@ -115,6 +116,10 @@ public:
 		ShowcaseProgress = Progress;
 	}
 
+	/** A short gesture on top of the walk. Local and cosmetic: any attack, hit or dash ends it. */
+	void PlayEmote(EDuckEmote Emote);
+	bool IsEmoting() const { return EmoteTime >= 0.f; }
+
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayAnimAction(EDuckAnimAction Action, float Duration, FLinearColor AccentColor = FLinearColor::White);
 
@@ -150,6 +155,9 @@ public:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastDamageNumber(FVector WorldLoc, float Damage, bool bIsCrit, bool bIsHeal);
+
+	/** The sculpted body on show, headgear included */
+	const class UStaticMesh* GetSculptedMesh() const;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
@@ -257,6 +265,18 @@ protected:
 	float AnimDuration = 0.f;
 	FLinearColor AnimAccentColor = FLinearColor::White;
 	bool bTriggeredActionImpact = false;
+
+	uint8 EmotePose = 0;
+	float EmoteTime = -1.f;
+	static constexpr float EmoteDuration = 1.9f;
+	// A champion's body and weapon, for heroes and the rival duck. Defined with the hero's part table in DuckPlayerCharacter.cpp.
+	void DressAsHero(const class UDuckCharacterClassData* ClassData, const struct FDuckSkinDef* Skin);
+	void HoldWeapon(const class UDuckItemData* Weapon, const UDuckCharacterClassData* ClassData);
+	void PaintWeapon(const FDuckSkinDef* Skin);
+	virtual bool HasHeroRig() const { return false; }
+	/** Repaints for one skin by weapon slot. Null = that slot keeps its own material. */
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<UMaterialInterface>> WeaponPaint;
+	FName WeaponPaintSkin;
 
 	void PlayLocalAnimAction(EDuckAnimAction Action, float Duration, FLinearColor AccentColor);
 	void RebuildCustomMeshMIDs();

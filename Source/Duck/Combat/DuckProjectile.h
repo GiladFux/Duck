@@ -118,6 +118,8 @@ public:
 	float SplitDamageRatio = 0.55f;
 	float SplitProcCoefficient = 0.f;
 	FDuckProcChain ProcChain;		// Relics that led to this shot
+	FName SourceRelic;				// The relic that fired it. None for a hero's own attack.
+	int32 RelicPierces = 0;			// The last pierces of a hero's own shot come from Kingfisher Beak
 	float SawProcCoefficient = 0.f;	// Pulses of a hovering scythe
 	float ChillDuration = 0.f;
 	float SlowFraction = 0.35f;		// Move speed removed while ChillDuration lasts

@@ -145,6 +145,7 @@ void ADuckReviveTotem::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 
 	if (ADuckPlayerState* PS = Interactor->GetPlayerState<ADuckPlayerState>())
 	{
+		++PS->RunStats.Revives;
 		if (PS->GetInventoryComponent() && PS->GetInventoryComponent()->Gold >= ReviveGoldCost)
 		{
 			PS->GetInventoryComponent()->SpendGold(ReviveGoldCost);

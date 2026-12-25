@@ -46,6 +46,8 @@ done
 ## Historical status from 2026-12-14
 The latest Linux Development editor and packaged builds passed automated QA (`Tools/qa/highlands.py`, `highlands.py --patrols`, `coop.py`, `package.py`) with zero runtime errors:
 - **Co-op:** Host/join menus, LAN discovery, lobby, late join, party scaling, spectating and disconnect handling ([Docs/MULTIPLAYER.md](Docs/MULTIPLAYER.md)). `coop.py` passes with two processes on one computer. Not yet tried: two real computers, 3-4 players, the internet, a packaged co-op build, or balance.
+- **Skins, achievements and collection:** 15 skins, 21 achievements and the COLLECTION screen ([Docs/SKINS.md](Docs/SKINS.md)).
+- **Run summary, random events, pings and emotes:** see [Docs/RUN_FEATURES.md](Docs/RUN_FEATURES.md).
 - **Highlands & patrols:** 20/20 layouts, exact Belfry GLB/UE bounds + 8 slots (`test_highlands.py` 8/8), and `W` arch traversal + off-screen patrol arrivals on seeds 32–35.
 - **Packaged Linux:** 456/456 cooked assets (`DirectoriesToAlwaysCook` configured), 36/36 live `Data` catalog entries, clean menu/gameplay captures, 11.6–12.8 ms median frame time at 1280×720 Vulkan SM6 offscreen.
 

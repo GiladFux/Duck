@@ -1,0 +1,132 @@
+{
+  "M_VerdantWardenPlate": {
+    "color": [
+      0.25902733248960613,
+      0.13035227805624436,
+      0.08241420588845923
+    ],
+    "metallic": 0.0,
+    "roughness": 0.8,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenTrim": {
+    "color": [
+      0.7518950805830509,
+      0.4534564754857306,
+      0.19751643144034023
+    ],
+    "metallic": 0.5,
+    "roughness": 0.4,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenAccent": {
+    "color": [
+      0.10114516420959989,
+      0.0370285141619602,
+      0.023103556157921437
+    ],
+    "metallic": 0.0,
+    "roughness": 0.85,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenDown": {
+    "color": [
+      0.9322768502645428,
+      0.8433697303921693,
+      0.7969165429079781
+    ],
+    "metallic": 0.0,
+    "roughness": 0.56,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenLight": {
+    "color": [
+      1.0,
+      0.07592611945626479,
+      0.29321614913237454
+    ],
+    "metallic": 0.0,
+    "roughness": 0.2,
+    "emissive": 1.1
+  },
+  "M_PortraitBill": {
+    "color": [
+      0.8355277914608409,
+      0.27583283346124515,
+      0.018912983423721504
+    ],
+    "metallic": 0.02,
+    "roughness": 0.32,
+    "emissive": 0.0
+  },
+  "M_PortraitLeather": {
+    "color": [
+      0.005028203456855535,
+      0.003302703032003638,
+      0.010397802292555288
+    ],
+    "metallic": 0.08,
+    "roughness": 0.42,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenPetalLight": {
+    "color": [
+      1.0,
+      0.6387794556508168,
+      0.7518950805830509
+    ],
+    "metallic": 0.0,
+    "roughness": 0.7,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenPetal": {
+    "color": [
+      0.8591735696585323,
+      0.24279635325400195,
+      0.41514809165590655
+    ],
+    "metallic": 0.0,
+    "roughness": 0.7,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenPetalDeep": {
+    "color": [
+      0.48776520187781053,
+      0.07176144884623908,
+      0.20471011883667684
+    ],
+    "metallic": 0.0,
+    "roughness": 0.75,
+    "emissive": 0.0
+  },
+  "M_VerdantWardenMoss": {
+    "color": [
+      0.06575388026033009,
+      0.1247409453870513,
+      0.025371276904734584
+    ],
+    "metallic": 0.0,
+    "roughness": 0.85,
+    "emissive": 0.0
+  },
+  "M_WepGlowEmerald": {
+    "color": [
+      1.0,
+      0.07592611945626479,
+      0.29321614913237454
+    ],
+    "metallic": 0.05,
+    "roughness": 0.14,
+    "emissive": 1.2
+  },
+  "M_WepIron": {
+    "color": [
+      0.10114516420959989,
+      0.0370285141619602,
+      0.023103556157921437
+    ],
+    "metallic": 0.1,
+    "roughness": 0.7,
+    "emissive": 0.0
+  }
+}

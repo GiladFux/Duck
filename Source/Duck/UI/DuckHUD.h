@@ -20,6 +20,10 @@ class UDuckInventoryComponent;
 class UDuckRelicComponent;
 class ADuckPlayerState;
 class ADuckPlayerCharacter;
+struct FDuckAchievementDef;
+struct FDuckPing;
+enum class EDuckEmote : uint8;
+struct FDuckSkinDef;
 
 UENUM()
 enum class EDuckTextStyle : uint8
@@ -124,6 +128,9 @@ public:
 	void EnqueueRelicReveal(const UDuckRelicData* Relic, int32 NewStackCount);
 	void EnqueueItemReveal(const UDuckItemData* Item);
 
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	/** A remote player's name made safe to draw: one line, at most 16 characters, never empty. */
 	static FString CleanPlayerName(const FString& Raw);
 
@@ -133,6 +140,10 @@ public:
 	const FDuckPartyView& GetPartyView() const { return PartyView; }
 	FBox2D GetPartyFramesRectForTest() const { return PartyFramesRect; }
 	const TArray<FBox2D>& GetMarkerRectsForTest() const { return MarkerRects; }
+	/** While set, collects every string drawn, so a test can prove that locked things stay secret. */
+	TOptional<TArray<FString>> DrawnTextForTest;
+	bool IsToastShownForTest() const { return ToastQueue.Num() > 0; }
+	void ClearToastsForTest() { ToastQueue.Reset(); ToastElapsed = 0.f; }
 	void ArmLeaveForTest(EDuckMenuScreen Screen) { bLeaveArmed = true; LeaveArmedScreen = Screen; }
 #endif
 
@@ -198,6 +209,12 @@ protected:
 	TObjectPtr<UTexture2D> AbilityEmblems;
 	bool DrawAbilityEmblem(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor Tint = FLinearColor::White);
 	UTexture2D* GetPortraitForClass(const UDuckCharacterClassData* Cls);
+	/** The champion's own portrait while a skin has no painting */
+	UTexture2D* GetPortraitForSkin(const FDuckSkinDef* Skin);
+	/** The skin this player wears */
+	UTexture2D* GetPortraitForPlayer(const ADuckPlayerState* Player);
+	/** The skin this machine's player picked for a champion */
+	UTexture2D* GetEquippedPortrait(const UDuckCharacterClassData* Cls);
 
 	// --- Stylized Dark-Mythic Drawing Primitives ---
 	void DrawRelicIconOrEmblem(const UDuckRelicData* Relic, float X, float Y, float Size);
@@ -367,6 +384,51 @@ protected:
 	void DisarmLeave() { LeaveArmedScreen = EDuckMenuScreen::None; bLeaveArmed = false; }
 	bool bLeaveArmed = false;
 	EDuckMenuScreen LeaveArmedScreen = EDuckMenuScreen::None;
+
+	// --- Collection, skins and achievements (DuckHUDCollection.cpp) ---
+	struct FCollectionView;
+	void DrawCollectionScreen(ADuckPlayerController* PC);
+	void DrawSkinDetail(const FMenuSpace& U, ADuckPlayerController* PC, const FDuckSkinDef& Skin, bool bClick);
+	void DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, int32 Tab);
+	/** Column of skin cards beside the champion, in the champion screen's 720p units */
+	void DrawSkinPicker(ADuckPlayerController* PC, const UDuckCharacterClassData* Hero, float S, float PanelX);
+	static constexpr float SkinPickerWidth = 184.f;
+	/** Scroll position in rows, and the focus it last followed */
+	int32 CollectionScroll = 0;
+	int32 CollectionFocusSeen = -1;
+	FVector2D CollectionMouse = FVector2D(-1.f, -1.f);
+	bool bCollectionHover = false;	// The pointer moved after the last key press
+
+	void OnAchievementUnlocked(const FDuckAchievementDef& Def);
+	void DrawAchievementToast(ADuckPlayerController* PC);
+	FDelegateHandle AchievementHandle;
+	TArray<FName> ToastQueue;
+	float ToastElapsed = 0.f;
+	double ToastClock = 0.;
+
+	// --- Run summary (DuckHUDSummary.cpp) ---
+	void DrawRunSummary(ADuckPlayerController* PC);
+	void DrawSoloSummary(const FMenuSpace& U, const struct FDuckRunSummaryRow& Row, float Count);
+	void DrawPartySummary(const FMenuSpace& U, const struct FDuckRunSummary& Run, int32 SelfId, float Count);
+	FVector2D SummaryMouse = FVector2D(-1.f, -1.f);
+
+	// --- Random events (DuckHUDEvents.cpp) ---
+	void DrawStageEvent();
+	/** Pill with a distance over Point, or at the screen's edge when it is out of view */
+	void DrawEventMarker(const FVector& Point, const FVector& Ground, const FString& Name, FLinearColor Tint);
+	FBox2D EventCardRect = FBox2D(ForceInit);
+	double EventChangedAt = -10.;
+	uint8 EventStateSeen = 0;
+	int32 EventCountSeen = 0;
+	double EventCountAt = -10.;
+
+	// --- Pings and emotes (DuckHUDComms.cpp): world pings, bubbles over heroes, the wheel ---
+	void DrawComms(ADuckPlayerController* PC);
+	void DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState* Sender, const FDuckPing& Ping, float Age);
+	void DrawEmoteBubble(const ADuckPlayerController* PC, const ADuckPlayerState* Sender, EDuckEmote Emote, float Age);
+	void DrawEmoteWheel(const ADuckPlayerController* PC);
+	/** Same colour as the player's party frame and marker */
+	FLinearColor GetPlayerColor(const ADuckPlayerState* Player) const;
 
 	double CopiedUntil = 0.0;
 	bool bCopyWorked = false;

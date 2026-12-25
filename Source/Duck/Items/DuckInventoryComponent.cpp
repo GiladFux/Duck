@@ -2,6 +2,7 @@
 #include "GameplayEffectAggregator.h"
 #include "Items/DuckItemData.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckPlayerState.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -120,7 +121,13 @@ void UDuckInventoryComponent::AddGold(int32 Amount)
 		}
 	}
 
-	Gold += FMath::Max(1, FMath::RoundToInt(Amount * Mult));
+	const int32 Earned = FMath::Max(1, FMath::RoundToInt(Amount * Mult));
+	Gold += Earned;
+	if (auto* PS = Cast<ADuckPlayerState>(GetOwner()))
+	{
+		PS->RunStats.GoldEarned += Earned;
+		PS->ReportFeat(EDuckFeat::GoldHeld, Gold);
+	}
 	OnInventoryChanged.Broadcast();
 }
 
@@ -172,6 +179,7 @@ UDuckItemData* UDuckInventoryComponent::SetActiveItem(UDuckItemData* Item)
 	// The cooldown belongs to the slot, so swapping items never refreshes it
 	UDuckItemData* Replaced = ActiveItem;
 	ActiveItem = Item;
+	if (auto* PS = Cast<ADuckPlayerState>(GetOwner())) PS->AnnounceLoot(Item->ItemId, false);
 	OnInventoryChanged.Broadcast();
 	return Replaced;
 }
@@ -430,6 +438,7 @@ void UDuckInventoryComponent::EquipWeaponDirect(UDuckItemData* Weapon, int32 InU
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
 	EquippedWeapon = Weapon;
 	EquippedWeaponId = Weapon ? Weapon->ItemId : NAME_None;
+	if (auto* PS = Cast<ADuckPlayerState>(GetOwner())) PS->AnnounceLoot(EquippedWeaponId, false);
 	WeaponUpgradeLevel = FMath::Max(0, InUpgradeLevel);
 	ReapplyEquipmentEffects();
 	OnInventoryChanged.Broadcast();

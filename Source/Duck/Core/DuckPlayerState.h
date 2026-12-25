@@ -3,7 +3,9 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
 #include "AbilitySystemInterface.h"
+#include "Core/DuckAchievements.h"
 #include "Core/DuckProgression.h"
+#include "Core/DuckRunSummary.h"
 #include "DuckPlayerState.generated.h"
 
 class UDuckAbilitySystemComponent;
@@ -11,6 +13,7 @@ class UDuckAttributeSet;
 class UDuckInventoryComponent;
 class UDuckRelicComponent;
 class UDuckHavenComponent;
+class UDuckCommsComponent;
 class UDuckCharacterClassData;
 
 UCLASS()
@@ -39,6 +42,7 @@ public:
 	UDuckRelicComponent* GetRelicComponent() const { return RelicComponent; }
 
 	UDuckHavenComponent* GetHaven() const { return HavenComponent; }
+	UDuckCommsComponent* GetComms() const { return CommsComponent; }
 
 	/** Sets the base health, attack and speed from the class, the level and what was bought in Duck Haven */
 	void ApplyLevelStats();
@@ -49,8 +53,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Class")
 	void SelectCharacterClass(UDuckCharacterClassData* NewClass);
 
+	/** Skin worn by the current champion. Never null once a champion is chosen. Everyone sees it. */
+	const struct FDuckSkinDef* GetSkin() const;
+	/** Server only. Remembered for the skin's champion and worn whenever that champion is played. Unknown skins are ignored. */
+	void SetSkin(FName NewSkinId);
+
 	UFUNCTION(BlueprintCallable, Category = "Stats")
-	void AddKill();
+	void AddKill(bool bElite = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	void ResetRunStats();
@@ -82,6 +91,23 @@ public:
 	void SetPartyHost(bool bNewHost) { if (HasAuthority()) bPartyHost = bNewHost; }
 	void SetChoosingChampion(bool bNewChoosing) { if (HasAuthority()) bChoosingChampion = bNewChoosing; }
 
+	// --- Achievements. Counted here on the server; the owning client keeps the profile. ---
+	/** Raises a best-so-far value for the champion in play. */
+	void ReportFeat(EDuckFeat Feat, int32 Value);
+	void CountFeat(EDuckFeat Feat);
+	void BeginBossFight() { bFlawlessFight = true; }
+	void LoseFlawless() { bFlawlessFight = false; }
+	void CreditBoss(int32 Chapter, bool bParty);
+	/** Reveals loot in the owner's collection. */
+	void AnnounceLoot(FName Id, bool bRelic);
+
+	/** Server only totals for the run summary. */
+	FDuckRunStats RunStats;
+	/** Damage dealt by each relic's effects in this run. Server only. */
+	TMap<FName, float> RelicDamage;
+	/** Relic is the one that dealt the hit. None for the hero's own attacks. */
+	void RecordDamage(const AActor* Target, float Lost, FName Relic);
+
 	void ShareKillXP(bool bBoss, bool bElite);
 	void MatchPartyProgress();
 
@@ -92,6 +118,19 @@ public:
 	bool IsDowned() const { return bIsDowned; }
 
 protected:
+	/** False in menus, the sandbox, playtests and runs helped by debug keys. */
+	bool CountsFeats() const;
+	void SendFeat(EDuckFeat Feat, int32 Value, int32 Param = 0);
+	void FlushFeats();
+
+	struct FFeats { int32 Best[int32(EDuckFeat::RelicsDiscovered) + 1] = {}; };
+	TMap<FName, FFeats> RunFeats;	// Per champion, so a swap keeps each one's own count
+	uint32 PendingFeats = 0;		// Bit per feat of the current champion not sent yet
+	TArray<double> KillTimes;
+	TSet<FName> AnnouncedLoot;
+	bool bFlawlessFight = false;
+	TMap<FName, FName> ChampionSkins;
+
 	FDuckProgression Progression;
 	void RegenerateHealth();
 
@@ -122,6 +161,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Haven")
 	TObjectPtr<UDuckHavenComponent> HavenComponent;
 
+	UPROPERTY()
+	TObjectPtr<UDuckCommsComponent> CommsComponent;
+
 	UPROPERTY(Replicated)
 	bool bReady = false;
 
@@ -134,6 +176,9 @@ protected:
 	// Built-in classes are local registry objects, so send their stable IDs.
 	UPROPERTY(ReplicatedUsing = OnRep_SelectedClass)
 	FName SelectedClassId;
+
+	UPROPERTY(ReplicatedUsing = OnRep_SelectedClass)
+	FName SelectedSkinId;
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Class")
 	TObjectPtr<UDuckCharacterClassData> SelectedClass;

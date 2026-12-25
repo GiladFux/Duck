@@ -106,6 +106,54 @@ namespace DuckBalance
 		}
 	};
 	const FRewardRules& RewardRules();
+
+	// Random events. Set in Events.ini, where each field is explained.
+	struct FEventRules
+	{
+		float ChancePercent = 100.f;
+		int32 SecondEventFromStage = 3;
+		float SecondEventChancePercent = 35.f;
+
+		struct
+		{
+			int32 Relics = 2;
+			int32 Gold = 90;
+			float CurseSeconds = 75.f;
+			float FrailtyHealthPercent = 35.f;
+			float FrenzySpeedPercent = 25.f;
+			float FrenzyAttackPercent = 30.f;
+			float HuntedPackSeconds = 26.f;
+		} Trove;
+		struct
+		{
+			float ArriveSeconds = 50.f;
+			int32 ChestsToSteal = 3;
+			float LootSeconds = 3.f;
+			float EscapeSeconds = 12.f;
+			float MaxStaySeconds = 150.f;
+			float Health = 950.f;
+			float AttackPower = 30.f;
+			float MoveSpeed = 590.f;
+			float DodgeChancePercent = 30.f;
+			int32 Relics = 1;
+			int32 Gold = 60;
+		} Rival;
+		struct
+		{
+			float SlaySeconds = 60.f;
+			int32 SlayKills = 10;
+			int32 SlayKillsPerPlayer = 3;
+			float RingRadius = 1400.f;
+			int32 FeatherCount = 8;
+			float FeatherStartSeconds = 9.f;
+			float FeatherPace = 330.f;
+			int32 Relics = 1;
+			int32 FastRelics = 2;
+			float FastPercent = 35.f;
+			int32 Gold = 45;
+		} Trial;
+	};
+	const FEventRules& EventRules();
 	void Apply(const UDuckContentRegistry& Registry);
 	TConstArrayView<FName> StageEnemies(int32 StageIndex);
 	float BossValue(int32 StageIndex, const TCHAR* Key, float Default);

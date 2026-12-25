@@ -1,6 +1,8 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Core/DuckPlayerController.h"
+#include "Core/DuckPlayerState.h"
+#include "GAS/DuckAbilitySystemComponent.h"
 #include "GameplayEffectExtension.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Net/UnrealNetwork.h"
@@ -115,19 +117,21 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 		{
 			const bool bIsCrit = Data.EffectSpec.GetDynamicAssetTags().HasTag(DuckTags::Damage_Critical);
 			float RemainingDamage = DamageDone;
+			const float HealthBefore = GetHealth();
 
 			// Shield absorbs damage first
 			const float CurrentShield = GetShield();
+			const float Absorbed = FMath::Min(CurrentShield, DamageDone);
 			const bool bBarrierBroken = CurrentShield > 0.f && DamageDone >= CurrentShield;
 			if (CurrentShield > 0.f)
 			{
-				const float Absorbed = FMath::Min(CurrentShield, RemainingDamage);
 				SetShield(CurrentShield - Absorbed);
 				RemainingDamage -= Absorbed;
 			}
 
 			if (RemainingDamage > 0.f)
 			{
+				if (auto* Hurt = Cast<ADuckPlayerState>(GetOwningActor())) Hurt->LoseFlawless();
 				float NewHealth = FMath::Clamp(GetHealth() - RemainingDamage, 0.f, GetMaxHealth());
 				// Keep barrier breaks, low-health triggers and healing testable.
 				if (NewHealth <= 0.f && TargetAvatar)
@@ -143,7 +147,20 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 				? FVector(Context.GetHitResult()->ImpactPoint)
 				: (TargetAvatar ? TargetAvatar->GetActorLocation() + FVector(0.f, 0.f, 60.f) : FVector::ZeroVector);
 
+			if (auto* Attacker = bIsCrit && SourceASC && SourceAvatar != TargetAvatar ? Cast<ADuckPlayerState>(SourceASC->GetOwnerActor()) : nullptr)
+			{
+				Attacker->CountFeat(EDuckFeat::RunCrits);
+			}
 			OnDamageTaken.Broadcast(SourceAvatar, DamageDone, bIsCrit, HitLoc);
+
+			// Run summary: what was really lost. A boss may just have been held at its next phase.
+			const float Lost = Absorbed + FMath::Max(0.f, HealthBefore - GetHealth());
+			if (auto* Hurt = Cast<ADuckPlayerState>(GetOwningActor())) Hurt->RunStats.DamageTaken += Lost;
+			else if (auto* Dealer = SourceASC ? Cast<ADuckPlayerState>(SourceASC->GetOwnerActor()) : nullptr)
+			{
+				const auto* DuckASC = Cast<UDuckAbilitySystemComponent>(SourceASC);
+				Dealer->RecordDamage(TargetAvatar, Lost, DuckASC ? DuckASC->GetCurrentHit().GetSource() : NAME_None);
+			}
 
 			// Broadcast Gameplay Events for Roguelike Relic Procs
 			const float ProcCoeff = Data.EffectSpec.GetSetByCallerMagnitude(DuckTags::Data_ProcCoefficient, false, 1.0f);

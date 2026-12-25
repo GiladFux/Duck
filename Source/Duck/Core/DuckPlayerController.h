@@ -11,6 +11,7 @@
 #include "DuckPlayerController.generated.h"
 
 class ACameraActor;
+enum class EDuckEmote : uint8;
 class ADuckLootChest;
 class UPointLightComponent;
 class UInputMappingContext;
@@ -36,6 +37,8 @@ enum class EDuckBindableAction : uint8
 	Inventory,
 	ClassMenu,
 	Signature,
+	Ping,
+	Emote,
 	MAX UMETA(Hidden)
 };
 
@@ -45,6 +48,14 @@ enum class EDuckTextField : uint8
 	None,
 	PlayerName,
 	JoinAddress
+};
+
+enum class EDuckSummaryAction : uint8
+{
+	RiseAgain,
+	MainMenu,
+	Close,
+	LeaveParty
 };
 
 UCLASS()
@@ -78,6 +89,14 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientOpenHavenPanel(EDuckHavenStation Station);
 	void CloseHavenPanel();
+
+	// --- Pings and emotes ---
+	/** Held open with the emote key. Drawn by the HUD. */
+	bool IsEmoteWheelOpen() const { return bEmoteHeld && EmoteHeldFor() >= EmoteTapSeconds; }
+	/** The emote the mouse or stick points at. MAX in the middle. */
+	EDuckEmote GetWheelEmote() const;
+	/** Where the pointer is inside the wheel, 1 at its rim. Right and down are positive. */
+	FVector2D GetWheelAim() const { return WheelAim / WheelReach; }
 
 	void EmbarkSandbox();
 	void ToggleSandboxPanel();
@@ -189,6 +208,13 @@ public:
 	class ADuckPlayerCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	void CycleSpectateTarget(int32 Step);
 
+	// --- Run summary (DuckRunSummary.cpp). The screen opens and closes by itself with the state of the run. ---
+	/** Buttons on the summary, left to right. The host of a party decides, guests may look away or leave. */
+	static TArray<EDuckSummaryAction> GetSummaryActions(bool bVictory, bool bParty, bool bHost);
+	void ActivateSummaryAction(EDuckSummaryAction Action);
+	int32 SummaryFocus = 0;
+	double SummaryOpenedAt = 0.;
+
 	/** Options are kept per machine in GameUserSettings.ini */
 	void LoadOptions();
 	void SaveOptions() const;
@@ -212,6 +238,32 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
 	void PreviewMenuClass(int32 ClassIndex);
+
+	// --- Skins and collection ---
+	/** Remembers an owned skin for its champion and wears it now when that champion is selected. False when locked. */
+	bool EquipSkin(FName SkinId);
+
+	/** Tells the server which owned skin this player wears for their current champion. */
+	UFUNCTION(Server, Reliable)
+	void ServerSetSkin(FName SkinId);
+
+	/** Achievement progress (an EDuckFeat) and new loot for this player's own profile. */
+	UFUNCTION(Client, Reliable)
+	void ClientReportFeat(uint8 Feat, int32 Value, FName ClassId, int32 Param);
+
+	UFUNCTION(Client, Reliable)
+	void ClientDiscover(FName Id, bool bRelic);
+
+	/** Champions, relics, equipment and achievements, reached from COLLECTION on the title screen. */
+	void OpenCollection();
+	/** Developer view of the collection with everything unlocked */
+	void ToggleShowAll();
+	/** 0 champions, 1 relics, 2 equipment, 3 achievements */
+	int32 CollectionTab = 0;
+	/** Focused entry in the open tab. The champions tab counts skins in DuckSkins::GetAll order. */
+	int32 CollectionIndex = 0;
+	/** Skin row focus on the champion screen; may rest on a locked skin to read how to earn it. None = the equipped one. */
+	FName FocusedSkinId;
 
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
 	void EmbarkSelectedClass();
@@ -300,8 +352,15 @@ protected:
 	/** Server check: solo player or party host. */
 	bool MayCommandRun() const;
 	void HandleMultiplayerNavigation();
+	void HandleCollectionNavigation();
 	bool HandleTextFieldKey(const FInputKeyEventArgs& Params);
 	void TickParty();
+	void TickRunSummary();
+	void HandleSummaryNavigation();
+	bool IsSummaryCurrent() const;
+	void CloseRunSummary();
+	int32 SummaryClosed = 0;	// Serial of the last summary this player put away
+	double WipeSeenAt = 0.;
 	double NextGameSearch = 0.;
 	bool bSpectating = false;
 	FString TextEditBuffer;
@@ -374,6 +433,26 @@ protected:
 	void HandleAbilityPressed(FGameplayTag InputTag);
 	void HandleAbilityReleased(FGameplayTag InputTag);
 	void HandleInteract();
+
+	// --- Pings and emotes ---
+	static constexpr double EmoteTapSeconds = 0.18;
+	static constexpr double WheelReach = 7.;	// In mouse look units
+	UPROPERTY() TObjectPtr<UInputAction> IA_Ping;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Emote;
+	bool bEmoteHeld = false;
+	double EmoteHeldSince = 0.;
+	FVector2D WheelAim = FVector2D::ZeroVector;
+	/** A menu, panel or overlay is up */
+	bool IsCommsBlocked() const { return IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None || bShowInventoryOverlay || bShowClassSelectOverlay; }
+	double EmoteHeldFor() const { return FPlatformTime::Seconds() - EmoteHeldSince; }
+	void HandlePing();
+	void HandleEmotePressed();
+	void HandleEmoteReleased();
+	void HandleEmoteCanceled() { bEmoteHeld = false; }
+	void TickEmoteWheel();
+	/** Keys added in an update must not land on one the player already uses. */
+	void SettleNewKeybinds(const TArray<EDuckBindableAction>& Unsaved);
+
 	void HandleActiveItem();
 	void HandleInventoryPressed();
 	void HandleInventoryReleased();

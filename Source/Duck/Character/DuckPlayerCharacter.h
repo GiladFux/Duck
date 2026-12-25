@@ -161,6 +161,9 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> OrbitalMeshComps;
 
+	void UpdateWeaponMesh();
+	virtual bool HasHeroRig() const override { return true; }
+
 	FTransform GetOrbitalPose(int32 Index) const;
 
 	int32 AirJumpsUsed = 0;

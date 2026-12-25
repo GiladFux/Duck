@@ -1,6 +1,7 @@
 #include "Character/DuckCharacterBase.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckCombatJuiceComponent.h"
+#include "Core/DuckCommsComponent.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckTelemetrySubsystem.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -255,6 +256,11 @@ void ADuckCharacterBase::ClearArticulatedParts()
 	RebuildCustomMeshMIDs();
 }
 
+const UStaticMesh* ADuckCharacterBase::GetSculptedMesh() const
+{
+	return CustomStylizedMesh ? CustomStylizedMesh->GetStaticMesh() : nullptr;
+}
+
 bool ADuckCharacterBase::TryApplyCustomMesh(const FString& MeshAssetPath, float UniformScale)
 {
 	if (!CustomStylizedMesh || MeshAssetPath.IsEmpty())
@@ -445,6 +451,13 @@ void ADuckCharacterBase::PlayLocalAnimAction(EDuckAnimAction Action, float Durat
 	}
 }
 
+void ADuckCharacterBase::PlayEmote(EDuckEmote Emote)
+{
+	if (ActiveAnimAction != EDuckAnimAction::None) return;
+	EmotePose = static_cast<uint8>(Emote);
+	EmoteTime = 0.f;
+}
+
 void ADuckCharacterBase::MulticastPlayAnimAction_Implementation(EDuckAnimAction Action, float Duration, FLinearColor AccentColor)
 {
 	PlayLocalAnimAction(Action, Duration, AccentColor);
@@ -525,7 +538,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 	SmoothedMoveAlpha = FMath::FInterpTo(SmoothedMoveAlpha, bFalling ? 0.f : RawMoveAlpha, DeltaTime, 12.f);
 
 	const bool bSurging = IsGaitSurging();
-	const bool bIsHeroRig = IsA<ADuckPlayerCharacter>();
+	const bool bIsHeroRig = HasHeroRig();
 
 	if (ActiveAnimAction != EDuckAnimAction::DeathFall)
 	{
@@ -1406,6 +1419,98 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				}
 			}
 			ActiveAnimAction = EDuckAnimAction::None;
+		}
+	}
+
+	if (EmoteTime >= 0.f)
+	{
+		EmoteTime += DeltaTime;
+		if (EmoteTime >= EmoteDuration || ActiveAnimAction != EDuckAnimAction::None || !ShowcaseClass.IsNone()) EmoteTime = -1.f;
+	}
+	if (EmoteTime >= 0.f)
+	{
+		// The weapon stays in the right wing, so the left one does most of the talking.
+		const float T = EmoteTime;
+		const float W = FMath::SmoothStep(0.f, 0.16f, T) * (1.f - FMath::SmoothStep(EmoteDuration - 0.3f, EmoteDuration, T));
+		const float Feet = W * (1.f - SmoothedMoveAlpha);
+		switch (static_cast<EDuckEmote>(EmotePose))
+		{
+		case EDuckEmote::Quack:
+		{
+			// Two calls, beak up
+			const float Call = FMath::Square(FMath::Sin(PI * FMath::Min(T / 0.55f, 2.f)));
+			RigRot.Pitch += 20.f * Call * W;
+			RigLoc.Z += 7.f * Call * W;
+			PartL2Rot.Roll += 46.f * Call * W;
+			break;
+		}
+		case EDuckEmote::Wave:
+			RigRot.Roll += 7.f * W;
+			PartL2Loc += FVector(6.f, -9.f, 12.f) * W;	// Clear of cloaks and armour
+			PartL2Rot.Yaw += 48.f * W;
+			PartL2Rot.Roll += (62.f + 26.f * FMath::Sin(T * 13.f)) * W;
+			break;
+		case EDuckEmote::Dance:
+		{
+			const float Beat = FMath::Sin(T * 9.f);
+			const float Hop = FMath::Abs(FMath::Cos(T * 9.f));
+			RigRot.Yaw += 30.f * Beat * W;
+			RigRot.Roll += 13.f * Beat * W;
+			RigLoc.Z += 13.f * Hop * W;
+			RigLoc.Y += 9.f * Beat * W;
+			PartL2Rot.Yaw += 40.f * W;
+			PartL2Rot.Roll += (42.f + 34.f * Beat) * W;
+			PartL1Rot.Pitch += 26.f * FMath::Max(0.f, Beat) * Feet;
+			PartR1Rot.Pitch += 26.f * FMath::Max(0.f, -Beat) * Feet;
+			PartL1Loc.Z += 9.f * FMath::Max(0.f, Beat) * Feet;
+			PartR1Loc.Z += 9.f * FMath::Max(0.f, -Beat) * Feet;
+			break;
+		}
+		case EDuckEmote::Laugh:
+			RigRot.Pitch += (15.f + 5.f * FMath::Sin(T * 24.f)) * W;
+			RigLoc.Z += 4.f * FMath::Abs(FMath::Sin(T * 12.f)) * W;
+			PartL2Rot.Yaw += 100.f * W;	// Holding its belly
+			PartL2Rot.Roll += 9.f * FMath::Sin(T * 24.f) * W;
+			break;
+		case EDuckEmote::Cry:
+			// Head down with small sobs, wing to the face
+			RigRot.Pitch -= (24.f + 3.f * FMath::Sin(T * 11.f)) * W;
+			RigLoc.Z -= (6.f - 2.5f * FMath::Abs(FMath::Sin(T * 5.5f))) * W;
+			PartL2Loc += FVector(12.f, -6.f, 10.f) * W;
+			PartL2Rot.Yaw += 112.f * W;
+			PartL2Rot.Roll += (44.f + 5.f * FMath::Sin(T * 11.f)) * W;
+			break;
+		case EDuckEmote::Angry:
+		{
+			const float Stomp = FMath::Sin(T * 12.f);
+			RigRot.Pitch -= 11.f * W;
+			RigRot.Yaw += 8.f * FMath::Sin(T * 25.f) * W;
+			RigLoc.Z -= 5.f * FMath::Abs(Stomp) * W;
+			PartL2Rot.Yaw += 30.f * W;
+			PartL2Rot.Roll += (34.f + 12.f * FMath::Sin(T * 25.f)) * W;
+			PartL1Loc.Z += 15.f * FMath::Max(0.f, Stomp) * Feet;
+			PartR1Loc.Z += 15.f * FMath::Max(0.f, -Stomp) * Feet;
+			break;
+		}
+		case EDuckEmote::ThumbsUp:
+		{
+			const float Nod = FMath::Square(FMath::Sin(PI * FMath::Min(T / 0.45f, 2.f)));
+			RigRot.Pitch -= 13.f * Nod * W;
+			PartL2Loc += FVector(12.f, -10.f, 10.f) * W;
+			PartL2Rot.Yaw += 88.f * W;
+			PartL2Rot.Roll += 58.f * W;
+			break;
+		}
+		case EDuckEmote::Heart:
+			RigRot.Roll += 11.f * FMath::Sin(T * 6.6f) * W;
+			RigRot.Pitch += 7.f * W;
+			RigLoc.Z += 8.f * FMath::Abs(FMath::Sin(T * 6.6f)) * W;
+			PartL2Loc += FVector(6.f, -9.f, 12.f) * W;
+			PartL2Rot.Yaw += 56.f * W;
+			PartL2Rot.Roll += (74.f + 10.f * FMath::Sin(T * 6.6f)) * W;
+			break;
+		default:
+			break;
 		}
 	}
 
