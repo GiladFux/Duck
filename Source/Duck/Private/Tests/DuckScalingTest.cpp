@@ -20,80 +20,42 @@ bool FDuckScalingTest::RunTest(const FString& Parameters)
 {
 	DuckScaling::Reload();
 
-	// 1. ThreatLevel must grow strictly exponentially in BOTH stage index and run time (accelerating slope).
-	const float T_S1_0 = DuckScaling::ComputeThreatLevel(1, 0.f);
-	const float T_S1_3 = DuckScaling::ComputeThreatLevel(1, 180.f);
-	const float T_S1_6 = DuckScaling::ComputeThreatLevel(1, 360.f);
-	const float T_S2_0 = DuckScaling::ComputeThreatLevel(2, 0.f);
-	const float T_S3_0 = DuckScaling::ComputeThreatLevel(3, 0.f);
-	const float T_S5_18 = DuckScaling::ComputeThreatLevel(5, 1080.f);
-	const float T_S6_25s = DuckScaling::ComputeThreatLevel(6, 25.f);
+	using namespace DuckScaling;
 
-	TestTrue(TEXT("Stage 1 start threat is 1.0"), FMath::IsNearlyEqual(T_S1_0, 1.f, 0.001f));
-	TestTrue(TEXT("Time scaling is strictly accelerating (exponential, not linear)"),
-		(T_S1_6 - T_S1_3) > (T_S1_3 - T_S1_0) * 1.15f);
-	TestTrue(TEXT("Stage scaling is strictly accelerating (exponential, not linear)"),
-		(T_S3_0 - T_S2_0) > (T_S2_0 - T_S1_0) * 1.25f);
-	TestTrue(TEXT("Late Stage 5 (18m) threat exceeds 35x"), T_S5_18 > 35.f);
-	TestTrue(TEXT("Stage 6 campaign test threshold (>5.0) holds"), T_S6_25s > 5.f);
+	// 1. The Risk of Rain 2 difficulty coefficient, worked out by hand for normal difficulty.
+	const float Early = ComputeThreatLevel(1, 0.f);
+	const float Late = ComputeThreatLevel(5, 1500.f);
+	TestEqual(TEXT("A solo run starts at 1"), Early, 1.f, .001f);
+	TestEqual(TEXT("Four players start at 1.9"), ComputeThreatLevel(1, 0.f, 4), 1.9f, .001f);
+	TestEqual(TEXT("Ten minutes solo"), ComputeThreatLevel(1, 600.f), 2.012f, .001f);
+	TestEqual(TEXT("Time adds the same every minute"), ComputeThreatLevel(1, 1200.f) - ComputeThreatLevel(1, 600.f), 1.012f, .001f);
+	TestEqual(TEXT("A stage multiplies by 1.15"), ComputeThreatLevel(3, 600.f), 2.012f * 1.15f * 1.15f, .001f);
+	TestEqual(TEXT("Stage 5 at 25 minutes solo"), Late, 6.174f, .01f);
+	TestEqual(TEXT("Stage 5 at 25 minutes with four"), ComputeThreatLevel(5, 1500.f, 4), 9.162f, .01f);
 
-	// 2. Chest costs grow exponentially across floors AND with elapsed time on a floor.
-	const int32 Chest_S1_0 = DuckScaling::ComputeChestCost(45, T_S1_0);
-	const int32 Chest_S1_3 = DuckScaling::ComputeChestCost(45, T_S1_3);
-	const int32 Chest_S1_6 = DuckScaling::ComputeChestCost(45, T_S1_6);
-	const int32 Chest_S3_0 = DuckScaling::ComputeChestCost(45, T_S3_0);
-	const int32 Chest_S5_18 = DuckScaling::ComputeChestCost(45, T_S5_18);
-	const int32 Vault_S5_18 = DuckScaling::ComputeChestCost(90, T_S5_18);
+	// 2. Enemy levels
+	for (int32 P = 1; P <= DuckParty::MaxPlayers; ++P)
+	{
+		TestEqual(TEXT("Enemies start at level 1"), ComputeEnemyLevel(ComputeThreatLevel(1, 0.f, P), P), 1);
+		TestEqual(TEXT("The HUD starts at 1"), ClimbedThreat(StartThreat(P), P), 1.f, .001f);
+	}
+	TestEqual(TEXT("Late enemy level solo"), ComputeEnemyLevel(Late), 16);
+	TestEqual(TEXT("Late enemy level with four"), ComputeEnemyLevel(ComputeThreatLevel(5, 1500.f, 4), 4), 23);
+	TestEqual(TEXT("Levels stop at 99"), ComputeEnemyLevel(5000.f), 99);
+	TestEqual(TEXT("30% health per level"), ComputeEnemyHealthMult(Late, false), 5.5f, .01f);
+	TestEqual(TEXT("20% damage per level"), ComputeEnemyDamageMult(Late, false), 4.f, .01f);
+	TestEqual(TEXT("Bosses use the same levels"), ComputeBossHealthMult(Late), 5.5f, .01f);
+	TestEqual(TEXT("Enemies keep their speed"), ComputeEnemyMoveSpeedMult(Late, false), 1.f);
+	TestEqual(TEXT("Enemies keep their attack rate"), ComputeEnemyAttackCooldownScale(Late), 1.f);
 
-	TestEqual(TEXT("Stage 1 0:00 base chest cost is 45"), Chest_S1_0, 45);
-	TestTrue(TEXT("Chest cost rises with time on floor 1"), Chest_S1_3 > Chest_S1_0 && Chest_S1_6 > Chest_S1_3);
-	TestTrue(TEXT("Chest cost accelerates with time"), (Chest_S1_6 - Chest_S1_3) > (Chest_S1_3 - Chest_S1_0));
-	TestTrue(TEXT("Chest cost jumps exponentially across floors"), Chest_S3_0 >= 130 && Chest_S5_18 >= 5000);
-	TestTrue(TEXT("Vault stays costlier than regular chest"), Vault_S5_18 > Chest_S5_18);
-
-	// 3. Anvil costs (Weapon Upgrade + Relic Forge) grow exponentially with floor, time, AND repeat uses.
-	const int32 Wep_L0_S1 = DuckScaling::ComputeWeaponUpgradeCost(75, 0, T_S1_0);
-	const int32 Wep_L1_S1 = DuckScaling::ComputeWeaponUpgradeCost(75, 1, T_S1_0);
-	const int32 Wep_L2_S1 = DuckScaling::ComputeWeaponUpgradeCost(75, 2, T_S1_0);
-	const int32 Wep_L3_S1 = DuckScaling::ComputeWeaponUpgradeCost(75, 3, T_S1_0);
-	const int32 Wep_L0_S5 = DuckScaling::ComputeWeaponUpgradeCost(75, 0, T_S5_18);
-	TestEqual(TEXT("Stage 1 +1 weapon upgrade starts at 75"), Wep_L0_S1, 75);
-	TestTrue(TEXT("Weapon upgrade step cost is strictly exponential (not +35 linear)"),
-		(Wep_L3_S1 - Wep_L2_S1) > (Wep_L2_S1 - Wep_L1_S1) && (Wep_L2_S1 - Wep_L1_S1) > (Wep_L1_S1 - Wep_L0_S1));
-	TestTrue(TEXT("Weapon upgrade scales exponentially by floor/time too"), Wep_L0_S5 >= 10000);
-
-	const float AnvilStep = DuckScaling::Get().AnvilUseStepBase;
-	const int32 Forge_U0_S1 = DuckScaling::ComputeAnvilCost(135, T_S1_0, 0, AnvilStep);
-	const int32 Forge_U1_S1 = DuckScaling::ComputeAnvilCost(135, T_S1_0, 1, AnvilStep);
-	const int32 Forge_U2_S1 = DuckScaling::ComputeAnvilCost(135, T_S1_0, 2, AnvilStep);
-	const int32 Forge_U0_S5 = DuckScaling::ComputeAnvilCost(135, T_S5_18, 0, AnvilStep);
-	TestEqual(TEXT("Stage 1 1st relic anvil starts at 135"), Forge_U0_S1, 135);
-	TestTrue(TEXT("Relic anvil per-use cost accelerates exponentially"),
-		(Forge_U2_S1 - Forge_U1_S1) > (Forge_U1_S1 - Forge_U0_S1));
-	TestTrue(TEXT("Relic anvil floor/time cost scales exponentially"), Forge_U0_S5 >= 18000);
-
-	// 4. Enemy & Boss power scaling are strictly exponential, and chest cost outpaces enemy gold drops.
-	const float EnHP_S1 = DuckScaling::ComputeEnemyHealthMult(T_S1_0, false);
-	const float EnHP_S2 = DuckScaling::ComputeEnemyHealthMult(T_S2_0, false);
-	const float EnHP_S3 = DuckScaling::ComputeEnemyHealthMult(T_S3_0, false);
-	const float EnHP_S5 = DuckScaling::ComputeEnemyHealthMult(T_S5_18, false);
-	const float EnDmg_S1 = DuckScaling::ComputeEnemyDamageMult(T_S1_0, false);
-	const float EnDmg_S5 = DuckScaling::ComputeEnemyDamageMult(T_S5_18, false);
-	const float BossHP_S5 = DuckScaling::ComputeBossHealthMult(T_S5_18);
-	const float BossDmg_S5 = DuckScaling::ComputeBossDamageMult(T_S5_18);
-
-	TestTrue(TEXT("Enemy HP curve accelerates exponentially across stages"), (EnHP_S3 - EnHP_S2) > (EnHP_S2 - EnHP_S1) * 1.4f);
-	TestTrue(TEXT("Stage 5 enemy HP exceeds 55x"), EnHP_S5 > 55.f);
-	TestTrue(TEXT("Stage 5 enemy damage exceeds 12x"), EnDmg_S5 > 12.f && EnDmg_S5 > EnDmg_S1);
-	TestTrue(TEXT("Stage 5 boss HP & damage scale exponentially"), BossHP_S5 > 45.f && BossDmg_S5 > 12.f);
-	TestTrue(TEXT("High-threat enemies move faster and attack faster"),
-		DuckScaling::ComputeEnemyMoveSpeedMult(T_S5_18, false) > 1.35f &&
-		DuckScaling::ComputeEnemyAttackCooldownScale(T_S5_18) < 0.62f);
-
-	const float KillsPerChest_S1 = float(Chest_S1_0) / float(DuckScaling::ComputeGoldReward(12, T_S1_0, false));
-	const float KillsPerChest_S5 = float(Chest_S5_18) / float(DuckScaling::ComputeGoldReward(12, T_S5_18, false));
-	TestTrue(TEXT("Chest inflation outpaces enemy gold drops so kills-per-chest increases"),
-		KillsPerChest_S5 > KillsPerChest_S1 * 6.0f);
+	// 3. Economy
+	TestEqual(TEXT("First chest price"), ComputeChestCost(45, Early), 45);
+	TestEqual(TEXT("Late chest price"), ComputeChestCost(45, Late), RoundToGoldStep(45.f * FMath::Pow(Late, 1.25f)));
+	TestTrue(TEXT("Chests cost more with a party"), ComputeChestCost(45, StartThreat(4)) == 100);
+	TestEqual(TEXT("Gold follows threat"), ComputeGoldReward(100, Late, false), FMath::RoundToInt(100.f * Late));
+	TestEqual(TEXT("First weapon upgrade"), ComputeWeaponUpgradeCost(75, 0, Early), 75);
+	TestTrue(TEXT("Repeat upgrades cost more"), ComputeWeaponUpgradeCost(75, 2, Early) > ComputeWeaponUpgradeCost(75, 1, Early));
+	TestEqual(TEXT("First relic forge"), ComputeAnvilCost(135, Early, 0, Get().AnvilUseStepBase), 135);
 
 	// 5. Live actor verification in the active standalone world (if running in -game).
 	UWorld* World = nullptr;
@@ -113,7 +75,7 @@ bool FDuckScalingTest::RunTest(const FString& Parameters)
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-			GS->ThreatLevel = T_S1_0;
+			GS->ThreatLevel = Early;
 			ADuckLootChest* TestChest = World->SpawnActor<ADuckLootChest>(FVector(0.f, 0.f, 500.f), FRotator::ZeroRotator, Params);
 			ADuckCraftingStation* TestAnvil = World->SpawnActor<ADuckCraftingStation>(FVector(300.f, 0.f, 500.f), FRotator::ZeroRotator, Params);
 			if (TestNotNull(TEXT("Live chest spawned"), TestChest) && TestNotNull(TEXT("Live anvil spawned"), TestAnvil))
@@ -122,13 +84,13 @@ bool FDuckScalingTest::RunTest(const FString& Parameters)
 				const int32 ChestEarly = TestChest->GoldCost;
 				const int32 AnvilEarly = TestAnvil->GetCurrentGoldCost();
 
-				GS->ThreatLevel = T_S5_18;
+				GS->ThreatLevel = Late;
 				TestChest->RefreshScaledGoldCost();
 				const int32 ChestLate = TestChest->GoldCost;
 				const int32 AnvilLate = TestAnvil->GetCurrentGoldCost();
 
-				TestTrue(TEXT("Live chest cost refreshes exponentially with floor/time threat"), ChestLate > ChestEarly * 20);
-				TestTrue(TEXT("Live anvil cost scales exponentially with floor/time threat"), AnvilLate > AnvilEarly * 20);
+				TestTrue(TEXT("Live chest cost follows threat"), ChestLate > ChestEarly * 9);
+				TestTrue(TEXT("Live anvil cost follows threat"), AnvilLate > AnvilEarly * 9);
 
 				TestChest->Destroy();
 				TestAnvil->Destroy();
@@ -141,13 +103,10 @@ bool FDuckScalingTest::RunTest(const FString& Parameters)
 				ADuckEnemyCharacter* LateEnemy = World->SpawnActor<ADuckEnemyCharacter>(FVector(900.f, 0.f, 500.f), FRotator::ZeroRotator, Params);
 				if (EarlyEnemy && LateEnemy)
 				{
-					EarlyEnemy->InitializeEnemy(Sample, T_S1_0, EDuckEliteAffix::None, 1);
-					LateEnemy->InitializeEnemy(Sample, T_S5_18, EDuckEliteAffix::None, 5);
-					TestTrue(TEXT("Live late-stage enemy has exponentially higher HP & AP"),
-						LateEnemy->AttributeSet->GetMaxHealth() > EarlyEnemy->AttributeSet->GetMaxHealth() * 14.f &&
-						LateEnemy->AttributeSet->GetAttackPower() > EarlyEnemy->AttributeSet->GetAttackPower() * 5.f);
-					TestTrue(TEXT("Live late-stage enemy attacks faster"),
-						LateEnemy->GetEffectiveAttackCooldown() < EarlyEnemy->GetEffectiveAttackCooldown() * 0.75f);
+					EarlyEnemy->InitializeEnemy(Sample, Early, EDuckEliteAffix::None, 1);
+					LateEnemy->InitializeEnemy(Sample, Late, EDuckEliteAffix::None, 5);
+					TestEqual(TEXT("Live late enemy health"), LateEnemy->AttributeSet->GetMaxHealth(), EarlyEnemy->AttributeSet->GetMaxHealth() * 5.5f, 2.f);
+					TestEqual(TEXT("Live late enemy attack"), LateEnemy->AttributeSet->GetAttackPower(), EarlyEnemy->AttributeSet->GetAttackPower() * 4.f, .1f);
 					EarlyEnemy->Destroy();
 					LateEnemy->Destroy();
 				}

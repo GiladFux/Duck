@@ -11,15 +11,15 @@ class UWorld;
 struct FDuckPartyConfig
 {
 	// Added per player after the first, as a fraction of the solo value.
-	float EnemyHealthPerPlayer = 0.35f;
-	float EnemyDamagePerPlayer = 0.06f;
-	float BossHealthPerPlayer = 0.80f;
-	float BossDamagePerPlayer = 0.08f;
-	float DirectorIncomePerPlayer = 0.45f;
+	float EnemyHealthPerPlayer = 0.f;
+	float EnemyDamagePerPlayer = 0.f;
+	float BossHealthPerPlayer = 1.f;
+	float BossDamagePerPlayer = 0.f;
+	float DirectorIncomePerPlayer = 0.50f;
 	float ChestsPerPlayer = 0.50f;
 
 	// Each member receives Gold / (1 + GoldShareFalloff * (Players - 1)).
-	float GoldShareFalloff = 0.15f;
+	float GoldShareFalloff = 1.f;
 
 	// Whole units added per player after the first.
 	int32 RoamingEnemiesPerPlayer = 6;

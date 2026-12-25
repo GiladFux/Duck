@@ -21,15 +21,19 @@ namespace
 		};
 
 		ReadFloat(TEXT("StageThreatBase"), Out.StageThreatBase, 1.01f, 5.f);
-		ReadFloat(TEXT("TimeThreatPerMinute"), Out.TimeThreatPerMinute, 1.005f, 3.f);
+		ReadFloat(TEXT("ThreatPerMinute"), Out.ThreatPerMinute, 0.f, 5.f);
+		ReadFloat(TEXT("TimePlayerExponent"), Out.TimePlayerExponent, 0.f, 2.f);
+		ReadFloat(TEXT("StartThreatPerPlayer"), Out.StartThreatPerPlayer, 0.f, 5.f);
+		ReadFloat(TEXT("ThreatPerEnemyLevel"), Out.ThreatPerEnemyLevel, 0.01f, 100.f);
+		ReadFloat(TEXT("EnemyLevelCap"), Out.EnemyLevelCap, 1.f, 9999.f);
+		ReadFloat(TEXT("EnemyHealthPerLevel"), Out.EnemyHealthPerLevel, 0.f, 5.f);
+		ReadFloat(TEXT("EnemyDamagePerLevel"), Out.EnemyDamagePerLevel, 0.f, 5.f);
 		ReadFloat(TEXT("ChestCostExponent"), Out.ChestCostExponent, 0.25f, 4.f);
 		ReadFloat(TEXT("AnvilCostExponent"), Out.AnvilCostExponent, 0.25f, 4.f);
 		ReadFloat(TEXT("WeaponUpgradeStepBase"), Out.WeaponUpgradeStepBase, 1.05f, 4.f);
 		ReadFloat(TEXT("AnvilUseStepBase"), Out.AnvilUseStepBase, 1.05f, 4.f);
 
 		ReadFloat(TEXT("DamageToPlayersMultiplier"), Out.DamageToPlayersMultiplier, 0.f, 10.f);
-		ReadFloat(TEXT("EnemyHealthExponent"), Out.EnemyHealthExponent, 0.25f, 4.f);
-		ReadFloat(TEXT("EnemyDamageExponent"), Out.EnemyDamageExponent, 0.15f, 4.f);
 		ReadFloat(TEXT("EnemyEliteHealthMultiplier"), Out.EnemyEliteHealthMultiplier, 1.0f, 10.f);
 		ReadFloat(TEXT("EnemyEliteDamageMultiplier"), Out.EnemyEliteDamageMultiplier, 1.0f, 10.f);
 		ReadFloat(TEXT("EnemyMoveSpeedLogSlope"), Out.EnemyMoveSpeedLogSlope, 0.f, 2.f);
@@ -37,8 +41,6 @@ namespace
 		ReadFloat(TEXT("EnemyAttackRateLogSlope"), Out.EnemyAttackRateLogSlope, 0.f, 2.f);
 		ReadFloat(TEXT("EnemyAttackRateMaxBonus"), Out.EnemyAttackRateMaxBonus, 0.f, 2.f);
 
-		ReadFloat(TEXT("BossHealthExponent"), Out.BossHealthExponent, 0.25f, 4.f);
-		ReadFloat(TEXT("BossDamageExponent"), Out.BossDamageExponent, 0.15f, 4.f);
 		ReadFloat(TEXT("BossMoveSpeedLogSlope"), Out.BossMoveSpeedLogSlope, 0.f, 2.f);
 		ReadFloat(TEXT("BossMoveSpeedMaxBonus"), Out.BossMoveSpeedMaxBonus, 0.f, 2.f);
 
@@ -135,13 +137,31 @@ namespace DuckScaling
 		Temp.Load();
 	}
 
-	float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds)
+	float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds, int32 Players)
 	{
 		const FDuckScalingConfig& C = Get();
 		const float StageSteps = static_cast<float>(FMath::Max(0, StageIndex - 1));
 		const float Minutes = FMath::Max(0.f, RunElapsedSeconds) / 60.f;
-		const float Raw = FMath::Pow(C.StageThreatBase, StageSteps) * FMath::Pow(C.TimeThreatPerMinute, Minutes);
+		const float PerMinute = C.ThreatPerMinute * FMath::Pow(float(FMath::Clamp(Players, 1, DuckParty::MaxPlayers)), C.TimePlayerExponent);
+		const float Raw = (StartThreat(Players) + Minutes * PerMinute) * FMath::Pow(C.StageThreatBase, StageSteps);
 		return FMath::Clamp(FMath::IsFinite(Raw) ? Raw : 1.f, 1.f, 5000.f);
+	}
+
+	float StartThreat(int32 Players)
+	{
+		return 1.f + Get().StartThreatPerPlayer * (FMath::Clamp(Players, 1, DuckParty::MaxPlayers) - 1);
+	}
+
+	float ClimbedThreat(float ThreatLevel, int32 Players)
+	{
+		return FMath::Max(1.f, ThreatLevel - StartThreat(Players) + 1.f);
+	}
+
+	int32 ComputeEnemyLevel(float ThreatLevel, int32 Players)
+	{
+		const FDuckScalingConfig& C = Get();
+		const float Levels = (ClimbedThreat(ThreatLevel, Players) - 1.f) / C.ThreatPerEnemyLevel;
+		return FMath::Clamp(1 + FMath::FloorToInt(Levels + KINDA_SMALL_NUMBER), 1, FMath::RoundToInt(C.EnemyLevelCap));
 	}
 
 	int32 RoundToGoldStep(float RawGold)
@@ -178,18 +198,16 @@ namespace DuckScaling
 		return RoundToGoldStep(static_cast<float>(FMath::Max(5, BaseGoldCost)) * FMath::Pow(SafeThreat, 0.85f));
 	}
 
-	float ComputeEnemyHealthMult(float ThreatLevel, bool bIsElite)
+	float ComputeEnemyHealthMult(float ThreatLevel, bool bIsElite, int32 Players)
 	{
 		const FDuckScalingConfig& C = Get();
-		const float SafeThreat = FMath::Max(1.f, ThreatLevel);
-		return FMath::Pow(SafeThreat, C.EnemyHealthExponent) * (bIsElite ? C.EnemyEliteHealthMultiplier : 1.f);
+		return (1.f + C.EnemyHealthPerLevel * (ComputeEnemyLevel(ThreatLevel, Players) - 1)) * (bIsElite ? C.EnemyEliteHealthMultiplier : 1.f);
 	}
 
-	float ComputeEnemyDamageMult(float ThreatLevel, bool bIsElite)
+	float ComputeEnemyDamageMult(float ThreatLevel, bool bIsElite, int32 Players)
 	{
 		const FDuckScalingConfig& C = Get();
-		const float SafeThreat = FMath::Max(1.f, ThreatLevel);
-		return FMath::Pow(SafeThreat, C.EnemyDamageExponent) * (bIsElite ? C.EnemyEliteDamageMultiplier : 1.f);
+		return (1.f + C.EnemyDamagePerLevel * (ComputeEnemyLevel(ThreatLevel, Players) - 1)) * (bIsElite ? C.EnemyEliteDamageMultiplier : 1.f);
 	}
 
 	float ComputeEnemyMoveSpeedMult(float ThreatLevel, bool bVoltaic)
@@ -208,16 +226,14 @@ namespace DuckScaling
 		return 1.f / (1.f + Bonus);
 	}
 
-	float ComputeBossHealthMult(float ThreatLevel)
+	float ComputeBossHealthMult(float ThreatLevel, int32 Players)
 	{
-		const FDuckScalingConfig& C = Get();
-		return FMath::Pow(FMath::Max(1.f, ThreatLevel), C.BossHealthExponent);
+		return ComputeEnemyHealthMult(ThreatLevel, false, Players);
 	}
 
-	float ComputeBossDamageMult(float ThreatLevel)
+	float ComputeBossDamageMult(float ThreatLevel, int32 Players)
 	{
-		const FDuckScalingConfig& C = Get();
-		return FMath::Pow(FMath::Max(1.f, ThreatLevel), C.BossDamageExponent);
+		return ComputeEnemyDamageMult(ThreatLevel, false, Players);
 	}
 
 	float ComputeBossMoveSpeedMult(float ThreatLevel)

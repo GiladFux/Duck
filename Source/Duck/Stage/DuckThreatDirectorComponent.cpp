@@ -4,6 +4,7 @@
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckParty.h"
+#include "Core/DuckProgression.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckPlaytestSettings.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -41,7 +42,7 @@ namespace DuckEncounters
 		}
 	}
 
-	UDuckEnemyData* PickEnemy(const UDuckContentRegistry& Registry, int32 StageIndex, float Threat, float Credits, ERole Role, FName LastId)
+	UDuckEnemyData* PickEnemy(const UDuckContentRegistry& Registry, int32 StageIndex, float Threat, int32 Players, float Credits, ERole Role, FName LastId)
 	{
 		// Weighted reservoir sampling keeps the data asset weights meaningful within each role.
 		UDuckEnemyData* Pick = nullptr;
@@ -49,10 +50,11 @@ namespace DuckEncounters
 		const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
 		const bool bIgnoreUnlocks = Playtest && Playtest->bIgnoreUnlocks;
 		const auto Roster = DuckBalance::StageEnemies(StageIndex);
+		const float UnlockThreat = DuckScaling::ClimbedThreat(Threat, Players);
 		for (UDuckEnemyData* Data : Registry.GetAllEnemies())
 		{
 			if (!Data || (Playtest && !Playtest->AllowsEnemy(Data->DisplayName))) continue;
-			if (!bIgnoreUnlocks && (!Roster.Contains(Data->EnemyId) || Data->MinThreatLevel > Threat)) continue;
+			if (!bIgnoreUnlocks && (!Roster.Contains(Data->EnemyId) || Data->MinThreatLevel > UnlockThreat)) continue;
 			if (Data->SpawnWeight <= 0.f ||
 				Data->DirectorCreditCost <= 0.f || Data->DirectorCreditCost > Credits) continue;
 
@@ -156,8 +158,8 @@ void UDuckThreatDirectorComponent::SetDirectorPaused(bool bPaused)
 void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
 {
 	ClearAllNonBossEnemies();
-	DirectorCredits = 80.f * FMath::Pow(1.45f, static_cast<float>(FMath::Max(0, StageIndex - 1)))
-		* DuckParty::DirectorIncomeMult(DuckParty::Size(GetWorld()));
+	const auto* State = GetWorld()->GetGameState<ADuckGameState>();
+	DirectorCredits = 80.f * (State ? FMath::Max(1.f, State->ThreatLevel) : 1.f);
 	// Stage one reuses the layout built behind the menu, before the lobby filled up.
 	if (TActorIterator<ADuckWorldBuilder> Land(GetWorld()); Land) Land->RefreshRewardsForParty();
 	NextEntryTimer = 0.f;
@@ -200,10 +202,10 @@ void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick Tic
 		return;
 	}
 
-	// Aggressive exponential director income & credit cap from the very first minute
+	// Income grows with threat and party size as in Risk of Rain 2
 	const float SafeThreat = FMath::Max(1.f, GS->ThreatLevel);
 	const float PartyIncome = DuckParty::DirectorIncomeMult(DuckParty::Size(GetWorld()));
-	const float CreditsPerSecond = 9.0f * FMath::Pow(SafeThreat, 1.05f) * PartyIncome;
+	const float CreditsPerSecond = 9.0f * (1.f + 0.4f * SafeThreat) / 1.4f * PartyIncome;
 	const float CreditCap = FMath::Min(1200.f, 180.f * FMath::Pow(SafeThreat, 0.95f)) * PartyIncome;
 	DirectorCredits = FMath::Min(DirectorCredits + CreditsPerSecond * DeltaTime, CreditCap);
 	NextEntryTimer -= DeltaTime;
@@ -310,7 +312,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 
 	const ERole Role = MembersSpawned == 0 ? ERole::Vanguard :
 		(MembersSpawned % 2 == 1 ? ERole::Support : ERole::Flank);
-	UDuckEnemyData* Pick = PickEnemy(*Registry, GS->StageIndex, ThreatLevel, DirectorCredits, Role, LastEnemyId);
+	UDuckEnemyData* Pick = PickEnemy(*Registry, GS->StageIndex, ThreatLevel, PartySize, DirectorCredits, Role, LastEnemyId);
 	if (!Pick)
 	{
 		PackTarget.Reset();
@@ -426,7 +428,7 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 	FName Previous;
 	for (int32 i = 0; i < Guards; ++i)
 	{
-		UDuckEnemyData* Pick = PickEnemy(*Registry, GS->StageIndex, ThreatLevel + 0.6f, MAX_flt,
+		UDuckEnemyData* Pick = PickEnemy(*Registry, GS->StageIndex, ThreatLevel + 0.6f, PartySize, MAX_flt,
 			i % 2 == 0 ? ERole::Vanguard : ERole::Support, Previous);
 		if (!Pick) break;
 		const EDuckEliteAffix Affix = RollEliteAffix(ThreatLevel + 1.5f, bForceElites && i < 2);

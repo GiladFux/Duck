@@ -5,34 +5,36 @@
 
 struct FDuckScalingConfig
 {
-	// ThreatLevel(Stage, Minutes) = StageThreatBase^(Stage - 1) * TimeThreatPerMinute^Minutes
-	float StageThreatBase = 1.52f;
-	float TimeThreatPerMinute = 1.12f;
+	// The Risk of Rain 2 difficulty coefficient. Formulas are in Config/Balance/Progression.ini.
+	float StageThreatBase = 1.15f;
+	float ThreatPerMinute = 0.1012f;
+	float TimePlayerExponent = 0.2f;
+	float StartThreatPerPlayer = 0.3f;
+	float ThreatPerEnemyLevel = 0.33f;
+	float EnemyLevelCap = 99.f;
+	float EnemyHealthPerLevel = 0.30f;
+	float EnemyDamagePerLevel = 0.20f;
 
 	// Economy exponents applied to ThreatLevel
-	float ChestCostExponent = 1.35f;
-	float AnvilCostExponent = 1.38f;
+	float ChestCostExponent = 1.25f;
+	float AnvilCostExponent = 1.25f;
 	float WeaponUpgradeStepBase = 1.70f;
 	float AnvilUseStepBase = 1.60f;
 
-	// Enemy & Boss exponential power curves
+	// Enemy and boss power
 	float DamageToPlayersMultiplier = 0.75f;
-	float EnemyHealthExponent = 1.14f;
-	float EnemyDamageExponent = 0.72f;
 	float EnemyEliteHealthMultiplier = 2.50f;
 	float EnemyEliteDamageMultiplier = 1.55f;
-	float EnemyMoveSpeedLogSlope = 0.16f;
+	float EnemyMoveSpeedLogSlope = 0.f;
 	float EnemyMoveSpeedMaxBonus = 0.45f;
-	float EnemyAttackRateLogSlope = 0.24f;
+	float EnemyAttackRateLogSlope = 0.f;
 	float EnemyAttackRateMaxBonus = 0.75f;
 
-	float BossHealthExponent = 1.10f;
-	float BossDamageExponent = 0.74f;
-	float BossMoveSpeedLogSlope = 0.09f;
+	float BossMoveSpeedLogSlope = 0.f;
 	float BossMoveSpeedMaxBonus = 0.24f;
 
-	// Enemy gold lags behind chest/anvil exponent so kills-per-chest escalates with time & floors
-	float EnemyGoldExponent = 0.80f;
+	// Below the cost exponents, so a chest takes more kills as the run goes on
+	float EnemyGoldExponent = 1.f;
 
 	FDuckPartyConfig Party;
 };
@@ -44,8 +46,8 @@ struct FDuckProgression
 	int32 BossXP = 100;
 	int32 FirstLevelXP = 50;
 	float XPGrowthPerLevel = 1.55f;
-	float MaxHealthPercent = 15.f;
-	float AttackPowerPercent = 10.f;
+	float MaxHealthPercent = 30.f;
+	float AttackPowerPercent = 20.f;
 	float RegenPercentPerSecond = 1.5f;	// Of maximum health
 	FDuckScalingConfig Scaling;
 
@@ -59,20 +61,25 @@ namespace DuckScaling
 	DUCK_API const FDuckScalingConfig& Get();
 	DUCK_API void Reload();
 
-	DUCK_API float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds);
+	DUCK_API float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds, int32 Players = 1);
+	/** Threat at the start of a run: 1 when solo. */
+	DUCK_API float StartThreat(int32 Players);
+	/** Threat without the head start of a party. Starts at 1 for any party size. */
+	DUCK_API float ClimbedThreat(float ThreatLevel, int32 Players);
+	DUCK_API int32 ComputeEnemyLevel(float ThreatLevel, int32 Players = 1);
 	DUCK_API int32 RoundToGoldStep(float RawGold);
 	DUCK_API int32 ComputeChestCost(int32 BaseGoldCost, float ThreatLevel);
 	DUCK_API int32 ComputeAnvilCost(int32 BaseGoldCost, float ThreatLevel, int32 Uses, float StepBase);
 	DUCK_API int32 ComputeWeaponUpgradeCost(int32 BaseGoldCost, int32 UpgradeLevel, float ThreatLevel);
 	DUCK_API int32 ComputeReviveCost(int32 BaseGoldCost, float ThreatLevel);
 
-	DUCK_API float ComputeEnemyHealthMult(float ThreatLevel, bool bIsElite);
-	DUCK_API float ComputeEnemyDamageMult(float ThreatLevel, bool bIsElite);
+	DUCK_API float ComputeEnemyHealthMult(float ThreatLevel, bool bIsElite, int32 Players = 1);
+	DUCK_API float ComputeEnemyDamageMult(float ThreatLevel, bool bIsElite, int32 Players = 1);
 	DUCK_API float ComputeEnemyMoveSpeedMult(float ThreatLevel, bool bVoltaic);
 	DUCK_API float ComputeEnemyAttackCooldownScale(float ThreatLevel);
 
-	DUCK_API float ComputeBossHealthMult(float ThreatLevel);
-	DUCK_API float ComputeBossDamageMult(float ThreatLevel);
+	DUCK_API float ComputeBossHealthMult(float ThreatLevel, int32 Players = 1);
+	DUCK_API float ComputeBossDamageMult(float ThreatLevel, int32 Players = 1);
 	DUCK_API float ComputeBossMoveSpeedMult(float ThreatLevel);
 
 	DUCK_API int32 ComputeGoldReward(int32 BaseGold, float ThreatLevel, bool bIsElite);

@@ -132,14 +132,14 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 	// 2. Every rule grows with the party, and a drop is worth more in total but less to each member.
 	for (int32 P = 2; P <= MaxPlayers; ++P)
 	{
-		TestTrue(TEXT("Multipliers grow"), EnemyHealthMult(P) > EnemyHealthMult(P - 1) && EnemyDamageMult(P) > EnemyDamageMult(P - 1) &&
-			BossHealthMult(P) > BossHealthMult(P - 1) && BossDamageMult(P) > BossDamageMult(P - 1) &&
+		TestTrue(TEXT("Multipliers grow"), DuckScaling::StartThreat(P) > DuckScaling::StartThreat(P - 1) &&
+			DuckScaling::ComputeThreatLevel(1, 600.f, P) - DuckScaling::StartThreat(P) > DuckScaling::ComputeThreatLevel(1, 600.f, P - 1) - DuckScaling::StartThreat(P - 1) &&
+			BossHealthMult(P) == P &&
 			DirectorIncomeMult(P) > DirectorIncomeMult(P - 1));
 		TestTrue(TEXT("Counts grow"), ChestCount(16, P) > ChestCount(16, P - 1) && VaultCount(4, P) > VaultCount(4, P - 1) &&
 			ShrineCount(5, P) > ShrineCount(5, P - 1) && ShrineGuards(4, P) > ShrineGuards(4, P - 1) &&
 			RewardRelics(2, P) > RewardRelics(2, P - 1) && ExtraRoamingEnemies(P) > ExtraRoamingEnemies(P - 1));
-		TestTrue(TEXT("Gold share falls while the total rises"), GoldPerMember(100, P) < GoldPerMember(100, P - 1) &&
-			GoldPerMember(100, P) * P > GoldPerMember(100, P - 1) * (P - 1));
+		TestTrue(TEXT("Gold is split evenly"), GoldPerMember(120, P) * P == 120);
 	}
 	TestEqual(TEXT("Most chests in a stage"), ChestCount(20, 4), 50);
 	TestTrue(TEXT("Out of range sizes clamp"), BossHealthMult(0) == 1.f && BossHealthMult(9) == BossHealthMult(4));

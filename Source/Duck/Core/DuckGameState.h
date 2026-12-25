@@ -95,6 +95,9 @@ public:
 	void SetStageBanner(const FString& Title, const FString& Subtitle, float Duration = 4.5f);
 	void UpdateBossHudState(bool bActive, const FString& Title, const FString& GimmickPrompt, float HealthPct, bool bBarrier);
 
+	/** Threat for the HUD. Every run starts at 1, also with a party. */
+	float GetShownThreat() const;
+
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	FString GetThreatTierLabel() const;
 };

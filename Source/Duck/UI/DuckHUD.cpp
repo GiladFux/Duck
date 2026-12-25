@@ -1521,11 +1521,11 @@ void ADuckHUD::DrawTopRightStageInfo()
 		Y + 48.f * S, LineW, 17.f * S, EDuckTextAlign::Center);
 	DrawInkRule(Left, Y + 66.f * S, LineW, AgedGold(0.85f));
 
-	const float ThreatFrac = FMath::Clamp(FMath::Log2(FMath::Max(1.f, GS->ThreatLevel)) / 5.2f, 0.06f, 1.f);
+	const float ThreatFrac = FMath::Clamp(FMath::Log2(GS->GetShownThreat()) / 5.2f, 0.06f, 1.f);
 	const FLinearColor ThreatCol = FMath::Lerp(SRGB(236, 166, 66, 1.f), CinnabarRed(), ThreatFrac);
 	DrawCombatLabel(GS->GetThreatTierLabel().ToUpper(), FMath::Lerp(ThreatCol, ParchmentIvory(), 0.27f),
 		Left, Y + 83.f * S, LineW * 0.65f, 14.f * S);
-	DrawCombatLabel(FString::Printf(TEXT("%.1fx"), GS->ThreatLevel), ParchmentIvory(),
+	DrawCombatLabel(FString::Printf(TEXT("%.1fx"), GS->GetShownThreat()), ParchmentIvory(),
 		Right, Y + 83.f * S, LineW * 0.3f, 14.f * S, EDuckTextAlign::Right);
 	const float ThreatY = Y + 98.f * S;
 	DrawRect(InkRecessed(), Left - S, ThreatY - S, LineW + 2.f * S, 8.f * S);
@@ -3244,7 +3244,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 
 		// Right-aligned summary pills: STAGE | THREAT | GOLD | SHARDS | SLAIN
 		const int32 StageIdx = GS ? GS->StageIndex : 1;
-		const float ThreatVal = GS ? GS->ThreatLevel : 1.0f;
+		const float ThreatVal = GS ? GS->GetShownThreat() : 1.0f;
 		const float ThreatFrac = FMath::Clamp((ThreatVal - 1.f) / 6.f, 0.08f, 1.f);
 		const FLinearColor ThreatTint = FMath::Lerp(SRGB(236, 166, 66, 1.f), CinnabarRed(), ThreatFrac);
 		const int32 GoldAmt = Inv ? Inv->Gold : 0;

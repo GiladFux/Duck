@@ -391,7 +391,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 	}
 
 	GS->RunElapsedSeconds = 0.f;
-	GS->ThreatLevel = 1.0f;
+	GS->ThreatLevel = DuckScaling::StartThreat(GS->PartySize);
 	GS->StageIndex = 1;
 	GS->StagePhase = EDuckStagePhase::Exploring;
 	GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
@@ -559,8 +559,8 @@ void ADuckGameMode::Tick(float DeltaTime)
 	if (GS->StagePhase == EDuckStagePhase::Exploring || GS->StagePhase == EDuckStagePhase::BossFight)
 	{
 		GS->RunElapsedSeconds += DeltaTime;
-		// Exponential time + stage threat escalation (Risk of Rain style)
-		GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds);
+		// Risk of Rain 2 difficulty: steady over time, multiplied by each stage
+		GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize);
 		if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
 		{
 			GS->ThreatLevel = Playtest->Difficulty;
@@ -590,8 +590,8 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	GS->StageIndex = FMath::Max(1, NewStageIndex);
 	GS->StagePhase = EDuckStagePhase::Exploring;
 	GS->EndingServerTime = 0.f;
-	// Refresh ThreatLevel immediately so newly spawned chests & anvils inherit this floor's exponential scale
-	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds);
+	// Refresh ThreatLevel immediately so newly spawned chests & anvils use this stage's prices
+	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize);
 	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
 	{
 		GS->ThreatLevel = Playtest->Difficulty;

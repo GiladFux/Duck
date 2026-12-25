@@ -481,13 +481,13 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 
 	const float SafeThreat = FMath::Max(1.f, ThreatLevel);
 	const int32 PartySize = DuckParty::Size(GetWorld());
-	BossHealthScale = DuckScaling::ComputeBossHealthMult(SafeThreat) * DuckParty::BossHealthMult(PartySize);
+	BossHealthScale = DuckScaling::ComputeBossHealthMult(SafeThreat, PartySize) * DuckParty::BossHealthMult(PartySize);
 	const float BaseHP = DuckBalance::BossValue(StageIndex, TEXT("BaseHealth"), DefaultHP);
 	const float MaxHP = FMath::RoundToFloat(BaseHP * BossHealthScale);
 	AttributeSet->InitMaxHealth(MaxHP);
 	AttributeSet->InitHealth(MaxHP);
 	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), DefaultAP);
-	AttributeSet->InitAttackPower(BaseAttack * DuckScaling::ComputeBossDamageMult(SafeThreat) * DuckParty::BossDamageMult(PartySize));
+	AttributeSet->InitAttackPower(BaseAttack * DuckScaling::ComputeBossDamageMult(SafeThreat, PartySize) * DuckParty::BossDamageMult(PartySize));
 	const float Speed = FMath::RoundToFloat(DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"), DefaultSpeed) * DuckScaling::ComputeBossMoveSpeedMult(SafeThreat));
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute(), Speed);
 	GetCharacterMovement()->MaxWalkSpeed = Speed;

@@ -201,12 +201,12 @@ void ADuckEnemyCharacter::InitializeEnemy(UDuckEnemyData* InData, float ThreatLe
 		return;
 	}
 
-	// Exponential enemy power scaling driven by run ThreatLevel (stage + elapsed time)
+	// Enemy level comes from the run ThreatLevel (stage + elapsed time)
 	SpawnThreatLevel = FMath::Max(1.f, ThreatLevel);
 	const bool bIsElite = (InAffix != EDuckEliteAffix::None);
 	const int32 PartySize = DuckParty::Size(GetWorld());
-	const float HealthMult = DuckScaling::ComputeEnemyHealthMult(SpawnThreatLevel, bIsElite) * DuckParty::EnemyHealthMult(PartySize);
-	const float DmgMult = DuckScaling::ComputeEnemyDamageMult(SpawnThreatLevel, bIsElite) * DuckParty::EnemyDamageMult(PartySize);
+	const float HealthMult = DuckScaling::ComputeEnemyHealthMult(SpawnThreatLevel, bIsElite, PartySize) * DuckParty::EnemyHealthMult(PartySize);
+	const float DmgMult = DuckScaling::ComputeEnemyDamageMult(SpawnThreatLevel, bIsElite, PartySize) * DuckParty::EnemyDamageMult(PartySize);
 	const float SpeedMult = DuckScaling::ComputeEnemyMoveSpeedMult(SpawnThreatLevel, InAffix == EDuckEliteAffix::Voltaic);
 	ThreatAttackCooldownScale = DuckScaling::ComputeEnemyAttackCooldownScale(SpawnThreatLevel);
 

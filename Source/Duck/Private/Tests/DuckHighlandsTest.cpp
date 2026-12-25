@@ -1071,6 +1071,8 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			ASC->SetNumericAttributeBase(Power, SavedPower);
 		}
 		Test.TestEqual(TEXT("Nonlethal hits and despawns give no XP"), PS->GetRunXP(), 0);
+		// XP follows threat, which has climbed a little by now. The checks below run in this frame.
+		PS->GetWorld()->GetGameState<ADuckGameState>()->ThreatLevel = 1.f;
 		Strike(4.f, true, true, 0.f, TEXT("Fang kills no longer heal"));
 		Test.TestEqual(TEXT("Standard enemy awards 10 XP"), PS->GetRunXP(), 10);
 		Relics->ClearRelics();
@@ -1123,7 +1125,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Test.TestEqual(TEXT("Fifth kill grants a level"), PS->GetRunLevel(), 2);
 		Test.TestEqual(TEXT("Exact threshold consumes earned XP"), PS->GetRunXP(), 0);
 		Test.TestEqual(TEXT("Next threshold is 1.55 times as high"), PS->GetXPToNextLevel(), 78);
-		Test.TestTrue(TEXT("Level adds 15% of class HP"), FMath::IsNearlyEqual(Stats->GetMaxHealth(), InitialMaxHP + Class->BaseMaxHealth * 0.15f, 0.01f));
+		Test.TestTrue(TEXT("Level adds 30% of class HP"), FMath::IsNearlyEqual(Stats->GetMaxHealth(), InitialMaxHP + Class->BaseMaxHealth * 0.30f, 0.01f));
 		Test.TestTrue(TEXT("Level adds 10% of class power, excluding weapon"), FMath::IsNearlyEqual(Stats->GetAttackPower(), InitialPower + Class->BaseAttackPower * 0.1f, 0.01f));
 		Test.TestEqual(TEXT("Regen follows max HP"), PS->GetHealthRegenPerSecond(), Stats->GetMaxHealth() * 0.015f, 0.001f);
 		PS->AddRunXP(78 + 120 + 7);

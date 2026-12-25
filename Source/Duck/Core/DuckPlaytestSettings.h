@@ -56,7 +56,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Run", meta = (InlineEditConditionToggle))
 	bool bOverrideDifficulty = false;
 
-	/** Tick to hold the difficulty at one level. It makes enemies stronger. A run starts at 1 and gains about 1 every 75 seconds. */
+	/** Tick to hold the difficulty at one level. It makes enemies stronger. A solo run starts at 1, gains about 1 every 10 minutes and 15% with every stage. */
 	UPROPERTY(EditAnywhere, config, Category = "Run", meta = (EditCondition = "bOverrideDifficulty", ClampMin = 1, ClampMax = 20, DisplayName = "Fixed Difficulty"))
 	float Difficulty = 1.f;
 

@@ -9,6 +9,7 @@
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "Core/DuckPlayerState.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
@@ -329,7 +330,7 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("Continued into stage six"), State->StageIndex, 6);
 		TestTrue(TEXT("Back in Highlands"), State->ActiveThemeName.Contains(TEXT("Highlands")));
-		TestTrue(TEXT("Threat retained"), State->ThreatLevel > 5.f);
+		TestTrue(TEXT("Threat retained"), State->ThreatLevel > FMath::Pow(DuckScaling::Get().StageThreatBase, 5.f));
 	}, .65f));
 	return true;
 }

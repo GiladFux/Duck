@@ -1,4 +1,5 @@
 #include "Core/DuckGameState.h"
+#include "Core/DuckProgression.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckMusicSubsystem.h"
 #include "Stage/DuckStageThemeComponent.h"
@@ -68,12 +69,18 @@ void ADuckGameState::UpdateBossHudState(bool bActive, const FString& Title, cons
 	bBossBarrierActive = bBarrier;
 }
 
+float ADuckGameState::GetShownThreat() const
+{
+	return DuckScaling::ClimbedThreat(ThreatLevel, PartySize);
+}
+
 FString ADuckGameState::GetThreatTierLabel() const
 {
-	if (ThreatLevel < 1.6f) return TEXT("CALM");
-	if (ThreatLevel < 3.0f) return TEXT("RISING");
-	if (ThreatLevel < 6.0f) return TEXT("HOSTILE");
-	if (ThreatLevel < 14.0f) return TEXT("CHAOS");
-	if (ThreatLevel < 32.0f) return TEXT("CATACLYSM");
+	const float Shown = GetShownThreat();
+	if (Shown < 1.6f) return TEXT("CALM");
+	if (Shown < 3.0f) return TEXT("RISING");
+	if (Shown < 6.0f) return TEXT("HOSTILE");
+	if (Shown < 14.0f) return TEXT("CHAOS");
+	if (Shown < 32.0f) return TEXT("CATACLYSM");
 	return TEXT("EXTINCTION");
 }

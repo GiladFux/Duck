@@ -108,4 +108,4 @@ Imported assets are already saved in [Content/Duck](../Content/Duck). Regenerate
 - `UDuckSessionSubsystem` owns hosting (`?listen`), joining, notices and LAN discovery (UDP 47777 query/answer). Names travel hex-encoded in `?DuckName=`.
 - `ADuckPlayerController::IsInParty()` checks for a live net driver. Do not use `GetNetMode()` for this: it already reads as client while a join is pending.
 - The lobby is `EDuckStagePhase::MainMenu` with a net driver. `MayCommandRun()` guards host-only server RPCs.
-- `ADuckGameState::PartySize` drives all scaling through `DuckParty`. Late joiners have no pawn and do not count until they confirm a champion.
+- `ADuckGameState::PartySize` drives all scaling through `DuckParty` and the Risk of Rain 2 threat formula in `DuckScaling` (documented in `Config/Balance/Progression.ini`). Late joiners have no pawn and do not count until they confirm a champion.

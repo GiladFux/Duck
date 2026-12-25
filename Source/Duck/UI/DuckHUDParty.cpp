@@ -6,6 +6,7 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckParty.h"
+#include "Core/DuckProgression.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckSessionSubsystem.h"
@@ -607,8 +608,8 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 	}
 	else
 	{
-		Info = FString::Printf(TEXT("Party of %d:  enemies +%d%% health, bosses +%d%%, chests +%d%%"), Size,
-			FMath::RoundToInt((DuckParty::EnemyHealthMult(Size) - 1.f) * 100.f),
+		Info = FString::Printf(TEXT("Party of %d:  threat +%d%%, boss health +%d%%, chests +%d%%, shared gold"), Size,
+			FMath::RoundToInt((DuckScaling::StartThreat(Size) - 1.f) * 100.f),
 			FMath::RoundToInt((DuckParty::BossHealthMult(Size) - 1.f) * 100.f),
 			FMath::RoundToInt(DuckParty::Get().ChestsPerPlayer * (Size - 1) * 100.f));
 	}
