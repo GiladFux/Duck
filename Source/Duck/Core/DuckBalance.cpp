@@ -312,8 +312,6 @@ void LoadEventRules(const FConfigFile& File)
 	Trial.Number(TEXT("FeatherStartSeconds"), Events.Trial.FeatherStartSeconds, 0.f, 120.f);
 	Trial.Number(TEXT("FeatherPace"), Events.Trial.FeatherPace, 50.f, 2000.f);
 	Trial.Integer(TEXT("Relics"), Events.Trial.Relics, 1);
-	Trial.Integer(TEXT("FastRelics"), Events.Trial.FastRelics, 1);
-	Trial.Number(TEXT("FastPercent"), Events.Trial.FastPercent, 0.f, 100.f);
 	Trial.Integer(TEXT("Gold"), Events.Trial.Gold);
 }
 

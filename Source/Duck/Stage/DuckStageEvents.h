@@ -134,5 +134,5 @@ private:
 
 	/** Relics (and gold) burst out of From. */
 	void DropRelics(const FVector& From, const TArray<class UDuckRelicData*>& Relics, int32 Gold, int32 Items = 0) const;
-	class UDuckRelicData* RollEpic() const;
+	class UDuckRelicData* RollChestRelic() const;
 };

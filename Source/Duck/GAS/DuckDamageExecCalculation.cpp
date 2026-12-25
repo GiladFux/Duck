@@ -7,6 +7,7 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckPlaytestSettings.h"
+#include "Core/DuckProgression.h"
 #include "Items/DuckRelicComponent.h"
 #include "AbilitySystemComponent.h"
 
@@ -135,6 +136,12 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 			(SourcePS != nullptr) ||
 			(Cast<ADuckPlayerCharacter>(OwnerActor) != nullptr) ||
 			(Cast<ADuckPlayerCharacter>(AvatarActor) != nullptr);
+	}
+
+	// Weather and leftover hazards are self-applied, so the source can be the victim.
+	if (Cast<ADuckPlayerState>(TargetASC->GetOwnerActor()) && (!bSourceIsPlayer || SourceASC == TargetASC))
+	{
+		RawDamage *= DuckScaling::Get().DamageToPlayersMultiplier;
 	}
 
 	FGameplayEffectSpec* MutableSpec = ExecutionParams.GetOwningSpecForPreExecuteMod();

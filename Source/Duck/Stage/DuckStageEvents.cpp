@@ -47,7 +47,7 @@ namespace
 		return Text;
 	}
 
-	const TCHAR* BellTerms = TEXT(". Win relics, more for a fast finish. Losing costs nothing.");
+	const TCHAR* BellTerms = TEXT(". Win a relic for each player. Losing costs nothing.");
 
 	int32 SlayTarget(int32 Players)
 	{
@@ -382,7 +382,7 @@ ADuckEventSite* UDuckStageEventComponent::PlaceSite(EDuckStageEvent Type, const 
 		Trove->Curse = static_cast<EDuckCurse>(Variant >= 0 ? Variant : FMath::RandRange(0, 2));
 		const FString Name = FString(TEXT("Curse of ")) + CurseName(Trove->Curse);
 		Trove->Title = TEXT("Cursed Trove");
-		Trove->Hint = FString::Printf(TEXT("Free epic relics. Opening it curses the party for %.0f s: %s."), Rules.Trove.CurseSeconds, *CurseEffect(Trove->Curse));
+		Trove->Hint = FString::Printf(TEXT("A free relic for each player. Opening it curses the party for %.0f s: %s."), Rules.Trove.CurseSeconds, *CurseEffect(Trove->Curse));
 		Trove->Detail = FString::Printf(TEXT("%s, %.0f s: %s"), *Name, Rules.Trove.CurseSeconds, *CurseEffect(Trove->Curse));
 	}
 	else if (auto* Bell = Cast<ADuckTrialBell>(Site))
@@ -433,7 +433,7 @@ bool UDuckStageEventComponent::StartAt(ADuckEventSite* Site)
 	{
 		Curse = Trove->Curse;
 		TArray<UDuckRelicData*> Relics;
-		for (int32 I = DuckParty::RewardRelics(Rules.Trove.Relics, Players); I > 0; --I) Relics.Add(RollEpic());
+		for (int32 I = DuckParty::RewardRelics(Rules.Trove.Relics, Players); I > 0; --I) Relics.Add(RollChestRelic());
 		DropRelics(Site->GetActorLocation() + FVector(0.f, 0.f, 130.f), Relics, Rules.Trove.Gold);
 		Show(EDuckStageEvent::CursedTrove, FString(TEXT("Curse of ")) + CurseName(Curse),
 			Sentence(CurseEffect(Curse)) + TEXT(". Outlast it."), Rules.Trove.CurseSeconds, nullptr);
@@ -697,10 +697,8 @@ void UDuckStageEventComponent::TickTrial(float DeltaTime)
 	if (Card.Count >= Card.Target)
 	{
 		const float Left = FMath::Max(0.f, EndsAt - Now());
-		const bool bFast = Left >= Card.Duration * Rules.FastPercent / 100.f;
-		const auto* Registry = UDuckContentRegistry::Get(this);
 		TArray<UDuckRelicData*> Relics;
-		for (int32 I = DuckParty::RewardRelics(bFast ? Rules.FastRelics : Rules.Relics, DuckParty::Size(GetWorld())); I > 0; --I) Relics.Add(Registry->GetRandomRelic(bFast));
+		for (int32 I = DuckParty::RewardRelics(Rules.Relics, DuckParty::Size(GetWorld())); I > 0; --I) Relics.Add(RollChestRelic());
 		// The reward waits by the bell, but the winner may be at the end of the route.
 		FVector At = Bell->GetActorLocation() + FVector(0.f, 0.f, 120.f);
 		if (Bell->RingRadius <= 0.f)
@@ -717,8 +715,8 @@ void UDuckStageEventComponent::TickTrial(float DeltaTime)
 			}
 		}
 		DropRelics(At, Relics, Rules.Gold);
-		Finish(true, TEXT("Trial won"), FString::Printf(TEXT("%.0f s to spare. %s%d %srelic%s dropped."), Left, bFast ? TEXT("Fast finish: ") : TEXT(""),
-			Relics.Num(), bFast ? TEXT("rare ") : TEXT(""), Relics.Num() == 1 ? TEXT("") : TEXT("s")));
+		Finish(true, TEXT("Trial won"), FString::Printf(TEXT("%.0f s to spare. %d relic%s dropped."), Left,
+			Relics.Num(), Relics.Num() == 1 ? TEXT("") : TEXT("s")));
 	}
 	else if (Now() >= EndsAt) Finish(false, TEXT("Time is up"), TEXT("The trial is over. It cost you nothing."));
 }
@@ -726,16 +724,12 @@ void UDuckStageEventComponent::TickTrial(float DeltaTime)
 // ---------------------------------------------------------------------------
 // Rewards
 
-UDuckRelicData* UDuckStageEventComponent::RollEpic() const
+UDuckRelicData* UDuckStageEventComponent::RollChestRelic() const
 {
 	const auto* Registry = UDuckContentRegistry::Get(this);
-	// Keeps the normal odds between Epic and Legendary.
-	for (int32 Try = 0; Try < 60; ++Try)
-	{
-		UDuckRelicData* Relic = Registry->GetRandomRelic(true);
-		if (Relic && Relic->Rarity >= EDuckRarity::Epic) return Relic;
-	}
-	return Registry->GetRandomRelic(true);
+	UDuckRelicData* Relic = Registry->GetRandomRelic();
+	if (Relic && FMath::FRand() < DuckBalance::RewardRules().SacrificeChancePercent / 100.f) Relic = Registry->GetSacrifice(Relic->Rarity);
+	return Relic;
 }
 
 void UDuckStageEventComponent::DropRelics(const FVector& From, const TArray<UDuckRelicData*>& Relics, int32 Gold, int32 Items) const

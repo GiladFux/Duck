@@ -126,7 +126,7 @@ namespace DuckBalance
 
 		struct
 		{
-			int32 Relics = 2;
+			int32 Relics = 1;
 			int32 Gold = 90;
 			float CurseSeconds = 75.f;
 			float FrailtyHealthPercent = 35.f;
@@ -158,8 +158,6 @@ namespace DuckBalance
 			float FeatherStartSeconds = 9.f;
 			float FeatherPace = 330.f;
 			int32 Relics = 1;
-			int32 FastRelics = 2;
-			float FastPercent = 35.f;
 			int32 Gold = 45;
 		} Trial;
 	};

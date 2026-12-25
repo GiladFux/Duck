@@ -27,6 +27,7 @@ namespace
 		ReadFloat(TEXT("WeaponUpgradeStepBase"), Out.WeaponUpgradeStepBase, 1.05f, 4.f);
 		ReadFloat(TEXT("AnvilUseStepBase"), Out.AnvilUseStepBase, 1.05f, 4.f);
 
+		ReadFloat(TEXT("DamageToPlayersMultiplier"), Out.DamageToPlayersMultiplier, 0.f, 10.f);
 		ReadFloat(TEXT("EnemyHealthExponent"), Out.EnemyHealthExponent, 0.25f, 4.f);
 		ReadFloat(TEXT("EnemyDamageExponent"), Out.EnemyDamageExponent, 0.15f, 4.f);
 		ReadFloat(TEXT("EnemyEliteHealthMultiplier"), Out.EnemyEliteHealthMultiplier, 1.0f, 10.f);

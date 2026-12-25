@@ -16,6 +16,7 @@ struct FDuckScalingConfig
 	float AnvilUseStepBase = 1.60f;
 
 	// Enemy & Boss exponential power curves
+	float DamageToPlayersMultiplier = 0.75f;
 	float EnemyHealthExponent = 1.14f;
 	float EnemyDamageExponent = 0.72f;
 	float EnemyEliteHealthMultiplier = 2.50f;

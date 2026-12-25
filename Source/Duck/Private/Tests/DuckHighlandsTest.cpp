@@ -83,13 +83,13 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 	if (Test.TestTrue(TEXT("Bastion Sigil is available"), Sigil != nullptr))
 	{
 		Relics->AddRelic(*Sigil, 1);
-		Test.TestEqual(TEXT("Sigil adds 35 max HP"), StatsBefore->GetMaxHealth(), BaseHP + 35.f);
+		Test.TestEqual(TEXT("Sigil adds 20 max HP"), StatsBefore->GetMaxHealth(), BaseHP + 20.f);
 		Test.TestEqual(TEXT("Sigil grants no current Barrier"), StatsBefore->GetShield(), SavedBarrierAmount);
 		ASC->GrantTemporaryShield(BaseHP * 3.f);
-		Test.TestEqual(TEXT("Barrier stops at boosted HP"), StatsBefore->GetShield(), BaseHP + 35.f);
+		Test.TestEqual(TEXT("Barrier stops at boosted HP"), StatsBefore->GetShield(), BaseHP + 20.f);
 		Relics->AddRelic(*Sigil, 1);
-		Test.TestEqual(TEXT("Stacking keeps current Barrier"), StatsBefore->GetShield(), BaseHP + 35.f);
-		Test.TestEqual(TEXT("Two sigils add 70 capacity"), ASC->GetTemporaryShieldCap(), BaseHP + 70.f);
+		Test.TestEqual(TEXT("Stacking keeps current Barrier"), StatsBefore->GetShield(), BaseHP + 20.f);
+		Test.TestEqual(TEXT("Two sigils add 40 capacity"), ASC->GetTemporaryShieldCap(), BaseHP + 40.f);
 		Relics->ClearRelics();
 		Test.TestEqual(TEXT("Removing sigils trims excess Barrier"), StatsBefore->GetShield(), BaseHP);
 		ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), SavedBarrierAmount);

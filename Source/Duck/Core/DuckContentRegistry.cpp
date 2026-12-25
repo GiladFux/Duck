@@ -402,11 +402,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Bastion = NewObject<UDuckRelicData>(this, TEXT("Relic_BastionSigil"));
 		Bastion->RelicId = TEXT("BastionSigil");
 		Bastion->DisplayName = FText::FromString(TEXT("Bastion Sigil"));
-		Bastion->Description = FText::FromString(TEXT("Gain 35 [+35 per stack] Max HP."));
+		Bastion->Description = FText::FromString(TEXT("Gain 20 [+20 per stack] Max HP."));
 		Bastion->ShortGlyph = TEXT("BS");
 		Bastion->Rarity = EDuckRarity::Common;
 		Bastion->AccentColor = FLinearColor(0.28f, 0.65f, 1.0f, 1.f);
-		Bastion->PassiveStatBonus.MaxHealth = 35.f;
+		Bastion->PassiveStatBonus.MaxHealth = 20.f;
 		Relics.Add(Bastion);
 	}
 
@@ -740,9 +740,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Aegis->AccentColor = FLinearColor(0.20f, 0.88f, 1.0f, 1.f);
 		Aegis->CharacterScale = 1.16f;
 		Aegis->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_ThundercladBlade.SM_Weapon_ThundercladBlade");
-		Aegis->BaseMaxHealth = 240.f;
+		Aegis->BaseMaxHealth = 120.f;
 		Aegis->BaseMaxShield = 80.f;
-		Aegis->BaseAttackPower = 30.f;
+		Aegis->BaseAttackPower = 27.0f;
 		Aegis->BaseAttackSpeed = 1.0f;
 		Aegis->BaseCritChance = 0.10f;
 		Aegis->BaseMoveSpeed = 630.f;
@@ -761,9 +761,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Strider->AccentColor = FLinearColor(1.0f, 0.76f, 0.18f, 1.f);
 		Strider->CharacterScale = 0.98f;
 		Strider->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_StarforgedCarbine.SM_Weapon_StarforgedCarbine");
-		Strider->BaseMaxHealth = 140.f;
+		Strider->BaseMaxHealth = 70.f;
 		Strider->BaseMaxShield = 40.f;
-		Strider->BaseAttackPower = 26.f;
+		Strider->BaseAttackPower = 23.4f;
 		Strider->BaseAttackSpeed = 1.12f;
 		Strider->BaseCritChance = 0.20f;
 		Strider->BaseMoveSpeed = 685.f;
@@ -782,9 +782,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		PyreSeer->AccentColor = FLinearColor(0.58f, 0.32f, 1.0f, 1.f);
 		PyreSeer->CharacterScale = 1.04f;
 		PyreSeer->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_SolarStaff.SM_Weapon_SolarStaff");
-		PyreSeer->BaseMaxHealth = 145.f;
+		PyreSeer->BaseMaxHealth = 73.f;
 		PyreSeer->BaseMaxShield = 75.f;
-		PyreSeer->BaseAttackPower = 32.f;
+		PyreSeer->BaseAttackPower = 28.8f;
 		PyreSeer->BaseAttackSpeed = 1.05f;
 		PyreSeer->BaseCritChance = 0.14f;
 		PyreSeer->BaseMoveSpeed = 650.f;
@@ -804,9 +804,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UmbraBlade->AccentColor = FLinearColor(0.94f, 0.78f, 1.0f, 1.f);
 		UmbraBlade->CharacterScale = 0.94f;
 		UmbraBlade->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_VoidfangEdge.SM_Weapon_VoidfangEdge");
-		UmbraBlade->BaseMaxHealth = 135.f;
+		UmbraBlade->BaseMaxHealth = 68.f;
 		UmbraBlade->BaseMaxShield = 40.f;
-		UmbraBlade->BaseAttackPower = 29.f;
+		UmbraBlade->BaseAttackPower = 26.1f;
 		UmbraBlade->BaseAttackSpeed = 1.28f;
 		UmbraBlade->BaseCritChance = 0.26f;
 		UmbraBlade->BaseMoveSpeed = 735.f;
@@ -826,9 +826,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Verdant->AccentColor = FLinearColor(0.72f, 1.0f, 0.22f, 1.f);
 		Verdant->CharacterScale = 1.10f;
 		Verdant->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_GroveHalberd.SM_Weapon_GroveHalberd");
-		Verdant->BaseMaxHealth = 215.f;
+		Verdant->BaseMaxHealth = 108.f;
 		Verdant->BaseMaxShield = 60.f;
-		Verdant->BaseAttackPower = 25.f;
+		Verdant->BaseAttackPower = 22.5f;
 		Verdant->BaseAttackSpeed = 1.08f;
 		Verdant->BaseCritChance = 0.12f;
 		Verdant->BaseMoveSpeed = 645.f;

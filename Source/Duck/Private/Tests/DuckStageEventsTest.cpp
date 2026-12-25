@@ -210,9 +210,7 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("The curse runs"), Events->IsActive() && State->Event.Type == EDuckStageEvent::CursedTrove);
 		TestEqual(TEXT("Frailty takes 35%"), Player()->GetDuckAttributeSet()->GetMaxHealth(), Data->MaxHealth * 0.65f, 0.5f);
-		int32 Epic = 0;
-		for (TActorIterator<ADuckLootPickup> It(World); It; ++It) Epic += It->RelicData && It->RelicData->Rarity >= EDuckRarity::Epic;
-		TestEqual(TEXT("Two epic relics"), Epic, 2);
+		TestEqual(TEXT("One relic when solo"), CountRelics(), 1);
 		TestFalse(TEXT("Only one event at a time"), Events->StartAt(Events->PlaceSite(EDuckStageEvent::Trial, Data->Spot + FVector(0.f, 900.f, 0.f), 0)));
 		// Swapping champion moves the penalty to the new one. CheckClean below also proves that it lifts.
 		Data->SwapBack = Player()->GetSelectedClass();
@@ -302,7 +300,7 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 		}
 		return !Events->IsActive();
 	});
-	Step(0.3f, [=, this]() { CheckResult(TEXT("Slay won"), true); CheckClean(TEXT("Slay won"), false, false); TestEqual(TEXT("Fast finish pays two relics"), CountRelics(), 2); });
+	Step(0.3f, [=, this]() { CheckResult(TEXT("Slay won"), true); CheckClean(TEXT("Slay won"), false, false); TestEqual(TEXT("Slay pays one relic"), CountRelics(), 1); });
 	Shot(0.2f, TEXT("10-slay-won"));
 	Step(0.1f, [=, &Rules]() { Rules.Trial.SlaySeconds = 3.f; Place(EDuckStageEvent::Trial, 0); Events->StartAt(Data->Site.Get()); });
 	Until(TEXT("the slay clock"), 6.f, [=]() { return !Events->IsActive(); });

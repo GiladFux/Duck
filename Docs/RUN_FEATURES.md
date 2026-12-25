@@ -3,9 +3,9 @@
 ## For players
 - **Run summary:** shown after a wipe, and after bringing the Egg home. Quitting a run skips it. Only relics that deal damage themselves can be the best relic.
 - **Random events:** usually one per stage, sometimes two from stage 3.
-  - *Cursed Trove:* free Epic or better relics, but the named curse stays on the whole party for 75 seconds.
+  - *Cursed Trove:* one free relic per player with normal chest odds, but the named curse stays on the whole party for 75 seconds.
   - *Rival Duck:* arrives after 50 seconds and empties chests. Beat it to get everything back plus a prize. After three chests it leaves.
-  - *Trial Bell:* ring it, then defeat foes inside the ring or catch the feathers in time. A fast finish pays more. Losing costs nothing.
+  - *Trial Bell:* ring it, then defeat foes inside the ring or catch the feathers in time. Winning drops one relic per player with normal chest odds. Losing costs nothing.
 - **Ping:** middle mouse, or R3 on a gamepad. While downed it calls for help.
 - **Emotes:** hold T (D-pad down) for the wheel, tap to repeat the last one. Both keys can be changed in Options.
 
