@@ -3,6 +3,7 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Items/DuckRelicComponent.h"
 #include "Character/DuckCharacterBase.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "AbilitySystemBlueprintLibrary.h"
@@ -18,16 +19,21 @@ UDuckGameplayAbility::UDuckGameplayAbility()
 	ActivationBlockedTags.AddTag(DuckTags::State_Stunned);
 }
 
-FText UDuckGameplayAbility::GetFormattedDescription(bool bWithProc) const
+FText UDuckGameplayAbility::GetFormattedDescription() const
 {
 	FFormatNamedArguments Args;
 	AddDescriptionArguments(Args);
-	if (!bWithProc || ProcCoefficient < 0.f) return FText::Format(AbilityDescription, Args);
+	return FText::Format(AbilityDescription, Args);
+}
+
+FString UDuckGameplayAbility::GetProcText() const
+{
+	if (ProcCoefficient < 0.f) return FString();
 	const FString First = DuckProcNumber(ProcCoefficient);
+	FFormatNamedArguments Args;
 	Args.Add(TEXT("Proc"), FText::FromString(First));
 	Args.Add(TEXT("Proc2"), FText::FromString(DuckProcNumber(SecondaryProcCoefficient)));
-	const FString Detail = ProcDetail.IsEmpty() ? First : FText::Format(ProcDetail, Args).ToString();
-	return FText::FromString(FText::Format(AbilityDescription, Args).ToString() + TEXT(" ") + DuckProcLine(Detail));
+	return ProcDetail.IsEmpty() ? First : FText::Format(ProcDetail, Args).ToString();
 }
 
 float UDuckGameplayAbility::GetEffectiveCooldown(const UAbilitySystemComponent* ASC) const
@@ -139,6 +145,11 @@ FVector UDuckGameplayAbility::GetAimDirection(FVector& OutMuzzleOrStart, float T
 	}
 
 	return Avatar->GetActorForwardVector();
+}
+
+float UDuckGameplayAbility::Reach(float Distance) const
+{
+	return Distance * UDuckRelicComponent::GetAreaScale(GetAvatarActorFromActorInfo());
 }
 
 void UDuckGameplayAbility::BroadcastAbilityUsedEvent() const

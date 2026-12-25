@@ -684,7 +684,7 @@ namespace DuckCoopQA
 				FScenario::Check(FMath::IsNearlyEqual(Haven->Bonus[1], PS->GetSelectedClass()->BaseAttackPower * 0.02f, 0.001f), TEXT("fountain adds 2% of the base attack"));
 				if (bHost)
 				{
-					for (TActorIterator<ADuckShop> It(World); It; ++It) if (ADuckHaven::IsNear(It->GetActorLocation())) Visit(PC, *It, 190.f);
+					for (TActorIterator<ADuckShop> It(World); It; ++It) if (It->bDuckPower && It->Rarity == EDuckRarity::Common) Visit(PC, *It, 190.f);
 				}
 				Next();
 				break;
@@ -703,8 +703,18 @@ namespace DuckCoopQA
 				if (Haven->RacePhase == EDuckRacePhase::Idle) break;
 				if (Now() - StepTime < 2.) break;
 				if (!bHost || !bSent) Shot(TEXT("2-race"));
+				if (bHost && !bSent)
+				{
+					// Into the lagoon and back to the deck, seen from both sides
+					Haven->RacePhase = EDuckRacePhase::Running;
+					Haven->NextGate = 3;
+					PC->GetPawn()->SetActorLocation(ADuckHaven::GetGate(2).GetLocation() + FVector(0., 0., -150.), false, nullptr, ETeleportType::TeleportPhysics);
+				}
 				bSent = true;
-				if (bHost && Now() - StepTime > 3.) Haven->FinishRace(9.9f);
+				if (Now() - StepTime < 3.5) break;
+				FScenario::Check(Haven->RaceFalls == 1 && FVector::Dist(PC->GetPawn()->GetActorLocation(), ADuckHaven::GetGate(2).GetLocation()) < 400.,
+					TEXT("a fall leads back to the last gate"));
+				if (bHost) Haven->FinishRace(9.9f);
 				if (bHost && Haven->RacePhase != EDuckRacePhase::Finished) break;
 				Next();
 				break;

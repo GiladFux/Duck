@@ -9,6 +9,7 @@
 #include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayAbility.h"
 #include "GAS/DuckAttributeSet.h"
@@ -55,6 +56,13 @@ namespace
 {
 	const FLinearColor PrismColor(0.76f, 0.36f, 1.0f, 1.f);
 
+	bool IsLiveFoe(const AActor* Actor)
+	{
+		const auto* Enemy = Cast<ADuckEnemyCharacter>(Actor);
+		const auto* Pylon = Cast<ADuckBossPylon>(Actor);
+		return (Enemy && !Enemy->IsDead()) || (Pylon && Pylon->IsPylonActive());
+	}
+
 	FLinearColor VolleyColor(const FGameplayTag& Element)
 	{
 		if (Element == DuckTags::Damage_Fire) return FLinearColor(1.0f, 0.44f, 0.12f, 1.f);
@@ -89,6 +97,7 @@ TArray<FString> FDuckSynergyProfile::GetActiveModifierLabels() const
 	if (SpeedMultiplier > 1.01f) Labels.Add(FString::Printf(TEXT("Speed +%d%%"), FMath::RoundToInt((SpeedMultiplier - 1.f) * 100.f)));
 	if (RelicDamageScale > 1.f) Labels.Add(FString::Printf(TEXT("Relic damage +%.0f%%"), (RelicDamageScale - 1.f) * 100.f));
 	if (DurationScale > 1.f) Labels.Add(FString::Printf(TEXT("Duration +%.0f%%"), (DurationScale - 1.f) * 100.f));
+	if (AreaScale > 1.f) Labels.Add(FString::Printf(TEXT("Area +%.0f%%"), (AreaScale - 1.f) * 100.f));
 	return Labels;
 }
 
@@ -378,6 +387,7 @@ void UDuckRelicComponent::ReapplyAllPassiveEffects()
 			const auto* Class = PS ? PS->GetSelectedClass() : nullptr;
 			if (Class) Bonus.MoveSpeed += Class->BaseMoveSpeed * Entry.Relic->Synergy.BaseMoveSpeed;
 		}
+		Bonus.CritMultiplier += GetDefault<UDuckAttributeSet>()->GetCritMultiplier() * Entry.Relic->Synergy.BaseCritDamage;
 		for (const FDuckRelicProcDefinition& Proc : Entry.Relic->Procs)
 		{
 			if (Proc.ProcType == EDuckRelicProcType::KillTally && AbacusTallies > 0 && Scale > 0.f)
@@ -448,26 +458,79 @@ void UDuckRelicComponent::ResetProcState()
 	SyncOrbitalStateToHero(true);
 }
 
-float UDuckRelicComponent::GetDurationScale() const
+float UDuckRelicComponent::SumBonus(float FDuckSynergyContrib::* First, float FDuckSynergyContrib::* PerExtraStack) const
 {
 	float Scale = 1.f;
 	for (const FDuckRelicEntry& Entry : Relics.Entries)
 	{
-		if (!Entry.Relic || Entry.StackCount <= 0 || Entry.Relic->Synergy.EffectDuration <= 0.f) continue;
-		Scale += Entry.Relic->Synergy.EffectDuration + Entry.Relic->Synergy.EffectDurationPerExtraStack * (Entry.StackCount - 1);
+		if (!Entry.Relic || Entry.StackCount <= 0) continue;
+		Scale += Entry.Relic->Synergy.*First + Entry.Relic->Synergy.*PerExtraStack * (Entry.StackCount - 1);
 	}
 	return Scale;
 }
 
-float UDuckRelicComponent::GetDurationScale(const AActor* Instigator)
+float UDuckRelicComponent::GetDurationScale() const
+{
+	return SumBonus(&FDuckSynergyContrib::EffectDuration, &FDuckSynergyContrib::EffectDurationPerExtraStack);
+}
+
+float UDuckRelicComponent::GetAreaScale() const
+{
+	return SumBonus(&FDuckSynergyContrib::Area, &FDuckSynergyContrib::AreaPerExtraStack);
+}
+
+float UDuckRelicComponent::GetRegenScale() const
+{
+	return SumBonus(&FDuckSynergyContrib::Regen, &FDuckSynergyContrib::RegenPerExtraStack);
+}
+
+float UDuckRelicComponent::GetHealingScale() const
+{
+	return SumBonus(&FDuckSynergyContrib::Healing, &FDuckSynergyContrib::HealingPerExtraStack);
+}
+
+static const UDuckRelicComponent* FindRelics(const AActor* Instigator)
 {
 	const auto* Pawn = Cast<APawn>(Instigator);
 	const auto* PS = Pawn ? Pawn->GetPlayerState<ADuckPlayerState>() : nullptr;
-	const auto* Component = PS ? PS->GetRelicComponent() : nullptr;
+	return PS ? PS->GetRelicComponent() : nullptr;
+}
+
+float UDuckRelicComponent::GetDurationScale(const AActor* Instigator)
+{
+	const auto* Component = FindRelics(Instigator);
 	return Component ? Component->GetDurationScale() : 1.f;
 }
 
-FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
+float UDuckRelicComponent::GetAreaScale(const AActor* Instigator)
+{
+	const auto* Component = FindRelics(Instigator);
+	return Component ? Component->GetAreaScale() : 1.f;
+}
+
+float UDuckRelicComponent::GetVolleyShotDamage(float Damage, int32 Count, float RelicDamageScale)
+{
+	// RoR2-inspired multi-projectile damage distribution: powerful without runaway exponential scaling
+	return Damage * RelicDamageScale / FMath::Pow(static_cast<float>(FMath::Max(1, Count)), 0.35f);
+}
+
+int32 UDuckRelicComponent::GetSplitsPerShot(int32 SplitCount, int32 VolleySize)
+{
+	return VolleySize > 1 ? FMath::Min(SplitCount, VolleySize >= 4 ? 1 : 2) : SplitCount;
+}
+
+int32 UDuckRelicComponent::GetTriggerVolleyCount(const FDuckSynergyContrib& Syn, EDuckRelicProcType Type, int32 Stacks)
+{
+	if (Type == EDuckRelicProcType::HomingMissiles)
+	{
+		const auto& Rules = DuckBalance::RelicRules();
+		return static_cast<int32>(FMath::Min<int64>(Rules.QuiverMaxBolts, Rules.QuiverBolts + int64(Stacks - 1) * Rules.QuiverBoltsPerExtraStack));
+	}
+	return FMath::Clamp(FMath::FloorToInt(static_cast<float>(FMath::Max(1, Syn.TriggerVolleyCount)) + FMath::Max(0, Stacks - 1) * Syn.TriggerVolleyPerExtraStack),
+		1, Type == EDuckRelicProcType::RearStrike ? 6 : 5);
+}
+
+FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile(const UDuckRelicData* Preview) const
 {
 	FDuckSynergyProfile Result;
 
@@ -484,8 +547,15 @@ FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
 	float BlastSum = 0.f;
 	float SlowSum = 0.f;
 
-	for (const FDuckRelicEntry& Entry : Relics.Entries)
+	FDuckRelicEntry PreviewEntry;
+	if (Preview && GetRelicStacks(Preview) <= 0)
 	{
+		PreviewEntry.Relic = const_cast<UDuckRelicData*>(Preview);
+		PreviewEntry.StackCount = 1;
+	}
+	for (int32 Index = 0; Index <= Relics.Entries.Num(); ++Index)
+	{
+		const FDuckRelicEntry& Entry = Relics.Entries.IsValidIndex(Index) ? Relics.Entries[Index] : PreviewEntry;
 		if (!Entry.Relic || Entry.StackCount <= 0) continue;
 		const FDuckSynergyContrib& Syn = Entry.Relic->Synergy;
 		const float Extra = static_cast<float>(Entry.StackCount - 1);
@@ -571,6 +641,7 @@ FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
 	}
 
 	Result.DurationScale = GetDurationScale();
+	Result.AreaScale = GetAreaScale();
 	Result.SlowDuration *= Result.DurationScale;
 
 	Result.WaveCount = FMath::Clamp(FMath::FloorToInt(WaveCountSum), 0, 5);
@@ -619,6 +690,7 @@ AActor* UDuckRelicComponent::FindBestHomingTarget(const FVector& Origin, const F
 	if (!GetWorld()) return nullptr;
 
 	const FVector SafeDir = AimDir.IsNearlyZero() ? FVector::ForwardVector : AimDir.GetSafeNormal();
+	MaxRange *= GetAreaScale();
 	AActor* Best = nullptr;
 	float BestScore = FLT_MAX;
 
@@ -701,8 +773,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 	const int32 SpawnCount = FMath::Min(Count, RemainingBudget);
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
-	// RoR2-inspired multi-projectile damage distribution: powerful without runaway exponential scaling
-	const float PerProjDamageScale = DamageScale * Profile.RelicDamageScale / FMath::Pow(static_cast<float>(FMath::Max(1, Count)), 0.35f);
+	const float PerProjDamageScale = GetVolleyShotDamage(DamageScale, Count, Profile.RelicDamageScale);
 
 	float BaseSpeed = 2250.f;
 	if (Style == EDuckProjectileStyle::CrescentWave) BaseSpeed = 1600.f;
@@ -793,7 +864,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 				ElementTag,
 				Proc.Coefficient,
 				Profile.PierceCount,
-				Profile.BlastRadius,
+				Profile.BlastRadius * Profile.AreaScale,
 				HomingTarget);
 
 			Proj->ApplySynergyConfig(
@@ -810,8 +881,9 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 			Proj->SourceRelic = Proc.GetSource();
 			if (Customize) Customize(*Proj);
 
+			if (MaxRange > 0.f) Proj->InitialLifeSpan = MaxRange / FinalSpeed;
+			Proj->InitialLifeSpan *= Profile.AreaScale;
 			Proj->FinishSpawning(SpawnTransform);
-			if (MaxRange > 0.f && IsValid(Proj)) Proj->SetLifeSpan(MaxRange / FinalSpeed);
 			ActiveSynergyProjectiles.Add(Proj);
 		}
 	}
@@ -838,15 +910,15 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 	}
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
+	Projectile->InitialLifeSpan *= Profile.AreaScale;
+	Projectile->ExplosionRadius *= Profile.AreaScale;
 	if (!Profile.HasAnyModifier())
 	{
 		return;
 	}
 
 	const int32 SafeVolley = FMath::Max(1, VolleySize);
-	const int32 StampedSplits = (SafeVolley > 1)
-		? FMath::Min(Profile.SplitCount, SafeVolley >= 4 ? 1 : 2)
-		: Profile.SplitCount;
+	const int32 StampedSplits = GetSplitsPerShot(Profile.SplitCount, SafeVolley);
 	const int32 StampedBounces = (SafeVolley > 1)
 		? FMath::Min(Profile.BounceCount, 2)
 		: Profile.BounceCount;
@@ -856,7 +928,7 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 	Projectile->RelicPierces += Profile.PierceCount;
 	if (Profile.BlastRadius > 0.f)
 	{
-		Projectile->ExplosionRadius = FMath::Sqrt(FMath::Square(Projectile->ExplosionRadius) + FMath::Square(Profile.BlastRadius * BlastScale));
+		Projectile->ExplosionRadius = FMath::Sqrt(FMath::Square(Projectile->ExplosionRadius) + FMath::Square(Profile.BlastRadius * BlastScale * Profile.AreaScale));
 	}
 	if (Profile.SpeedMultiplier > 1.01f && Projectile->MovementComp)
 	{
@@ -948,9 +1020,7 @@ void UDuckRelicComponent::NotifyMeleeHit(AActor* Target, float AttackScale, floa
 			auto* ASC = BoundASC.Get();
 			auto* Hero = ASC ? Cast<ADuckPlayerCharacter>(ASC->GetAvatarActor()) : nullptr;
 			AActor* Victim = WeakTarget.Get();
-			const auto* Enemy = Cast<ADuckEnemyCharacter>(Victim);
-			const auto* Pylon = Cast<ADuckBossPylon>(Victim);
-			if (!Hero || Hero->IsDead() || !((Enemy && !Enemy->IsDead()) || (Pylon && Pylon->IsPylonActive()))) return;
+			if (!Hero || Hero->IsDead() || !IsLiveFoe(Victim)) return;
 
 			// A cut through the victim, tilted left or right at random.
 			const FLinearColor EchoColor(0.24f, 1.f, 0.42f, 1.f);
@@ -985,10 +1055,11 @@ AActor* UDuckRelicComponent::PickCoilTarget(const AActor* From) const
 {
 	if (!From || !GetWorld()) return nullptr;
 	const FVector Start = From->GetActorLocation();
+	const float Reach = DuckBalance::RelicRules().CoilReach * GetAreaScale();
 	TArray<AActor*> Found;
 	auto Consider = [&](AActor* Candidate)
 	{
-		if (Candidate != From && FVector::DistSquared(Start, Candidate->GetActorLocation()) <= FMath::Square(DuckBalance::RelicRules().CoilReach) &&
+		if (Candidate != From && FVector::DistSquared(Start, Candidate->GetActorLocation()) <= FMath::Square(Reach) &&
 			!GetWorld()->LineTraceTestByObjectType(Start, Candidate->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic)))
 		{
 			Found.Add(Candidate);
@@ -1042,9 +1113,9 @@ void UDuckRelicComponent::FireWeaponShot(
 
 	const FVector Aim = Direction.IsNearlyZero() ? Hero->GetActorForwardVector() : Direction.GetSafeNormal();
 	const FVector FlatAim = Aim.GetSafeNormal2D().IsNearlyZero() ? Hero->GetActorForwardVector() : Aim.GetSafeNormal2D();
-	auto CombineBlast = [](ADuckProjectile& Shot, float Radius)
+	auto CombineBlast = [&Profile](ADuckProjectile& Shot, float Radius)
 	{
-		Shot.ExplosionRadius = FMath::Sqrt(FMath::Square(Shot.ExplosionRadius) + FMath::Square(Radius));
+		Shot.ExplosionRadius = FMath::Sqrt(FMath::Square(Shot.ExplosionRadius) + FMath::Square(Radius * Profile.AreaScale));
 	};
 
 	switch (Kind)
@@ -1066,7 +1137,7 @@ void UDuckRelicComponent::FireWeaponShot(
 	case EDuckWeaponKind::Staff:
 	{
 		// Drop a star on the aimed foe, or on the ground under the crosshair.
-		constexpr float Reach = 2400.f;
+		const float Reach = 2400.f * Profile.AreaScale;
 		AActor* Target = nullptr;
 		float BestScore = 0.90f;
 		auto Consider = [&](AActor* Candidate)
@@ -1251,6 +1322,14 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 				const auto* Player = Cast<ADuckPlayerCharacter>(BoundASC->GetAvatarActor());
 				if (!Player || Player->IsDead() || !Payload || !Payload->Target) continue;
 			}
+			// The hit must have found the foe at full health, and hurt it. A barrier that took it all keeps the strike ready.
+			if (Proc.ProcType == EDuckRelicProcType::OpeningStrike)
+			{
+				const auto* Foe = Payload ? Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Payload->Target.Get())) : nullptr;
+				const auto* Stats = Foe ? Foe->GetSet<UDuckAttributeSet>() : nullptr;
+				if (!Stats || !Payload->InstigatorTags.HasTagExact(DuckTags::Damage_FullHealth) ||
+					Stats->GetHealth() <= 0.f || Stats->GetHealth() >= Stats->GetMaxHealth()) continue;
+			}
 			// Hold the charge until the orb has somewhere to go.
 			if (Proc.ProcType == EDuckRelicProcType::ChainLightning && !PickCoilTarget(Payload ? Payload->Target.Get() : nullptr)) continue;
 			if (Proc.ProcType == EDuckRelicProcType::AirRebound)
@@ -1353,7 +1432,8 @@ void UDuckRelicComponent::ExecuteProc(
 	const float RelicDamageScale = GetSynergyProfile().RelicDamageScale;
 	const float DamagePower = Power * RelicDamageScale;
 	const float DurationScale = GetDurationScale();
-	const float ProcRadius = Proc.GetRadius(Stacks);
+	const float AreaScale = GetAreaScale();
+	const float ProcRadius = Proc.GetRadius(Stacks) * AreaScale;
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FDuckSynergyContrib Syn = Relic ? Relic->Synergy : FDuckSynergyContrib{};
 	const float ExtraStacks = static_cast<float>(FMath::Max(0, Stacks - 1));
@@ -1405,10 +1485,7 @@ void UDuckRelicComponent::ExecuteProc(
 	case EDuckRelicProcType::RearStrike:
 	{
 		if (!OwnerChar || OwnerChar->IsDead() || !TargetActor) break;
-		const int32 VolleyCount = FMath::Clamp(
-			FMath::FloorToInt(static_cast<float>(FMath::Max(1, Syn.TriggerVolleyCount)) + ExtraStacks * Syn.TriggerVolleyPerExtraStack),
-			1,
-			6);
+		const int32 VolleyCount = GetTriggerVolleyCount(Syn, Proc.ProcType, Stacks);
 		const FVector StartLoc = OwnerChar->GetActorLocation() + FVector(0.f, 0.f, 36.f);
 		const FVector Dir = (TargetActor->GetActorLocation() - StartLoc).GetSafeNormal2D();
 		LaunchSynergyVolley(
@@ -1439,13 +1516,14 @@ void UDuckRelicComponent::ExecuteProc(
 	{
 		if (!OwnerChar || OwnerChar->IsDead()) break;
 		const FVector Origin = OwnerChar->GetActorLocation();
+		const float Reach = Power * AreaScale;
 		for (TActorIterator<ADuckProjectile> It(GetWorld()); It; ++It)
 		{
 			if (It->bFriendlyToPlayers || Cast<ADuckBossPylon>(It->GetOwner()) ||
-				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Power)) continue;
+				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Reach)) continue;
 			It->Destroy();
 		}
-		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 12.f, Power, 0.24f, EDuckVfxShape::ShockwaveRing);
+		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 12.f, Reach, 0.24f, EDuckVfxShape::ShockwaveRing);
 		break;
 	}
 	case EDuckRelicProcType::LastGleam:
@@ -1489,11 +1567,11 @@ void UDuckRelicComponent::ExecuteProc(
 		const FVector Origin = OwnerChar->GetActorLocation();
 		const auto& Rules = DuckBalance::RelicRules();
 		DodgeUntil = Now + DurationScale * Rules.CombDodgeDuration * FMath::Pow(1.f + Rules.CombDodgeGrowthPercent * 0.01f, ExtraStacks);
-		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 15.f, Proc.Radius, 0.36f, EDuckVfxShape::ShockwaveRing);
+		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 15.f, ProcRadius, 0.36f, EDuckVfxShape::ShockwaveRing);
 		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 		{
 			if (It->IsDead() || It->IsBoss() || !It->GetDuckASC() ||
-				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Proc.Radius)) continue;
+				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(ProcRadius)) continue;
 			It->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, Power * DurationScale, 0.1f);
 			OwnerChar->MulticastSpawnVfx(It->GetActorLocation(), Proc.VfxColor, 10.f, 95.f, 0.35f, EDuckVfxShape::PillarBeam);
 		}
@@ -1503,10 +1581,7 @@ void UDuckRelicComponent::ExecuteProc(
 	{
 		if (!OwnerChar) break;
 		OwnerChar->LaunchCharacter(FVector::UpVector * DuckBalance::RelicRules().KiteLaunchSpeed, false, true);
-		const int32 DiveCount = FMath::Clamp(
-			FMath::FloorToInt(static_cast<float>(FMath::Max(1, Syn.TriggerVolleyCount)) + ExtraStacks * Syn.TriggerVolleyPerExtraStack),
-			1,
-			5);
+		const int32 DiveCount = GetTriggerVolleyCount(Syn, Proc.ProcType, Stacks);
 		const FVector StartLoc = OwnerChar->GetActorLocation() + FVector(0.f, 0.f, 20.f);
 		const FVector DiveDir = TargetActor
 			? (TargetActor->GetActorLocation() - StartLoc).GetSafeNormal()
@@ -1621,18 +1696,31 @@ void UDuckRelicComponent::ExecuteProc(
 
 	case EDuckRelicProcType::VampiricHeal:
 	{
-		const bool bFang = Relic && Relic->RelicId == TEXT("CrimsonFang");
-		if (bFang && (!Payload || !Payload->InstigatorTags.HasTagExact(DuckTags::Damage_HeavyHit) ||
-			!OwnerChar || OwnerChar->IsDead())) break;
-		const auto* Stats = ASC->GetSet<UDuckAttributeSet>();
-		const float HealAmt = Power
-			+ (Stats ? Stats->GetMaxHealth() * Proc.HealMaxHealthFractionPerStack * Stacks : 0.f);
-		ASC->ApplyHealToSelf(HealAmt);
-		if (OwnerChar)
-		{
-			OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 15.f, 95.f, 0.28f, EDuckVfxShape::SphereBurst);
-		}
+		if (!OwnerChar || OwnerChar->IsDead()) break;
+		ASC->ApplyHealToSelf(Power);
+		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 15.f, 95.f, 0.28f, EDuckVfxShape::SphereBurst);
+		break;
+	}
 
+	case EDuckRelicProcType::OpeningStrike:
+	{
+		if (!OwnerChar || !TargetActor) break;
+		FTimerHandle Timer;
+		GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this,
+			[this, WeakTarget = TWeakObjectPtr<AActor>(TargetActor), DamagePower, Shot, Color = Proc.VfxColor]()
+			{
+				auto* Source = BoundASC.Get();
+				auto* Hero = Source ? Cast<ADuckPlayerCharacter>(Source->GetAvatarActor()) : nullptr;
+				AActor* Victim = WeakTarget.Get();
+				if (!Hero || Hero->IsDead() || !IsLiveFoe(Victim)) return;
+				// A quick peck from above.
+				const FVector Center = Victim->GetActorLocation();
+				Hero->MulticastSpawnBeam(Center + FVector(0.f, 0.f, 330.f), Center, Color, 20.f, 0.2f);
+				Hero->MulticastSpawnVfx(Center, Color, 10.f, 110.f, 0.22f, EDuckVfxShape::SphereBurst);
+				Hero->MulticastSpawnNiagara(Center, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), 1.f);
+				Hero->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), Center, 0.6f, 1.7f);
+				Source->ApplyDamageToTarget(Victim, 0.f, DamagePower, DuckTags::Damage_Physical, Shot.Coefficient, Hero, nullptr, &Shot.Chain);
+			}), 0.12f, false);
 		break;
 	}
 
@@ -1649,9 +1737,7 @@ void UDuckRelicComponent::ExecuteProc(
 	case EDuckRelicProcType::HomingMissiles:
 	{
 		if (!Avatar) break;
-		const auto& Rules = DuckBalance::RelicRules();
-		const int32 Count = static_cast<int32>(FMath::Min<int64>(Rules.QuiverMaxBolts,
-			Rules.QuiverBolts + int64(Stacks - 1) * Rules.QuiverBoltsPerExtraStack));
+		const int32 Count = GetTriggerVolleyCount(Syn, Proc.ProcType, Stacks);
 		const FVector SpawnLoc = Avatar->GetActorLocation() + FVector(0.f, 0.f, 95.f);
 		const FVector AimDir = TargetActor
 			? (TargetActor->GetActorLocation() - SpawnLoc).GetSafeNormal()
@@ -1675,14 +1761,21 @@ void UDuckRelicComponent::ExecuteProc(
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (ADuckHazardZone* Zone = GetWorld()->SpawnActor<ADuckHazardZone>(EffectOrigin, FRotator::ZeroRotator, Params))
+		// The field lies on the ground, also when the hit foe is in the air.
+		FHitResult Floor;
+		const FVector Spot = GetWorld()->LineTraceSingleByObjectType(Floor, EffectOrigin, EffectOrigin - FVector(0.f, 0.f, 3000.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic)) ? Floor.ImpactPoint : EffectOrigin;
+		if (ADuckHazardZone* Zone = GetWorld()->SpawnActor<ADuckHazardZone>(Spot, FRotator::ZeroRotator, Params))
 		{
+			Zone->bAttackPowerDamage = true;
+			Zone->bGroundedOnly = true;
+			Zone->TickDamageRatio = 1.f;
 			Zone->ConfigureHazard(
 				Avatar,
-				Proc.Radius,
+				ProcRadius,
 				0.2f,
 				Proc.Duration * DurationScale,
-				DamagePower,
+				DamagePower * Zone->TickInterval, // Power is per second
 				false,
 				true,
 				Proc.VfxColor,
@@ -1700,10 +1793,10 @@ void UDuckRelicComponent::ExecuteProc(
 		if (OwnerChar && Relic->RelicId == TEXT("LotusWard"))
 		{
 			const FVector Center = OwnerChar->GetActorLocation();
-			OwnerChar->MulticastSpawnVfx(Center, Proc.VfxColor, 20.f, Proc.Radius, 0.38f, EDuckVfxShape::ShockwaveRing);
+			OwnerChar->MulticastSpawnVfx(Center, Proc.VfxColor, 20.f, ProcRadius, 0.38f, EDuckVfxShape::ShockwaveRing);
 			for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 			{
-				if (*It == OwnerChar || It->IsDead() || FVector::DistSquared(Center, It->GetActorLocation()) > FMath::Square(Proc.Radius)) continue;
+				if (*It == OwnerChar || It->IsDead() || FVector::DistSquared(Center, It->GetActorLocation()) > FMath::Square(ProcRadius)) continue;
 				if (UDuckAbilitySystemComponent* AllyASC = It->GetDuckASC())
 				{
 					AllyASC->GrantTemporaryShield(Power);
@@ -1714,7 +1807,7 @@ void UDuckRelicComponent::ExecuteProc(
 			{
 				if (It->IsDead() || It->IsBoss()) continue;
 				const FVector Delta = It->GetActorLocation() - Center;
-				if (Delta.SizeSquared() <= FMath::Square(Proc.Radius))
+				if (Delta.SizeSquared() <= FMath::Square(ProcRadius))
 				{
 					It->LaunchCharacter(Delta.GetSafeNormal2D() * 1050.f + FVector(0, 0, 270), true, true);
 				}

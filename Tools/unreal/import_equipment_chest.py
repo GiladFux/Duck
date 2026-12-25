@@ -38,6 +38,18 @@ treasures = {
 }
 
 
+provisions = {
+    'DownyNest': ('DN', None, None, (.55, .95, .62)),
+    'PuddleBoots': ('PB', 'OnDodge', 'VAMPIRIC_HEAL', (.25, .8, 1)),
+    'BerryTart': ('BT', 'OnKill', 'VAMPIRIC_HEAL', (1, .2, .36)),
+    'EarlyWhistle': ('EW', 'OnHit', 'OPENING_STRIKE', (1, .86, .3)),
+    'GoldenYolk': ('GY', None, None, (1, .72, .1)),
+    'BrassSpyglass': ('BY', None, None, (1, .66, .2)),
+}
+
+# Its asset once healed on kills. Run data(reworked) to save it without that; the model stays.
+reworked = {'CrimsonFang': ('CF', None, None, (.95, .16, .3))}
+
 trio = {
     'IronKnuckle': ('IK', None, 'DamageBonus', (1, .12, .04)),
     'SwiftSpool': ('SS', None, 'AttackSpeed', (.09, .58, 1)),
@@ -109,6 +121,9 @@ effect_fields = {
     'HoneyKey': ('MissingHealthHealPercent', None),
     'FoxMask': ('DamagePercent', None),
     'LuckyAbacus': ('AttackPower', None),
+    'PuddleBoots': ('HealAmount', None),
+    'BerryTart': ('HealAmount', None),
+    'EarlyWhistle': ('DamagePercent', None),
 }
 
 
@@ -117,7 +132,7 @@ def effect_values(key, row):
     divisor = 100 if amount.endswith('Percent') else 1
     return dict(BaseProcChance=1, ChancePerExtraStack=0,
                 BaseMagnitude=float(row[amount]) / divisor,
-                MagnitudePerExtraStack=float(row.get(amount + 'PerExtraStack', 0)) / divisor,
+                MagnitudePerExtraStack=float(row.get('HealPerExtraStack' if amount == 'HealAmount' else amount + 'PerExtraStack', 0)) / divisor,
                 Radius=float(row[distance]) if distance else 0,
                 InternalCooldown=float(row.get('Cooldown', 0)),
                 CooldownCutPerExtraStack=float(row.get('CooldownCutPercentPerExtraStack', 0)) / 100)

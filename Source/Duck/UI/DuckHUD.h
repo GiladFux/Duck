@@ -78,6 +78,11 @@ struct FDuckHudHoverTarget
 	FString Description;
 	FLinearColor Color = FLinearColor::White;
 
+	/** What the icon stands for, at most one. Source of the Alt details. */
+	const class UDuckGameplayAbility* Ability = nullptr;
+	const class UDuckRelicData* Relic = nullptr;
+	const class UDuckItemData* Item = nullptr;
+
 	/** Relics: the panel they sit in and its STATS column. The tooltip goes under the panel, or over the stats, never over other relics. */
 	FBox2D Panel = FBox2D(ForceInit);
 	float StatsX = 0.f;
@@ -329,6 +334,11 @@ protected:
 	/** Gold conversion on arrival and the race clock */
 	void DrawHavenStatus(ADuckPlayerState* PS);
 
+	// The ending (DuckEndingHud.cpp)
+	/** The film's black bars, captions and skip hint. True while it owns the screen. */
+	bool DrawEnding(ADuckPlayerController* PC, ADuckPlayerState* PS);
+	void DrawWinScreen(ADuckPlayerController* PC, ADuckPlayerState* PS);
+
 	// Buttons of the last frame let a gamepad move between them.
 	TArray<FBox2D> HavenButtons;
 	int32 HavenFocus = 0;
@@ -351,6 +361,11 @@ protected:
 	FDuckHudHoverTarget& AddHoverTarget(float X, float Y, float Size, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
 	FDuckHudHoverTarget& AddHoverTargetRect(float X, float Y, float W, float H, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
 	void DrawHoverTooltip();
+
+	/** Current damage and proc coefficient of whichever argument is set. Empty when there is nothing to add. */
+	TArray<FString> GetDetailLines(const class UDuckGameplayAbility* Ability, const class UDuckRelicData* Relic, const class UDuckItemData* Item) const;
+	/** True while the player holds Alt to see those lines. */
+	bool WantsDetails() const;
 	void DrawClassSelectionModal(ADuckPlayerState* PS);
 
 	// --- Party (DuckHUDParty.cpp). Nothing here draws in solo. ---

@@ -3,7 +3,6 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Core/DuckGameMode.h"
-#include "Core/DuckParty.h"
 #include "Core/DuckContentRegistry.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
@@ -163,18 +162,11 @@ void ADuckRiskShrine::Tick(float DeltaTime)
 		{
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			const int32 Relics = DuckParty::RewardRelics(2, DuckParty::Size(GetWorld()));
-			for (int32 i = 0; i < Relics; ++i)
+			if (UDuckRelicData* Relic = Reg->GetRandomRelic())
 			{
-				// Two drop side by side. More ring the shrine so each can be taken on its own.
-				const FVector Offset = Relics == 2 ? FVector(i * 60.f - 30.f, 0.f, 120.f)
-					: FRotator(0.f, i * 360.f / Relics, 0.f).Vector() * 190.f + FVector(0.f, 0.f, 120.f);
-				if (UDuckRelicData* Relic = Reg->GetRandomRelic(true))
+				if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, -30.f, 120.f), FRotator::ZeroRotator, Params))
 				{
-					if (ADuckLootPickup* Pickup = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + Offset, FRotator::ZeroRotator, Params))
-					{
-						Pickup->InitAsRelic(Relic);
-					}
+					Pickup->InitAsRelic(Relic);
 				}
 			}
 			if (ADuckLootPickup* BonusGold = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 50.f, 120.f), FRotator::ZeroRotator, Params))

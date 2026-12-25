@@ -53,13 +53,13 @@ public:
 	void RefreshScaledGoldCost();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Chest")
-	bool bGuaranteedRareOrBetter = false;
+	bool bGuaranteedRareOrBetter = false;	// The Large Chest
 
-	// Assigned by the server before FinishSpawning. Vaults always give relics.
+	// Assigned by the server before FinishSpawning. Large chests always give relics.
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Chest")
 	bool bEquipmentChest = false;
 
-	// Also assigned before FinishSpawning. Vaults and equipment chests stay on Relic.
+	// Also assigned before FinishSpawning. Large and equipment chests stay on Relic.
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Chest")
 	EDuckChestKind Kind = EDuckChestKind::Relic;
 

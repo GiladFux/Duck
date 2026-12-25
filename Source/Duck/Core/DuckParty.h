@@ -55,7 +55,7 @@ namespace DuckParty
 	DUCK_API int32 VaultCount(int32 SoloCount, int32 Players);
 	DUCK_API int32 ShrineCount(int32 SoloCount, int32 Players);
 	DUCK_API int32 ShrineGuards(int32 SoloCount, int32 Players);
-	/** Boss and shrine relic drops, and the free relics at each stage start. */
+	/** Relics from a boss or a random event. */
 	DUCK_API int32 RewardRelics(int32 SoloCount, int32 Players);
 
 	/** Gold each member receives from one drop. */

@@ -73,6 +73,9 @@ public:
 	UPROPERTY()
 	TWeakObjectPtr<AActor> HomingTarget;
 
+	/** Where on the target a homing shot aims, measured from its centre. */
+	float HomingHeight = 50.f;
+
 	// Server-side boss / creative spell trajectory fields
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Trajectory")
 	float LateralCurveRate = 0.f;
@@ -167,6 +170,9 @@ public:
 		float InHomingMaxDuration = 0.f,
 		float InMaxSpeed = 3800.f);
 
+	/** Throws the shot in an arc that ends at Target after Flight seconds. Without damage it passes through players. */
+	void ConfigureLob(const FVector& Target, float Flight);
+
 	void ConfigureBoomerang(
 		float InReturnDelay = 0.55f,
 		float InHoverDuration = 1.15f,
@@ -181,6 +187,13 @@ protected:
 	/** Enemy bolts are hit-tested along this path against the visible duck. */
 	FVector LastTestedLocation = FVector::ZeroVector;
 	void TestHitAgainstPlayers(float NoseLength);
+
+	// Clients need it to draw the arc between two updates.
+	UPROPERTY(ReplicatedUsing = OnRep_Lobbed)
+	bool bLobbed = false;
+
+	UFUNCTION()
+	void OnRep_Lobbed();
 
 	UFUNCTION()
 	void OnRep_Team();

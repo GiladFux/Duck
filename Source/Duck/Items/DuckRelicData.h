@@ -67,8 +67,21 @@ struct FDuckSynergyContrib
 	float EffectDuration = 0.f;
 	float EffectDurationPerExtraStack = 0.f;
 
-	// Fraction of the hero's own base move speed added per copy
+	// Extra range and radius of the holder's abilities and relics
+	float Area = 0.f;
+	float AreaPerExtraStack = 0.f;
+
+	// Extra base health regeneration
+	float Regen = 0.f;
+	float RegenPerExtraStack = 0.f;
+
+	// Extra healing from every source
+	float Healing = 0.f;
+	float HealingPerExtraStack = 0.f;
+
+	// Fractions of the hero's own base move speed and of the base crit damage added per copy
 	float BaseMoveSpeed = 0.f;
+	float BaseCritDamage = 0.f;
 
 	// Proc coefficient of the damage this relic deals. Below zero = it deals none.
 	float ProcCoefficient = -1.f;
@@ -78,7 +91,8 @@ struct FDuckSynergyContrib
 	{
 		return WaveCount > 0 || DashCount > 0 || OrbitalCount > 0 || TriggerVolleyCount > 0 || Pierce > 0.f || Bounces > 0.f ||
 			Splits > 0.f || Homing > 0.f || SizeBonus > 0.f || SpeedBonus > 0.f || BlastRadius > 0.f || Slow > 0.f ||
-			WeaponShot > 0.f || RelicDamage > 0.f || EffectDuration > 0.f || BaseMoveSpeed > 0.f;
+			WeaponShot > 0.f || RelicDamage > 0.f || EffectDuration > 0.f || BaseMoveSpeed > 0.f ||
+			Area > 0.f || Regen > 0.f || Healing > 0.f || BaseCritDamage > 0.f;
 	}
 };
 
@@ -104,9 +118,6 @@ struct FDuckRelicProcDefinition
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	float MagnitudePerExtraStack = 0.45f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc", meta = (ClampMin = "0", ClampMax = "1"))
-	float HealMaxHealthFractionPerStack = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Proc")
 	float Radius = 420.f;
@@ -158,9 +169,6 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Relic", meta = (MultiLine = true))
 	FText Description;
-
-	/** Description plus the proc coefficient of the relic's own damage, for tooltips. */
-	FString GetTooltipText() const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Relic")
 	FString ShortGlyph = TEXT("RL");

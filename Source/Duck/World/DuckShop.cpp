@@ -57,7 +57,7 @@ void ADuckShopOffer::RefreshPrice()
 	if (!Relic) return;
 	const auto& Rules = DuckBalance::RewardRules();
 	const auto* State = GetWorld()->GetGameState<ADuckGameState>();
-	Price = bDuckPower ? Rules.HavenItemCost : DuckScaling::ComputeChestCost(
+	Price = bDuckPower ? Rules.HavenShopCosts[static_cast<int32>(Relic->Rarity)] : DuckScaling::ComputeChestCost(
 		Rules.ShopCosts[static_cast<int32>(Relic->Rarity)], State ? State->ThreatLevel : 1.f);
 }
 
@@ -151,7 +151,11 @@ void ADuckShopOffer::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		return;
 	}
 	if (bDuckPower) PS->GetHaven()->MarkBought(OfferIndex);
-	else bSold = true;
+	else
+	{
+		bSold = true;
+		if (Shop.IsValid()) Shop->SellOut();
+	}
 
 	auto* Relics = PS->GetRelicComponent();
 	Relics->AddRelic(Relic);
@@ -172,16 +176,25 @@ ADuckShop::ADuckShop()
 
 	Merchant = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Merchant"));
 	Merchant->SetupAttachment(Stall);
-	// Looks over the counter between two of the relics.
-	Merchant->SetRelativeLocation(FVector(-90.f, 64.f, 10.f));
-	Merchant->SetRelativeScale3D(FVector(1.35f));
 	Merchant->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void ADuckShop::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(ADuckShop, Rarity, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckShop, bDuckPower, COND_InitialOnly);
 }
 
 void ADuckShop::BeginPlay()
 {
 	Super::BeginPlay();
-	Stall->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_ShopStall.SM_ShopStall")));
+	const TCHAR* Tints[] = {TEXT(""), TEXT("_Rare"), TEXT("_Epic"), TEXT("_Legendary")};
+	const FString Mesh = FString(bDuckPower ? TEXT("SM_ShopStall") : TEXT("SM_ShopCart")) + Tints[FMath::Min<int32>(static_cast<int32>(Rarity), 3)];
+	Stall->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Duck/Meshes/%s.%s"), *Mesh, *Mesh)));
+	// Looks over the counter between two of the relics.
+	Merchant->SetRelativeLocation(bDuckPower ? FVector(-90.f, 64.f, 10.f) : FVector(-70.f, 64.f, 70.f));
+	Merchant->SetRelativeScale3D(FVector(bDuckPower ? 1.35f : 0.95f));
 	Merchant->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_DuckHero.SM_DuckHero")));
 }
 
@@ -197,20 +210,38 @@ void ADuckShop::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ADuckShop::Stock(TConstArrayView<UDuckRelicData*> Relics, bool bDuckPower, int32 FirstIndex)
+ADuckShop* ADuckShop::Open(UWorld* World, const FTransform& Pose, EDuckRarity Rarity, TConstArrayView<UDuckRelicData*> Relics,
+	bool bDuckPower, int32 FirstIndex)
 {
-	if (!HasAuthority()) return;
-	for (int32 I = 0; I < FMath::Min(Relics.Num(), Slots); ++I)
+	auto* Shop = World->SpawnActorDeferred<ADuckShop>(StaticClass(), Pose, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Shop) return nullptr;
+	Shop->Rarity = Rarity;
+	Shop->bDuckPower = bDuckPower;
+	Shop->FinishSpawning(Pose);
+
+	const int32 Count = FMath::Min(Relics.Num(), Slots);
+	for (int32 I = 0; I < Count; ++I)
 	{
-		const FVector Local(18.f, (I - (Slots - 1) * 0.5f) * 128.f, 142.f);
-		const FTransform Pose(GetActorRotation(), GetActorTransform().TransformPosition(Local));
-		auto* Offer = GetWorld()->SpawnActorDeferred<ADuckShopOffer>(ADuckShopOffer::StaticClass(), Pose, nullptr, nullptr,
+		// The counter has three places. One relic takes the middle and two take the ends.
+		const float Side = Count == 1 ? 0.f : Count == 2 ? I * 2.f - 1.f : I - 1.f;
+		const FTransform Spot(Pose.GetRotation(), Pose.TransformPosition(FVector(18.f, Side * 128.f, 142.f)));
+		auto* Offer = World->SpawnActorDeferred<ADuckShopOffer>(ADuckShopOffer::StaticClass(), Spot, nullptr, nullptr,
 			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Offer) continue;
 		Offer->Relic = Relics[I];
 		Offer->bDuckPower = bDuckPower;
 		Offer->OfferIndex = FirstIndex + I;
-		Offer->FinishSpawning(Pose);
-		Offers.Add(Offer);
+		Offer->Shop = Shop;
+		Offer->FinishSpawning(Spot);
+		Shop->Offers.Add(Offer);
+	}
+	return Shop;
+}
+
+void ADuckShop::SellOut()
+{
+	for (ADuckShopOffer* Offer : Offers)
+	{
+		if (IsValid(Offer)) Offer->bSold = true;
 	}
 }

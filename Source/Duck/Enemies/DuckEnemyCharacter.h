@@ -61,8 +61,9 @@ public:
 
 	float GetEffectiveAttackCooldown() const;
 
+	/** Attack 0 is the usual attack and 1 the second one of the kinds that have two. -1 picks one. */
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
-	void PerformPrimaryEnemyAction(AActor* Target);
+	void PerformPrimaryEnemyAction(AActor* Target, int32 Attack = -1);
 
 	bool IsAttackCommitted() const;
 	bool IsBurrowed() const { return BurrowEndTime > 0.; }
@@ -72,6 +73,8 @@ public:
 
 	/** Prism Spitter and Storm Tengu hover above the ground instead of walking on it. */
 	bool IsFlyer() const;
+	/** Flying, or off the ground for a moment. */
+	bool IsAirborne() const;
 	/** A flyer with no land below it. */
 	bool IsOverVoid() const { return bOverVoid; }
 
@@ -130,7 +133,9 @@ protected:
 	TObjectPtr<class UInstancedStaticMeshComponent> BurrowRocks;
 	TArray<FVector> BurrowSoil;
 	float TrailDelay = 0.f;
-	void BeginBurrow(const FVector& TargetLocation);
+	bool BeginBurrow(const FVector& TargetLocation);
+	void ThrowRubbleRing(const TSet<AActor*>& Spared);
+	void SpitMagma();
 	void TickBurrow(float DeltaTime);
 	void FinishBurrow(bool bErupt);
 	bool FindBurrowExit(FVector& OutCenter) const;
@@ -155,8 +160,25 @@ protected:
 	float SentinelSlamTimer = 0.f;
 	FVector SentinelSlamCenter = FVector::ZeroVector;
 	int32 SentinelAttackCounter = 0;
+	void BeginLeap(const FVector& Landing, float Flight, float MinRise);
+	void SentinelQuake();
 	bool bTenguDiving = false;
+	bool bTenguSlash = false;		// This dash is the second one
+	bool bTenguFollowUp = false;	// A second dash comes after this one
 	float TenguTelegraphTimer = 0.f;
+	bool AimTenguSlash();
+
+	bool bSecondAttack = false;
+	void EruptFissure();
+
+	// Shots that leave one after another.
+	int32 VolleySize = 0;
+	int32 VolleyShot = 0;
+	float VolleyIn = 0.f;
+	float VolleySide = 1.f;
+	TWeakObjectPtr<AActor> VolleyTarget;
+	void TickVolley(float DeltaTime);
+	void FireVolleyShot();
 
 	TWeakObjectPtr<AActor> WindupTarget;
 	FVector StrikePoint = FVector::ZeroVector;
@@ -164,8 +186,6 @@ protected:
 	float RecoveryTime = 0.f;
 	bool bPouncing = false;
 	virtual void ReleaseAttack(AActor* Target, FVector AimPoint);
-	void CastMoonBloom(const FVector& Center);
-	void BeginPounce();
 
 	struct FLuminousSlot
 	{

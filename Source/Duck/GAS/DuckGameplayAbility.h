@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Abilities/GameplayAbility.h"
 #include "GameplayTagContainer.h"
+#include "GAS/DuckDamageDetails.h"
 #include "DuckGameplayAbility.generated.h"
 
 class UDuckAbilitySystemComponent;
@@ -57,8 +58,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
 	FText ProcDetail;
 
-	/** AbilityDescription with its {Names} replaced by this ability's current numbers, then its proc coefficient */
-	FText GetFormattedDescription(bool bWithProc = true) const;
+	/** AbilityDescription with its {Names} replaced by this ability's current numbers */
+	FText GetFormattedDescription() const;
+
+	/** Proc coefficient, for example "0.2 per pellet, 1 for the slug". Empty for an ability that deals no damage. */
+	FString GetProcText() const;
+
+	/** The hits this ability deals, for the Alt details. A primary attack lists its normal left click first. */
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const { return {}; }
 
 	/** Cooldown after the owner's Attack Speed or Cooldown Reduction */
 	float GetEffectiveCooldown(const UAbilitySystemComponent* ASC) const;
@@ -73,4 +80,7 @@ protected:
 	ADuckCharacterBase* GetDuckCharacter() const;
 	FVector GetAimDirection(FVector& OutMuzzleOrStart, float TraceDistance = 8000.f) const;
 	void BroadcastAbilityUsedEvent() const;
+
+	/** A range or radius of this ability, widened by the caster's relics. */
+	float Reach(float Distance) const;
 };

@@ -91,6 +91,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|GAS")
 	void ApplyHealToSelf(float HealAmount);
+	/** Every heal is multiplied by this. Relics raise it above 1. */
+	float GetHealingScale() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|GAS")
 	void GrantTemporaryShield(float ShieldAmount);

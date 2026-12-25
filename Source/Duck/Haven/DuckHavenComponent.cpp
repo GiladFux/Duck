@@ -35,6 +35,7 @@ void UDuckHavenComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(UDuckHavenComponent, NextGate);
 	DOREPLIFETIME(UDuckHavenComponent, RaceStartTime);
 	DOREPLIFETIME(UDuckHavenComponent, RaceTime);
+	DOREPLIFETIME(UDuckHavenComponent, RaceFalls);
 	DOREPLIFETIME(UDuckHavenComponent, RacePowerWon);
 	DOREPLIFETIME(UDuckHavenComponent, RaceRelicsWon);
 }
@@ -70,7 +71,7 @@ void UDuckHavenComponent::BeginVisit(int32 InChestPrice)
 	RacePhase = EDuckRacePhase::Idle;
 	NextGate = 0;
 	RaceTime = 0.f;
-	RacePowerWon = RaceRelicsWon = 0;
+	RacePowerWon = RaceRelicsWon = RaceFalls = 0;
 }
 
 bool UDuckHavenComponent::SpendDuckPower(int32 Amount)
@@ -222,15 +223,29 @@ void UDuckHavenComponent::StartRace()
 	ADuckPlayerCharacter* Hero = GetHero();
 	if (!Hero || Hero->IsDead() || RacePhase == EDuckRacePhase::Finished) return;
 
-	// Racers line up side by side, a few steps behind the start.
-	const FTransform Line = ADuckHaven::GetGate(0);
-	const FVector Spot = Line.TransformPosition(FVector(-420.f, (GetLane() - 1.5f) * 110.f, 140.f));
-	MoveHero(FTransform(Line.GetRotation(), Spot));
-	AwayTime = 0.f;
-	LastRaceLocation = Spot;
 	RacePhase = EDuckRacePhase::Ready;
 	NextGate = 0;
+	RaceFalls = 0;
+	RaceTime = 0.f;
 	bReady = false;
+	AwayTime = 0.f;
+	ReturnToCourse();
+}
+
+void UDuckHavenComponent::ReturnToCourse()
+{
+	// Racers line up side by side, a few steps before the gate.
+	const FTransform Pose = ADuckHaven::GetCheckpoint(FMath::Max(0, NextGate - 1), GetLane());
+	MoveHero(Pose);
+	LastRaceLocation = Pose.GetLocation();
+}
+
+void UDuckHavenComponent::ServerLeaveRace_Implementation()
+{
+	if (!IsRacing() || !GetHero()) return;
+	RacePhase = EDuckRacePhase::Idle;
+	RaceTime = 0.f;
+	MoveHero(ADuckHaven::GetRaceReturn(GetLane()));
 }
 
 float UDuckHavenComponent::GetRaceClock() const
@@ -242,8 +257,8 @@ float UDuckHavenComponent::GetRaceClock() const
 
 void UDuckHavenComponent::TickRace()
 {
-	const ADuckPlayerCharacter* Hero = GetHero();
-	if (!Hero || (RacePhase != EDuckRacePhase::Ready && RacePhase != EDuckRacePhase::Running)) return;
+	ADuckPlayerCharacter* Hero = GetHero();
+	if (!Hero || Hero->IsDead() || !IsRacing()) return;
 
 	const double Now = GetWorld()->GetGameState()->GetServerWorldTimeSeconds();
 	const FVector Location = Hero->GetActorLocation();
@@ -258,14 +273,14 @@ void UDuckHavenComponent::TickRace()
 		const double Alpha = Before.X / (Before.X - After.X);
 		const FVector Crossing = FMath::Lerp(Before, After, Alpha);
 		const double Time = Now - GetWorld()->GetDeltaSeconds() * (1. - Alpha);
-		if (FMath::Abs(Crossing.Y) <= ADuckHaven::GateHalfWidth && FMath::Abs(Crossing.Z) < 900.f)
+		if (FMath::Abs(Crossing.Y) <= ADuckHaven::GateHalfWidth && Crossing.Z > 0.f && Crossing.Z < 2000.f)
 		{
 			if (RacePhase == EDuckRacePhase::Ready)
 			{
 				RacePhase = EDuckRacePhase::Running;
 				RaceStartTime = Time;
 			}
-			else if (NextGate == ADuckHaven::NumGates)
+			else if (NextGate == ADuckHaven::NumSections)
 			{
 				FinishRace(static_cast<float>(Time - RaceStartTime));
 				return;
@@ -273,10 +288,18 @@ void UDuckHavenComponent::TickRace()
 			++NextGate;
 		}
 	}
-	if (RacePhase == EDuckRacePhase::Running && !DuckBalance::RewardRules().RaceReward(static_cast<float>(Now - RaceStartTime)))
+	if (RacePhase == EDuckRacePhase::Running && Now - RaceStartTime > DuckBalance::RewardRules().RaceMaxSeconds)
 	{
 		RaceTime = 0.f;
 		RacePhase = EDuckRacePhase::TooSlow;
+		return;
+	}
+	// A fall costs the way since the last gate. The clock keeps running.
+	if (ADuckHaven::IsOffCourse(Location))
+	{
+		if (RacePhase == EDuckRacePhase::Running) ++RaceFalls;
+		Hero->MulticastSpawnVfx(Location, FLinearColor(0.45f, 0.9f, 1.f), 30.f, 260.f, 0.45f, EDuckVfxShape::ShockwaveRing);
+		ReturnToCourse();
 	}
 }
 

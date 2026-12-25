@@ -22,6 +22,8 @@ public:
 
 	/** Passed instead of a stage for the bright noon over Duck Haven */
 	static constexpr int32 HavenSky = 0;
+	/** The morning that the Golden Egg brings back over the crow king's court */
+	static constexpr int32 DawnSky = -1;
 	static void ApplyAtmosphereVisuals(UWorld* World, const UDuckStageThemeData* Theme, bool bBossArena = false, int32 StageIndex = 1);
 
 protected:

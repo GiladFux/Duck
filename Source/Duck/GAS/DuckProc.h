@@ -4,7 +4,7 @@
 
 /** Tooltip line, for example "Proc coefficient: 0.3 per pellet". */
 inline FString DuckProcNumber(float Coefficient) { return FString::SanitizeFloat(Coefficient, 0); }
-inline FString DuckProcLine(const FString& Value) { return TEXT("Proc coefficient: ") + Value + TEXT("."); }
+inline FString DuckProcLine(const FString& Value) { return TEXT("Proc coefficient: ") + Value; }
 
 /** Relics that already took part in a chain of effects. None of them can trigger from it again. */
 using FDuckProcChain = TArray<FName, TInlineAllocator<4>>;

@@ -35,6 +35,7 @@ class DUCK_API UGA_DuckBulwark : public UGA_DuckSignature
 public:
 	UGA_DuckBulwark();
 	virtual bool Pulse(ADuckPlayerCharacter* Hero, int32 Step) override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 UCLASS()
@@ -44,6 +45,7 @@ class DUCK_API UGA_DuckCrossfire : public UGA_DuckSignature
 public:
 	UGA_DuckCrossfire();
 	virtual bool Pulse(ADuckPlayerCharacter* Hero, int32 Step) override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 UCLASS()
@@ -53,6 +55,7 @@ class DUCK_API UGA_DuckBinaryStars : public UGA_DuckSignature
 public:
 	UGA_DuckBinaryStars();
 	virtual bool Pulse(ADuckPlayerCharacter* Hero, int32 Step) override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 UCLASS()
@@ -62,6 +65,7 @@ class DUCK_API UGA_DuckDeathMark : public UGA_DuckSignature
 public:
 	UGA_DuckDeathMark();
 	virtual bool Pulse(ADuckPlayerCharacter* Hero, int32 Step) override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 UCLASS()
@@ -71,4 +75,5 @@ class DUCK_API UGA_DuckBriarPatch : public UGA_DuckSignature
 public:
 	UGA_DuckBriarPatch();
 	virtual bool Pulse(ADuckPlayerCharacter* Hero, int32 Step) override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };

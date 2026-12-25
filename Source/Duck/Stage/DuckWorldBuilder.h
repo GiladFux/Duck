@@ -52,6 +52,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Stage")
 	TObjectPtr<ADuckBossPortal> StageBossPortal;
 
+	/** The way around the last boss. Only the last stage has one. */
+	UPROPERTY(BlueprintReadOnly, Category = "Stage")
+	TObjectPtr<ADuckBossPortal> LoopPortal;
+
+	/** Closes every rift that leads out of the stage itself */
+	void CloseStageRifts();
+
 	UPROPERTY(BlueprintReadOnly, Category = "BossArena")
 	TObjectPtr<ADuckBossPortal> NextStagePortal;
 
@@ -123,6 +130,12 @@ public:
 	void BuildWorldIfNeeded();
 	void GenerateCampaignLayout(int32 StageIndex, int32 NewSeed);
 	void RefreshDawnCage();
+
+	/** Break 0..1 throws the bars of the cage apart, Freed 0..1 brings the Golden Egg down from the throne. */
+	void PoseDawnCage(float Break, float Freed);
+	/** Both from the middle of the arena */
+	static FVector GetCagePlace() { return FVector(4710., 0., 1000.); }
+	static FVector GetFreePlace() { return FVector(3340., 0., 640.); }
 	void GenerateStageLayout(int32 StageIndex, int32 NewSeed);
 	void PopulateStageInteractables(int32 StageIndex);
 
@@ -173,6 +186,8 @@ protected:
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> ChapterScenery;
 	TArray<TWeakObjectPtr<UPointLightComponent>> ChapterLights;
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> CageBars;
+	TArray<FTransform> CageRest;
+	void PlaceLoopPortal(const FVector& PortalPos, const FRotator& PortalRot);
 	TWeakObjectPtr<UStaticMeshComponent> DawnEgg;
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> OriginalCourt;
 	TWeakObjectPtr<UStaticMeshComponent> StageFloor;

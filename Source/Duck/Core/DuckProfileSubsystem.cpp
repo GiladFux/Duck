@@ -19,7 +19,7 @@ namespace
 {
 	const TCHAR* PlayerSlot = TEXT("DuckProfile");
 	constexpr uint32 FileMark = 0x4B435544;	// "DUCK"
-	constexpr int32 HeaderSize = 2 * sizeof(uint32);
+	constexpr int32 ProfileHeaderSize = 2 * sizeof(uint32);
 
 	bool IsAutomatedRun()
 	{
@@ -31,10 +31,10 @@ namespace
 	// The engine's reader trusts its input, so a checksum keeps a half-written file away from it.
 	UDuckProfileSave* Decode(const TArray<uint8>& File)
 	{
-		if (File.Num() <= HeaderSize) return nullptr;
+		if (File.Num() <= ProfileHeaderSize) return nullptr;
 		uint32 Header[2];
-		FMemory::Memcpy(Header, File.GetData(), HeaderSize);
-		const TArray<uint8> Body(File.GetData() + HeaderSize, File.Num() - HeaderSize);
+		FMemory::Memcpy(Header, File.GetData(), ProfileHeaderSize);
+		const TArray<uint8> Body(File.GetData() + ProfileHeaderSize, File.Num() - ProfileHeaderSize);
 		if (Header[0] != FileMark || Header[1] != FCrc::MemCrc32(Body.GetData(), Body.Num())) return nullptr;
 		return Cast<UDuckProfileSave>(UGameplayStatics::LoadGameFromMemory(Body));
 	}
@@ -238,7 +238,7 @@ void UDuckProfileSubsystem::SaveNow()
 	TArray<uint8> Body;
 	if (!UGameplayStatics::SaveGameToMemory(Save, Body)) return;
 	const uint32 Header[2] = { FileMark, FCrc::MemCrc32(Body.GetData(), Body.Num()) };
-	TArray<uint8> File(reinterpret_cast<const uint8*>(Header), HeaderSize);
+	TArray<uint8> File(reinterpret_cast<const uint8*>(Header), ProfileHeaderSize);
 	File.Append(Body);
 	// One write at a time, so an older copy never lands last.
 	if (Writing.IsValid()) Writing.Wait();

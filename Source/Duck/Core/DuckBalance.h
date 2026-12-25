@@ -11,6 +11,8 @@ namespace DuckBalance
 	{
 		// Relative chance of each rarity, Common to Legendary. Rare-or-better rolls use the last three.
 		int32 RarityChances[4] = {70, 22, 7, 1};
+		int32 LargeChestChances[4] = {0, 75, 21, 4};
+		int32 BossChances[4] = {75, 25, 0, 0};
 		// Echoing Armory. The greatsword fires every swing; other weapons every AttacksRequired attacks.
 		struct
 		{
@@ -34,11 +36,17 @@ namespace DuckBalance
 			int32 HalberdThorns = 3;
 			float HalberdStunDuration = 0.5f;
 		} Armory;
-		float SealBonusPercent = 40.f;
-		float SealBonusPerExtraStack = 20.f;
+		// Grows from nothing at full health to the whole bonus at the threshold.
+		float SealBonusPercent = 30.f;
+		float SealBonusPerExtraStack = 15.f;
 		float SealThresholdPercent = 35.f;
 		float SealThresholdPerExtraStack = 1.f;
-		float FangAttackPowerPercent = 300.f;
+		float SealMaxBonus(int32 Stacks) const { return Stacks > 0 ? (SealBonusPercent + SealBonusPerExtraStack * (Stacks - 1)) / 100.f : 0.f; }
+		float SealThreshold(int32 Stacks) const { return FMath::Min(0.99f, (SealThresholdPercent + SealThresholdPerExtraStack * (Stacks - 1)) / 100.f); }
+		float SealBonus(int32 Stacks, float HealthLeft) const
+		{
+			return Stacks > 0 ? SealMaxBonus(Stacks) * FMath::Clamp((1.f - HealthLeft) / (1.f - SealThreshold(Stacks)), 0.f, 1.f) : 0.f;
+		}
 		float CrownThresholdPercent = 40.f;
 		float BootMinLandingSpeed = 600.f;
 		float BootLaunchSpeed = 650.f;
@@ -52,8 +60,8 @@ namespace DuckBalance
 		float CombDodgeChancePercent = 50.f;
 		float CombDodgeDuration = 0.35f;
 		float CombDodgeGrowthPercent = 50.f;	// Each extra copy multiplies the duration
-		float EmberBurnPercent = 20.f;	// Attack Power per second inside the fire orb
-		float EmberBurnPerExtraStack = 10.f;
+		float EmberBurnPercent = 80.f;	// Attack Power per second inside the fire orb
+		float EmberBurnPerExtraStack = 80.f;
 		float KiteLaunchSpeed = 580.f;
 		float LanternMarkPercent = 2.f;
 		float LanternMarkPerExtraStack = 2.f;
@@ -85,12 +93,14 @@ namespace DuckBalance
 		int32 ShopCosts[4] = {55, 120, 240, 500};	// Gold by rarity, before the threat raises prices
 
 		float StatPercent = 2.f;	// Of the base stat at the current level, for one Duck Power
-		int32 HavenItemCost = 3;
-		int32 HavenItemCount = 6;
+		// One shop for each rarity, common first
+		int32 HavenShopCosts[4] = {3, 5, 10, 25};	// Duck Power
+		int32 HavenShopItems[4] = {3, 3, 3, 1};
 		int32 AltarEveryStages = 2;
 		int32 AltarItemsGiven = 3;
 		int32 AltarItemsChosen = 2;
 		int32 RaceEveryStages = 3;
+		float RaceMaxSeconds = 180.f;	// Ends a race that nobody finishes, so the party is not kept waiting
 		struct FRaceReward { float Seconds; int32 DuckPower; int32 Relics; };
 		// Slowest first. A finish earns the last row it is fast enough for.
 		TArray<FRaceReward> Race = {{30.f, 1, 0}, {25.f, 3, 0}, {20.f, 7, 0}, {15.f, 10, 1}, {10.f, 15, 2}, {5.f, 20, 3}};

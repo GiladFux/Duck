@@ -1269,6 +1269,10 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 		{
 			continue;
 		}
+		if (const auto* Enemy = bGroundedOnly ? Cast<ADuckEnemyCharacter>(Actor) : nullptr; Enemy && Enemy->IsAirborne())
+		{
+			continue;
+		}
 
 		HitSet.Add(Actor);
 
@@ -1277,7 +1281,8 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 
 		if (SourceASC)
 		{
-			SourceASC->ApplyDamageToTarget(Actor, Amount, 0.f, ElementTag, Proc.Coefficient, this, nullptr, &Proc.Chain);
+			SourceASC->ApplyDamageToTarget(Actor, bAttackPowerDamage ? 0.f : Amount, bAttackPowerDamage ? Amount : 0.f, ElementTag,
+				Proc.Coefficient, this, nullptr, &Proc.Chain);
 		}
 		else if (TargetASC)
 		{

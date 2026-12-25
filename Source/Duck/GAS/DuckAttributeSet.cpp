@@ -188,6 +188,7 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 				HitPayload.Target = TargetAvatar;
 				HitPayload.EventMagnitude = DamageDone * ProcCoeff;
 				HitPayload.OptionalObject = Data.EffectSpec.Def;
+				HitPayload.InstigatorTags.AppendTags(Data.EffectSpec.GetDynamicAssetTags());
 				UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(SourceAvatar, DuckTags::Event_Combat_OnHit, HitPayload);
 
 				if (bIsCrit)

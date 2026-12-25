@@ -14,6 +14,15 @@
 
 namespace
 {
+	// Shares of Attack Power, used by the hits and by the Alt details.
+	constexpr float BulwarkScale = 2.15f;
+	constexpr float CrossfireScale = 1.2f;
+	constexpr float BinaryStarsScale = 1.08f;
+	constexpr float DeathMarkScale = 2.2f;
+	constexpr float DeathMarkMissingHealthScale = 3.f;
+	constexpr float DeathMarkKilledScale = 4.f;
+	constexpr float BriarPatchScale = 2.45f;
+
 	bool ClearSignaturePath(UWorld* World, FVector From, FVector To)
 	{
 		return !World->LineTraceTestByObjectType(From,To,FCollisionObjectQueryParams(ECC_WorldStatic));
@@ -58,6 +67,7 @@ ADuckEnemyCharacter* UGA_DuckSignature::Acquire(ADuckPlayerCharacter* Hero, floa
 	ADuckEnemyCharacter* Best = nullptr;
 	double Score = -DBL_MAX;
 	const FVector Origin = Hero->GetActorLocation();
+	Range = Reach(Range);
 	SignatureArea(Hero, Origin, Range, [&](ADuckEnemyCharacter* Enemy)
 	{
 		const FVector Offset = Enemy->GetActorLocation()-Origin;
@@ -114,24 +124,30 @@ UGA_DuckBulwark::UGA_DuckBulwark()
 	AbilityAccentColor = FLinearColor(1,.65,.1);
 }
 
+TArray<FDuckDamagePart> UGA_DuckBulwark::GetDamageParts(float DurationScale) const
+{
+	return {{.Label = TEXT("Shockwave"), .Scales = {BulwarkScale}}};
+}
+
 bool UGA_DuckBulwark::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 {
 	const FVector Origin = Hero->GetActorLocation();
+	const float Radius = Reach(650.f);
 	if (!Step)
 	{
 		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 		{
-			if (It->IsDead() || FVector::DistSquared(Origin,It->GetActorLocation()) > 650.*650. || !It->GetDuckASC()) continue;
+			if (It->IsDead() || FVector::DistSquared(Origin,It->GetActorLocation()) > FMath::Square(Radius) || !It->GetDuckASC()) continue;
 			It->GetDuckASC()->GrantTemporaryShield(35.f);
 			Hero->MulticastSpawnVfx(It->GetActorLocation(),AbilityAccentColor,115,90,.6f,EDuckVfxShape::SpiritOrb);
 		}
 	}
 	if (Step < 4) return true;
-	Hero->MulticastSpawnVfx(Origin,AbilityAccentColor,50,650,.32f,EDuckVfxShape::ImpactWave);
-	SignatureArea(Hero,Origin,650,[&](ADuckEnemyCharacter* Enemy)
+	Hero->MulticastSpawnVfx(Origin,AbilityAccentColor,50,Radius,.32f,EDuckVfxShape::ImpactWave);
+	SignatureArea(Hero,Origin,Radius,[&](ADuckEnemyCharacter* Enemy)
 	{
 		if (!Enemy->IsBoss()) Enemy->LaunchCharacter((Enemy->GetActorLocation()-Origin).GetSafeNormal2D()*720.+FVector(0,0,390),true,true);
-		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,2.15f,DuckTags::Damage_Lightning,ProcCoefficient,Hero);
+		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,BulwarkScale,DuckTags::Damage_Lightning,ProcCoefficient,Hero);
 	});
 	return false;
 }
@@ -146,6 +162,11 @@ UGA_DuckCrossfire::UGA_DuckCrossfire()
 	AbilityAccentColor = FLinearColor(.08,.86,1);
 }
 
+TArray<FDuckDamagePart> UGA_DuckCrossfire::GetDamageParts(float DurationScale) const
+{
+	return {{.Label = TEXT("Shots"), .Scales = {CrossfireScale}, .Count = 6, .SplitVolley = 2}};
+}
+
 bool UGA_DuckCrossfire::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 {
 	if (!Step) Mark = Acquire(Hero,3300,.68f);
@@ -156,7 +177,7 @@ bool UGA_DuckCrossfire::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 		FVector Gun = Center + Right*Side*355. + FVector(0,0,86);
 		if (!ClearSignaturePath(GetWorld(),Center,Gun)) Gun = Center;
 		Hero->MulticastSpawnVfx(Gun,AbilityAccentColor,45,15,.2f,EDuckVfxShape::SpiritOrb);
-		if (Step%2==0) SignatureShot(Hero,Gun,Focus,AbilityAccentColor,DuckTags::Damage_Physical,1.2f,ProcCoefficient,2);
+		if (Step%2==0) SignatureShot(Hero,Gun,Focus,AbilityAccentColor,DuckTags::Damage_Physical,CrossfireScale,ProcCoefficient,2);
 	}
 	return Step < 4;
 }
@@ -172,6 +193,13 @@ UGA_DuckBinaryStars::UGA_DuckBinaryStars()
 	AbilityAccentColor = FLinearColor(.85,.43,1);
 }
 
+TArray<FDuckDamagePart> UGA_DuckBinaryStars::GetDamageParts(float DurationScale) const
+{
+	// A star fires on every second pulse.
+	const int32 Pulses = FMath::RoundToInt(20.f * DurationScale);
+	return {{.Label = TEXT("Shots"), .Scales = {BinaryStarsScale}, .Count = (Pulses + 1) / 2, .SplitVolley = 1}};
+}
+
 bool UGA_DuckBinaryStars::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 {
 	const FVector Origin = Hero->GetActorLocation();
@@ -185,7 +213,7 @@ bool UGA_DuckBinaryStars::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 		{
 			ADuckEnemyCharacter* Target = Acquire(Hero,1850,-1.f);
 			SignatureShot(Hero,Star,Target ? Target->GetActorLocation() : Origin+Aim*1600.,Color,
-				I ? DuckTags::Damage_Frost : DuckTags::Damage_Fire,1.08f,ProcCoefficient,1);
+				I ? DuckTags::Damage_Frost : DuckTags::Damage_Fire,BinaryStarsScale,ProcCoefficient,1);
 		}
 	}
 	return Step < FMath::RoundToInt(20.f * UDuckRelicComponent::GetDurationScale(Hero)) - 1;
@@ -201,6 +229,14 @@ UGA_DuckDeathMark::UGA_DuckDeathMark()
 	ProcDetail = FText::FromString(TEXT("{Proc} for the marked foe, {Proc2} for others"));
 	BaseCooldown = 7.f;
 	AbilityAccentColor = FLinearColor(.79,.16,1);
+}
+
+TArray<FDuckDamagePart> UGA_DuckDeathMark::GetDamageParts(float DurationScale) const
+{
+	return {
+		{.Label = TEXT("Burst at full HP"), .Scales = {DeathMarkScale}},
+		{.Label = TEXT("Burst on a nearly dead foe"), .Scales = {DeathMarkScale + DeathMarkMissingHealthScale}},
+		{.Label = TEXT("Marked foe killed early"), .Scales = {DeathMarkKilledScale}}};
 }
 
 bool UGA_DuckDeathMark::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
@@ -225,9 +261,10 @@ bool UGA_DuckDeathMark::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 		}
 		return true;
 	}
-	const float Scale = bLive ? 2.2f+3.f*(1.f-Mark->GetHealthPercent()) : 4.f;
-	Hero->MulticastSpawnVfx(Center,AbilityAccentColor,420,10,.32f,EDuckVfxShape::SphereBurst);
-	SignatureArea(Hero,Center,420,[&](ADuckEnemyCharacter* Enemy)
+	const float Scale = bLive ? DeathMarkScale+DeathMarkMissingHealthScale*(1.f-Mark->GetHealthPercent()) : DeathMarkKilledScale;
+	const float Radius = Reach(420.f);
+	Hero->MulticastSpawnVfx(Center,AbilityAccentColor,Radius,10,.32f,EDuckVfxShape::SphereBurst);
+	SignatureArea(Hero,Center,Radius,[&](ADuckEnemyCharacter* Enemy)
 	{
 		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,Scale,DuckTags::Damage_Arcane,Enemy == Mark.Get() ? ProcCoefficient : SecondaryProcCoefficient,Hero);
 	});
@@ -242,6 +279,11 @@ UGA_DuckBriarPatch::UGA_DuckBriarPatch()
 	ProcCoefficient = 0.f;
 	BaseCooldown = 8.f;
 	AbilityAccentColor = FLinearColor(.35,1,.2);
+}
+
+TArray<FDuckDamagePart> UGA_DuckBriarPatch::GetDamageParts(float DurationScale) const
+{
+	return {{.Label = TEXT("Thorns"), .Scales = {BriarPatchScale}}};
 }
 
 bool UGA_DuckBriarPatch::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
@@ -259,24 +301,25 @@ bool UGA_DuckBriarPatch::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 	}
 	const FVector Origin = Center+FVector(0,0,95);
 	bool bTriggered = false;
-	SignatureArea(Hero,Origin,410,[&](auto*){ bTriggered = true; });
+	const float TrapRadius = Reach(410.f);
+	SignatureArea(Hero,Origin,TrapRadius,[&](auto*){ bTriggered = true; });
 	if (!bTriggered)
 	{
-		if (Step%5==0) Hero->MulticastSpawnVfx(Center,AbilityAccentColor,410,410,.75f,EDuckVfxShape::ShockwaveRing);
+		if (Step%5==0) Hero->MulticastSpawnVfx(Center,AbilityAccentColor,TrapRadius,TrapRadius,.75f,EDuckVfxShape::ShockwaveRing);
 		return Step < FMath::RoundToInt(30.f * UDuckRelicComponent::GetDurationScale(Hero));
 	}
 	for (int32 I=0; I<8; ++I)
 	{
-		const FVector Root = Center+FVector(335,0,0).RotateAngleAxis(45.*I,FVector::UpVector);
+		const FVector Root = Center+FVector(Reach(335.f),0,0).RotateAngleAxis(45.*I,FVector::UpVector);
 		Hero->MulticastSpawnBeam(Root,Origin+(Root-Center)*.55+FVector(0,0,210),AbilityAccentColor,20,.48f);
 	}
-	SignatureArea(Hero,Origin,500,[&](ADuckEnemyCharacter* Enemy)
+	SignatureArea(Hero,Origin,Reach(500.f),[&](ADuckEnemyCharacter* Enemy)
 	{
 		if (!Enemy->IsBoss()) Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned,1.4f * UDuckRelicComponent::GetDurationScale(Hero));
-		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,2.45f,DuckTags::Damage_Physical,ProcCoefficient,Hero);
+		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,BriarPatchScale,DuckTags::Damage_Physical,ProcCoefficient,Hero);
 	});
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
-		if (!It->IsDead() && It->GetDuckASC() && FVector::DistSquared(Origin,It->GetActorLocation()) < 640.*640.)
+		if (!It->IsDead() && It->GetDuckASC() && FVector::DistSquared(Origin,It->GetActorLocation()) < FMath::Square(Reach(640.f)))
 			It->GetDuckASC()->ApplyHealToSelf(20.f);
 	return false;
 }

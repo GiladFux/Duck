@@ -300,7 +300,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		// "common" -> only Common relics
 		{
 			const TArray<FChoice> Res = QueryRelics(TEXT("common"));
-			TestEqual(TEXT("'common' matches all 9 Common relics"), Res.Num(), 9);
+			TestEqual(TEXT("'common' matches all 15 Common relics"), Res.Num(), 15);
 			for (const FChoice& C : Res)
 			{
 				TestEqual(TEXT("'common' match has Common rarity"), C.Rarity, EDuckRarity::Common);
@@ -485,16 +485,16 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 				BuildChoices(*Reg, Relics, 0, Filter, Inv).Num(), 0);
 		}
 
-		// Clear filters -> restores all 34 relics
+		// Clear filters -> restores all 40 relics
 		Filter = {};
 		const int32 TotalRelics = Reg->GetAllRelics().Num();
-		TestEqual(TEXT("Registry contains 34 relics"), TotalRelics, 34);
+		TestEqual(TEXT("Registry contains 40 relics"), TotalRelics, 40);
 
 		// ESort::Name (A-Z)
 		Filter.Sort = ESort::Name;
 		{
 			const TArray<FChoice> Sorted = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("Clear filters restores all 34 relics"), Sorted.Num(), 34);
+			TestEqual(TEXT("Clear filters restores all 40 relics"), Sorted.Num(), 40);
 			for (int32 I = 0; I + 1 < Sorted.Num(); ++I)
 			{
 				TestTrue(TEXT("ESort::Name ordered A-Z"),
@@ -506,7 +506,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		Filter.Sort = ESort::Rarity;
 		{
 			const TArray<FChoice> Sorted = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("ESort::Rarity keeps all 34 relics"), Sorted.Num(), 34);
+			TestEqual(TEXT("ESort::Rarity keeps all 40 relics"), Sorted.Num(), 40);
 			if (Sorted.Num() >= 4)
 			{
 				TestEqual(TEXT("ESort::Rarity #1 is Legendary"), Sorted[0].Rarity, EDuckRarity::Legendary);
@@ -531,7 +531,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		Filter.Sort = ESort::Synergy;
 		{
 			const TArray<FChoice> Sorted = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("ESort::Synergy keeps all 34 relics"), Sorted.Num(), 34);
+			TestEqual(TEXT("ESort::Synergy keeps all 40 relics"), Sorted.Num(), 40);
 			int32 FirstUntaggedIdx = Sorted.Num();
 			for (int32 I = 0; I < Sorted.Num(); ++I)
 			{

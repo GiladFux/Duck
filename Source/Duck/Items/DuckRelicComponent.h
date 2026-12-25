@@ -15,6 +15,7 @@ class UDuckRelicData;
 class UDuckAbilitySystemComponent;
 class ADuckProjectile;
 struct FDuckRelicProcDefinition;
+struct FDuckSynergyContrib;
 
 struct DUCK_API FDuckSynergyProfile
 {
@@ -53,6 +54,9 @@ struct DUCK_API FDuckSynergyProfile
 
 	// Multiplies how long relic and ability effects last. SlowDuration above already includes it.
 	float DurationScale = 1.f;
+
+	// Multiplies the range and radius of relics and abilities. The sizes above do not include it.
+	float AreaScale = 1.f;
 
 	// Proc coefficients. Relics sharing one volley use the highest.
 	float WaveProc = 0.f;
@@ -121,11 +125,29 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Order-independent folded Synergy profile across all held relics */
-	FDuckSynergyProfile GetSynergyProfile() const;
+	FDuckSynergyProfile GetSynergyProfile() const { return GetSynergyProfile(nullptr); }
+
+	/** The same profile, as if the player also had one copy of Preview. Does nothing for a relic they already hold. */
+	FDuckSynergyProfile GetSynergyProfile(const UDuckRelicData* Preview) const;
+
+	/** Attack Power share of each shot in a relic volley. More shots deal more in total, but less each. */
+	static float GetVolleyShotDamage(float Damage, int32 Count, float RelicDamageScale);
+	/** Briar Mirror splits of one shot fired in a volley of VolleySize. */
+	static int32 GetSplitsPerShot(int32 SplitCount, int32 VolleySize);
+	/** Shots fired by a Fox Mask, King's Kite or Tempest Quiver trigger. */
+	static int32 GetTriggerVolleyCount(const FDuckSynergyContrib& Syn, EDuckRelicProcType Type, int32 Stacks);
 
 	/** How much longer Instigator's relic and ability effects last. 1 for anyone without a relic that extends them. */
 	static float GetDurationScale(const AActor* Instigator);
 	float GetDurationScale() const;
+
+	/** Range and radius of Instigator's relics and abilities. 1 for anyone without a relic that widens them. */
+	static float GetAreaScale(const AActor* Instigator);
+	float GetAreaScale() const;
+
+	/** Multipliers for base health regeneration and for all healing received. */
+	float GetRegenScale() const;
+	float GetHealingScale() const;
 
 	/** Ready orbiting Arcane Prisms (server-authoritative) */
 	UFUNCTION(BlueprintCallable, Category = "Relics|Synergy")
@@ -241,6 +263,8 @@ protected:
 	TArray<TWeakObjectPtr<ADuckProjectile>> ActiveSynergyProjectiles;
 
 	void PruneSynergyProjectiles();
+	/** 1 plus a bonus of every held relic, counting copies */
+	float SumBonus(float FDuckSynergyContrib::* First, float FDuckSynergyContrib::* PerExtraStack) const;
 	/** Echoing Armory: fires the shot that belongs to the equipped weapon */
 	void FireWeaponShot(const FVector& Origin, const FVector& Direction, float AttackScale, const FDuckSynergyProfile& Profile);
 	AActor* FindBestHomingTarget(const FVector& Origin, const FVector& AimDir, AActor* PreferredTarget = nullptr, float MaxRange = 2600.f) const;

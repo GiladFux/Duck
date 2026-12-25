@@ -170,7 +170,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	// =========================================================================
 	{
 		const TArray<FName> ComboIds = {
-			TEXT("ExecutionerSeal"),
+			TEXT("HourglassPearl"),
 			TEXT("GaleFan"),
 			TEXT("WindrunnerBell"),
 			TEXT("VoltCoil"),
@@ -224,21 +224,25 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	}
 
 	// =========================================================================
-	// 2. Stacking Evolution (ExecutionerSeal, KingfisherBeak, CometFletching, AetherPrism)
+	// 2. Stacking Evolution (KingfisherBeak, CometFletching, AetherPrism)
 	// =========================================================================
 	{
-		// ExecutionerSeal: 1 -> 2 -> 3 -> 5 -> 6 (cap at 5)
-		Relics->ClearRelics();
-		AddById(TEXT("ExecutionerSeal"), 1);
-		TestEqual(TEXT("ExecutionerSeal x1 WaveCount"), Relics->GetSynergyProfile().WaveCount, 1);
-		AddById(TEXT("ExecutionerSeal"), 1);
-		TestEqual(TEXT("ExecutionerSeal x2 WaveCount"), Relics->GetSynergyProfile().WaveCount, 2);
-		AddById(TEXT("ExecutionerSeal"), 1);
-		TestEqual(TEXT("ExecutionerSeal x3 WaveCount"), Relics->GetSynergyProfile().WaveCount, 3);
-		AddById(TEXT("ExecutionerSeal"), 2);
-		TestEqual(TEXT("ExecutionerSeal x5 WaveCount"), Relics->GetSynergyProfile().WaveCount, 5);
-		AddById(TEXT("ExecutionerSeal"), 1);
-		TestEqual(TEXT("ExecutionerSeal x6 caps WaveCount at 5"), Relics->GetSynergyProfile().WaveCount, 5);
+		// Bonuses that apply to everything the hero does: first copy and each further copy
+		for (const auto& [Id, Step] : TArray<TPair<FName, float>>{
+			{TEXT("EvergreenBonsai"), 0.2f}, {TEXT("BrassSpyglass"), 0.2f}, {TEXT("DownyNest"), 0.66f}, {TEXT("GoldenYolk"), 0.3f}})
+		{
+			Relics->ClearRelics();
+			for (int32 Copies = 1; Copies <= 3; ++Copies)
+			{
+				AddById(Id, 1);
+				const float Scales[] = {Relics->GetDurationScale(), Relics->GetAreaScale(), Relics->GetRegenScale(), Relics->GetHealingScale()};
+				const FName Owners[] = {TEXT("EvergreenBonsai"), TEXT("BrassSpyglass"), TEXT("DownyNest"), TEXT("GoldenYolk")};
+				for (int32 I = 0; I < UE_ARRAY_COUNT(Scales); ++I)
+				{
+					TestEqual(FString::Printf(TEXT("%s x%d scale %d"), *Id.ToString(), Copies, I), Scales[I], Owners[I] == Id ? 1.f + Step * Copies : 1.f, 0.0001f);
+				}
+			}
+		}
 
 		// KingfisherBeak: 1 pierce per copy, cap 5
 		Relics->ClearRelics();
@@ -427,7 +431,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		ClearEnemies(Game);
 		RelicComp->ClearRelics();
 		for (const TPair<FName, int32>& Pair : TArray<TPair<FName, int32>>{
-			{TEXT("ExecutionerSeal"), 2}, {TEXT("GlacialHeart"), 1}, {TEXT("BriarMirror"), 1}, {TEXT("CometFletching"), 1}})
+			{TEXT("HourglassPearl"), 2}, {TEXT("GlacialHeart"), 1}, {TEXT("BriarMirror"), 1}, {TEXT("CometFletching"), 1}})
 		{
 			if (UDuckRelicData* Data = FindRelic(Reg, Pair.Key)) RelicComp->AddRelic(Data, Pair.Value);
 		}
@@ -437,8 +441,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Forward * 700.f, 5000.f);
 		SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Forward * 950.f + Pawn->GetActorRightVector() * 140.f, 5000.f);
 
-		// Fire 3 real melee primary swings on Aegis
-		for (int32 Swing = 0; Swing < 3; ++Swing)
+		// Fire 4 real melee primary swings on Aegis
+		for (int32 Swing = 0; Swing < 4; ++Swing)
 		{
 			DuckASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::Cooldown_Primary));
 			DuckASC->AbilityInputTagPressed(DuckTags::Ability_Primary);
@@ -446,13 +450,13 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		}
 
 		const TArray<ADuckProjectile*> Waves = CollectFriendlyProjectiles(Game);
-		TestTrue(TEXT("Aegis 3rd melee swing unleashes Crescent Waves"), Waves.Num() >= 2);
+		TestTrue(TEXT("Aegis 4th melee swing unleashes Crescent Waves"), Waves.Num() >= 2);
 		for (const ADuckProjectile* Wave : Waves)
 		{
 			TestTrue(TEXT("Melee synergy wave uses CrescentWave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
 			TestTrue(TEXT("Melee synergy wave inherits BriarMirror SplitCount >= 2"), Wave->SplitCount >= 2);
 			TestTrue(TEXT("Melee synergy wave inherits CometFletching speed"), Wave->MovementComp->InitialSpeed >= 2399.f);
-			TestEqual(TEXT("Melee synergy wave carries the Seal's coefficient"), Wave->ProcCoefficient, 0.5f);
+			TestEqual(TEXT("Melee synergy wave carries the Pearl's coefficient"), Wave->ProcCoefficient, 0.3f);
 		}
 	}, 0.25f));
 	QueueCapture(TEXT("melee-wave.png"), 0.08f);
@@ -620,6 +624,53 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Relic slow applies State_Chilled"), OrbTarget->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
 		ClearEnemies(Game);
 	}, 0.1f));
+
+	// Early Bird Whistle strikes again after a hit on a foe at full health.
+	auto Early = MakeShared<TWeakObjectPtr<ADuckEnemyCharacter>>();
+	auto WhistleHit = [this, WeakState, Early](const TCHAR* Label, float Coefficient, float ShieldAmount, bool bHeal, float ExpectedScale)
+	{
+		auto Before = MakeShared<float>(0.f);
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Early, Before, Coefficient, ShieldAmount, bHeal]()
+		{
+			UWorld* Game = WeakState.IsValid() ? WeakState->GetWorld() : nullptr;
+			auto* Controller = Game ? Cast<ADuckPlayerController>(Game->GetFirstPlayerController()) : nullptr;
+			auto* PlayerState = Controller ? Controller->GetPlayerState<ADuckPlayerState>() : nullptr;
+			APawn* Pawn = Controller ? Controller->GetPawn().Get() : nullptr;
+			if (!TestTrue(TEXT("Whistle setup"), PlayerState && Pawn)) return;
+			auto* DuckASC = PlayerState->GetDuckASC();
+			DuckASC->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), -1.f);
+			if (!Early->IsValid())
+			{
+				ClearEnemies(Game);
+				// A frost field from the steps above would add its own damage.
+				for (TActorIterator<ADuckHazardZone> It(Game); It; ++It) It->Destroy();
+				const auto* Reg = UDuckContentRegistry::Get(Game);
+				PlayerState->GetRelicComponent()->ClearRelics();
+				PlayerState->GetRelicComponent()->AddRelic(FindRelic(Reg, TEXT("EarlyWhistle")), 1);
+				*Early = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * 500.f, 1.e5f);
+				if (!TestTrue(TEXT("Whistle target"), Early->IsValid())) return;
+				Early->Get()->SetActorTickEnabled(false);
+			}
+			auto* FoeASC = Early->Get()->GetDuckASC();
+			if (bHeal) FoeASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Early->Get()->GetDuckAttributeSet()->GetMaxHealth());
+			FoeASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), ShieldAmount);
+			*Before = Early->Get()->GetDuckAttributeSet()->GetHealth();
+			DuckASC->ApplyDamageToTarget(Early->Get(), 0.f, 1.f, DuckTags::Damage_Physical, Coefficient);
+		}, 0.1f));
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Early, Before, Label, ExpectedScale]()
+		{
+			UWorld* Game = WeakState.IsValid() ? WeakState->GetWorld() : nullptr;
+			auto* Controller = Game ? Cast<ADuckPlayerController>(Game->GetFirstPlayerController()) : nullptr;
+			auto* PlayerState = Controller ? Controller->GetPlayerState<ADuckPlayerState>() : nullptr;
+			if (!PlayerState || !Early->IsValid()) return;
+			TestEqual(Label, *Before - Early->Get()->GetDuckAttributeSet()->GetHealth(), PlayerState->GetDuckAttributeSet()->GetAttackPower() * ExpectedScale, 1.1f);
+		}, 0.4f));
+	};
+	WhistleHit(TEXT("A full-health foe takes the hit and 180% more"), 1.f, 0.f, true, 2.8f);
+	WhistleHit(TEXT("A hurt foe takes only the hit"), 1.f, 0.f, false, 1.f);
+	WhistleHit(TEXT("Area hits without a proc coefficient do not count"), 0.f, 0.f, true, 1.f);
+	WhistleHit(TEXT("A barrier that takes the whole hit keeps the strike ready"), 1.f, 1.e4f, true, 0.f);
+	WhistleHit(TEXT("The next hit on health still triggers it"), 1.f, 0.f, false, 2.8f);
 
 	// Glacial Heart slows by the hit's proc coefficient.
 	auto Slowed = MakeShared<TArray<TWeakObjectPtr<ADuckEnemyCharacter>>>();
@@ -968,7 +1019,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		Controller->ClearSandboxRelics();
 
 		const TArray<TPair<FName, int32>> ShowcaseCombo = {
-			{TEXT("ExecutionerSeal"), 3},
+			{TEXT("HourglassPearl"), 3},
 			{TEXT("AetherPrism"), 2},
 			{TEXT("GaleFan"), 1},
 			{TEXT("GlacialHeart"), 2},

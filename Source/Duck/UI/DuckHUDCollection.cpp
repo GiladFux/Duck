@@ -389,7 +389,7 @@ void ADuckHUD::DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, 
 	U.Text((Entry.Relic ? Entry.Relic->DisplayName : Entry.Item->DisplayName).ToString(), CX, Y + 196.f, 26.f, W - 40.f, BurnishedGold(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
 	U.Text(DuckColors::GetRarityName(Rarity).ToUpper() + (Entry.Relic ? TEXT(" RELIC") : TEXT(" EQUIPMENT")), CX, Y + 226.f, 14.f, W - 40.f, Tint, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
 	U.Divider(X + 40.f, Y + 252.f, W - 80.f);
-	U.Paragraph(Entry.Relic ? Entry.Relic->GetTooltipText() : Entry.Item->GetTooltipText(), X + 26.f, Y + 280.f, 16.f, 22.f, W - 52.f, 8, ParchmentIvory(0.95f));
+	U.Paragraph(Entry.Relic ? Entry.Relic->Description.ToString() : Entry.Item->Description.ToString(), X + 26.f, Y + 280.f, 16.f, 22.f, W - 52.f, 8, ParchmentIvory(0.95f));
 }
 
 // ============================================================================

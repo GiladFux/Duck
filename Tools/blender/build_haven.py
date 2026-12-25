@@ -1,4 +1,4 @@
-"""Duck Haven, the shop stall and the special chests.
+"""Duck Haven with its race course, the shops, the special chests and the props of the ending.
 
 Run in background Blender with --factory-startup. Add -- --only=ShopStall,RaceGate to rebuild some of them,
 and --preview=FOLDER to render a picture of each. Shapes are in centimetres, +X faces front.
@@ -106,16 +106,16 @@ class Model:
         """An outline of (y, z) points extruded along X"""
         self.loft(color, [[(x, y, z) for y, z in outline] for x in (x0, x1)])
 
-    def export(self, name, smooth=(), recalc=True, mirror=False):
+    def export(self, name, smooth=(), recalc=True, mirror=False, grow=1.):
         """smooth names the materials with smooth shading. Unreal's import mirrors Y, so the parts of the
-        haven layout, which is written in Unreal coordinates, are exported with mirror=True."""
+        haven layout, which is written in Unreal coordinates, are exported with mirror=True. grow scales everything."""
         full = 'SM_' + name
         mesh = bpy.data.meshes.new(full)
         painted = [one_material and slot in PAINT for slot in self.slots]
         slots = ['HavenPaint' if paint else slot for slot, paint in zip(self.slots, painted)]
         order = list(dict.fromkeys(slots))
         flip = -1 if mirror else 1
-        mesh.from_pydata([(x / 100, flip * y / 100, z / 100) for x, y, z in self.verts], [],
+        mesh.from_pydata([(x * grow / 100, flip * y * grow / 100, z * grow / 100) for x, y, z in self.verts], [],
                          [f[::-1] for f in self.faces] if mirror else self.faces)
         for slot in order:
             mesh.materials.append(material(slot))
@@ -148,8 +148,9 @@ class Model:
 
 
 # ---------------------------------------------------------------------------
-# Duck Haven, in Unreal coordinates around its center. ADuckHaven uses the same places and the same track formula.
+# Duck Haven, in Unreal coordinates around its center. ADuckHaven uses the same places and the same checkpoints.
 # ---------------------------------------------------------------------------
+GROW = 1.25                     # The whole garden with its cliffs is modelled smaller and exported this much larger
 WATER = -26                     # Water level in the garden
 NEST = (-980, 0)                # Arrival
 FOUNTAIN = (30, 190)
@@ -162,7 +163,7 @@ def polar(degrees, radius):
 
 
 ALTAR, BOARD, RIFT = polar(112, 1090), polar(72, 1130), polar(30, 1130)
-SHOPS = [polar(-62, 1120), polar(-98, 1120)]
+SHOPS = [polar(degrees, 1120) for degrees in (-50, -71, -92, -113)]     # One for each rarity
 HOUSES = [(-80, 1330, 'red'), (92, 1330, 'teal'), (165, 1330, 'orange'), (-165, 1330, 'purple'), (-33, 1310, 'jade')]
 BRIDGE = (50, -478)
 FALL_ANGLE = -8.4
@@ -202,26 +203,16 @@ def ground(x, y):
     return -85 * smooth((60 - shore(x, y)) / 150)
 
 
-def track(angle):
-    radius = 3680 + 260 * sin(5 * angle) + 150 * sin(3 * angle + 1.1)
-    return radius, 70 * (1 - cos(4 * angle)) + 45 * (1 - cos(7 * angle))
-
-
-# Ponds between the garden walls and the race track: angle, distance, radius
-LAKES = [(18, 2950, 270), (100, 2920, 230), (160, 3010, 290), (232, 2960, 260), (305, 2930, 240)]
-
-
-def field(x, y):
-    """Height of the race grounds"""
-    angle = atan2(y, x)
-    height = track(angle)[1]
-    for degrees, r, size in LAKES:
-        px, py = polar(degrees, r)
-        d = hypot(x - px, y - py) - size
-        level = track(degrees * pi / 180)[1]
-        height = height + (level - height) * smooth((260 - d) / 200)
-        height -= 90 * smooth((50 - d) / 150)
-    return height
+# The race course over the lagoon. It is not part of the garden and does not grow. Every section starts at a
+# round deck with a gate. ADuckHaven::GetGate holds the same numbers.
+LAGOON = -70
+COURSE = 3800                   # Distance of the middle of the course
+FIRST, SECTION = 80, 38         # Degrees
+DECKS = [0, 0, 0, 480, 0, 0, 300, 300, 0]       # Height of each gate
+LENGTH = COURSE * SECTION * pi / 180
+# Little islands outside the course: angle, distance, radius
+ISLETS = [(12, 4750, 240), (40, 4300, 300), (66, 4900, 210), (97, 4660, 260), (128, 4980, 330), (152, 4600, 200), (181, 4820, 280),
+          (207, 5150, 360), (229, 4620, 210), (252, 4930, 270), (279, 4700, 230), (303, 5080, 340), (331, 4640, 220), (351, 5200, 300)]
 
 
 def lathe_sheet(model, color, rows, closed=True):
@@ -248,9 +239,9 @@ def HavenIsland():
                 faces.append([corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)])
     model.add('HavenGround', verts, faces)
 
-    # Cliffs with two green ledges close the garden. Their outside is a hill inside the race track.
+    # Cliffs with two green ledges close the garden. Their outside is a hill that runs down to a beach.
     profile = [(-150, 1492), (0, 1494), (130, 1508), (255, 1535), (292, 1562), (302, 1672), (335, 1690), (500, 1712), (635, 1750), (668, 1782),
-               (680, 1890), (715, 1908), (850, 1938), (905, 1985), (930, 2090), (890, 2210), (690, 2320), (430, 2400), (190, 2460), (60, 2520), (0, 2600)]
+               (680, 1890), (715, 1908), (850, 1938), (905, 1985), (930, 2090), (890, 2210), (690, 2320), (430, 2400), (190, 2460), (60, 2520), (0, 2600), (-34, 2690), (-130, 2830), (-330, 2960)]
     n = 132
     rows = []
     for z, r in profile:
@@ -262,12 +253,14 @@ def HavenIsland():
             radius = r + rocky * max(-30, wobble) + (40 * sin(3 * a + 1) if r > 1650 else 0)
             lift = (0 if z <= 0 else 34 * noise.noise((cos(a) * 3, sin(a) * 3, z / 400 + 9)) + 60 * sin(2 * a + .5) * smooth((z - 300) / 600))
             x, y = radius * cos(a), radius * sin(a)
-            height = z + lift if r < 2430 else field(x, y) + z
+            height = z + lift if r < 2430 else z
             row.append((x, y, height))
         rows.append(row)
     crest = next(i for i, (_, r) in enumerate(profile) if r > 2000)
     lathe_sheet(model, 'HavenRock', rows[:crest + 1])
-    lathe_sheet(model, 'HavenHill', rows[crest:])
+    beach = next(i for i, (z, _) in enumerate(profile) if i > crest and z <= 60)
+    lathe_sheet(model, 'HavenHill', rows[crest:beach + 1])
+    lathe_sheet(model, 'HavenRoad', rows[beach:])
 
     # A giant duck looks over the wall. The waterfall comes out of its bill.
     a = FALL_ANGLE * pi / 180
@@ -285,56 +278,202 @@ def HavenIsland():
     for lean, tall in ((-.45, 120), (0, 170), (.45, 130)):
         head.rod('yellow', (1690, 0, 930), (1650 - 60 * abs(lean), 200 * lean, 960 + tall), 46, 8, 8)
     model.join(head, a)
-    return model.export('HavenIsland', smooth=('HavenGround', 'HavenHill', 'yellow', 'orange', 'white', 'black', 'lotus', 'red'), recalc=False, mirror=True)
+    return model.export('HavenIsland', smooth=('HavenGround', 'HavenHill', 'yellow', 'orange', 'white', 'black', 'lotus', 'red'), recalc=False, mirror=True, grow=GROW)
+
 
 def HavenTrack():
-    """Meadow, kerb, road, kerb, meadow and beach around the garden"""
+    """Eight sections of parkour. Plain jumps at walking speed clear every gap: at most 380 cm on the level and 240 cm when climbing."""
     model = Model()
-    segments = 240
-    bands = []
-    def band(color, radius, rise=None):
-        row = []
-        for i in range(segments):
-            a = tau * i / segments
-            road, height = track(a)
-            r = radius(a, road)
-            x, y = r * cos(a), r * sin(a)
-            row.append((x, y, field(x, y) if rise is None else height + rise(a)))
-        bands.append((color, row))
-    for t in range(11):
-        band('HavenGround', lambda a, road, t=t: 2560 + (road - 360 - 2560) * t / 10)
-    flat = lambda v: lambda a: v
-    band('kerb', lambda a, road: road - 330, flat(6))
-    band('HavenRoad', lambda a, road: road, flat(0))
-    band('HavenRoad', lambda a, road: road + 330, flat(6))
-    band('kerb', lambda a, road: road + 360, flat(6))
-    band('HavenGround', lambda a, road: road + 520, lambda a: 8 + 14 * sin(9 * a))
-    band('HavenGround', lambda a, road: road + 760, lambda a: 10 * sin(17 * a))
-    band('HavenGround', lambda a, road: road + 960 + 50 * sin(13 * a), lambda a: -110)
-    band('HavenGround', lambda a, road: road + 1250 + 90 * sin(11 * a), lambda a: -260 - track(a)[1])
-    band('HavenGround', lambda a, road: road + 1700 + 90 * sin(7 * a), lambda a: -420 - track(a)[1])
-    band('HavenGround', lambda a, road: road + 2300, lambda a: -900 - track(a)[1])
-    for (_, inner), (color, outer) in zip(bands, bands[1:]):
-        if color == 'kerb':
-            for i in range(segments):
-                j = (i + 1) % segments
-                model.add('red' if i // 2 % 2 else 'white', [inner[i], outer[i], outer[j], inner[j]], [(0, 1, 2, 3)])
-        else:
-            lathe_sheet(model, color, [inner, outer])
 
-    return model.export('HavenTrack', smooth=('HavenGround', 'HavenRoad'), recalc=False, mirror=True)
+    def place(section, along, aside=0):
+        """Position and direction of travel. aside is positive towards the open sea."""
+        a = (FIRST + SECTION * section) * pi / 180 + along / COURSE
+        return (COURSE + aside) * cos(a), (COURSE + aside) * sin(a), a + pi / 2
+
+    def put(part, section, along, aside=0, z=0, turn=0):
+        x, y, yaw = place(section, along, aside)
+        model.join(part, yaw + turn, x, y, z)
+
+    # Decks. The first one has room for a party that waits for the start.
+    for i, z in enumerate(DECKS):
+        r = 330 if i == 0 else 270
+        deck = Model()
+        deck.lathe('stone', [(r * .62, -470 - z), (r * .55, -120), (r * .8, -60), (r, -34), (r, -6), (r - 8, 0), (r - 34, 0)], n=28)
+        deck.lathe('red' if i in (0, len(DECKS) - 1) else 'straw', [(r - 34, -8), (r - 34, .8), (r - 60, .8), (r - 60, -8)], n=28)
+        deck.lathe('stone', [(r - 60, -8), (r - 60, 0), (1, 0)], n=28)
+        for k in range(8):
+            a = tau * (k + .5) / 8
+            deck.ball('gold', ((r - 2) * cos(a), (r - 2) * sin(a), -20), (14, 14, 14), 1)
+        for k in range(3):      # Arrows
+            x0 = -40 + 62 * k
+            for side in (-1, 1):
+                wing = [(x0 + 46, 0), (x0, side * 74), (x0 - 26, side * 74), (x0 + 16, 0)]
+                deck.loft('orange', [[(x, y, e) for x, y in wing[::side]] for e in (-3, 1.4)])
+        put(deck, i, 0, 0, z)
+
+    # 1: lily pads
+    for i, along in enumerate((630, 1050, 1470, 1890)):
+        pad, side = Model(), 1 if i % 2 == 0 else -1
+        pad.lathe('moss', [(30, LAGOON - 60), (60, -22), (128, -12), (138, -2), (138, 4), (128, 4), (124, 0)], n=20)
+        pad.lathe('leaf', [(124, -6), (124, .5), (1, .5)], n=20)
+        for k in range(9):
+            a = tau * k / 9
+            pad.rod('lime', (12 * cos(a), 12 * sin(a), .4), (116 * cos(a), 116 * sin(a), .4), 3, 4, 1)
+        put(pad, 0, along, side * 130, 0, i)
+        flower = Model()
+        for ring, (count, reach, lift) in enumerate(((9, 62, 30), (7, 38, 52))):
+            for k in range(count):
+                a = tau * (k + ring / 2) / count
+                flower.rod('lotus' if ring == 0 else 'white', (10 * cos(a), 10 * sin(a), 0), (reach * cos(a), reach * sin(a), lift), 17, 5, 2)
+        flower.ball('yellow', (0, 0, 16), (16, 16, 14), 1)
+        put(flower, 0, along + 60, -side * 190, LAGOON)
+
+    # 2: a broken pier with hurdles and walls of crates
+    for start, end in ((250, 830), (1070, 1580), (1810, 2275)):
+        count = round((end - start) / 48)
+        for k in range(count):
+            plank = Model()
+            plank.box('bark' if k % 3 else 'straw', (0, 0, -9), ((end - start) / count - 3, 340 + 14 * sin(k * 5), 18))
+            put(plank, 1, start + (end - start) * (k + .5) / count)
+        for along in (start + 30, end - 30):
+            for side in (-1, 1):
+                post = Model()
+                post.lathe('bark', [(17, -430), (17, 34), (10, 42)], n=8)
+                post.lathe('red', [(19, 6), (19, 20)], n=8)
+                put(post, 1, along, side * 176)
+            beam = Model()
+            beam.box('bark', (0, 0, -30), (20, 360, 22))
+            put(beam, 1, along)
+    for along in (540, 1330, 2030):
+        hurdle = Model()
+        for side in (-1, 1):
+            hurdle.box('wood', (0, side * 158, 48), (14, 14, 96))
+        for k in range(8):
+            hurdle.box('white' if k % 2 else 'red', (0, -140 + 40 * k, 78), (9, 40, 24))
+        hurdle.box('wood', (0, 0, 36), (7, 306, 10))
+        put(hurdle, 1, along)
+    for along, side in ((740, -1), (1160, 1), (1500, -1)):
+        wall = Model()
+        for k, (y, z, size) in enumerate(((42, 40, 80), (124, 40, 80), (83, 120, 80), (42, 118, 74), (124, 200, 72), (60, 196, 74))):
+            wall.box('amber' if k % 2 else 'bark', (0, side * y, z), (size, size, size), .06 * (k - 3))
+            wall.box('wood', (0, side * y, z), (size + 5, size + 5, 9), .06 * (k - 3))
+        put(wall, 1, along)
+
+    # 3: up the old pillars
+    for i, along in enumerate((590, 925, 1260, 1595, 1930)):
+        z = 80 * (i + 1)
+        pillar = Model()
+        pillar.lathe('stone', [(96, -430 - z), (84, -90), (84, -58), (105, -34), (105, -5), (100, 0), (1, 0)], n=12)
+        pillar.lathe('gold', [(107, -26), (110, -18), (107, -10)], n=12)
+        pillar.lathe('moss', [(88, -430 - z), (90, LAGOON - z + 34), (78, LAGOON - z + 50)], n=12)
+        for k in range(5):
+            a = tau * k / 5 + i
+            pillar.ball(('leaf', 'moss', 'lime')[k % 3], (86 * cos(a), 86 * sin(a), -70 - 14 * k), (20, 20, 34), 1)
+        put(pillar, 2, along, 150 if i % 2 == 0 else -150, z, i)
+
+    # 4: down over the mushrooms
+    for i, (along, z) in enumerate(((735, 360), (1260, 240), (1785, 120))):
+        cap = Model()
+        cap.lathe('white', [(44, -430 - z), (34, -120), (40, -52), (60, -40)], n=12)
+        cap.lathe('red', [(60, -46), (112, -52), (128, -34), (125, -10), (112, 0), (1, 1)], n=20)
+        for k in range(7):
+            a, r = k * 2.4, 34 + 11 * k
+            cap.lathe('white', [(15 - k, -4), (15 - k, 2.2), (1, 2.6)], r * cos(a), r * sin(a), 8)
+        put(cap, 3, along, -120 if i % 2 == 0 else 120, z)
+
+    # 5: narrow logs
+    bends = [(250, 0), (900, -190), (1120, -80), (1290, 20), (1560, 190), (2275, 0)]
+    for k, ((s0, d0), (s1, d1)) in enumerate(zip(bends, bends[1:])):
+        if k == 2:
+            continue        # A gap in the middle
+        (x0, y0, _), (x1, y1, _) = place(4, s0, d0), place(4, s1, d1)
+        yaw, far = atan2(y1 - y0, x1 - x0), hypot(x1 - x0, y1 - y0)
+        log = Model()
+        half = [(33, -3), (28, 0), (-28, 0), (-33, -3), (-31, -26), (-16, -44), (16, -44), (31, -26)]
+        log.loft('bark', [[(u, y, z) for y, z in half] for u in (-18, far + 18)])
+        for u in range(60, int(far) - 20, 120):
+            log.box('straw', (u, 0, -6), (12, 68, 13.5))
+        model.join(log, yaw, x0, y0, 0)
+        for u in ((0, far) if k else (far,)):
+            stump = Model()
+            stump.lathe('bark', [(46, -430), (40, -40), (44, -3), (40, 0), (1, 0)], n=10)
+            stump.lathe('straw', [(34, -3), (34, .8), (1, .8)], n=10)
+            model.join(stump, 0, x0 + u * cos(yaw), y0 + u * sin(yaw), 0)
+
+    # 6: from duck to duck
+    for i, (along, z) in enumerate(((620, 60), (1050, 125), (1480, 190), (1900, 250))):
+        side = 1 if i % 2 == 0 else -1
+        boat = Model()
+        boat.ball('yellow', (0, 0, -70), (178, 158, 66), 3)
+        boat.lathe('yellow', [(60, -430 - z), (52, -100)], n=10)
+        boat.lathe('white', [(134, -40), (136, -8), (130, 0), (122, 0)], n=24)
+        boat.lathe('orange', [(122, -8), (122, .8), (1, .8)], n=24)
+        for w in (-1, 1):
+            boat.ball('yellow', (-20, w * 148, -44), (92, 24, 44), 2)
+        boat.ball('yellow', (-176, 0, -36), (54, 48, 26), 2)
+        head = Model()
+        head.ball('yellow', (186, 0, 34), (70, 64, 64), 3)
+        head.ball('yellow', (168, 0, -40), (46, 48, 50), 2)
+        head.ball('orange', (258, 0, 20), (40, 40, 12), 2)
+        head.ball('orange', (250, 0, 6), (30, 32, 9), 2)
+        for w in (-1, 1):
+            head.ball('white', (232, w * 34, 54), (15, 16, 20), 1)
+            head.ball('black', (240, w * 36, 54), (11, 12, 15), 1)
+        boat.join(head)
+        # They look out to the side, so no head stands in the way.
+        put(boat, 5, along, side * 110, z, -side * pi / 2)
+
+    # 7: posts for quick feet
+    for i in range(6):
+        post = Model()
+        post.lathe('bark', [(50, -430 - 300), (46, -26), (62, -20), (62, -3), (58, 0)], n=12)
+        post.lathe('white' if i % 2 else 'red', [(58, -6), (58, .8), (1, .8)], n=12)
+        for h in (-190, -90):
+            post.lathe('straw', [(49, h), (52, h + 8), (49, h + 16)], n=12)
+        put(post, 6, 520 + 280 * i, 55 * sin(i * 1.9), 300)
+
+    # 8: broken slides down to the finish
+    for (s0, z0), (s1, z1) in (((255, 300), (770, 200)), ((1110, 200), (1560, 100)), ((1940, 100), (2280, 0))):
+        steps = 6
+        for k in range(steps):
+            a, b = (tuple(p + (q - p) * f for p, q in zip((s0, z0), (s1, z1))) for f in (k / steps, (k + 1) / steps))
+            rings = []
+            for (s, z) in (a, b):
+                ring = []
+                for d, e in ((-130, -16), (130, -16), (130, 0), (-130, 0)):
+                    x, y, _ = place(7, s, d)
+                    ring.append((x, y, z + e))
+                rings.append(ring)
+            model.loft('red' if k % 2 else 'white', rings)
+            for side in (-1, 1):
+                rail = []
+                for (s, z) in (a, b):
+                    rail.append([(*place(7, s, side * d)[:2], z + e) for d, e in ((130, -20), (142, -20), (142, 16), (130, 16))])
+                model.loft('gold', rail)
+        for s, z in ((s0 + 50, z0 - 14), (s1 - 50, z1 - 14)):
+            for side in (-1, 1):
+                x, y, _ = place(7, s, side * 100)
+                model.rod('wood', (x, y, -430), (x, y, z), 12, 8)
+
+    # Islets
+    for k, (degrees, r, size) in enumerate(ISLETS):
+        x, y = polar(degrees, r)
+        rows = [(.02, 34), (.35, 32), (.62, 18), (.84, -26), (1., -78), (1.25, -190), (1.4, -430)]
+        n = 22
+        wobble = lambda i: 1 + .16 * sin(2 * tau * i / n + k) + .09 * sin(5 * tau * i / n + 2 * k)
+        sheet = [[(x + size * f * wobble(i) * cos(tau * i / n), y + size * f * wobble(i) * sin(tau * i / n), z) for i in range(n)] for f, z in rows]
+        for row0, row1, color in zip(sheet, sheet[1:], ('HavenGround',) * 3 + ('HavenRoad',) * 3):
+            model.add(color, row0 + row1, [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)])
+    return model.export('HavenTrack', smooth=('HavenGround', 'HavenRoad', 'yellow', 'orange', 'black'), recalc=False, mirror=True)
 
 
 def HavenWater():
     model = Model()
-    def disc(x, y, radius, z, n=40):
-        model.add('HavenWater', [(x, y, z)] + [(x + radius * cos(tau * i / n), y + radius * sin(tau * i / n), z) for i in range(n)],
-                  [(0, i + 1, (i + 1) % n + 1) for i in range(n)])
-    disc(0, 0, 1540, WATER)
-    for degrees, r, size in LAKES:
-        disc(*polar(degrees, r), size + 40, track(degrees * pi / 180)[1] + WATER)
-    ring = lambda r: [(r * cos(tau * i / 72), r * sin(tau * i / 72), -240) for i in range(72)]
-    lathe_sheet(model, 'HavenWater', [ring(r) for r in (3700, 5200, 7500, 12000, 20000, 34000)])
+    n, radius = 40, 1540 * GROW
+    model.add('HavenWater', [(0, 0, WATER * GROW)] + [(radius * cos(tau * i / n), radius * sin(tau * i / n), WATER * GROW) for i in range(n)],
+              [(0, i + 1, (i + 1) % n + 1) for i in range(n)])
+    ring = lambda r: [(r * cos(tau * i / 72), r * sin(tau * i / 72), LAGOON) for i in range(72)]
+    lathe_sheet(model, 'HavenWater', [ring(r) for r in (3200, 4300, 5600, 7500, 12000, 20000, 34000)])
     return model.export('HavenWater', recalc=False, mirror=True)
 
 
@@ -349,7 +488,7 @@ def HavenFalls():
         rows.append([(r - 26 * (1 - (2 * j / 8 - 1) ** 2), w * (2 * j / 8 - 1), z) for j in range(9)])
     lathe_sheet(sheet, 'HavenFall', rows, closed=False)
     model.join(sheet, a)
-    return model.export('HavenFalls', smooth=('HavenFall',), recalc=False, mirror=True)
+    return model.export('HavenFalls', smooth=('HavenFall',), recalc=False, mirror=True, grow=GROW)
 
 
 def HavenHorizon():
@@ -365,7 +504,7 @@ def HavenHorizon():
             k = t / 6
             rows.append([(x + size * cos(pi / 2 * k) * (1 + .12 * noise.noise((j, i, t))) * cos(tau * j / 14),
                           y + size * cos(pi / 2 * k) * (1 + .12 * noise.noise((j, i, t))) * sin(tau * j / 14),
-                          -300 + size * .62 * sin(pi / 2 * k)) for j in range(14)])
+                          -130 + size * .62 * sin(pi / 2 * k)) for j in range(14)])
         n = 14
         model.add('HavenGround', [p for row in rows for p in row],
                   [(s * n + j, s * n + (j + 1) % n, (s + 1) * n + (j + 1) % n, (s + 1) * n + j) for s in range(6) for j in range(n)])
@@ -428,7 +567,7 @@ def HavenVillage():
     north, south = (BRIDGE[0], BRIDGE[1] + 250), (BRIDGE[0], BRIDGE[1] - 250)
     toward = lambda place, gap: (place[0] * (1 - gap / hypot(*place)), place[1] * (1 - gap / hypot(*place)))
     trail(model, [(NEST[0] + 270, NEST[1]), (-340, 130)])
-    for place, gap in ((ALTAR, 230), (BOARD, 90), (RIFT, 260)):
+    for place, gap in ((ALTAR, 270), (BOARD, 270), (RIFT, 260)):
         end = toward(place, gap)
         d = hypot(end[0] - fx, end[1] - fy)
         trail(model, [(fx + (end[0] - fx) * 360 / d, fy + (end[1] - fy) * 360 / d), end])
@@ -473,13 +612,13 @@ def HavenVillage():
         model.rod('bark', (x, y, z + 10), (x, y, z + 190), 7, 6)
         model.lathe('LanternGlow', [(17, z + 192), (22, z + 208), (17, z + 226)], x, y, 8)
         model.lathe('red', [(30, z + 224), (12, z + 242), (1, z + 246)], x, y, 8)
-    return model.export('HavenVillage', smooth=(), mirror=True)
+    return model.export('HavenVillage', smooth=(), mirror=True, grow=GROW)
 
 
 def HavenGarden():
-    """Everything without collision. HavenPlants is too small for shadows, HavenTrees stands in the garden and HavenGrove by the track."""
+    """Everything without collision. HavenPlants is too small for shadows, HavenTrees stands in the garden and HavenGrove on the islets."""
     model, trees, grove, rand = Model(), Model(), Model(), random.Random(21)
-    keep = [(*NEST, 330), (*FOUNTAIN, 400), (*ALTAR, 290), (*BOARD, 230), (*RIFT, 360), (*SHOPS[0], 320), (*SHOPS[1], 320), (*BRIDGE, 200),
+    keep = [(*NEST, 330), (*FOUNTAIN, 400), (*ALTAR, 330), (*BOARD, 330), (*RIFT, 360), (*BRIDGE, 200), *((*place, 250) for place in SHOPS),
             (BRIDGE[0], BRIDGE[1] + 200, 150), (BRIDGE[0], BRIDGE[1] - 200, 150)] + [(*polar(d, r), 170) for d, r, _ in HOUSES]
     free = lambda x, y, gap=0: all(hypot(x - kx, y - ky) > r + gap for kx, ky, r in keep)
 
@@ -619,35 +758,24 @@ def HavenGarden():
         for k in range(4):
             model.ball(rand.choice(('leaf', 'moss', 'lime')), (x - (4 + 6 * k) * cos(a * pi / 180), y - (4 + 6 * k) * sin(a * pi / 180), z - drop * k / 4), (22 - 3 * k, 22 - 3 * k, drop * .17), 1)
 
-    # Race grounds
-    placed = 0
-    while placed < 46:
-        a = rand.uniform(0, 360)
-        road, height = track(a * pi / 180)
-        r = rand.uniform(road + 560, road + 800) if rand.random() < .5 else rand.uniform(2560, road - 560)
-        x, y = polar(a, r)
-        if any(hypot(x - polar(d, q)[0], y - polar(d, q)[1]) < s + 130 for d, q, s in LAKES):
-            continue
-        (tree(x, y, field(x, y) if r < road else height, rand.uniform(.8, 1.3), grove) if rand.random() < .62 else bush(x, y, field(x, y) if r < road else height, rand.uniform(50, 100), grove))
-        placed += 1
-    placed = 0
-    while placed < 300:
-        a = rand.uniform(0, 360)
-        road, height = track(a * pi / 180)
-        r = rand.choice((rand.uniform(2600, road - 390), rand.uniform(road - 560, road - 390), rand.uniform(road + 390, road + 700)))
-        x, y = polar(a, r)
-        if any(hypot(x - polar(d, q)[0], y - polar(d, q)[1]) < s + 30 for d, q, s in LAKES):
-            continue
-        z = field(x, y) if r < road else height + 4
-        (flower if rand.random() < .4 else lambda *p: tuft(*p, rand.uniform(24, 46)))(x, y, z)
-        placed += 1
-    for degrees, r, size in LAKES:
-        px, py = polar(degrees, r)
-        for i in range(9):
-            a = tau * i / 9 + rand.uniform(-.2, .2)
-            x, y = px + (size - 8) * cos(a), py + (size - 8) * sin(a)
-            cattail(x, y, field(x, y))
-    return [part.export(name, recalc=False, mirror=True) for name, part in (('HavenPlants', model), ('HavenTrees', trees), ('HavenGrove', grove))]
+    # The islets around the course. They do not grow with the garden.
+    garden, model = model, Model()
+    for degrees, r, size in ISLETS:
+        cx, cy = polar(degrees, r)
+        for _ in range(2 + size // 90):
+            a, out = rand.uniform(0, tau), size * .6 * rand.random() ** .5
+            x, y, z = cx + out * cos(a), cy + out * sin(a), 32 - 16 * out / size
+            (tree(x, y, z, rand.uniform(.75, 1.25), grove) if rand.random() < .7 else bush(x, y, z, rand.uniform(50, 90), grove))
+        for _ in range(14):
+            a, out = rand.uniform(0, tau), size * .62 * rand.random() ** .5
+            x, y = cx + out * cos(a), cy + out * sin(a)
+            (flower if rand.random() < .4 else lambda *p: tuft(*p, rand.uniform(24, 46)))(x, y, 32 - 18 * out / size)
+        for i in range(4):
+            a = rand.uniform(0, tau)
+            cattail(cx + size * .95 * cos(a), cy + size * .95 * sin(a), LAGOON)
+    grove.join(model)
+    return [garden.export('HavenPlants', recalc=False, mirror=True, grow=GROW), trees.export('HavenTrees', recalc=False, mirror=True, grow=GROW),
+            grove.export('HavenGrove', recalc=False, mirror=True)]
 
 
 def RubberDuck():
@@ -714,14 +842,22 @@ def DuckFountain():
     return model.export('DuckFountain')
 
 
+RARITIES = {'': ('stone', 'moss'), '_Rare': ('blue', 'cyan'), '_Epic': ('purple', 'violet'), '_Legendary': ('gold', 'orange')}
+
+
 def ShopStall():
+    """The shops of Duck Haven, with the cloth and the goods in the color of what they sell"""
+    return [stall(name, *colors) for name, colors in RARITIES.items()]
+
+
+def stall(name, cloth, goods):
     model = Model()
     model.box('wood', (18, 0, 47), (72, 410, 94))
     model.box('amber', (18, 0, 97), (92, 430, 8))
     for y in (-128, 0, 128):
         model.lathe('ink', [(35, 100), (35, 104), (30, 106)], 18, y, 12)
         model.lathe('gold', [(38, 100), (38, 102)], 18, y, 12)
-        model.box('red', (55, y, 52), (4, 108, 66))
+        model.box(cloth, (55, y, 52), (4, 108, 66))
         model.box('gold', (58, y, 52), (3, 30, 30), 0)
     for y in (-206, 206):
         for x, top in ((62, 268), (-150, 318)):
@@ -732,7 +868,7 @@ def ShopStall():
     width = 452 / stripes
     for i in range(stripes):
         y0 = -226 + i * width
-        color = 'ivory' if i % 2 else 'red'
+        color = 'ivory' if i % 2 else cloth
         slab = [[(x, y, z + e) for y, e in ((y0, 0), (y0 + width, 0), (y0 + width, 7), (y0, 7))] for x, z in ((96, 258), (-20, 292), (-168, 316))]
         model.loft(color, slab)
         drop = [(y0, 262)] + [(y0 + width * t, 236 - 16 * sin(pi * t)) for t in (0, .25, .5, .75, 1)] + [(y0 + width, 262)]
@@ -742,7 +878,7 @@ def ShopStall():
     model.box('wood', (100, 0, 310), (10, 128, 74))
     model.box('gold', (100, 0, 349), (14, 138, 7))
     model.box('gold', (100, 0, 271), (14, 138, 7))
-    model.ball('gold', (108, -6, 312), (9, 25, 25))
+    model.ball('yellow', (108, -6, 312), (9, 25, 25))
     model.ball('orange', (111, 24, 307), (7, 17, 7), 1)
     model.ball('ink', (116, 1, 320), (4, 5, 5), 1)
     # Goods around the merchant
@@ -750,13 +886,196 @@ def ShopStall():
         model.lathe('amber', [(r * .85, 0), (r, r * .8), (r, r * 1.4), (r * .85, r * 2.1)], x, y, 10)
         for z in (r * .5, r * 1.6):
             model.lathe('steel', [(r * 1.02, z), (r * 1.02, z + 6)], x, y, 10)
-    for x, y, z, color in ((-70, -170, 22, 'jade'), (-94, -120, 18, 'violet')):
+    for x, y, z, color in ((-70, -170, 22, goods), (-94, -120, 18, cloth)):
         model.ball(color, (x, y, z), (z * 1.1, z * 1.1, z), 2)
     for y in (-190, 190):
         model.rod('gold', (84, y, 262), (84, y, 226), 2, 5)
         model.lathe('gold', [(9, 224), (15, 218), (15, 196), (9, 190)], 84, y, 8)
         model.lathe('LanternGlow', [(17, 216), (17, 199)], 84, y, 8)
-    return model.export('ShopStall')
+    return model.export('ShopStall' + name)
+
+
+def ShopCart():
+    """The travelling merchant of the stages: a covered wagon with a drop-down counter"""
+    return [cart(name, *colors) for name, colors in RARITIES.items()]
+
+
+def cart(name, cloth, goods):
+    model = Model()
+    # Wagon bed on four wheels
+    model.box('bark', (-60, 0, 62), (190, 420, 16))
+    model.box('wood', (-60, 0, 48), (150, 390, 14))
+    for y in (-150, 150):
+        model.rod('ink', (-168, y, 46), (48, y, 46), 7, 8)
+        for x in (-164, 44):
+            model.loft('wood', [[(x + e, y + r * cos(tau * i / 16), 46 + r * sin(tau * i / 16)) for i in range(16)] for e, r in ((-7, 48), (7, 48))])
+            model.loft('gold', [[(x + e, y + r * cos(tau * i / 16), 46 + r * sin(tau * i / 16)) for i in range(16)] for e, r in ((-9, 40), (9, 40))])
+            model.loft('bark', [[(x + e, y + r * cos(tau * i / 16), 46 + r * sin(tau * i / 16)) for i in range(16)] for e, r in ((-10, 33), (10, 33))])
+            for i in range(4):
+                a = pi * i / 4
+                model.rod('straw', (x, y - 36 * cos(a), 46 - 36 * sin(a)), (x, y + 36 * cos(a), 46 + 36 * sin(a)), 3.4, 5)
+                model.rod('straw', (x + (11 if x > 0 else -11), y - 34 * cos(a), 46 - 34 * sin(a)), (x + (11 if x > 0 else -11), y + 34 * cos(a), 46 + 34 * sin(a)), 3.4, 5)
+            model.ball('gold', (x + (12 if x > 0 else -12), y, 46), (7, 9, 9), 1)
+    # Side board, and the counter on two chains
+    model.box('wood', (36, 0, 84), (10, 420, 34))
+    for i in range(6):
+        model.box(cloth if i % 2 else 'ivory', (42, -175 + 70 * i, 84), (3, 58, 24))
+    model.box('amber', (26, 0, 98), (92, 416, 8))
+    for y in (-128, 0, 128):
+        model.lathe(cloth, [(38, 101), (38, 103.5), (1, 104)], 18, y, 16)
+        model.lathe('gold', [(41, 100.5), (41, 102.4), (38, 102.6)], 18, y, 16)
+    for y in (-204, 204):
+        model.rod('steel', (68, y, 100), (34, y, 238), 2.4, 5)
+    model.box('wood', (-150, 0, 116), (10, 420, 92))
+    # Round canvas roof over hoops
+    span = 14
+    arch = [(-60 + 116 * cos(pi * i / span), 214 + 96 * sin(pi * i / span)) for i in range(span + 1)]
+    for y in (-206, -103, 0, 103, 206):
+        for x in (-172, 52):
+            model.box('wood', (x, y, 142), (9, 9, 150)) if abs(y) > 200 else None
+        for (x0, z0), (x1, z1) in zip(arch, arch[1:]):
+            model.rod('wood', (x0, y, z0 - 4), (x1, y, z1 - 4), 4.5, 5)
+    panels = 8
+    for k in range(panels):
+        y0, y1 = -214 + 428 * k / panels, -214 + 428 * (k + 1) / panels
+        sag = lambda y: 6 * abs(sin(pi * (y + 206) / 103))
+        color = 'ivory' if k % 2 else cloth
+        for i in range(2, span):
+            (x0, z0), (x1, z1) = arch[i], arch[i + 1]
+            model.loft(color, [[(x, y, z - sag(y) + e) for x, z, e in ((x0, z0, 0), (x1, z1, 0), (x1, z1, 5), (x0, z0, 5))] for y in (y0, y1)])
+    # A front awning that lifts over the customer
+    for k in range(panels):
+        y0, y1 = -214 + 428 * k / panels, -214 + 428 * (k + 1) / panels
+        color = 'ivory' if k % 2 else cloth
+        model.loft(color, [[(x, y, z) for x, z in ((36, 252), (112, 276), (112, 281), (36, 257))] for y in (y0, y1)])
+        model.plate(color, [(y0, 279), (y0, 258), ((y0 + y1) / 2, 244), (y1, 258), (y1, 279)], 109, 113)
+    for y in (-200, 200):
+        model.rod('wood', (46, y, 218), (108, y, 274), 4, 6)
+    # A gold coin hangs from the awning: the stages take gold.
+    model.rod('steel', (113, 0, 262), (113, 0, 238), 1.6, 4)
+    model.plate('gold', [(24 * cos(tau * i / 20), 216 + 24 * sin(tau * i / 20)) for i in range(20)], 109, 117)
+    model.plate('amber', [(17 * cos(tau * i / 20), 216 + 17 * sin(tau * i / 20)) for i in range(20)], 107, 119)
+    model.plate('gold', [(9 * cos(tau * i / 8), 216 + 9 * sin(tau * i / 8)) for i in range(8)], 105, 121)
+    # Luggage and a lantern
+    for x, y, z, size, color in ((-110, 150, 70, 58, goods), (-116, -158, 70, 50, 'amber'), (-108, -96, 70, 40, cloth)):
+        model.box(color, (x, y, z + size / 2), (size * .8, size, size), .1)
+        model.box('gold', (x, y, z + size / 2), (size * .84, size * .18, size * 1.04), .1)
+    model.lathe('amber', [(26, 0), (32, 26), (32, 44), (26, 70)], 96, 250, 10)
+    for z in (18, 52):
+        model.lathe('steel', [(33, z), (33, z + 6)], 96, 250, 10)
+    model.ball(goods, (96, 250, 74), (22, 22, 12), 2)
+    for y in (-190, 190):
+        model.rod('gold', (106, y, 268), (106, y, 236), 2, 5)
+        model.lathe('gold', [(9, 234), (15, 228), (15, 206), (9, 200)], 106, y, 8)
+        model.lathe('LanternGlow', [(17, 226), (17, 209)], 106, y, 8)
+    # Shafts for whoever pulls it
+    for y in (-60, 60):
+        model.rod('wood', (-160, y, 56), (-330, y, 26), 6, 6, 4)
+    model.rod('wood', (-318, -66, 28), (-318, 66, 28), 5, 6)
+    return model.export('ShopCart' + name)
+
+
+def HavenPen():
+    """The fence around the altar and the race board. Its back stands in the cliff. The gate is 250 cm wide."""
+    model = Model()
+    half, front, back, gate = 290, 300, -580, 125
+    def fence(a, b):
+        length, yaw = hypot(b[0] - a[0], b[1] - a[1]), atan2(b[1] - a[1], b[0] - a[0])
+        part = Model()
+        part.box('stone', (length / 2, 0, 18), (length, 34, 76))
+        part.box('stone', (length / 2, 0, 60), (length, 44, 10))
+        count = max(2, round(length / 34))
+        for i in range(count):
+            x = length * (i + .5) / count
+            part.rod('ink', (x, 0, 60), (x, 0, 214), 4.5, 6)
+            part.rod('gold', (x, 0, 212), (x, 0, 240), 8, 4, .5)
+        for z in (92, 196):
+            part.box('ink', (length / 2, 0, z), (length, 9, 9))
+        model.join(part, yaw, *a)
+    for side in (-1, 1):
+        fence((back, side * half), (front, side * half))
+        fence((front, side * half), (front, side * gate))
+        for y, tall in ((half, 262), (gate + 26, 292)):
+            y *= side
+            model.box('stone', (front, y, tall / 2 - 20), (58, 58, tall + 40))
+            model.box('gold', (front, y, tall - 26), (64, 64, 9))
+            model.box('stone', (front, y, tall + 6), (72, 72, 14))
+            if tall > 270:
+                head = Model()
+                duck(head, 0, .5, 'yellow')
+                model.join(head, 0, front - 4, y, tall + 12)
+            else:
+                model.ball('gold', (front, y, tall + 28), (20, 20, 20), 2)
+    return model.export('HavenPen')
+
+
+def HavenBars():
+    """Closes the gate of the pen: two barred wings, a chain with a lock and a board above them for the text"""
+    model = Model()
+    for side in (-1, 1):
+        for i in range(4):
+            y = side * (14 + 32 * i)
+            top = 236 + 22 * cos(y / 125 * pi / 2)
+            model.rod('ink', (0, y, 6), (0, y, top), 5.5, 6)
+            model.rod('gold', (0, y, top - 2), (0, y, top + 26), 9, 4, .5)
+        for z in (24, 112, 214):
+            model.box('ink', (0, side * 62, z), (10, 122, 11))
+    for i in range(9):          # Chain
+        y = -40 + 10 * i
+        model.ring('steel', (9, y, 146 - .012 * (40 - abs(y)) ** 2), 6.5, 2, 8)
+    model.box('gold', (15, 0, 124), (13, 34, 30))
+    model.ring('steel', (15, 0, 142), 11, 3, 10)
+    model.box('wood', (12, 0, 318), (10, 236, 118))
+    model.box('straw', (15, 0, 318), (10, 218, 100))
+    for y in (-108, 108):
+        model.rod('wood', (4, y * .8, 200), (4, y * .8, 300), 6, 6)
+        for z in (270, 366):
+            model.ball('gold', (20, y, z), (5, 6, 6), 1)
+    return model.export('HavenBars')
+
+
+def DawnEgg():
+    """The Golden Egg of Dawn, around its center"""
+    model = Model()
+    shape = [(-295, 6), (-286, 58), (-262, 106), (-222, 149), (-170, 183), (-110, 205), (-46, 215), (20, 211), (84, 195), (144, 168), (196, 131), (240, 88), (272, 45), (290, 12), (295, 2)]
+    def wide(z):
+        for (z0, r0), (z1, r1) in zip(shape, shape[1:]):
+            if z <= z1:
+                return r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+        return 0
+    model.lathe('gold', [(r, z) for z, r in shape], n=40)
+    # Glowing bands and a sun on four sides
+    for z in (-150, 118):
+        model.lathe('orange', [(wide(z - 15) + 1, z - 15), (wide(z - 9) + 9, z - 9), (wide(z + 9) + 9, z + 9), (wide(z + 15) + 1, z + 15)], n=40)
+        model.lathe('LanternGlow', [(wide(z - 5) + 8, z - 5), (wide(z) + 13, z), (wide(z + 5) + 8, z + 5)], n=40)
+    for k in range(4):
+        a = tau * k / 4
+        sun = Model()
+        r = wide(-15)
+        sun.ball('LanternGlow', (r - 2, 0, -15), (12, 44, 44), 2)
+        for i in range(12):
+            b = tau * i / 12
+            tip = 92 if i % 2 == 0 else 74
+            bend = lambda q: sqrt(max(1, (r + 3) ** 2 - (q * cos(b)) ** 2))
+            sun.rod('orange', (bend(52), 52 * cos(b), -15 + 52 * sin(b)), (bend(tip) - (3 if sin(b) > .5 else 0), tip * cos(b), -15 + tip * sin(b)), 9, 4, 1.5)
+        model.join(sun, a)
+    for i in range(12):
+        a, z = tau * i / 12, 196
+        model.ball('red' if i % 2 else 'cyan', ((wide(z) + 1) * cos(a), (wide(z) + 1) * sin(a), z), (12, 12, 14), 1)
+    return model.export('DawnEgg', smooth=('gold', 'LanternGlow'))
+
+
+def CrowFeather():
+    model = Model()
+    curve = lambda t: 9 * sin(pi * t * .9)
+    rows = []
+    for t in (0, .12, .3, .5, .7, .86, 1):
+        half = 13 * sin(pi * min(1, .12 + .84 * t)) ** .7 * (1 if t < .95 else .15)
+        x = -10 + 78 * t
+        rows.append([(x - half * .55, -half, curve(t) - 2), (x, 0, curve(t) + 1.2), (x - half * .55, half, curve(t) - 2), (x, 0, curve(t) - 1.6)])
+    model.loft('ink', rows)
+    model.rod('purple', (-34, 0, -5), (20, 0, curve(.36) + 1), 1.8, 5, 1.2)
+    return model.export('CrowFeather')
 
 
 def SacrificeAltar():
@@ -901,6 +1220,46 @@ def TwinChest_Lid():
     return model.export('TwinChest_Lid')
 
 
+def LargeChest_Base():
+    model = Model()
+    tub(model, 'ivory', 'gold', 'ink', y=72, bow=2)
+    for side in (-1, 1):
+        for sign in (-1, 1):
+            # Fluted corner posts on lion-paw feet
+            model.lathe('gold', [(10, 0), (11, 5), (7, 10), (7, 46), (10, 51), (9, 55)], sign * 34, side * 69, 8)
+            for y in (24, 50):
+                model.box('gold', (sign * 35, side * y, 27), (10, 7, 52))
+        model.ring('gold', (2, side * 78, 27), 13, 3)
+        model.ball('gold', (2, side * 75, 40), (5, 5, 5), 1)
+        for y in (37, 61):
+            model.ball('EquipmentCrystal', (38, side * y, 27), (4, 4, 9), 1)
+    # A crowned shield with the lock
+    model.plate('gold', [(-20, 48), (20, 48), (20, 24), (0, 4), (-20, 24)], 36, 44)
+    model.plate('purple', [(-14, 43), (14, 43), (14, 26), (0, 11), (-14, 26)], 43, 46)
+    model.ball('pink', (46, 0, 29), (4, 7, 9), 1)
+    return model.export('LargeChest_Base')
+
+
+def LargeChest_Lid():
+    model = Model()
+    dome(model, 'ivory', -72, 72, 30)
+    for y in (-66, -37, 37, 66):
+        dome(model, 'gold', y - 5, y + 5, 33, 41, 2)
+    dome(model, 'purple', -17, 17, 33, 40, 2)
+    for y in (-19, 19):
+        dome(model, 'gold', y - 3, y + 3, 35, 42, 2)
+    # A crown on top
+    model.lathe('gold', [(19, 33), (21, 36), (18, 42), (15, 42), (15, 34)], n=10)
+    for i in range(5):
+        a = tau * i / 5
+        model.rod('gold', (17 * cos(a), 17 * sin(a), 40), (21 * cos(a), 21 * sin(a), 55), 6, 5, 1)
+        model.ball('pink', (21 * cos(a), 21 * sin(a), 57), (3.5, 3.5, 3.5), 1)
+    model.ball('purple', (0, 0, 41), (13, 13, 9), 1)
+    model.box('gold', (42, 0, 3), (7, 24, 18))
+    lid(model)
+    return model.export('LargeChest_Lid')
+
+
 def CursedChest_Base():
     model = Model()
     tub(model, 'ink', 'red', 'red', bow=3)
@@ -982,7 +1341,7 @@ def GambleChest_Lid():
     return model.export('GambleChest_Lid')
 
 
-ALL = (HavenIsland, HavenTrack, HavenWater, HavenFalls, HavenHorizon, HavenVillage, HavenGarden, RubberDuck, DuckFountain, ShopStall, SacrificeAltar, RaceBoard, RaceGate, RaceRing, TwinChest_Base, TwinChest_Lid,
+ALL = (HavenIsland, HavenTrack, HavenWater, HavenFalls, HavenHorizon, HavenVillage, HavenGarden, RubberDuck, DuckFountain, ShopStall, ShopCart, HavenPen, HavenBars, DawnEgg, CrowFeather, SacrificeAltar, RaceBoard, RaceGate, RaceRing, TwinChest_Base, TwinChest_Lid, LargeChest_Base, LargeChest_Lid,
        CursedChest_Base, CursedChest_Lid, GambleChest_Base, GambleChest_Lid)
 
 

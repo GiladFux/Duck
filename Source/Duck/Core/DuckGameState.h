@@ -54,6 +54,10 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Party")
 	FString RiftOpenedBy;
 
+	/** When the short film after the last boss starts. 0 when there is none. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	float EndingServerTime = 0.f;
+
 	// --- Boss HUD State ---
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
 	bool bBossActive = false;

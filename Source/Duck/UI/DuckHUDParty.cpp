@@ -943,7 +943,8 @@ void ADuckHUD::DrawRiftCountdown()
 	constexpr float W = 430.f;
 	constexpr float H = 84.f;
 	const FMenuSpace U(*this, RiftCardRect.Min.X, RiftCardRect.Min.Y, S);
-	const bool bToHaven = GS->StagePhase == EDuckStagePhase::StageCleared;
+	// Only the boss rift changes the phase before it leaves.
+	const bool bToHaven = GS->StagePhase != EDuckStagePhase::PortalCountdown;
 	const FLinearColor Accent = bToHaven ? SRGB(128, 232, 164) : BurnishedGold();
 	const float Beat = 1.f - FMath::Frac(Remaining);
 	const FString Name = GS->RiftOpenedBy.IsEmpty() ? FString(TEXT("Your party")) : CleanPlayerName(GS->RiftOpenedBy);

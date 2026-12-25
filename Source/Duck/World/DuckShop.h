@@ -1,18 +1,20 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DuckTypes.h"
 #include "GameFramework/Actor.h"
 #include "World/DuckInteractableInterface.h"
 #include "DuckShop.generated.h"
 
 class ADuckPlayerState;
+class ADuckShop;
 class USphereComponent;
 class UDuckRelicData;
 class UMaterialBillboardComponent;
 
 /**
- * One relic on a shop counter. Stage shops charge gold and sell each relic to the first buyer.
- * Haven shops charge Duck Power and every player can buy each relic once.
+ * One relic on a shop counter. The carts in the stages charge gold and sell only one of their relics.
+ * The stalls in Duck Haven charge Duck Power and every player can buy each relic once.
  */
 UCLASS()
 class DUCK_API ADuckShopOffer : public AActor, public IDuckInteractableInterface
@@ -48,6 +50,9 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Shop")
 	bool bSold = false;
 
+	/** Server only */
+	TWeakObjectPtr<ADuckShop> Shop;
+
 	/** Sold out for this player */
 	bool IsSoldTo(const ADuckPlayerState* Player) const;
 	FString GetPriceLabel() const;
@@ -69,7 +74,7 @@ protected:
 	void RefreshPrice();
 };
 
-/** Merchant stall with three relics on the counter. +X faces the customers. */
+/** Merchant with up to three relics of one rarity: a cart in the stages, a stall in Duck Haven. +X faces the customers. */
 UCLASS()
 class DUCK_API ADuckShop : public AActor
 {
@@ -80,8 +85,13 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	static constexpr int32 Slots = 3;
+
+	/** Server only. FirstIndex numbers the relics of a Haven visit. */
+	static ADuckShop* Open(UWorld* World, const FTransform& Pose, EDuckRarity Rarity, TConstArrayView<UDuckRelicData*> Relics,
+		bool bDuckPower = false, int32 FirstIndex = 0);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
 	TObjectPtr<UStaticMeshComponent> Stall;
@@ -89,8 +99,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
 	TObjectPtr<UStaticMeshComponent> Merchant;
 
-	/** Server only. Puts up to three relics on the counter. */
-	void Stock(TConstArrayView<UDuckRelicData*> Relics, bool bDuckPower = false, int32 FirstIndex = 0);
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Shop")
+	EDuckRarity Rarity = EDuckRarity::Common;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Shop")
+	bool bDuckPower = false;
+
+	/** Server only. A cart packs up after one sale. */
+	void SellOut();
 
 	const TArray<TObjectPtr<ADuckShopOffer>>& GetOffers() const { return Offers; }
 

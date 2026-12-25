@@ -123,7 +123,7 @@ namespace DuckSandbox
 		Mark(ETag::Volley, S.WaveCount > 0);
 		Mark(ETag::Orbit, S.OrbitalCount > 0);
 		Mark(ETag::Trigger, S.WeaponShot > 0 || S.TriggerVolleyCount > 0 || S.DashCount > 0 || S.WaveCount > 0 || S.OrbitalCount > 0 ||
-			Relic.Procs.ContainsByPredicate([](const auto& Proc) { return Proc.ProcType == EDuckRelicProcType::HomingMissiles; }));
+			Relic.Procs.ContainsByPredicate([](const auto& Proc) { return Proc.ProcType == EDuckRelicProcType::HomingMissiles || Proc.ProcType == EDuckRelicProcType::OpeningStrike; }));
 		return Tags;
 	}
 

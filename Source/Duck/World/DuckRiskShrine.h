@@ -8,7 +8,7 @@
 class USphereComponent;
 class ADuckEnemyCharacter;
 
-/** Risk/Reward Shrine of Challenge: spawns an Elite Ambush Pack -> drops guaranteed Rare/Epic Relic on clear */
+/** Summons a pack of elites. Clearing it drops one relic, with the odds of a normal chest, and some gold. */
 UCLASS()
 class DUCK_API ADuckRiskShrine : public AActor, public IDuckInteractableInterface
 {

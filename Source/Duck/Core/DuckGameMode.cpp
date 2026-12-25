@@ -1,7 +1,9 @@
 #include "Core/DuckGameMode.h"
+#include "Core/DuckEnding.h"
 #include "Stage/DuckStageEvents.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckParty.h"
 #include "Core/DuckProgression.h"
 #include "Core/DuckSessionSubsystem.h"
@@ -288,6 +290,7 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 		GS->StagePhase = EDuckStagePhase::MainMenu;
 		GS->RunElapsedSeconds = 0.f;
 		GS->ThreatLevel = 1.0f;
+		GS->EndingServerTime = 0.f;
 		GS->ActiveThemeName = TEXT("THE GILDED HIGHLANDS");
 		GS->ActiveThemeDesc = TEXT("");
 		GS->BannerTitle = TEXT("");
@@ -483,7 +486,7 @@ bool ADuckGameMode::StartSandbox(int32 ClassIndex)
 	// Keep explicit shrine/pack summons available without automatic patrols or weather.
 	ThreatDirector->SetComponentTickEnabled(false);
 	StageThemeComponent->SetComponentTickEnabled(false);
-	if (WorldBuilder && WorldBuilder->StageBossPortal) WorldBuilder->StageBossPortal->SetPortalActive(false);
+	if (WorldBuilder) WorldBuilder->CloseStageRifts();
 	return true;
 }
 
@@ -586,6 +589,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	ClearRiftCountdown();
 	GS->StageIndex = FMath::Max(1, NewStageIndex);
 	GS->StagePhase = EDuckStagePhase::Exploring;
+	GS->EndingServerTime = 0.f;
 	// Refresh ThreatLevel immediately so newly spawned chests & anvils inherit this floor's exponential scale
 	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds);
 	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
@@ -634,7 +638,7 @@ void ADuckGameMode::ActivateBossPortal()
 {
 	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
-	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
+	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring || GetWorldTimerManager().IsTimerActive(PortalCountdownHandle)) return;
 	StageEvents->EndStage();
 
 	StageChestPrice = DuckScaling::ComputeChestCost(GetDefault<ADuckLootChest>()->BaseGoldCost, GS->ThreatLevel);
@@ -643,10 +647,7 @@ void ADuckGameMode::ActivateBossPortal()
 	GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex),
 		ADuckBossCharacter::GetStageBossHint(GS->StageIndex), 2.5f);
 
-	if (WorldBuilder && WorldBuilder->StageBossPortal)
-	{
-		WorldBuilder->StageBossPortal->SetPortalActive(false);
-	}
+	if (WorldBuilder) WorldBuilder->CloseStageRifts();
 	if (ThreatDirector)
 	{
 		ThreatDirector->SetDirectorPaused(true);
@@ -749,12 +750,26 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	if (!GS || !Reg || GS->StagePhase != EDuckStagePhase::BossFight) return;
 
 	GS->StagePhase = EDuckStagePhase::StageCleared;
+	const bool bFinale = DuckCampaign::IsFinale(GS->StageIndex);
+	if (bFinale) GS->EndingServerTime = GS->GetServerWorldTimeSeconds() + ADuckEnding::Prelude;
 	GS->OnRep_StageLighting();
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CreditBoss(DuckCampaign::Stage(GS->StageIndex), GS->PartySize > 1);
-	if (DuckCampaign::IsFinale(GS->StageIndex))
+	FVector LootPlace = BossDeathLocation;
+	if (bFinale)
 	{
-		GS->SetStageBanner(TEXT("DAWN RESTORED"),
-			TEXT("Malcor has fallen. [Home] Bring the Egg home, or take the Rift to Duck Haven and a harder loop."), 12.f);
+		// Everyone watches the ending from the foot of the egg, so the reward waits there as well.
+		GetWorldTimerManager().SetTimer(EndingHandle, this, &ADuckGameMode::GatherPartyForEnding, ADuckEnding::Prelude + 0.15f, false);
+		if (ThreatDirector) ThreatDirector->ClearAllNonBossEnemies();
+		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead()) It->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Invulnerable, ADuckEnding::Prelude + ADuckEnding::Length + 1.f, 1.f);
+		}
+		if (WorldBuilder)
+		{
+			LootPlace = WorldBuilder->BossArenaCenter + ADuckEnding::GetPartyPlace() + FVector(380., 0., 0.);
+			LootPlace.Z = WorldBuilder->SampleGroundZ(FVector2D(LootPlace), LootPlace.Z - 140.f);
+		}
+		GS->BannerExpireServerTime = 0.f;
 	}
 	else
 	{
@@ -762,22 +777,22 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 			TEXT("Claim your loot \u00b7 Enter the Rift to Duck Haven"), 6.f);
 	}
 
-	// Spawn Boss Loot Fountain (solo: 2 Rare/Epic Relics + Gold)
+	// One relic for each player, and gold.
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	const int32 RelicCount = DuckParty::RewardRelics(2, GS->PartySize);
+	const int32 RelicCount = DuckParty::RewardRelics(1, GS->PartySize);
 	for (int32 i = 0; i < RelicCount; ++i)
 	{
-		if (UDuckRelicData* Relic = Reg->GetRandomRelic(true))
+		if (UDuckRelicData* Relic = Reg->RollRelic(DuckBalance::RelicRules().BossChances))
 		{
-			if (ADuckLootPickup* P = GetWorld()->SpawnActor<ADuckLootPickup>(BossDeathLocation + FVector((i - (RelicCount - 1) * 0.5f) * 180.f, 0.f, 60.f), FRotator::ZeroRotator, Params))
+			if (ADuckLootPickup* P = GetWorld()->SpawnActor<ADuckLootPickup>(LootPlace + (bFinale ? FVector(0.f, (i - (RelicCount - 1) * 0.5f) * 360.f, 60.f) : FVector((i - (RelicCount - 1) * 0.5f) * 180.f, 0.f, 60.f)), FRotator::ZeroRotator, Params))
 			{
 				P->InitAsRelic(Relic);
 			}
 		}
 	}
-	if (ADuckLootPickup* Gold = GetWorld()->SpawnActor<ADuckLootPickup>(BossDeathLocation + FVector(0.f, -95.f, 60.f), FRotator::ZeroRotator, Params))
+	if (ADuckLootPickup* Gold = GetWorld()->SpawnActor<ADuckLootPickup>(LootPlace + FVector(0.f, bFinale ? 0.f : -95.f, 60.f), FRotator::ZeroRotator, Params))
 	{
 		Gold->InitAsGold(DuckScaling::ComputeGoldReward(150, GS->ThreatLevel, false));
 	}
@@ -789,6 +804,54 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 
 	// A turret or stray bolt can finish the boss after the whole party is down: nobody could use the rift then
 	CheckTeamWipe();
+}
+
+void ADuckGameMode::GatherPartyForEnding()
+{
+	const ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (!GS || !WorldBuilder || GS->StagePhase != EDuckStagePhase::StageCleared || GS->EndingServerTime <= 0.f) return;
+	const FVector Middle = WorldBuilder->BossArenaCenter + ADuckEnding::GetPartyPlace();
+	int32 Lane = 0;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It, ++Lane)
+	{
+		ADuckPlayerCharacter* Player = *It;
+		FVector Dest = Middle + FVector(0.f, (Lane % 2 ? 1.f : -1.f) * ((Lane + 1) / 2) * 190.f, 0.f);
+		Dest.Z = WorldBuilder->SampleGroundZ(FVector2D(Dest), Dest.Z - 140.f) + 115.f;
+		Player->GetCharacterMovement()->StopMovementImmediately();
+		// Nobody misses the end of the story.
+		if (Player->IsDead()) Player->ReviveAtLocation(Dest - FVector::UpVector * 100.f);
+		Player->SetActorLocationAndRotation(Dest, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+		if (AController* Controller = Player->GetController())
+		{
+			Controller->SetControlRotation(FRotator(8.f, 0.f, 0.f));
+			Controller->ClientSetRotation(FRotator(8.f, 0.f, 0.f), true);
+		}
+	}
+}
+
+void ADuckGameMode::LoopWithoutBoss()
+{
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	if (!GS || bSandbox || GS->StagePhase != EDuckStagePhase::Exploring || !DuckCampaign::IsFinale(GS->StageIndex) ||
+		GetWorldTimerManager().IsTimerActive(PortalCountdownHandle)) return;
+	StageChestPrice = DuckScaling::ComputeChestCost(GetDefault<ADuckLootChest>()->BaseGoldCost, GS->ThreatLevel);
+	if (GS->PartySize <= 1)
+	{
+		LeaveWithoutBoss();
+		return;
+	}
+	if (WorldBuilder) WorldBuilder->CloseStageRifts();
+	BeginRiftCountdown(5.f);
+	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::LeaveWithoutBoss, 5.f, false);
+}
+
+void ADuckGameMode::LeaveWithoutBoss()
+{
+	ADuckGameState* GS = GetGameState<ADuckGameState>();
+	// The party may have fallen during the countdown.
+	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring) return;
+	GS->StagePhase = EDuckStagePhase::StageCleared;
+	EnterHaven();
 }
 
 void ADuckGameMode::AdvanceToNextStage()
@@ -829,12 +892,13 @@ void ADuckGameMode::EnterHaven()
 	{
 		// The stage left behind must not open its boss gate or its rift while everyone is away.
 		if (WorldBuilder->NextStagePortal) WorldBuilder->NextStagePortal->SetPortalActive(false);
-		if (WorldBuilder->StageBossPortal) WorldBuilder->StageBossPortal->SetPortalActive(false);
+		WorldBuilder->CloseStageRifts();
 	}
 
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->GetHaven()->BeginVisit(StageChestPrice);
 
 	GS->StagePhase = EDuckStagePhase::Haven;
+	GS->EndingServerTime = 0.f;
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->ReportFeat(EDuckFeat::VisitHaven, 1);
 	GS->ActiveThemeName = TEXT("DUCK HAVEN");
 	GS->ActiveThemeDesc = TEXT("A quiet island between the stages");

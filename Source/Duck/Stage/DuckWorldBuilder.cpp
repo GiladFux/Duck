@@ -23,6 +23,7 @@
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
 #include "Engine/OverlapResult.h"
+#include "Core/DuckGameState.h"
 #include "Misc/PackageName.h"
 #if WITH_EDITOR
 #include "StaticMeshCompiler.h"
@@ -2013,6 +2014,7 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Re
 		StageBossPortal->PortalMode = EDuckPortalMode::EnterBossArena;
 		StageBossPortal->SetPortalActive(true);
 	}
+	PlaceLoopPortal(PortalPos, PortalRot);
 	if (NextStagePortal)
 	{
 		NextStagePortal->SetPortalActive(false);
@@ -2023,6 +2025,65 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Re
 	PlaceStageRewards();
 }
 
+void ADuckWorldBuilder::PlaceLoopPortal(const FVector& PortalPos, const FRotator& PortalRot)
+{
+	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS || !DuckCampaign::IsFinale(GS->StageIndex))
+	{
+		if (IsValid(LoopPortal)) LoopPortal->Destroy();
+		LoopPortal = nullptr;
+		return;
+	}
+
+	// Beside the boss rift, on the side with the flattest and emptiest ground
+	const FVector Forward = PortalRot.Vector().GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(DuckLoopPortal), false, StageBossPortal);
+	Query.AddIgnoredActor(LoopPortal);
+	FVector Best = PortalPos + Right * 640.;
+	double BestScore = MAX_dbl;
+	for (const double Side : {640., -640., 780., -780., 900., -900.})
+	{
+		for (const double Ahead : {180., 0., 420.})
+		{
+			FVector Spot = PortalPos + Right * Side + Forward * Ahead;
+			Spot.Z = SampleGroundZ(FVector2D(Spot), PortalPos.Z - 4000.f);
+			double Score = 4. * FMath::Abs(Spot.Z - PortalPos.Z) + 0.1 * (FMath::Abs(Side) - 640.) + 0.05 * FMath::Abs(Ahead - 180.);
+			for (const FVector& Edge : {Right * 190., Right * -190., Forward * 260.})
+			{
+				Score += 3. * FMath::Abs(SampleGroundZ(FVector2D(Spot + Edge), PortalPos.Z - 4000.f) - Spot.Z);
+			}
+			if (GetWorld()->OverlapAnyTestByChannel(Spot + FVector(0., 0., 230.), PortalRot.Quaternion(), ECC_Pawn,
+				FCollisionShape::MakeBox(FVector(170., 210., 170.)), Query)) Score += 500.;
+			if (Score < BestScore)
+			{
+				BestScore = Score;
+				Best = Spot;
+			}
+		}
+	}
+
+	if (!IsValid(LoopPortal))
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		LoopPortal = GetWorld()->SpawnActor<ADuckBossPortal>(Best, PortalRot, Params);
+	}
+	else
+	{
+		LoopPortal->SetActorLocationAndRotation(Best, PortalRot, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	if (!LoopPortal) return;
+	LoopPortal->PortalMode = EDuckPortalMode::LoopWithoutBoss;
+	LoopPortal->SetPortalActive(true);
+}
+
+void ADuckWorldBuilder::CloseStageRifts()
+{
+	if (IsValid(StageBossPortal)) StageBossPortal->SetPortalActive(false);
+	if (IsValid(LoopPortal)) LoopPortal->SetPortalActive(false);
+}
+
 void ADuckWorldBuilder::RefreshRewardsForParty()
 {
 	if (HasAuthority() && RewardStage > 0 && RewardPartySize != DuckParty::Size(GetWorld())) PlaceStageRewards();
@@ -2031,7 +2092,7 @@ void ADuckWorldBuilder::RefreshRewardsForParty()
 void ADuckWorldBuilder::PlaceStageRewards()
 {
 	// =========================================================================
-	// 4. RANDOMIZED INTERACTABLES (solo: 16-20 Chests, 5-6 Risk Shrines, 2 Rift Forges, 1 Starter Free Relic)
+	// 4. RANDOMIZED INTERACTABLES (solo: 16-20 Chests, 5-6 Risk Shrines, 2 Rift Forges)
 	// =========================================================================
 	RewardPartySize = DuckParty::Size(GetWorld());
 	for (const TWeakObjectPtr<AActor>& WeakActor : DynamicStageActors)
@@ -2051,29 +2112,6 @@ void ADuckWorldBuilder::PlaceStageRewards()
 
 	FRandomStream Rng = RewardStream;
 	PlaceHighlandRewards(Rng, RewardStage);
-
-	// --- 4C. Starter Free Relics 420 uu ahead of StageSpawnCenter along the inward sightline.
-	// One per player, side by side and far enough apart to take each on its own ---
-	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
-	if (!Reg) return;
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	const FVector2D SpawnXY(StageSpawnCenter);
-	const FVector2D Sightline(SpawnFacingRotation.Vector().GetSafeNormal2D());
-	const int32 StarterRelics = DuckParty::RewardRelics(1, RewardPartySize);
-	for (int32 Index = 0; Index < StarterRelics; ++Index)
-	{
-		UDuckRelicData* StarterRelic = Reg->GetRandomRelic(false);
-		if (!StarterRelic) continue;
-		const FVector2D RelicXY = SpawnXY + Sightline * 420.f + Sightline.GetRotated(90.) * ((Index - (StarterRelics - 1) * 0.5) * 190.);
-		const float RelicZ = SampleGroundZ(RelicXY, StageSpawnCenter.Z - 115.f);
-		if (ADuckLootPickup* FreeRelic = GetWorld()->SpawnActor<ADuckLootPickup>(FVector(RelicXY.X, RelicXY.Y, RelicZ + 12.f), FRotator::ZeroRotator, Params))
-		{
-			FreeRelic->InitAsRelic(StarterRelic);
-			FreeRelic->SetLaunchVelocity(FVector(0.f, 0.f, 120.f));
-			DynamicStageActors.Add(FreeRelic);
-		}
-	}
 }
 
 void ADuckWorldBuilder::PopulateStageInteractables(int32 StageIndex)

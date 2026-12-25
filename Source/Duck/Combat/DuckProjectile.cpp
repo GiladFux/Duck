@@ -80,6 +80,7 @@ void ADuckProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckProjectile, VisualScale);
 	DOREPLIFETIME(ADuckProjectile, ElementTag);
 	DOREPLIFETIME(ADuckProjectile, bSpinHorizontal);
+	DOREPLIFETIME(ADuckProjectile, bLobbed);
 }
 
 void ADuckProjectile::BeginPlay()
@@ -87,6 +88,7 @@ void ADuckProjectile::BeginPlay()
 	Super::BeginPlay();
 
 	LastTestedLocation = GetActorLocation();
+	OnRep_Lobbed();
 	CollisionComp->OnComponentBeginOverlap.AddDynamic(this, &ADuckProjectile::OnSphereOverlap);
 	CollisionComp->OnComponentHit.AddDynamic(this, &ADuckProjectile::OnSphereHit);
 	UpdateCollisionRadiusForStyle();
@@ -165,6 +167,8 @@ void ADuckProjectile::CreateSpellVisuals()
 	ClearExtraVisualLayers();
 	const float ClampedScale = FMath::Clamp(VisualScale, 0.6f, 2.2f);
 	MeshComp->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	// A shot that changes its style after it spawned still wears the paint of the first one.
+	MeshComp->EmptyOverrideMaterials();
 
 	auto AddLayer = [this](UStaticMesh* Mesh, UMaterialInterface* Material, const FTransform& Transform)
 	{
@@ -216,6 +220,39 @@ void ADuckProjectile::CreateSpellVisuals()
 			// Slot 0 keeps its sculpted rock or dark core.
 			if (Emissive && MeshComp->GetNumMaterials() > 1) CoreMaterial = MeshComp->CreateDynamicMaterialInstance(1, Emissive);
 			if (Emissive && MeshComp->GetNumMaterials() > 2) FinMaterial = MeshComp->CreateDynamicMaterialInstance(2, Emissive);
+		}
+		return;
+	}
+
+	if (VisualStyle == EDuckProjectileStyle::Mothling)
+	{
+		// A small copy of the moth. Tick beats the two wing layers.
+		bSpinRoll = false;
+		bTumblePrism = false;
+		const float Scale = 0.62f * ClampedScale;
+		if (UStaticMesh* Body = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_EnemyMoth.SM_EnemyMoth")))
+		{
+			MeshComp->SetStaticMesh(Body);
+			MeshComp->SetRelativeScale3D(FVector(Scale));
+			MeshComp->SetRelativeLocation(-Body->GetBounds().Origin * Scale);
+		}
+		for (const float Side : {-1.f, 1.f})
+		{
+			const TCHAR* Path = Side < 0.f ? TEXT("/Game/Duck/Meshes/SM_Moth_WingL.SM_Moth_WingL") : TEXT("/Game/Duck/Meshes/SM_Moth_WingR.SM_Moth_WingR");
+			if (UStaticMesh* Wing = LoadObject<UStaticMesh>(nullptr, Path))
+			{
+				AddLayer(Wing, nullptr, FTransform(FQuat::Identity, FVector(0.f, Side * 14.f, 78.f), FVector::OneVector));
+			}
+		}
+		// A soft glow, so the dark moths stand out at night.
+		UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		if (Ball && Shield && MeshComp->GetStaticMesh())
+		{
+			HaloMaterial = UMaterialInstanceDynamic::Create(Shield, this);
+			HaloMaterial->SetScalarParameterValue(TEXT("OpacityScale"), 0.5f);
+			HaloMaterial->SetScalarParameterValue(TEXT("RimPower"), 1.3f);
+			HaloMaterial->SetScalarParameterValue(TEXT("PulseSpeed"), 7.f);
+			AddLayer(Ball, HaloMaterial, FTransform(FQuat::Identity, MeshComp->GetStaticMesh()->GetBounds().Origin, FVector(1.35f)));
 		}
 		return;
 	}
@@ -358,6 +395,20 @@ void ADuckProjectile::CreateSpellVisuals()
 	}
 }
 
+void ADuckProjectile::OnRep_Lobbed()
+{
+	if (bLobbed) MovementComp->ProjectileGravityScale = 1.f;
+}
+
+void ADuckProjectile::ConfigureLob(const FVector& Target, float Flight)
+{
+	bLobbed = true;
+	OnRep_Lobbed();
+	const FVector Gravity(0.f, 0.f, MovementComp->GetGravityZ());
+	MovementComp->Velocity = (Target - GetActorLocation()) / Flight - Gravity * (Flight * 0.5f);
+	MovementComp->MaxSpeed = 0.f;	// No limit
+}
+
 void ADuckProjectile::OnRep_Team()
 {
 	UpdateCollisionRadiusForStyle();
@@ -375,6 +426,7 @@ void ADuckProjectile::OnRep_VisualStyle()
 
 void ADuckProjectile::TestHitAgainstPlayers(float NoseLength)
 {
+	if (FlatDamage <= 0.f && AttackPowerScale <= 0.f) return;
 	const FVector From = LastTestedLocation;
 	const FVector Here = GetActorLocation();
 	LastTestedLocation = Here;
@@ -410,9 +462,10 @@ void ADuckProjectile::ApplyColorToMesh()
 	const FLinearColor Hue = DisplayColor * DisplayColor;
 	if (CoreMaterial)
 	{
-		const FLinearColor Heart = bFriendlyToPlayers && VisualStyle != EDuckProjectileStyle::Bolt
-			? Hue * 3.4f + FLinearColor(0.12f, 0.12f, 0.12f)
-			: DisplayColor * 4.2f + FLinearColor(2.4f, 2.1f, 1.6f);
+		// Enemy shots burn white at the core, except for the glow in the cracks of a rock.
+		FLinearColor Heart = DisplayColor * 4.2f + FLinearColor(2.4f, 2.1f, 1.6f);
+		if (bFriendlyToPlayers && VisualStyle != EDuckProjectileStyle::Bolt) Heart = Hue * 3.4f + FLinearColor(0.12f, 0.12f, 0.12f);
+		else if (VisualStyle == EDuckProjectileStyle::FallingStar || VisualStyle == EDuckProjectileStyle::ThornSpike) Heart = Hue * 1.5f;
 		CoreMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), Heart);
 	}
 	if (FinMaterial)
@@ -646,6 +699,19 @@ void ADuckProjectile::Tick(float DeltaTime)
 		{
 			MeshComp->AddLocalRotation(FRotator(160.f * DeltaTime, 240.f * DeltaTime, 0.f));
 		}
+		else if (VisualStyle == EDuckProjectileStyle::Mothling && ExtraVisualLayers.Num() >= 2)
+		{
+			const float Beat = GetGameTimeSinceCreation() * 19.f;
+			const float Lift = 12.f + 38.f * FMath::Sin(Beat);
+			ExtraVisualLayers[0]->SetRelativeRotation(FRotator(0.f, 0.f, Lift));
+			ExtraVisualLayers[1]->SetRelativeRotation(FRotator(0.f, 0.f, -Lift));
+			// The flutter is only for the eye. The hit test follows the smooth path.
+			if (const UStaticMesh* Body = MeshComp->GetStaticMesh())
+			{
+				const FVector Sway(0.f, 13.f * FMath::Sin(Beat * 0.31f), 9.f * FMath::Cos(Beat * 0.5f));
+				MeshComp->SetRelativeLocation(Sway - Body->GetBounds().Origin * MeshComp->GetRelativeScale3D());
+			}
+		}
 	}
 
 	if (HasAuthority() && !bFriendlyToPlayers)
@@ -825,7 +891,7 @@ void ADuckProjectile::Tick(float DeltaTime)
 
 		if (HomingTarget.IsValid())
 		{
-			const FVector TargetLoc = HomingTarget->GetActorLocation() + FVector(0.f, 0.f, 50.f);
+			const FVector TargetLoc = HomingTarget->GetActorLocation() + FVector(0.f, 0.f, HomingHeight);
 			const FVector DesiredDir = (TargetLoc - GetActorLocation()).GetSafeNormal();
 			const FVector CurrentDir = MovementComp->Velocity.GetSafeNormal();
 			const FVector NewDir = FMath::VInterpTo(CurrentDir, DesiredDir, DeltaTime, HomingTurnRate).GetSafeNormal();

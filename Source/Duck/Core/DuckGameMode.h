@@ -71,6 +71,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void AdvanceToNextStage();
 
+	/** The second rift of the last stage: to Duck Haven and the next loop without fighting Malcor */
+	void LoopWithoutBoss();
+
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void RestartRun();
 
@@ -99,6 +102,9 @@ protected:
 	int32 StageChestPrice = 0;
 
 	FTimerHandle PortalCountdownHandle;
+	FTimerHandle EndingHandle;
+	void GatherPartyForEnding();
+	void LeaveWithoutBoss();
 	bool bHasFreshMenuWorld = false;
 	bool bSandbox = false;
 	bool bAssistedRun = false;

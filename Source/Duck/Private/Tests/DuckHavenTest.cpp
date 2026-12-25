@@ -33,7 +33,7 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckHavenTest, "Duck.Haven",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
 
-/** Plays one visit: gold, stats, shop, altar with the gamepad, a full lap at sprint speed, and leaving. */
+/** Plays one visit: gold, stats, shop, altar with the gamepad, the whole race course with plain jumps, and leaving. */
 bool FDuckHavenTest::RunTest(const FString& Parameters)
 {
 	UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
@@ -73,7 +73,9 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 	{
 		int32 Price = 0;
 		int32 Gate = 0;
-		float Lap = 0.f;
+		int32 Falls = 0;
+		int32 Power = 0;
+		int32 Goal = 0;		// Next point of the runner
 		TArray<FName> Common;
 		int32 RelicsBefore = 0;
 	};
@@ -155,27 +157,42 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Hero stands on the plaza"), GetHero()->GetCharacterMovement()->IsMovingOnGround() &&
 			FVector::Dist2D(GetHero()->GetActorLocation(), ADuckHaven::GetEntry()) < 200.);
 
-		int32 Offers = 0;
-		for (TActorIterator<ADuckShopOffer> It(World); It; ++It)
+		const int32 Costs[] = {3, 5, 10, 25}, Items[] = {3, 3, 3, 1};
+		int32 Shops = 0;
+		TSet<int32> Numbers;
+		TSet<const UDuckRelicData*> Goods;
+		for (TActorIterator<ADuckShop> It(World); It; ++It)
 		{
-			Offers += It->bDuckPower && It->Price == 3 && It->Relic && !It->Relic->IsSacrifice();
+			if (!It->bDuckPower) continue;
+			++Shops;
+			const int32 Tier = static_cast<int32>(It->Rarity);
+			TestEqual(TEXT("Items in the shop of this rarity"), It->GetOffers().Num(), Items[Tier]);
+			for (const ADuckShopOffer* Offer : It->GetOffers())
+			{
+				TestTrue(TEXT("Rarity and price of the shop"), Offer->bDuckPower && Offer->Relic && !Offer->Relic->IsSacrifice() &&
+					Offer->Relic->Rarity == It->Rarity && Offer->Price == Costs[Tier]);
+				Numbers.Add(Offer->OfferIndex);
+				Goods.Add(Offer->Relic);
+			}
 		}
-		TestEqual(TEXT("Six relics for 3 Duck Power"), Offers, 6);
+		TestEqual(TEXT("One shop for each rarity"), Shops, 4);
+		TestTrue(TEXT("Ten different relics"), Numbers.Num() == 10 && Goods.Num() == 10);
 		for (const auto Kind : {EDuckHavenStation::Stats, EDuckHavenStation::Altar, EDuckHavenStation::Race})
 		{
 			const auto* Station = FindStation(Kind);
-			TestTrue(FString::Printf(TEXT("%s is open after stage 6"), ADuckHavenStation::GetTitle(Kind)), Station && Station->OpensAfterStage == 0);
+			TestTrue(FString::Printf(TEXT("%s is open after stage 6"), ADuckHavenStation::GetTitle(Kind)), Station && Station->IsOpen());
 		}
-		// The modelled road has to match the course the game times.
-		for (int32 I = 0; I < ADuckHaven::NumGates * 4; ++I)
+		// The modelled decks have to match the gates.
+		for (int32 I = 0; I <= ADuckHaven::NumSections; ++I)
 		{
-			const FVector Point = ADuckHaven::TrackPoint(UE_DOUBLE_TWO_PI * I / (ADuckHaven::NumGates * 4));
+			const FVector Point = ADuckHaven::GetGate(I).GetLocation();
+			TestFalse(TEXT("Gates are on the course"), ADuckHaven::IsOffCourse(Point + FVector(0., 0., 90.)));
 			FHitResult Hit;
 			const bool bHit = World->LineTraceSingleByObjectType(Hit, Point + FVector(0., 0., 700.), Point - FVector(0., 0., 700.),
 				FCollisionObjectQueryParams(ECC_WorldStatic));
-			if (!bHit || FMath::Abs(Hit.ImpactPoint.Z - Point.Z) > 25.)
+			if (!bHit || FMath::Abs(Hit.ImpactPoint.Z - Point.Z) > 5.)
 			{
-				AddError(FString::Printf(TEXT("Road %d is at %.0f, expected %.0f"), I, bHit ? Hit.ImpactPoint.Z : -9999., Point.Z));
+				AddError(FString::Printf(TEXT("Deck %d is at %.0f, expected %.0f"), I, bHit ? Hit.ImpactPoint.Z : -9999., Point.Z));
 				break;
 			}
 		}
@@ -196,6 +213,31 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 		PC->GetViewTarget()->SetActorLocationAndRotation(Eye, (ADuckHaven::Center + FVector(150., 100., 0.) - Eye).Rotation());
 	});
 	Shot(0.4f, TEXT("2b-garden"));
+	Step(0.1f, [=]()
+	{
+		const FVector Eye = ADuckHaven::Center + FVector(-60., -150., 520.);
+		PC->GetViewTarget()->SetActorLocationAndRotation(Eye, (ADuckHaven::Center + FVector(0., -1500., 60.) - Eye).Rotation());
+	});
+	Shot(0.4f, TEXT("2c-shops"));
+	Step(0.1f, [=]()
+	{
+		const FVector Eye = ADuckHaven::Center + FVector(-60., 250., 620.);
+		PC->GetViewTarget()->SetActorLocationAndRotation(Eye, (ADuckHaven::Center + FVector(0., 1500., 60.) - Eye).Rotation());
+	});
+	Shot(0.4f, TEXT("2d-pens"));
+	static const TCHAR* Views[] = {TEXT("2e-course"), TEXT("2f-course"), TEXT("2g-course"), TEXT("2h-course")};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Views); ++I)
+	{
+		Step(0.1f, [=]()
+		{
+			// Two sections from the sea side
+			const FVector Middle = ADuckHaven::GetGate(I * 2 + 1).GetLocation();
+			const FVector Out = (Middle - ADuckHaven::Center).GetSafeNormal2D();
+			const FVector Eye = Middle + Out * 2500. + FVector(0., 0., 1500. - Middle.Z + ADuckHaven::Center.Z);
+			PC->GetViewTarget()->SetActorLocationAndRotation(Eye, (Middle - Eye).Rotation());
+		});
+		Shot(0.4f, Views[I]);
+	}
 	Step(0.1f, [=]() { PC->SetViewTarget(GetHero()); });
 
 	// --- Duck Power fountain ---
@@ -240,7 +282,7 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 	{
 		for (TActorIterator<ADuckShop> It(World); It; ++It)
 		{
-			if (!ADuckHaven::IsNear(It->GetActorLocation())) continue;
+			if (!It->bDuckPower || It->Rarity != EDuckRarity::Common) continue;
 			const FTransform Pose = It->GetActorTransform();
 			Stand(Pose.TransformPosition(FVector(190., 0., 115.)), Pose.GetLocation());
 			break;
@@ -326,7 +368,7 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 	Shot(0.5f, TEXT("8-altar-used"));
 	Press(EKeys::Escape);
 
-	// --- Race: hold sprint along the middle of the road ---
+	// --- Race: sprint and plain jumps, without dash, abilities or relics ---
 	Step(0.2f, [=]() { Visitor(EDuckHavenStation::Race); });
 	Shot(0.6f, TEXT("9-race-board"));
 	Press(EKeys::E);
@@ -338,43 +380,134 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 		GetPlayer()->GetRelicComponent()->ClearRelics();
 		for (float& Bonus : GetPlayer()->GetHaven()->Bonus) Bonus = 0.f;
 		GetPlayer()->ApplyLevelStats();
+		Visit->Power = GetPlayer()->GetHaven()->DuckPower;
+		Visit->Goal = 0;
 	});
-	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=]()
+	// Where to step: section, distance along it and to the side. The same numbers as in build_haven.py.
+	struct FFoothold { int32 Section; double Along, Aside; };
+	static const FFoothold Footholds[] = {
+		{0, 0, 0}, {0, 630, 130}, {0, 1050, -130}, {0, 1470, 130}, {0, 1890, -130},
+		{1, 0, 0}, {1, 480, 0}, {1, 740, -85}, {1, 1160, 85}, {1, 1330, 0}, {1, 1500, -85}, {1, 1960, 0},
+		{2, 0, 0}, {2, 590, 150}, {2, 925, -150}, {2, 1260, 150}, {2, 1595, -150}, {2, 1930, 150},
+		{3, 0, 0}, {3, 735, -120}, {3, 1260, 120}, {3, 1785, -120},
+		{4, 0, 0}, {4, 250, 0}, {4, 900, -190}, {4, 1120, -80}, {4, 1290, 20}, {4, 1560, 190}, {4, 2275, 0},
+		{5, 0, 0}, {5, 620, 110}, {5, 1050, -110}, {5, 1480, 110}, {5, 1900, -110},
+		{6, 0, 0}, {6, 520, 0}, {6, 800, 52}, {6, 1080, -34}, {6, 1360, -30}, {6, 1640, 53}, {6, 1920, -4},
+		{7, 0, 0}, {7, 700, 0}, {7, 1330, 0}, {7, 2100, 0}, {8, 0, 0}, {8, 150, 0}};
+	auto GetFoothold = [](int32 Index)
+	{
+		const FFoothold& Foot = Footholds[Index];
+		const double Angle = ADuckHaven::FirstGateAngle + ADuckHaven::SectionAngle * Foot.Section + FMath::RadiansToDegrees(Foot.Along / ADuckHaven::CourseRadius);
+		return ADuckHaven::Center + FRotator(0., Angle, 0.).Vector() * (ADuckHaven::CourseRadius + Foot.Aside);
+	};
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=, this]()
 	{
 		auto* Hero = GetHero();
 		auto* Haven = GetPlayer()->GetHaven();
 		if (Haven->RacePhase == EDuckRacePhase::Finished || Haven->RacePhase == EDuckRacePhase::TooSlow) return true;
-		const FVector Place = Hero->GetActorLocation() - ADuckHaven::Center;
-		const FVector Ahead = ADuckHaven::TrackPoint(FMath::Atan2(Place.Y, Place.X) + 0.11);
-		const FVector Way = (Ahead - Hero->GetActorLocation()).GetSafeNormal2D();
-		PC->SetControlRotation(FRotator(-8., Way.Rotation().Yaw, 0.));
-		Hero->AddMovementInput(Way, 1.f);
-		if (!Hero->IsSprinting()) Hero->ToggleSprint();
-		if (Haven->NextGate == 6 && Visit->Gate < 6) FScreenshotRequest::RequestScreenshot(Output / TEXT("11-race.png"), true, false);
+		if (Haven->RaceFalls != Visit->Falls)
+		{
+			Visit->Falls = Haven->RaceFalls;
+			AddInfo(FString::Printf(TEXT("The runner fell on the way to %d in section %d"), Visit->Goal, Haven->NextGate));
+			Visit->Goal = 0;
+			while (Footholds[Visit->Goal].Section < Haven->NextGate - 1) ++Visit->Goal;
+		}
+		const auto* Movement = Hero->GetCharacterMovement();
+		const FVector Place = Hero->GetActorLocation();
+		const FVector Feet = Place - FVector(0., 0., Hero->GetSimpleCollisionHalfHeight());
+		const bool bGround = Movement->IsMovingOnGround();
+		if (bGround && FVector::Dist2D(Place, GetFoothold(Visit->Goal)) < 45. && Visit->Goal + 1 < UE_ARRAY_COUNT(Footholds)) ++Visit->Goal;
+		const FVector Goal = GetFoothold(Visit->Goal);
+		const FVector Way = (Goal - Place).GetSafeNormal2D();
+		PC->SetControlRotation(FRotator(-14., Way.Rotation().Yaw, 0.));
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(DuckRunner), false, Hero);
+		auto Blocked = [&](const FVector& From, const FVector& To)
+		{
+			FHitResult Hit;
+			return World->LineTraceSingleByObjectType(Hit, From, To, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+		};
+		if (bGround)
+		{
+			Hero->AddMovementInput(Way, 1.f);
+			const FVector Next = Feet + Way * 30.;
+			const bool bEdge = !Blocked(Next + FVector(0., 0., 40.), Next - FVector(0., 0., 70.));
+			const FVector Knee = Feet + FVector(0., 0., 70.);
+			if (bEdge || Blocked(Knee, Knee + Way * 170.)) Hero->DoDuckJump();
+		}
+		else
+		{
+			// Steer so that the landing is on the foothold.
+			FHitResult Floor;
+			World->LineTraceSingleByObjectType(Floor, Goal + FVector(0., 0., 700.), Goal - FVector(0., 0., 200.), FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+			const double Drop = Feet.Z - Floor.ImpactPoint.Z, Up = Movement->Velocity.Z;
+			const double Rise = FMath::Max(0., Up) / 1421.;
+			const double Left = Rise + FMath::Sqrt(FMath::Max(0., 2. * (Drop + FMath::Max(0., Up) * Rise * 0.5) / 2058.)) + 0.03;
+			const FVector Wanted = (Goal - Place).GetSafeNormal2D() * FMath::Min(FVector::Dist2D(Goal, Place) / Left, 900.);
+			Hero->AddMovementInput(((Wanted - Movement->Velocity) * FVector(1., 1., 0.) / 150.).GetClampedToMaxSize(1.));
+		}
+		if (Haven->NextGate != Visit->Gate && Haven->NextGate > 0)
+		{
+			FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("11-race-%d.png"), Haven->NextGate), true, false);
+		}
 		Visit->Gate = Haven->NextGate;
 		return false;
-	}, [this]() { AddError(TEXT("The lap never ended")); return true; }, 45.f));
+	}, [this]() { AddError(TEXT("The race never ended")); return true; }, 150.f));
 	Step(0.1f, [=, this]()
 	{
 		auto* Haven = GetPlayer()->GetHaven();
-		Visit->Lap = Haven->RaceTime;
-		AddInfo(FString::Printf(TEXT("Lap of the slowest hero: %.2f s"), Visit->Lap));
-		TestTrue(FString::Printf(TEXT("The slowest hero finishes near 30 s (%.2f)"), Visit->Lap),
-			Haven->RacePhase == EDuckRacePhase::Finished && Visit->Lap > 26.f && Visit->Lap <= 30.f);
-		TestEqual(TEXT("Paid one Duck Power"), Haven->DuckPower, 5);
+		const auto* Reward = Rules.RaceReward(Haven->RaceTime);
+		AddInfo(FString::Printf(TEXT("Course with plain jumps: %.2f s, %d falls"), Haven->RaceTime, Haven->RaceFalls));
+		TestTrue(TEXT("Every section can be cleared without dash or abilities"), Haven->RaceTime > 0.f && Haven->NextGate == ADuckHaven::NumSections);
+		TestTrue(TEXT("The end fits the time"), Haven->RacePhase == (Reward ? EDuckRacePhase::Finished : EDuckRacePhase::TooSlow));
+		TestEqual(TEXT("Pays what the time is worth"), Haven->DuckPower, Visit->Power + (Reward ? Reward->DuckPower : 0));
 	});
 	Shot(0.5f, TEXT("12-race-finish"));
 	Step(5.f, [=, this]() { TestTrue(TEXT("Racers come back to the garden"), ADuckHaven::IsInGarden(GetHero()->GetActorLocation())); });
 	Shot(0.6f, TEXT("12b-race-return"));
+
+	// --- Falls and shortcuts lead back to the last gate ---
+	static const FVector Lost[] = {FVector(3800., 0., -40.), FVector(3240., 0., 120.), FVector(4400., 0., 150.)};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Lost); ++I)
+	{
+		Step(0.1f, [=]()
+		{
+			auto* Haven = GetPlayer()->GetHaven();
+			Haven->RacePhase = EDuckRacePhase::Idle;
+			Haven->StartRace();
+			Haven->RacePhase = EDuckRacePhase::Running;
+			Haven->RaceStartTime = State->GetServerWorldTimeSeconds() - 12.;
+			Haven->NextGate = 4;
+			GetHero()->SetActorLocation(ADuckHaven::Center + FRotator(0., 200., 0.).RotateVector(Lost[I]), false, nullptr, ETeleportType::TeleportPhysics);
+		});
+		Step(0.4f, [=, this]()
+		{
+			const auto* Haven = GetPlayer()->GetHaven();
+			TestTrue(FString::Printf(TEXT("Back at the last gate from %s"), *Lost[I].ToCompactString()),
+				FVector::Dist(GetHero()->GetActorLocation(), ADuckHaven::GetGate(3).GetLocation()) < 260.);
+			TestTrue(TEXT("The clock keeps running after a fall"), Haven->RacePhase == EDuckRacePhase::Running && Haven->NextGate == 4 &&
+				Haven->RaceFalls == 1 && Haven->GetRaceClock() > 12.f);
+		});
+	}
+	Shot(0.2f, TEXT("12c-race-fall"));
+	Step(0.1f, [PC]() { PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f)); });
+	Step(1.2f, [=, this]()
+	{
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+		TestTrue(TEXT("Holding E leaves the race"), GetPlayer()->GetHaven()->RacePhase == EDuckRacePhase::Idle && ADuckHaven::IsInGarden(GetHero()->GetActorLocation()));
+	});
 	Step(0.1f, [=, this]()
 	{
 		auto* Haven = GetPlayer()->GetHaven();
+		Haven->RacePhase = EDuckRacePhase::Running;
+		Haven->FinishRace(100.f);
+		TestTrue(TEXT("A slow finish earns nothing and may try again"), Haven->RacePhase == EDuckRacePhase::TooSlow && Haven->DuckPower == Visit->Power);
+		Haven->RacePhase = EDuckRacePhase::Finished;
 		Haven->StartRace();
 		TestTrue(TEXT("One paid lap per visit"), Haven->RacePhase == EDuckRacePhase::Finished);
 		Haven->RacePhase = EDuckRacePhase::Running;
 		const int32 Relics = CountRelics();
 		Haven->FinishRace(9.9f);
-		TestTrue(TEXT("A fast lap pays relics too"), Haven->DuckPower == 20 && CountRelics() == Relics + 2);
+		TestTrue(TEXT("A fast lap pays relics too"), Haven->DuckPower == Visit->Power + 15 && CountRelics() == Relics + 2);
 	});
 
 	// --- Leave ---
@@ -389,7 +522,7 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 	Step(1.2f, [=, this]()
 	{
 		TestTrue(TEXT("On to stage 7"), State->StagePhase == EDuckStagePhase::Exploring && State->StageIndex == 7);
-		TestEqual(TEXT("Unspent Duck Power stays"), GetPlayer()->GetHaven()->DuckPower, 20);
+		TestEqual(TEXT("Unspent Duck Power stays"), GetPlayer()->GetHaven()->DuckPower, Visit->Power + 15);
 		TestFalse(TEXT("Away from Duck Haven"), ADuckHaven::IsNear(GetHero()->GetActorLocation()));
 		TActorIterator<ADuckHavenStation> Left(World);
 		TestFalse(TEXT("The stations are gone"), !!Left);
@@ -409,6 +542,29 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 		AddError(TEXT("Stage 7 has no shop"));
 	});
 	Shot(1.2f, TEXT("14-stage-shop"));
+	Step(0.1f, [=]()
+	{
+		GetPlayer()->GetInventoryComponent()->AddGold(100000);
+		Visit->RelicsBefore = CountRelics();
+	});
+	Press(EKeys::E);
+	Step(0.2f, [=, this]()
+	{
+		TestEqual(TEXT("Bought one relic from the cart"), CountRelics(), Visit->RelicsBefore + 1);
+		for (TActorIterator<ADuckShop> It(World); It; ++It)
+		{
+			int32 Sold = 0;
+			for (ADuckShopOffer* Offer : It->GetOffers())
+			{
+				TestTrue(TEXT("A cart has one rarity"), Offer->Relic->Rarity == It->Rarity);
+				Sold += Offer->bSold;
+				if (Offer->bSold) IDuckInteractableInterface::Execute_Interact(Offer, GetHero());
+			}
+			TestTrue(TEXT("One sale closes the cart and leaves the others open"), Sold == 0 || Sold == It->GetOffers().Num());
+		}
+		TestEqual(TEXT("A closed cart sells nothing"), CountRelics(), Visit->RelicsBefore + 1);
+	});
+	Shot(0.4f, TEXT("14b-stage-shop-sold"));
 	static const TCHAR* Kinds[] = {TEXT("15-chest"), TEXT("16-twin"), TEXT("17-cursed"), TEXT("18-gamble")};
 	for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Kinds); ++Kind)
 	{
@@ -433,14 +589,27 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 		Mode->AdvanceToNextStage();
 		const auto* Altar = FindStation(EDuckHavenStation::Altar);
 		const auto* Race = FindStation(EDuckHavenStation::Race);
-		TestTrue(TEXT("After stage 7 the altar waits for 8 and the race for 9"), Altar && Race && Altar->OpensAfterStage == 8 && Race->OpensAfterStage == 9);
-		Visitor(EDuckHavenStation::Altar);
+		TestTrue(TEXT("After stage 7 the altar opens in one stage and the race in two"), Altar && Race && Altar->OpensInStages == 1 && Race->OpensInStages == 2);
+		Stand(Altar->GetActorTransform().TransformPosition(FVector(620., -150., 115.)), Altar->GetActorTransform().TransformPosition(FVector(300., -40., 0.)), 0.f);
 	});
 	Shot(0.8f, TEXT("19-altar-closed"));
-	Press(EKeys::E);
-	Step(0.2f, [=, this]()
+	Step(0.1f, [=]()
+	{
+		const auto* Race = FindStation(EDuckHavenStation::Race);
+		Stand(Race->GetActorTransform().TransformPosition(FVector(620., -150., 115.)), Race->GetActorTransform().TransformPosition(FVector(300., -40., 0.)), 0.f);
+	});
+	Shot(7.f, TEXT("20-race-closed"));
+	Step(0.1f, [=]() { Visitor(EDuckHavenStation::Altar); });
+	Press(EKeys::E, 0.05f);
+	Step(0.5f, [=, this]()
 	{
 		TestFalse(TEXT("A closed altar has no panel"), PC->IsPanelOpen());
+	});
+	Step(0.1f, [=]() { GetHero()->SetActorLocation(FindStation(EDuckHavenStation::Race)->GetActorTransform().TransformPosition(FVector(150., 0., 115.)), false, nullptr, ETeleportType::TeleportPhysics); });
+	Step(0.6f, [=, this]()
+	{
+		const auto* Race = FindStation(EDuckHavenStation::Race);
+		TestTrue(TEXT("Nobody stays inside a closed pen"), Race->GetActorTransform().InverseTransformPosition(GetHero()->GetActorLocation()).X > 300.);
 		// Falling off the island puts the hero back on the plaza.
 		GetHero()->SetActorLocation(ADuckHaven::Center + FVector(6500., 0., -2500.), false, nullptr, ETeleportType::TeleportPhysics);
 	});

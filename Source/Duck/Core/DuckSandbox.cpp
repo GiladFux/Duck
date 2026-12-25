@@ -19,6 +19,13 @@
 #include "World/DuckLootPickup.h"
 #include "EngineUtils.h"
 #include "InputKeyEventArgs.h"
+#include "Framework/Application/SlateApplication.h"
+
+bool ADuckPlayerController::WantsDetails() const
+{
+	return bSandboxLeftAltDown || bSandboxRightAltDown || IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt)
+		|| (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsActive() && FSlateApplication::Get().GetModifierKeys().IsAltDown());
+}
 
 bool ADuckPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {

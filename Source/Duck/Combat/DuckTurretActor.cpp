@@ -63,12 +63,12 @@ void ADuckTurretActor::ConfigureAsSanctuarySpire()
 	ApplyTurretMaterials();
 }
 
-void ADuckTurretActor::ConfigureAsThunderPylon(float DurationScale)
+void ADuckTurretActor::ConfigureAsThunderPylon(float DurationScale, float AreaScale)
 {
 	bThunderPylon = true;
 	bHealingSanctuary = false;
 	FireInterval = 0.45f;
-	Range = 1500.f;
+	Range = 1500.f * AreaScale;
 	AttackPowerScale = 0.65f;
 	Lifetime = 12.0f * DurationScale;
 	MaxZapTargets = 5;

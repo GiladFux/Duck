@@ -319,7 +319,7 @@ void ADuckRivalController::PickChest(const FVector& From)
 	double Best = MAX_dbl;
 	for (TActorIterator<ADuckLootChest> It(GetWorld()); It; ++It)
 	{
-		// Rift Vaults are too well locked.
+		// Large chests are too well locked.
 		if (It->bIsOpened || It->bGuaranteedRareOrBetter || Skipped.Contains(*It)) continue;
 		const double Dist = FVector::Dist(From, It->GetActorLocation());
 		if (Dist < Best)

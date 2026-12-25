@@ -83,8 +83,18 @@ public:
 	/** The Duck Haven screen on display: the fountain or the altar */
 	TOptional<EDuckHavenStation> HavenPanel;
 
-	/** Any screen that takes the mouse away from the hero */
-	bool IsPanelOpen() const { return bSandboxPanelOpen || HavenPanel.IsSet(); }
+	/** True while Alt is held: tooltips add current damage and proc coefficients. */
+	bool WantsDetails() const;
+
+	/** Any screen that takes the controls away from the hero */
+	bool IsPanelOpen() const { return bSandboxPanelOpen || HavenPanel.IsSet() || Ending; }
+
+	/** The film after the last boss, and the win screen that follows it */
+	const class ADuckEnding* GetEnding() const { return Ending; }
+	bool IsWinScreenOpen() const { return bWinScreen; }
+	float GetEndingRunTime() const { return EndingRunTime; }
+	void SkipEnding();
+	void CloseWinScreen();
 
 	UFUNCTION(Client, Reliable)
 	void ClientOpenHavenPanel(EDuckHavenStation Station);
@@ -376,6 +386,18 @@ protected:
 	float MenuCamElapsed = 0.f;
 	FName ShowcaseClassId;
 	float ShowcaseTime = 0.f;
+
+	UPROPERTY(Transient) TObjectPtr<ADuckEnding> Ending;
+	bool bWinScreen = false;
+	/** The ending that was already played or skipped, by its start time */
+	float SeenEnding = 0.f;
+	bool bRaceLeaveArmed = false;
+	float EndingRunTime = 0.f;
+	void TickEnding(float DeltaTime);
+	/** Holding the interact key leaves the Duck Haven race */
+	void TickRaceLeave(float DeltaTime);
+	/** Ends the film without touching any menu */
+	void DropEnding();
 
 	/** The key that opened a Haven screen must not close it in the same frame */
 	uint64 HavenPanelFrame = 0;

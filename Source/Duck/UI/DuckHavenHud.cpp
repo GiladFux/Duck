@@ -1,5 +1,6 @@
 #include "UI/DuckHUD.h"
 #include "UI/DuckHUDStyle.h"
+#include "UI/DuckHudPanel.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameState.h"
@@ -14,113 +15,6 @@
 #include "Sound/SoundBase.h"
 
 using namespace DuckHudHelpers;
-
-/** A centered window in a 720p design space, with buttons for the mouse and the gamepad */
-struct ADuckHUD::FHavenPanel
-{
-	ADuckHUD& Hud;
-	ADuckPlayerController* PC;
-	float S, X, Y, W, H, MX = 0.f, MY = 0.f;
-	bool bMouse, bClick, bAltClick;
-	TArray<FBox2D> Buttons;
-
-	FHavenPanel(ADuckHUD& InHud, ADuckPlayerController* InPC, float InW, float InH) : Hud(InHud), PC(InPC), W(InW), H(InH)
-	{
-		const FVector2D Screen(Hud.Canvas->ClipX, Hud.Canvas->ClipY);
-		S = static_cast<float>(FMath::Min(Screen.X / 1280., Screen.Y / 720.));
-		X = (static_cast<float>(Screen.X) - W * S) * 0.5f;
-		Y = (static_cast<float>(Screen.Y) - H * S) * 0.5f;
-		bMouse = PC->GetMousePosition(MX, MY);
-		MX = (MX - X) / S;
-		MY = (MY - Y) / S;
-		bClick = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
-		bAltClick = PC->WasInputKeyJustPressed(EKeys::RightMouseButton);
-		if (bClick || bAltClick || PC->WasInputKeyJustPressed(EKeys::MouseX) || PC->WasInputKeyJustPressed(EKeys::MouseY)) Hud.bHavenGamepad = false;
-
-		const struct { FKey Key; FVector2D Direction; } Steps[] = {
-			{EKeys::Gamepad_DPad_Left, FVector2D(-1., 0.)}, {EKeys::Gamepad_DPad_Right, FVector2D(1., 0.)},
-			{EKeys::Gamepad_DPad_Up, FVector2D(0., -1.)}, {EKeys::Gamepad_DPad_Down, FVector2D(0., 1.)}};
-		for (const auto& Step : Steps)
-		{
-			if (PC->WasInputKeyJustPressed(Step.Key)) MoveFocus(Step.Direction);
-		}
-		if (PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
-		{
-			bClick = Hud.bHavenGamepad;
-			Hud.bHavenGamepad = true;
-		}
-
-		Hud.DrawRect(InkDeep(0.6f), 0.f, 0.f, static_cast<float>(Screen.X), static_cast<float>(Screen.Y));
-		Hud.DrawOrnatePanel(X, Y, W * S, H * S, AgedGold());
-	}
-
-	~FHavenPanel()
-	{
-		Hud.HavenButtons = MoveTemp(Buttons);
-		Hud.HavenFocus = FMath::Clamp(Hud.HavenFocus, 0, FMath::Max(0, Hud.HavenButtons.Num() - 1));
-	}
-
-	void MoveFocus(const FVector2D& Direction)
-	{
-		// The first press only shows where the focus is.
-		if (Hud.bHavenGamepad && Hud.HavenButtons.IsValidIndex(Hud.HavenFocus))
-		{
-			const FVector2D From = Hud.HavenButtons[Hud.HavenFocus].GetCenter();
-			double Best = MAX_dbl;
-			for (int32 I = 0; I < Hud.HavenButtons.Num(); ++I)
-			{
-				const FVector2D To = Hud.HavenButtons[I].GetCenter() - From;
-				const double Along = To | Direction;
-				// Anything mostly to the side only counts when nothing lies ahead.
-				const double Aside = FMath::Abs(To ^ Direction);
-				const double Score = Along + 2.5 * Aside + (Aside > 1.2 * Along ? 10000. : 0.);
-				if (Along > 1. && Score < Best)
-				{
-					Best = Score;
-					Hud.HavenFocus = I;
-				}
-			}
-		}
-		Hud.bHavenGamepad = true;
-	}
-
-	/** Registers a clickable area and reports whether the mouse or the gamepad is on it */
-	bool Hot(float L, float T, float BoxW, float BoxH)
-	{
-		const int32 Index = Buttons.Emplace(FVector2D(L, T), FVector2D(L + BoxW, T + BoxH));
-		if (Hud.bHavenGamepad) return Hud.HavenFocus == Index;
-		return bMouse && MX >= L && MX < L + BoxW && MY >= T && MY < T + BoxH;
-	}
-
-	void Rect(float L, float T, float BoxW, float BoxH, const FLinearColor& Ink)
-	{
-		Hud.DrawRect(Ink, X + L * S, Y + T * S, BoxW * S, BoxH * S);
-	}
-
-	void Frame(float L, float T, float BoxW, float BoxH, const FLinearColor& Ink, float Line = 2.f)
-	{
-		Rect(L, T, BoxW, Line, Ink);
-		Rect(L, T + BoxH - Line, BoxW, Line, Ink);
-		Rect(L, T, Line, BoxH, Ink);
-		Rect(L + BoxW - Line, T, Line, BoxH, Ink);
-	}
-
-	void Label(const FString& Text, float L, float CenterY, float MaxW, float Size, const FLinearColor& Tint,
-		EDuckTextAlign Align = EDuckTextAlign::Left, EDuckTextStyle Style = EDuckTextStyle::BodyReadable)
-	{
-		Hud.DrawCombatLabel(Text, Tint, X + L * S, Y + CenterY * S, MaxW * S, Size * S, Align, Style);
-	}
-
-	bool Button(float L, float T, float BoxW, float BoxH, const FString& Text, bool bEnabled, bool bActive = false)
-	{
-		const bool bHot = Hot(L, T, BoxW, BoxH) && bEnabled;
-		Rect(L, T, BoxW, BoxH, bHot ? BurnishedGold(0.28f) : bActive ? AgedGold(0.17f) : IronRim(bEnabled ? 0.7f : 0.3f));
-		Rect(L, T + BoxH - 2.f, BoxW, 2.f, bHot || bActive ? BurnishedGold() : WeatheredSlate(0.45f));
-		Label(Text, L + BoxW * 0.5f, T + BoxH * 0.5f, BoxW - 12.f, 15.f,
-			!bEnabled ? MutedStone(0.6f) : bHot || bActive ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
-		return bHot && bClick;
-	}
-};
 
 static void PlayHavenSfx(const UObject* Context, const TCHAR* Path, float Volume, float Pitch)
 {
@@ -362,9 +256,12 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 	if (Hovered)
 	{
 		const int32 Held = Relics->GetRelicStacks(Hovered);
-		Panel.Label(Hovered->DisplayName.ToString() + (Held ? FString::Printf(TEXT("  (you have %d)"), Held) : FString()), 44.f, 592.f, 850.f, 16.f, GetRichRarityColor(Hovered->Rarity));
-		const TArray<FString> Lines = WrapStyledText(Hovered->GetTooltipText(), 850.f * S, EDuckTextStyle::BodyReadable, 14.f * S / CachedUiScale);
-		for (int32 I = 0; I < FMath::Min(2, Lines.Num()); ++I) Panel.Label(Lines[I], 44.f, 610.f + 16.f * I, 856.f, 14.f, ParchmentIvory(0.9f));
+		const TArray<FString> Details = GetDetailLines(nullptr, Hovered, nullptr);
+		const bool bDetails = !Details.IsEmpty() && WantsDetails();
+		Panel.Label(Hovered->DisplayName.ToString() + (Held ? FString::Printf(TEXT("  (you have %d)"), Held) : FString())
+			+ (Details.IsEmpty() || bDetails ? TEXT("") : TEXT("  ·  Hold ALT for damage details")), 44.f, 592.f, 850.f, 16.f, GetRichRarityColor(Hovered->Rarity));
+		const TArray<FString> Lines = WrapStyledText(bDetails ? FString::Join(Details, TEXT("   ·   ")) : Hovered->Description.ToString(), 850.f * S, EDuckTextStyle::BodyReadable, 14.f * S / CachedUiScale);
+		for (int32 I = 0; I < FMath::Min(2, Lines.Num()); ++I) Panel.Label(Lines[I], 44.f, 610.f + 16.f * I, 856.f, 14.f, bDetails ? BurnishedGold() : ParchmentIvory(0.9f));
 	}
 	else
 	{
@@ -423,15 +320,24 @@ void ADuckHUD::DrawHavenStatus(ADuckPlayerState* PS)
 	const auto& Tiers = DuckBalance::RewardRules().Race;
 	const float Top = 22.f * S;
 	const bool bRunning = Haven->RacePhase == EDuckRacePhase::Running;
-	if (bRunning || Haven->RacePhase == EDuckRacePhase::Ready)
+	if (Haven->IsRacing())
 	{
 		const float Clock = Haven->GetRaceClock();
 		const float W = 590.f * S;
 		DrawTaperedInkRibbon(Mid - W * 0.5f, Top, W, 112.f * S, InkDeep(0.8f), 14);
 		DrawCombatLabel(bRunning ? FString::Printf(TEXT("%.1f"), Clock) : FString(TEXT("Run to start the clock")), ParchmentIvory(),
 			Mid, Top + 30.f * S, W * 0.7f, (bRunning ? 38.f : 22.f) * S, EDuckTextAlign::Center, EDuckTextStyle::HeroTitle);
-		DrawCombatLabel(FString::Printf(TEXT("Gate %d / %d"), FMath::Max(0, Haven->NextGate - 1), ADuckHaven::NumGates), MutedStone(),
-			Mid, Top + 60.f * S, W * 0.5f, 14.f * S, EDuckTextAlign::Center);
+		FString Progress = FString::Printf(TEXT("Section %d / %d"), FMath::Max(1, Haven->NextGate), ADuckHaven::NumSections);
+		if (Haven->RaceFalls > 0) Progress += FString::Printf(TEXT("  \u00b7  %d %s"), Haven->RaceFalls, Haven->RaceFalls == 1 ? TEXT("fall") : TEXT("falls"));
+		DrawCombatLabel(Progress, MutedStone(), Mid, Top + 60.f * S, W * 0.7f, 14.f * S, EDuckTextAlign::Center);
+
+		const auto* DuckPC = Cast<ADuckPlayerController>(GetOwningPlayerController());
+		const FString Key = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Interact) : TEXT("E");
+		const float HintY = Top + 128.f * S, HintW = 360.f * S;
+		DrawTaperedInkRibbon(Mid - HintW * 0.5f, HintY - 11.f * S, HintW, 22.f * S, InkDeep(0.55f), 10);
+		if (Haven->LeaveHold > 0.f) DrawRect(BurnishedGold(0.45f), Mid - HintW * 0.4f, HintY + 9.f * S, HintW * 0.8f * Haven->LeaveHold, 2.f * S);
+		DrawCombatLabel(FString::Printf(TEXT("A fall takes you back to the last gate  \u00b7  Hold [%s] to leave"), *Key), ParchmentIvory(0.85f),
+			Mid, HintY, HintW * 0.95f, 13.f * S, EDuckTextAlign::Center);
 
 		// The slowest reward is on the left. Rewards that are out of reach go dark one by one.
 		const auto* Current = DuckBalance::RewardRules().RaceReward(Clock);
@@ -459,9 +365,9 @@ void ADuckHUD::DrawHavenStatus(ADuckPlayerState* PS)
 		const float W = 560.f * S;
 		const float Y = Canvas->ClipY * 0.29f;
 		DrawTaperedInkRibbon(Mid - W * 0.5f, Y, W, 104.f * S, InkDeep(0.85f * Alpha), 14);
-		DrawCombatLabel(bWon ? FString::Printf(TEXT("FINISHED IN %.2f s"), Haven->RaceTime) : FString(TEXT("TOO SLOW")),
+		DrawCombatLabel(Haven->RaceTime > 0.f ? FString::Printf(TEXT("FINISHED IN %.2f s"), Haven->RaceTime) : FString(TEXT("OUT OF TIME")),
 			bWon ? BurnishedGold(Alpha) : CinnabarRed(Alpha), Mid, Y + 32.f * S, W * 0.9f, 30.f * S * Size, EDuckTextAlign::Center, EDuckTextStyle::HeroTitle);
-		FString Detail = FString::Printf(TEXT("Finish within %g seconds. Use the race board to try again."), Tiers.IsEmpty() ? 0.f : Tiers[0].Seconds);
+		FString Detail = FString::Printf(TEXT("No reward. Finish within %g seconds. You can try again."), Tiers.IsEmpty() ? 0.f : Tiers[0].Seconds);
 		if (bWon)
 		{
 			Detail = FString::Printf(TEXT("+%d Duck Power"), Haven->RacePowerWon);

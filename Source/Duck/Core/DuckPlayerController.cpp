@@ -1,4 +1,5 @@
 #include "Core/DuckPlayerController.h"
+#include "Core/DuckEnding.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckCommsComponent.h"
 #include "Core/DuckPlayerState.h"
@@ -560,7 +561,10 @@ void ADuckPlayerController::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ActiveMenuScreen == EDuckMenuScreen::None && WasInputKeyJustPressed(EKeys::Home))
+	TickEnding(DeltaTime);
+	TickRaceLeave(DeltaTime);
+
+	if (ActiveMenuScreen == EDuckMenuScreen::None && !Ending && WasInputKeyJustPressed(EKeys::Home))
 	{
 		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 		if (GS && ((GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex)) ||
@@ -950,6 +954,11 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 			return;
 		}
 		if (bSandboxPanelOpen) return;
+		if (Ending)
+		{
+			if (bWinScreen && (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right))) CloseWinScreen();
+			return;
+		}
 		if (HavenPanel.IsSet())
 		{
 			const auto* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
@@ -1034,6 +1043,7 @@ void ADuckPlayerController::ClearSoloPause()
 
 void ADuckPlayerController::OpenMainMenu()
 {
+	DropEnding();
 	HavenPanel.Reset();
 	// Connected players have a lobby instead of a title screen.
 	if (IsInParty())
@@ -1064,6 +1074,7 @@ void ADuckPlayerController::OpenMainMenu()
 
 void ADuckPlayerController::OpenCharacterSelect()
 {
+	DropEnding();
 	CancelRebind();
 	ClearSoloPause();
 	ActiveMenuScreen = EDuckMenuScreen::CharacterSelect;
@@ -1110,6 +1121,91 @@ void ADuckPlayerController::OpenOptionsFromMenu(EDuckMenuScreen ReturnTo)
 			bSoloPauseActive = true;
 		}
 	}
+}
+
+void ADuckPlayerController::TickEnding(float DeltaTime)
+{
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	const auto* PS = GetPlayerState<ADuckPlayerState>();
+	if (!GS || !PS || GS->EndingServerTime <= 0.f || GS->StagePhase != EDuckStagePhase::StageCleared)
+	{
+		// The party moved on while this player was still watching.
+		if (Ending)
+		{
+			DropEnding();
+			if (ActiveMenuScreen == EDuckMenuScreen::None) CloseMenusToGameplay();
+		}
+		SeenEnding = 0.f;
+		return;
+	}
+
+	const float Since = GS->GetServerWorldTimeSeconds() - GS->EndingServerTime;
+	if (!Ending && SeenEnding != GS->EndingServerTime && Since >= 0.f)
+	{
+		SeenEnding = GS->EndingServerTime;
+		// Anyone who joins later only finds the morning it left behind.
+		if (Since > 4.f || !GetPawn() || PS->IsChoosingChampion())
+		{
+			ADuckEnding::ApplyAftermath(GetWorld());
+			return;
+		}
+		HandleAbilityReleased(DuckTags::Ability_Secondary);
+		HandleAbilityReleased(DuckTags::Ability_Primary);
+		CloseMenusToGameplay();
+		bShowInventoryOverlay = false;
+		bShowClassSelectOverlay = false;
+		EndingRunTime = GS->RunElapsedSeconds;
+		FActorSpawnParameters Params;
+		Params.Owner = this;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Ending = GetWorld()->SpawnActor<ADuckEnding>(Params);
+		if (Ending) Ending->Begin(this);
+	}
+	if (!Ending || bWinScreen) return;
+
+	// The keys were probably busy when the king fell, so skipping takes a hold.
+	const bool bHeld = IsInputKeyDown(EKeys::SpaceBar) || IsInputKeyDown(EKeys::Escape) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+	Ending->SkipHold = bHeld && Ending->GetTime() > 0.8f ? Ending->SkipHold + DeltaTime / 0.8f : 0.f;
+	if (Ending->SkipHold >= 1.f) SkipEnding();
+	if (Ending->IsFinished())
+	{
+		bWinScreen = true;
+		ApplyMenuInputMode(true);
+	}
+}
+
+void ADuckPlayerController::TickRaceLeave(float DeltaTime)
+{
+	const auto* PS = GetPlayerState<ADuckPlayerState>();
+	UDuckHavenComponent* Haven = PS ? PS->GetHaven() : nullptr;
+	if (!Haven) return;
+	const bool bHeld = Haven->IsRacing() && ActiveMenuScreen == EDuckMenuScreen::None && !IsPanelOpen() && !bShowInventoryOverlay &&
+		(IsInputKeyDown(GetBoundKey(EDuckBindableAction::Interact)) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Left));
+	const float Before = Haven->LeaveHold;
+	// The press that opened the race must be let go first.
+	if (!bHeld) bRaceLeaveArmed = Haven->IsRacing();
+	Haven->LeaveHold = bHeld && bRaceLeaveArmed ? FMath::Min(1.f, Before + DeltaTime / 0.8f) : 0.f;
+	if (Haven->LeaveHold >= 1.f && Before < 1.f) Haven->ServerLeaveRace();
+}
+
+void ADuckPlayerController::SkipEnding()
+{
+	if (Ending) Ending->Finish();
+}
+
+void ADuckPlayerController::CloseWinScreen()
+{
+	if (!bWinScreen) return;
+	DropEnding();
+	CloseMenusToGameplay();
+}
+
+void ADuckPlayerController::DropEnding()
+{
+	bWinScreen = false;
+	if (!Ending) return;
+	Ending->Retire();
+	Ending = nullptr;
 }
 
 void ADuckPlayerController::ClientOpenHavenPanel_Implementation(EDuckHavenStation Station)

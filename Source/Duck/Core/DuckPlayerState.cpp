@@ -46,7 +46,7 @@ void ADuckPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(ADuckPlayerState, RunLevel);
 	DOREPLIFETIME(ADuckPlayerState, RunXP);
 	DOREPLIFETIME(ADuckPlayerState, XPToNextLevel);
-	DOREPLIFETIME(ADuckPlayerState, HealthRegenPerSecond);
+	DOREPLIFETIME(ADuckPlayerState, RegenPercentPerSecond);
 	DOREPLIFETIME(ADuckPlayerState, bIsDowned);
 }
 
@@ -62,7 +62,7 @@ void ADuckPlayerState::PostInitializeComponents()
 	{
 		Progression.Load();
 		XPToNextLevel = Progression.FirstLevelXP;
-		HealthRegenPerSecond = Progression.StartingRegenPerSecond;
+		RegenPercentPerSecond = Progression.RegenPercentPerSecond;
 	}
 }
 
@@ -232,6 +232,11 @@ static bool IsRunActive(const ADuckGameState* State)
 		State->StagePhase == EDuckStagePhase::Haven);
 }
 
+float ADuckPlayerState::GetHealthRegenPerSecond() const
+{
+	return AttributeSet->GetMaxHealth() * RegenPercentPerSecond * 0.01f * RelicComponent->GetRegenScale() * RelicComponent->GetHealingScale();
+}
+
 bool ADuckPlayerState::CountsFeats() const
 {
 	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr;
@@ -293,14 +298,14 @@ void ADuckPlayerState::RegenerateHealth()
 	if (!HasAuthority() || bIsDowned || !IsRunActive(GetWorld()->GetGameState<ADuckGameState>())) return;
 	const auto* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
 	if (!Hero || Hero->IsDead() || AttributeSet->GetHealth() <= 0.f) return;
-	const float Missing = AttributeSet->GetMaxHealth() - AttributeSet->GetHealth();
-	if (Missing > 0.f) AbilitySystemComponent->ApplyHealToSelf(FMath::Min(Missing, HealthRegenPerSecond));
+	if (AttributeSet->GetHealth() >= AttributeSet->GetMaxHealth()) return;
+	// Every heal is scaled as it lands.
+	AbilitySystemComponent->ApplyHealToSelf(GetHealthRegenPerSecond() / RelicComponent->GetHealingScale());
 }
 
 void ADuckPlayerState::ApplyLevelStats()
 {
 	const float Gains = static_cast<float>(RunLevel - 1);
-	HealthRegenPerSecond = Progression.StartingRegenPerSecond + Gains * Progression.RegenPerLevel;
 	if (!SelectedClass) return;
 	// Replace only class bases. Existing gear and temporary modifiers remain active.
 	const struct { FGameplayAttribute Attribute; float ClassBase; float PercentPerLevel; } Stats[] = {
@@ -322,16 +327,11 @@ void ADuckPlayerState::AddRunXP(int32 Amount)
 	if (!HasAuthority() || Amount <= 0 || !SelectedClass) return;
 	int64 Remaining = int64(RunXP) + Amount;
 	const int32 OldLevel = RunLevel;
-	if (Progression.XPIncreasePerLevel == 0)
-	{
-		RunLevel = static_cast<int32>(FMath::Min<int64>(MAX_int32, RunLevel + Remaining / XPToNextLevel));
-		Remaining %= XPToNextLevel;
-	}
 	while (Remaining >= XPToNextLevel)
 	{
 		Remaining -= XPToNextLevel;
 		if (RunLevel < MAX_int32) ++RunLevel;
-		XPToNextLevel = static_cast<int32>(FMath::Min<int64>(MAX_int32, int64(XPToNextLevel) + Progression.XPIncreasePerLevel));
+		XPToNextLevel = Progression.XPToLeave(RunLevel);
 	}
 	RunXP = static_cast<int32>(Remaining);
 	if (RunLevel != OldLevel) ApplyLevelStats();

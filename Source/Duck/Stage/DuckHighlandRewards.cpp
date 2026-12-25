@@ -8,6 +8,7 @@
 #include "Boss/DuckBossPortal.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
+#include "Items/DuckRelicData.h"
 #include "World/DuckCraftingStation.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckRiskShrine.h"
@@ -513,9 +514,12 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		FVector Ground;
 		const auto* Registry = UDuckContentRegistry::Get(World);
 		if (!Registry || !FindStationGround(XY, 300.f, Ground)) return false;
-		ADuckShop* Shop = World->SpawnActor<ADuckShop>(Ground, FVector(FaceTowards - XY, 0.).Rotation(), Params);
+		// One rarity for the whole cart, with the chances of a chest
+		const UDuckRelicData* Roll = Registry->GetRandomRelic();
+		if (!Roll) return false;
+		ADuckShop* Shop = ADuckShop::Open(World, FTransform(FVector(FaceTowards - XY, 0.).Rotation(), Ground), Roll->Rarity,
+			Registry->RollShopRelics(Roll->Rarity, ADuckShop::Slots));
 		if (!Shop) return false;
-		Shop->Stock(Registry->RollShopRelics(ADuckShop::Slots));
 		DynamicStageActors.Add(Shop);
 		Stations.Add(XY);
 		return true;

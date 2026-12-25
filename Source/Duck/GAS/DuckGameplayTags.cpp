@@ -30,7 +30,7 @@ namespace DuckTags
 	UE_DEFINE_GAMEPLAY_TAG(Damage_Arcane, "Damage.Arcane");
 	UE_DEFINE_GAMEPLAY_TAG(Damage_True, "Damage.True");
 	UE_DEFINE_GAMEPLAY_TAG(Damage_Critical, "Damage.Critical");
-	UE_DEFINE_GAMEPLAY_TAG(Damage_HeavyHit, "Damage.HeavyHit");
+	UE_DEFINE_GAMEPLAY_TAG(Damage_FullHealth, "Damage.FullHealth");
 
 	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnHit, "Event.Combat.OnHit");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_OnCrit, "Event.Combat.OnCrit");

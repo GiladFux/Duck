@@ -3,6 +3,8 @@
 #include "GAS/DuckDamageExecCalculation.h"
 #include "GAS/DuckGameplayAbility.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Core/DuckPlayerState.h"
+#include "Items/DuckRelicComponent.h"
 #include "AbilitySystemGlobals.h"
 
 namespace
@@ -162,6 +164,12 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	return true;
 }
 
+float UDuckAbilitySystemComponent::GetHealingScale() const
+{
+	const auto* PS = Cast<ADuckPlayerState>(GetOwnerActor());
+	return PS && PS->GetRelicComponent() ? PS->GetRelicComponent()->GetHealingScale() : 1.f;
+}
+
 void UDuckAbilitySystemComponent::ApplyHealToSelf(float HealAmount)
 {
 	if (HealAmount <= 0.f || !GetOwner() || !GetOwner()->HasAuthority())
@@ -175,7 +183,7 @@ void UDuckAbilitySystemComponent::ApplyHealToSelf(float HealAmount)
 	FGameplayModifierInfo Mod;
 	Mod.Attribute = UDuckAttributeSet::GetIncomingHealAttribute();
 	Mod.ModifierOp = EGameplayModOp::Additive;
-	Mod.ModifierMagnitude = FScalableFloat(HealAmount);
+	Mod.ModifierMagnitude = FScalableFloat(HealAmount * GetHealingScale());
 	HealGE->Modifiers.Add(Mod);
 
 	FGameplayEffectSpec Spec(HealGE, MakeEffectContext(), 1.0f);

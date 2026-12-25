@@ -64,7 +64,7 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 	float VignetteIntensity = 0.28f;
 	float ExposureBias = 0.12f;
 
-	const int32 Chapter = StageIndex == HavenSky ? HavenSky : DuckCampaign::Stage(StageIndex);
+	const int32 Chapter = StageIndex <= HavenSky ? StageIndex : DuckCampaign::Stage(StageIndex);
 	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->RefreshDawnCage();
 	if (Chapter != 1)
 	{
@@ -90,6 +90,27 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 				BloomIntensity = 0.45f;
 				VignetteIntensity = 0.16f;
 				ExposureBias = 0.0f;
+				break;
+
+			case DawnSky:
+				// A low peach sun straight behind the throne, with a clear pale sky above it
+				SunRot = FRotator(-9.f, -172.f, 0.f);
+				SunIntensity = 8.5f;
+				SunColor = FLinearColor(1.0f, 0.70f, 0.42f);
+				Rayleigh = FLinearColor(0.10f, 0.25f, 0.72f, 1.f);
+				MieScale = 0.012f;
+				SkyLum = FLinearColor(0.95f, 0.78f, 0.80f, 1.f);
+				SkyLightIntensity = 2.1f;
+				SkyLightColor = FLinearColor(1.0f, 0.80f, 0.68f);
+				FogDensity = 0.0052f;
+				FogFalloff = 0.10f;
+				FogStart = 2600.f;
+				FogMaxOpacity = 0.62f;
+				FogColor = FLinearColor(0.62f, 0.44f, 0.46f);
+				FogDirColor = FLinearColor(1.0f, 0.68f, 0.36f);
+				BloomIntensity = 0.75f;
+				VignetteIntensity = 0.20f;
+				ExposureBias = 0.35f;
 				break;
 
 			case 2:

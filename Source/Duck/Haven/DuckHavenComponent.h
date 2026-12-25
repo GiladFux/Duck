@@ -25,7 +25,7 @@ enum class EDuckRacePhase : uint8
 	Idle,
 	Ready,		// Standing behind the start line
 	Running,
-	TooSlow,	// Ran out of time, may try again
+	TooSlow,	// Finished without a reward or never finished, may try again
 	Finished	// Paid out, once per visit
 };
 
@@ -76,15 +76,19 @@ public:
 	UPROPERTY(Replicated)
 	EDuckRacePhase RacePhase = EDuckRacePhase::Idle;
 
-	/** Gate to reach next. 0 is the start line and NumGates is the same line at the finish. */
+	/** Gate to reach next. 0 is the start and NumSections the finish. */
 	UPROPERTY(Replicated)
 	int32 NextGate = 0;
 
 	UPROPERTY(Replicated)
 	double RaceStartTime = 0.;
 
+	/** The last finish, or 0 when the race ended without one */
 	UPROPERTY(Replicated)
 	float RaceTime = 0.f;
+
+	UPROPERTY(Replicated)
+	int32 RaceFalls = 0;
 
 	/** Relics won by the last finish */
 	UPROPERTY(Replicated)
@@ -107,6 +111,8 @@ public:
 	void TickVisit(float DeltaTime);
 	/** Pays a finish time, for the race and its tests */
 	void FinishRace(float Seconds);
+	/** Puts the hero down and turns the camera */
+	void MoveHero(const FTransform& Pose) const;
 
 	UFUNCTION(Server, Reliable)
 	void ServerBuyStat(EDuckHavenStat Stat, int32 Count);
@@ -114,10 +120,18 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerSacrifice(EDuckRarity Rarity, const TArray<FName>& Given, const TArray<FName>& Rewards);
 
+	/** Gives up and goes back to the garden */
+	UFUNCTION(Server, Reliable)
+	void ServerLeaveRace();
+
+	/** Local: how long the leave key has been held, up to 1 */
+	float LeaveHold = 0.f;
+
 	/** Time to read the race result before the way back */
 	static constexpr float ReturnDelay = 5.f;
 
 	// --- Shared ---
+	bool IsRacing() const { return RacePhase == EDuckRacePhase::Ready || RacePhase == EDuckRacePhase::Running; }
 	bool HasBought(int32 OfferIndex) const { return (BoughtOffers & (1 << OfferIndex)) != 0; }
 	bool HasUsedAltar(EDuckRarity Rarity) const { return (UsedAltarTiers & (1 << static_cast<uint8>(Rarity))) != 0; }
 	/** Relics the altar offers in return. Leaves out the given ones unless nothing else is left. */
@@ -133,8 +147,8 @@ private:
 	float AwayTime = 0.f;
 
 	void TickRace();
+	void ReturnToCourse();
 	int32 GetLane() const;
-	void MoveHero(const FTransform& Pose) const;
 	ADuckPlayerState* GetPlayer() const;
 	ADuckPlayerCharacter* GetHero() const;
 	void GrantRelic(UDuckRelicData* Relic);

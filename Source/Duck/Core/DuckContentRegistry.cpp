@@ -314,7 +314,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* EmberCore = NewObject<UDuckRelicData>(this, TEXT("Relic_EmberCore"));
 		EmberCore->RelicId = TEXT("EmberCore");
 		EmberCore->DisplayName = FText::FromString(TEXT("Ember Core"));
-		EmberCore->Description = FText::FromString(TEXT("Kills have a 15% chance to pull nearby non-boss enemies inward for 30% [+15% per stack] Attack Power. A fire orb stays for 2s and burns for 20% [+10% per stack] per second."));
+		EmberCore->Description = FText::FromString(TEXT("Kills have a 15% chance to pull nearby non-boss enemies inward for 100% [+100% per stack] Attack Power. A fire orb stays for 2s and burns for 80% [+80% per stack] per second."));
 		EmberCore->ShortGlyph = TEXT("EC");
 		EmberCore->Rarity = EDuckRarity::Rare;
 		EmberCore->AccentColor = FLinearColor(1.0f, 0.42f, 0.12f, 1.f);
@@ -323,10 +323,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		EmberProc.ProcType = EDuckRelicProcType::ExplosiveNova;
 		EmberProc.BaseProcChance = 0.15f;
 		EmberProc.ChancePerExtraStack = 0.f;
-		EmberProc.BaseMagnitude = 0.3f;
-		EmberProc.MagnitudePerExtraStack = 0.15f;
+		EmberProc.BaseMagnitude = 1.f;
+		EmberProc.MagnitudePerExtraStack = 1.f;
 		EmberProc.Radius = 800.f;
-		EmberProc.RadiusPerExtraStack = 150.f;
 		EmberProc.InternalCooldown = 0.f;
 		EmberProc.Duration = 2.f;
 		EmberProc.VfxColor = FLinearColor(1.0f, 0.40f, 0.10f, 1.f);
@@ -339,22 +338,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* CrimsonFang = NewObject<UDuckRelicData>(this, TEXT("Relic_CrimsonFang"));
 		CrimsonFang->RelicId = TEXT("CrimsonFang");
 		CrimsonFang->DisplayName = FText::FromString(TEXT("Crimson Fang"));
-		CrimsonFang->Description = FText::FromString(TEXT("Gain Crit Chance and Crit Damage. Kills of at least 300% Attack Power, crit damage included, heal you."));
+		CrimsonFang->Description = FText::FromString(TEXT("Crits deal 35% [+35% per stack] more damage."));
 		CrimsonFang->ShortGlyph = TEXT("CF");
-		CrimsonFang->Rarity = EDuckRarity::Rare;
+		CrimsonFang->Rarity = EDuckRarity::Epic;
 		CrimsonFang->AccentColor = FLinearColor(0.95f, 0.16f, 0.30f, 1.f);
-		CrimsonFang->PassiveStatBonus.CritChance = 0.06f;
-		CrimsonFang->PassiveStatBonus.CritMultiplier = 0.06f;
-		auto& FangProc = CrimsonFang->Procs.AddDefaulted_GetRef();
-		FangProc.TriggerEventTag = DuckTags::Event_Combat_OnKill;
-		FangProc.ProcType = EDuckRelicProcType::VampiricHeal;
-		FangProc.BaseProcChance = 1.f;
-		FangProc.ChancePerExtraStack = 0.f;
-		FangProc.BaseMagnitude = 6.f;
-		FangProc.MagnitudePerExtraStack = 6.f;
-		FangProc.HealMaxHealthFractionPerStack = 0.006f;
-		FangProc.InternalCooldown = 0.f;
-		FangProc.VfxColor = CrimsonFang->AccentColor;
+		CrimsonFang->Synergy.BaseCritDamage = 0.35f;
 		Relics.Add(CrimsonFang);
 	}
 
@@ -390,7 +378,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* GlacialHeart = NewObject<UDuckRelicData>(this, TEXT("Relic_GlacialHeart"));
 		GlacialHeart->RelicId = TEXT("GlacialHeart");
 		GlacialHeart->DisplayName = FText::FromString(TEXT("Glacial Heart"));
-		GlacialHeart->Description = FText::FromString(TEXT("Hits slow enemies. Every 2.2s a hit also leaves a frost field."));
+		GlacialHeart->Description = FText::FromString(TEXT("Hits slow enemies. Every 2.2s a hit also leaves a frost field for 70% [+70% per stack] Attack Power per second."));
 		GlacialHeart->ShortGlyph = TEXT("GH");
 		GlacialHeart->Rarity = EDuckRarity::Rare;
 		GlacialHeart->AccentColor = FLinearColor(0.45f, 0.90f, 1.0f, 1.f);
@@ -399,8 +387,8 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		FrostProc.ProcType = EDuckRelicProcType::FrostZone;
 		FrostProc.BaseProcChance = 1.f;
 		FrostProc.ChancePerExtraStack = 0.f;
-		FrostProc.BaseMagnitude = 18.f;
-		FrostProc.MagnitudePerExtraStack = 8.1f;
+		FrostProc.BaseMagnitude = 0.7f;
+		FrostProc.MagnitudePerExtraStack = 0.7f;
 		FrostProc.Radius = 310.f;
 		FrostProc.Duration = 3.5f;
 		FrostProc.InternalCooldown = 2.2f;
@@ -454,7 +442,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* ExecSeal = NewObject<UDuckRelicData>(this, TEXT("Relic_ExecutionerSeal"));
 		ExecSeal->RelicId = TEXT("ExecutionerSeal");
 		ExecSeal->DisplayName = FText::FromString(TEXT("Executioner's Seal"));
-		ExecSeal->Description = FText::FromString(TEXT("Deal 40% [+20% per stack] more damage to targets below 35% [+1 per stack] HP."));
+		ExecSeal->Description = FText::FromString(TEXT("Deal more damage the lower a target's HP, up to 30% [+15% per stack] at 35% [+1 per stack] HP."));
 		ExecSeal->ShortGlyph = TEXT("ES");
 		ExecSeal->Rarity = EDuckRarity::Rare;
 		ExecSeal->AccentColor = FLinearColor(0.95f, 0.22f, 0.20f, 1.f);
@@ -604,10 +592,25 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		Syn->RelicDamage = Syn->RelicDamagePerExtraStack = 0.1f;
 	}
-	if (auto* Syn = AddShotRelic(TEXT("EvergreenBonsai"), TEXT("Evergreen Bonsai"), TEXT("EB"), EDuckRarity::Rare,
-		TEXT("Your relic and ability effects last 15% [+15% per stack] longer."), FLinearColor(0.16f, 0.9f, 0.5f)))
+	if (auto* Syn = AddShotRelic(TEXT("EvergreenBonsai"), TEXT("Evergreen Bonsai"), TEXT("EB"), EDuckRarity::Common,
+		TEXT("Your relic and ability effects last 20% [+20% per stack] longer."), FLinearColor(0.16f, 0.9f, 0.5f)))
 	{
-		Syn->EffectDuration = Syn->EffectDurationPerExtraStack = 0.15f;
+		Syn->EffectDuration = Syn->EffectDurationPerExtraStack = 0.2f;
+	}
+	if (auto* Syn = AddShotRelic(TEXT("BrassSpyglass"), TEXT("Brass Spyglass"), TEXT("BY"), EDuckRarity::Common,
+		TEXT("Your relics and abilities have 20% [+20% per stack] more range and radius."), FLinearColor(1.f, 0.66f, 0.2f)))
+	{
+		Syn->Area = Syn->AreaPerExtraStack = 0.2f;
+	}
+	if (auto* Syn = AddShotRelic(TEXT("DownyNest"), TEXT("Downy Nest"), TEXT("DN"), EDuckRarity::Common,
+		TEXT("Gain 66% [+66% per stack] more base health regeneration."), FLinearColor(0.55f, 0.95f, 0.62f)))
+	{
+		Syn->Regen = Syn->RegenPerExtraStack = 0.66f;
+	}
+	if (auto* Syn = AddShotRelic(TEXT("GoldenYolk"), TEXT("Golden Yolk"), TEXT("GY"), EDuckRarity::Epic,
+		TEXT("Receive 30% [+30% per stack] more healing."), FLinearColor(1.f, 0.72f, 0.1f)))
+	{
+		Syn->Healing = Syn->HealingPerExtraStack = 0.3f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("HourglassPearl"), TEXT("Hourglass Pearl"), TEXT("HP"), EDuckRarity::Epic,
 		TEXT("Every 4th left-click attack fires 2 extra shots."), FLinearColor(0.63f, 0.28f, 1.f)))
@@ -657,6 +660,18 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		TEXT("Hit an enemy while falling to bounce upward at 5.8 m/s and deal 180% damage [+180% per stack]. Recharges in 3s."),
 		FLinearColor(1.f, 0.08f, 0.13f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::AirRebound,
 		1.8f, 1.8f, 0.f, 3.f);
+	AddEventRelic(TEXT("PuddleBoots"), TEXT("Puddle Boots"), TEXT("PB"), EDuckRarity::Common,
+		TEXT("Dashing heals 15 [+15 per stack] HP."),
+		FLinearColor(0.25f, 0.8f, 1.f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::VampiricHeal,
+		15.f, 15.f, 0.f, 0.f);
+	AddEventRelic(TEXT("BerryTart"), TEXT("Berry Tart"), TEXT("BT"), EDuckRarity::Common,
+		TEXT("Kills heal 10 [+10 per stack] HP."),
+		FLinearColor(1.f, 0.2f, 0.36f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::VampiricHeal,
+		10.f, 10.f, 0.f, 0.f);
+	AddEventRelic(TEXT("EarlyWhistle"), TEXT("Early Bird Whistle"), TEXT("EW"), EDuckRarity::Common,
+		TEXT("Hitting an enemy at full health strikes it again for 180% [+180% per stack] Attack Power."),
+		FLinearColor(1.f, 0.86f, 0.3f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::OpeningStrike,
+		1.8f, 1.8f, 0.f, 0.f);
 	AddEventRelic(TEXT("GaleFan"), TEXT("Gale Fan"), TEXT("GF"), EDuckRarity::Rare,
 		TEXT("Dash to erase hostile shots within 4 m [+1 m per stack]. Also fires a crescent."),
 		FLinearColor(0.03f, 0.95f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::WindSweep,
@@ -996,7 +1011,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Sentinel->BaseHealth = 265.f;
 		Sentinel->BaseAttackPower = 24.f;
 		Sentinel->MoveSpeed = 390.f;
-		Sentinel->AttackRange = 360.f;
+		Sentinel->AttackRange = 950.f;
 		Sentinel->AttackCooldown = 2.45f;
 		Sentinel->GoldReward = 30;
 		Sentinel->RelicDropChance = 0.16f;
@@ -1061,7 +1076,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Moth->BaseAttackPower = 17.f;
 		Moth->MoveSpeed = 365.f;
 		Moth->AttackRange = 1420.f;
-		Moth->AttackCooldown = 3.85f;
+		Moth->AttackCooldown = 3.4f;
 		Moth->GoldReward = 21;
 		Moth->RelicDropChance = .12f;
 		Moth->PrimaryColor = FLinearColor(.085f, .072f, .24f);
@@ -1142,59 +1157,30 @@ UDuckCharacterClassData* UDuckContentRegistry::GetClassByIndex(int32 Index) cons
 
 UDuckRelicData* UDuckContentRegistry::GetRandomRelic(bool bRareOrBetter) const
 {
-	if (Relics.Num() == 0) return nullptr;
+	const auto& Normal = DuckBalance::RelicRules().RarityChances;
+	return RollRelic({bRareOrBetter ? 0 : Normal[0], Normal[1], Normal[2], Normal[3]});
+}
 
-	constexpr int32 TierCount = static_cast<int32>(EDuckRarity::Legendary) + 1;
-	TArray<UDuckRelicData*> Buckets[TierCount];
-	for (UDuckRelicData* R : Relics)
+UDuckRelicData* UDuckContentRegistry::RollRelic(const int32 (&Chances)[4]) const
+{
+	static_assert(static_cast<int32>(EDuckRarity::Legendary) == 3);
+	TArray<UDuckRelicData*> Pools[4];
+	for (UDuckRelicData* Relic : Relics)
 	{
-		if (!R) continue;
-		const int32 Tier = FMath::Clamp(static_cast<int32>(R->Rarity), 0, TierCount - 1);
-		Buckets[Tier].Add(R);
+		if (Relic) Pools[static_cast<int32>(Relic->Rarity)].Add(Relic);
 	}
+	int32 Total = 0;
+	for (int32 Tier = 0; Tier < 4; ++Tier) Total += Pools[Tier].IsEmpty() ? 0 : Chances[Tier];
 
-	auto RollFromWeights = [&](const int32 (&Weights)[TierCount]) -> UDuckRelicData*
+	int32 Roll = FMath::RandHelper(Total);
+	for (int32 Tier = 0; Tier < 4 && Total > 0; ++Tier)
 	{
-		int32 TotalWeight = 0;
-		for (int32 Tier = 0; Tier < TierCount; ++Tier)
-		{
-			if (Buckets[Tier].Num() > 0 && Weights[Tier] > 0)
-			{
-				TotalWeight += Weights[Tier];
-			}
-		}
-		if (TotalWeight <= 0) return nullptr;
-
-		int32 Roll = FMath::RandRange(0, TotalWeight - 1);
-		for (int32 Tier = 0; Tier < TierCount; ++Tier)
-		{
-			if (Buckets[Tier].Num() == 0 || Weights[Tier] <= 0) continue;
-			if (Roll < Weights[Tier])
-			{
-				const TArray<UDuckRelicData*>& TierPool = Buckets[Tier];
-				return TierPool[FMath::RandRange(0, TierPool.Num() - 1)];
-			}
-			Roll -= Weights[Tier];
-		}
-		return nullptr;
-	};
-
-	const auto& NormalWeights = DuckBalance::RelicRules().RarityChances;
-	static_assert(UE_ARRAY_COUNT(NormalWeights) == TierCount);
-	const int32 RarePlusWeights[TierCount] = { 0, NormalWeights[1], NormalWeights[2], NormalWeights[3] };
-
-	if (UDuckRelicData* Pick = RollFromWeights(bRareOrBetter ? RarePlusWeights : NormalWeights))
-	{
-		return Pick;
+		if (Pools[Tier].IsEmpty()) continue;
+		if (Roll < Chances[Tier]) return Pools[Tier][FMath::RandHelper(Pools[Tier].Num())];
+		Roll -= Chances[Tier];
 	}
-	if (bRareOrBetter)
-	{
-		if (UDuckRelicData* Fallback = RollFromWeights(NormalWeights))
-		{
-			return Fallback;
-		}
-	}
-	return Relics[FMath::RandRange(0, Relics.Num() - 1)];
+	// Every wanted rarity is empty or switched off.
+	return Relics.IsEmpty() ? nullptr : Relics[FMath::RandHelper(Relics.Num())].Get();
 }
 
 UDuckRelicData* UDuckContentRegistry::FindRelic(FName RelicId) const
@@ -1205,15 +1191,15 @@ UDuckRelicData* UDuckContentRegistry::FindRelic(FName RelicId) const
 	return Found ? Found->Get() : nullptr;
 }
 
-TArray<UDuckRelicData*> UDuckContentRegistry::RollShopRelics(int32 Count) const
+TArray<UDuckRelicData*> UDuckContentRegistry::RollShopRelics(EDuckRarity Rarity, int32 Count) const
 {
-	TArray<UDuckRelicData*> Picks;
-	Count = FMath::Min(Count, Relics.Num());
-	for (int32 Try = 0; Try < 200 && Picks.Num() < Count; ++Try)
+	TArray<UDuckRelicData*> Pool;
+	for (UDuckRelicData* Relic : Relics)
 	{
-		if (UDuckRelicData* Relic = GetRandomRelic()) Picks.AddUnique(Relic);
+		if (Relic && Relic->Rarity == Rarity) Pool.Add(Relic);
 	}
-	return Picks;
+	while (Pool.Num() > FMath::Max(0, Count)) Pool.RemoveAtSwap(FMath::RandHelper(Pool.Num()));
+	return Pool;
 }
 
 UDuckItemData* UDuckContentRegistry::GetRandomActiveItem(const UDuckItemData* Exclude) const

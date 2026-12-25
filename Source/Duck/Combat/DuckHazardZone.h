@@ -70,6 +70,12 @@ public:
 	/** Move speed kept while slowed by this zone. */
 	float ChillSpeedMultiplier = 0.55f;
 
+	/** DamageAmount is a share of the owner's Attack Power instead of a fixed number. */
+	bool bAttackPowerDamage = false;
+
+	/** Leaves flying, jumping and launched enemies alone. */
+	bool bGroundedOnly = false;
+
 	/** Area damage triggers no on-hit effects unless its owner raises this. */
 	FDuckProcInfo Proc{0.f};
 

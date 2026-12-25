@@ -31,6 +31,7 @@
 #include "Core/DuckBalance.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckLootPickup.h"
+#include "Items/DuckRelicData.h"
 #include "World/DuckReviveTotem.h"
 #include "World/DuckRiskShrine.h"
 
@@ -232,15 +233,7 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 				TestEqual(Label + TEXT(" shops"), Shops, DuckBalance::RewardRules().ShopsPerStage);
 				TestEqual(Label + TEXT(" shop relics"), Offers, Shops * ADuckShop::Slots);
 
-				const TArray<ADuckLootPickup*> Relics = Live<ADuckLootPickup>(World);
-				TestEqual(Label + TEXT(" starter relics"), Relics.Num(), P);
-				for (int32 I = 0; I < Relics.Num(); ++I)
-				{
-					for (int32 J = 0; J < I; ++J)
-					{
-						TestTrue(Label + TEXT(" starter relics apart"), FVector::Dist2D(Relics[I]->GetActorLocation(), Relics[J]->GetActorLocation()) > 150.);
-					}
-				}
+				TestEqual(Label + TEXT(" starts without free loot"), Live<ADuckLootPickup>(World).Num(), 0);
 			}
 		}
 	}
@@ -372,18 +365,26 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 		auto* Shrine = World->SpawnActor<ADuckRiskShrine>(FVector(0.f, 0.f, 9000.f), FRotator::ZeroRotator, Params);
 		Shrine->bActivated = true;
 		Shrine->Tick(.01f);
-		TArray<ADuckLootPickup*> Relics = Live<ADuckLootPickup>(World);
-		Relics.RemoveAll([](const ADuckLootPickup* Loot) { return Loot->PickupKind != EDuckPickupKind::Relic; });
-		TestEqual(TEXT("Shrine relics"), Relics.Num(), RewardRelics(2, P));
-		if (P == 4)
+		auto DroppedRelics = [World]
 		{
-			for (int32 I = 0; I < Relics.Num(); ++I) for (int32 J = 0; J < I; ++J)
-			{
-				TestTrue(TEXT("Shrine relics apart"), FVector::Dist2D(Relics[I]->GetActorLocation(), Relics[J]->GetActorLocation()) > 150.);
-			}
-		}
+			TArray<ADuckLootPickup*> Relics = Live<ADuckLootPickup>(World);
+			Relics.RemoveAll([](const ADuckLootPickup* Loot) { return Loot->PickupKind != EDuckPickupKind::Relic; });
+			return Relics;
+		};
+		TestEqual(TEXT("A shrine drops one relic"), DroppedRelics().Num(), 1);
 		for (ADuckLootPickup* Loot : Live<ADuckLootPickup>(World)) Loot->Destroy();
 		Shrine->Destroy();
+
+		GS->StagePhase = EDuckStagePhase::BossFight;
+		Mode->OnBossDefeated(FVector(0.f, 0.f, 9000.f));
+		const TArray<ADuckLootPickup*> Relics = DroppedRelics();
+		TestEqual(TEXT("A boss drops one relic for each player"), Relics.Num(), P);
+		for (int32 I = 0; I < Relics.Num(); ++I)
+		{
+			TestTrue(TEXT("Boss relics are Common or Rare"), Relics[I]->RelicData->Rarity <= EDuckRarity::Rare);
+			for (int32 J = 0; J < I; ++J) TestTrue(TEXT("Boss relics apart"), FVector::Dist2D(Relics[I]->GetActorLocation(), Relics[J]->GetActorLocation()) > 150.);
+		}
+		for (ADuckLootPickup* Loot : Live<ADuckLootPickup>(World)) Loot->Destroy();
 	}
 
 	// 6. The stage built behind the menu is topped up for the party that starts the run,

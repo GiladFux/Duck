@@ -42,14 +42,15 @@ struct FDuckProgression
 	int32 EliteXP = 25;
 	int32 BossXP = 100;
 	int32 FirstLevelXP = 50;
-	int32 XPIncreasePerLevel = 25;
+	float XPGrowthPerLevel = 1.55f;
 	float MaxHealthPercent = 15.f;
 	float AttackPowerPercent = 10.f;
-	float StartingRegenPerSecond = 1.f;
-	float RegenPerLevel = 0.5f;
+	float RegenPercentPerSecond = 1.5f;	// Of maximum health
 	FDuckScalingConfig Scaling;
 
 	void Load();
+	/** XP from Level to the next. Every step costs XPGrowthPerLevel times the one before. */
+	int32 XPToLeave(int32 Level) const;
 };
 
 namespace DuckScaling

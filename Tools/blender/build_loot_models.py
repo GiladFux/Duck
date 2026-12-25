@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 STAGE = HERE.parents[1] / 'AssetsStaging'
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
-import loot_items, loot_trinkets, loot_curios, loot_keepsakes, loot_heirlooms, loot_treasures, loot_trio, loot_sacrifices
+import loot_items, loot_trinkets, loot_curios, loot_keepsakes, loot_heirlooms, loot_treasures, loot_trio, loot_sacrifices, loot_provisions
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -119,11 +119,11 @@ def gem(color,center,radii):
 
 from types import SimpleNamespace
 api=SimpleNamespace(**{key:globals()[key] for key in ('start','lathe','plate','box','rod','ring','gem','loft')})
-modules = (loot_items,loot_trinkets,loot_curios,loot_keepsakes,loot_heirlooms,loot_treasures,loot_trio,loot_sacrifices)
-expected = 49
+modules = (loot_items,loot_trinkets,loot_curios,loot_keepsakes,loot_heirlooms,loot_treasures,loot_trio,loot_sacrifices,loot_provisions)
+expected = 55
 for option, subset, count in [('--keepsakes', loot_keepsakes, 4), ('--heirlooms', loot_heirlooms, 5),
                               ('--treasures', loot_treasures, 9), ('--trio', loot_trio, 3),
-                              ('--sacrifices', loot_sacrifices, 4)]:
+                              ('--sacrifices', loot_sacrifices, 4), ('--provisions', loot_provisions, 6)]:
     if option in sys.argv:
         modules, expected = (subset,), count
         break

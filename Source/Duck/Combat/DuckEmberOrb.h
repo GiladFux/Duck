@@ -31,7 +31,7 @@ public:
 
 	/** Fraction of the owner's Attack Power dealt each second. Server only. */
 	FDuckProcInfo Proc{0.f};
-	float DamagePerSecond = 0.2f;
+	float DamagePerSecond = 0.8f;
 
 protected:
 	static constexpr float BurnInterval = 0.5f;

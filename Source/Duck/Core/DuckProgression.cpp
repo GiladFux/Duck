@@ -100,15 +100,21 @@ void FDuckProgression::Load()
 	Experience(TEXT("EliteXP"), EliteXP);
 	Experience(TEXT("BossXP"), BossXP);
 	Experience(TEXT("FirstLevelXP"), FirstLevelXP, 1);
-	Experience(TEXT("XPIncreasePerLevel"), XPIncreasePerLevel);
+	float XPGrowth;
+	if (Config.GetFloat(TEXT("Experience"), TEXT("XPGrowthPerLevel"), XPGrowth) && XPGrowth >= 1.01f && XPGrowth <= 10.f) XPGrowthPerLevel = XPGrowth;
 	Growth(TEXT("MaxHealthPercent"), MaxHealthPercent);
 	Growth(TEXT("AttackPowerPercent"), AttackPowerPercent);
-	Growth(TEXT("StartingRegenPerSecond"), StartingRegenPerSecond);
-	Growth(TEXT("RegenPerLevel"), RegenPerLevel);
+	Growth(TEXT("RegenPercentPerSecond"), RegenPercentPerSecond);
 
 	LoadScalingFromConfig(Config, Scaling);
 	GCachedScaling = Scaling;
 	bScalingLoaded = true;
+}
+
+int32 FDuckProgression::XPToLeave(int32 Level) const
+{
+	// 1.55 is stored slightly low, so halves need the small push to round up.
+	return static_cast<int32>(FMath::Min<double>(MAX_int32, FMath::RoundToDouble(0.001 + FirstLevelXP * FMath::Pow(double(XPGrowthPerLevel), FMath::Max(0, Level - 1)))));
 }
 
 namespace DuckScaling

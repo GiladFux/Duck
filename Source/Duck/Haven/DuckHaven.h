@@ -8,6 +8,7 @@
 class ADuckHaven;
 class ADuckBossPortal;
 class USphereComponent;
+class UTextRenderComponent;
 
 UENUM()
 enum class EDuckHavenStation : uint8
@@ -39,9 +40,28 @@ public:
 	UPROPERTY(Replicated)
 	EDuckHavenStation Kind = EDuckHavenStation::Stats;
 
-	/** 0 when open. Otherwise the stage that opens it. */
+	/** The altar and the race stand in a pen */
+	UPROPERTY(VisibleAnywhere, Category = "Haven")
+	TObjectPtr<UStaticMeshComponent> Pen;
+
+	/** Bars over the gate with a sign, while closed */
+	UPROPERTY(VisibleAnywhere, Category = "Haven")
+	TObjectPtr<UStaticMeshComponent> Bars;
+
+	UPROPERTY(VisibleAnywhere, Category = "Haven")
+	TObjectPtr<UTextRenderComponent> SignTitle;
+
+	UPROPERTY(VisibleAnywhere, Category = "Haven")
+	TObjectPtr<UTextRenderComponent> SignText;
+
+	/** 0 when open. Otherwise how many more stages the party has to clear. */
 	UPROPERTY(Replicated)
-	int32 OpensAfterStage = 0;
+	int32 OpensInStages = 0;
+
+	bool IsOpen() const { return OpensInStages == 0; }
+	bool HasPen() const { return Kind != EDuckHavenStation::Stats; }
+	/** Someone jumped over the fence of a closed pen */
+	bool IsTrespassing(const FVector& Location) const;
 
 	static const TCHAR* GetTitle(EDuckHavenStation Kind);
 
@@ -52,8 +72,8 @@ public:
 };
 
 /**
- * Duck Haven: the island the party visits between stages. A small garden closed off by cliffs holds the
- * stations, and the race track runs around it on the outside. The island stays far from the stage for the
+ * Duck Haven: the island the party visits between stages. A garden closed off by cliffs holds the
+ * stations, and the race course stands in the lagoon around it. The island stays far from the stage for the
  * whole session and is only shown during a visit. The server opens its stations on arrival.
  */
 UCLASS()
@@ -70,18 +90,27 @@ public:
 	static inline const FVector Center = FVector(-90000., 0., 0.);
 	static bool IsNear(const FVector& Location) { return Location.X < Center.X * 0.5; }
 	/** Arrival spot in the nest, also the fall rescue */
-	static FVector GetEntry() { return Center + FVector(-980., 0., 115.); }
+	static FVector GetEntry() { return Center + FVector(-980. * Grow, 0., 118.); }
 	/** Inside the ring of cliffs. Only racers belong outside. */
-	static bool IsInGarden(const FVector& Location) { return FVector::Dist2D(Location, Center) < 2050.; }
+	static bool IsInGarden(const FVector& Location) { return FVector::Dist2D(Location, Center) < 2050. * Grow; }
 	/** Where racers come back, in front of the race board */
 	static FTransform GetRaceReturn(int32 Lane);
 
-	// The race track. Tools/blender/build_haven.py models the road from the same formula.
-	static constexpr int32 NumGates = 16;
-	static constexpr float GateHalfWidth = 300.f;
-	static FVector TrackPoint(double Angle);
-	/** +X points along the race. NumGates wraps to the start line. */
+	/** Tools/blender/build_haven.py lays the garden out smaller and exports it this much larger */
+	static constexpr double Grow = 1.25;
+
+	// The race course: gates on round decks with parkour in between. build_haven.py models it from the same numbers.
+	static constexpr int32 NumSections = 8;
+	static constexpr double CourseRadius = 3800.;
+	static constexpr double FirstGateAngle = 80.;
+	static constexpr double SectionAngle = 38.;
+	static constexpr float GateHalfWidth = 330.f;
+	/** On the deck, +X points along the race. 0 is the start and NumSections the finish. */
 	static FTransform GetGate(int32 Index);
+	/** Where racers stand after a fall, a step before the gate */
+	static FTransform GetCheckpoint(int32 Index, int32 Lane);
+	/** In the water, or next to the course where the parkour could be skipped */
+	static bool IsOffCourse(const FVector& Location);
 
 	/** True while Hero may use that station */
 	static bool IsAtStation(const ADuckPlayerCharacter* Hero, EDuckHavenStation Kind);
@@ -99,7 +128,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Haven")
 	TArray<TObjectPtr<UStaticMeshComponent>> Gates;
 
-	/** Rubber ducks on the ponds and the lagoon, then the family that swims around the garden pond */
+	/** Rubber ducks under the waterfall and on the lagoon, then the family that swims around the garden pond */
 	UPROPERTY(VisibleAnywhere, Category = "Haven")
 	TArray<TObjectPtr<UStaticMeshComponent>> Ducks;
 
@@ -112,6 +141,7 @@ public:
 private:
 	int32 LastGate = 0;
 	int32 LastPhase = 0;
+	int32 LastFalls = 0;
 
 	float QuackTimer = 6.f;
 

@@ -1,4 +1,5 @@
 #include "GAS/DuckDamageExecCalculation.h"
+#include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -90,8 +91,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	// Base damage = FlatDamage + AttackPower * DamageScale
 	const float FlatDamage = Spec.GetSetByCallerMagnitude(DuckTags::Data_Damage, false, 0.f);
 	const float DamageScale = Spec.GetSetByCallerMagnitude(DuckTags::Data_DamageScale, false, 0.f);
-	const float BaseHit = FlatDamage + (AttackPower * DamageScale);
-	float RawDamage = BaseHit;
+	float RawDamage = FlatDamage + (AttackPower * DamageScale);
 	// Environmental damage can be self-applied. Only amplify outgoing hits.
 	if (SourceASC && SourceASC != TargetASC)
 	{
@@ -137,47 +137,30 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 			(Cast<ADuckPlayerCharacter>(AvatarActor) != nullptr);
 	}
 
-	// Executioner's Seal checks pre-hit HP. Extra copies raise both the cutoff and the bonus.
-	if (SourcePS)
+	FGameplayEffectSpec* MutableSpec = ExecutionParams.GetOwningSpecForPreExecuteMod();
+	if (const UDuckAttributeSet* TargetAS = SourcePS ? TargetASC->GetSet<UDuckAttributeSet>() : nullptr; TargetAS && TargetAS->GetMaxHealth() > 0.f)
 	{
+		const float HealthLeft = TargetAS->GetHealth() / TargetAS->GetMaxHealth();
 		if (const UDuckRelicComponent* RelicComp = SourcePS->GetRelicComponent())
 		{
-			const int32 ExecStacks = RelicComp->GetRelicStacksById(FName(TEXT("ExecutionerSeal")));
-			if (ExecStacks > 0)
-			{
-				if (const UDuckAttributeSet* TargetAS = TargetASC->GetSet<UDuckAttributeSet>())
-				{
-					const float TargetMaxHP = TargetAS->GetMaxHealth();
-					const float ExtraStacks = static_cast<float>(ExecStacks - 1);
-					const auto& Rules = DuckBalance::RelicRules();
-					const float ThresholdPercent = Rules.SealThresholdPercent + ExtraStacks * Rules.SealThresholdPerExtraStack;
-					if (TargetMaxHP > 0.f && TargetAS->GetHealth() * 100.f < TargetMaxHP * ThresholdPercent)
-					{
-						RawDamage *= 1.f + (Rules.SealBonusPercent + Rules.SealBonusPerExtraStack * ExtraStacks) / 100.f;
-					}
-				}
-			}
+			RawDamage *= 1.f + DuckBalance::RelicRules().SealBonus(RelicComp->GetRelicStacksById(TEXT("ExecutionerSeal")), HealthLeft);
+		}
+		if (MutableSpec && HealthLeft >= 1.f)
+		{
+			MutableSpec->AddDynamicAssetTag(DuckTags::Damage_FullHealth);
 		}
 	}
 
-	FGameplayEffectSpec* MutableSpec = ExecutionParams.GetOwningSpecForPreExecuteMod();
 	const bool bIsCrit = bSourceIsPlayer && (CritChance > 0.f) && (FMath::FRand() < FMath::Clamp(CritChance, 0.f, 1.f));
-	const float CritFactor = bIsCrit ? FMath::Max(1.2f, CritMult) : 1.f;
 	if (bIsCrit)
 	{
-		RawDamage *= CritFactor;
+		RawDamage *= FMath::Max(1.2f, CritMult);
 		if (MutableSpec)
 		{
 			MutableSpec->AddDynamicAssetTag(DuckTags::Damage_Critical);
 		}
 	}
 
-	// Crimson Fang checks the original hit and its crit, before outgoing or target multipliers.
-	if (MutableSpec && bSourceIsPlayer && AttackPower > 0.f &&
-		BaseHit * CritFactor >= (DuckBalance::RelicRules().FangAttackPowerPercent / 100.f) * AttackPower)
-	{
-		MutableSpec->AddDynamicAssetTag(DuckTags::Damage_HeavyHit);
-	}
 	const float FinalDamage = FMath::Max(1.f, FMath::RoundToFloat(RawDamage));
 
 	OutExecutionOutput.AddOutputModifier(FGameplayModifierEvaluatedData(
@@ -188,7 +171,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	// Apply Lifesteal to source
 	if (SourceASC && SourceASC != TargetASC && LifeSteal > 0.001f)
 	{
-		const float HealAmount = FinalDamage * FMath::Clamp(LifeSteal, 0.f, 0.8f);
+		const float HealAmount = FinalDamage * FMath::Clamp(LifeSteal, 0.f, 0.8f) * CastChecked<UDuckAbilitySystemComponent>(SourceASC)->GetHealingScale();
 		if (HealAmount >= 0.5f)
 		{
 			if (const UDuckAttributeSet* SourceAS = SourceASC->GetSet<UDuckAttributeSet>())

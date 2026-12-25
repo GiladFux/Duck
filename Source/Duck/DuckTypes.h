@@ -22,7 +22,8 @@ enum class EDuckProjectileStyle : uint8
 	CrystalShard	UMETA(DisplayName = "Crystal Shard"),
 	FallingStar		UMETA(DisplayName = "Falling Star"),
 	VoidOrb			UMETA(DisplayName = "Void Orb"),
-	ThornSpike		UMETA(DisplayName = "Thorn Spike")
+	ThornSpike		UMETA(DisplayName = "Thorn Spike"),
+	Mothling		UMETA(DisplayName = "Mothling")
 };
 
 enum class EDuckAttackOrigin : uint8
@@ -71,7 +72,7 @@ enum class EDuckRelicProcType : uint8
 	None				UMETA(DisplayName = "None (Passive Only)"),
 	ChainLightning		UMETA(DisplayName = "Chain Lightning"),
 	ExplosiveNova		UMETA(DisplayName = "Explosive Nova"),
-	VampiricHeal		UMETA(DisplayName = "Vampiric Heal"),
+	VampiricHeal		UMETA(DisplayName = "Heal"),
 	TempFrenzyBuff		UMETA(DisplayName = "Temporary Frenzy Buff"),
 	HomingMissiles		UMETA(DisplayName = "Homing Arcane Shards"),
 	FrostZone			UMETA(DisplayName = "Chilling Frost Zone"),
@@ -86,7 +87,8 @@ enum class EDuckRelicProcType : uint8
 	ImpactLaunch,
 	HoneyHeal,
 	RearStrike,
-	KillTally
+	KillTally,
+	OpeningStrike
 };
 
 UENUM(BlueprintType)
@@ -104,14 +106,14 @@ enum class EDuckEnemyBehavior : uint8
 {
 	Swarmer				UMETA(DisplayName = "Swarmer (Fast Melee / Leap)"),
 	Spitter				UMETA(DisplayName = "Spitter (Ranged Kiter)"),
-	Charger				UMETA(DisplayName = "Charger (Telegraphed Bull Rush)"),
-	Weaver				UMETA(DisplayName = "Weaver (Support / Ground Eruption)"),
+	Charger				UMETA(DisplayName = "Charger (Bull Rush + Spike Fissure)"),
+	Weaver				UMETA(DisplayName = "Weaver (Three Ground Eruptions)"),
 	LanternWraith		UMETA(DisplayName = "Lantern Wraith (3-Bolt Spread + Misty Blink)"),
-	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Jade Earth-Slam + Ally Barrier)"),
-	StormTengu			UMETA(DisplayName = "Storm Tengu (Flanking Predator + Lightning Dive)"),
-	EmberJackal			UMETA(DisplayName = "Ember Jackal (Leaping Pursuer)"),
-	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Crescent Bloom)"),
-	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrowing Ambusher)")
+	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Leaping Slam + Ally Barrier)"),
+	StormTengu			UMETA(DisplayName = "Storm Tengu (Lightning Dive + Second Dash)"),
+	EmberJackal			UMETA(DisplayName = "Ember Jackal (Pounce + Ember Breath)"),
+	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Homing Mothlings)"),
+	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrow + Stone Ring + Magma)")
 };
 
 UENUM(BlueprintType)

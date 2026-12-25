@@ -3,6 +3,7 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameState.h"
@@ -11,6 +12,7 @@
 #include "Core/DuckPlayerState.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Haven/DuckHavenComponent.h"
 #include "Items/DuckRelicData.h"
 #include "Net/UnrealNetwork.h"
@@ -30,35 +32,48 @@ namespace
 		return State && State->StagePhase == EDuckStagePhase::Haven;
 	}
 
-	// The layout matches Tools/blender/build_haven.py: angle and distance from the center.
 	FVector AtAngle(double Degrees, double Radius)
 	{
 		return FRotator(0., Degrees, 0.).Vector() * Radius;
 	}
+	// The layout matches Tools/blender/build_haven.py. Garden distances are the ones from there, before it grows.
+	FTransform InGarden(double Degrees, double Radius)
+	{
+		const FVector Spot = AtAngle(Degrees, Radius * ADuckHaven::Grow);
+		return FTransform((-Spot).Rotation(), ADuckHaven::Center + Spot);
+	}
 	constexpr double BoardAngle = 72.;
+	constexpr double Lagoon = -70.;
+	constexpr double DeckHeights[] = {0., 0., 0., 480., 0., 0., 300., 300., 0.};
+	static_assert(UE_ARRAY_COUNT(DeckHeights) == ADuckHaven::NumSections + 1);
+	// The start deck has room for the whole party.
+	double GetGateSize(int32 Index) { return Index == 0 ? 0.86 : 0.7; }
+	// The pen in front of the station. Half its width, and how far the gate and the back are away.
+	constexpr double PenHalf = 290., PenFront = 300., PenBack = -580.;
 
 	struct FSceneryPart { const TCHAR* Mesh; bool bSolid; bool bShadow; };
 	const FSceneryPart SceneryParts[] = {
-		{TEXT("SM_HavenTrack"), true, false}, {TEXT("SM_HavenVillage"), true, true},
+		{TEXT("SM_HavenTrack"), true, true}, {TEXT("SM_HavenVillage"), true, true},
 		{TEXT("SM_HavenTrees"), false, true}, {TEXT("SM_HavenGrove"), false, true}, {TEXT("SM_HavenPlants"), false, false},
 		{TEXT("SM_HavenWater"), false, false}, {TEXT("SM_HavenFalls"), false, false}, {TEXT("SM_HavenHorizon"), false, false}};
 
 	struct FFloatingDuck { FVector Spot; float Yaw; float Size; };
 	TArray<FFloatingDuck> MakeFloatingDucks()
 	{
-		// One plays under the waterfall and one floats on every pond by the track.
-		TArray<FFloatingDuck> Out = {{FVector(850., -260., -30.), 150.f, 1.5f}};
-		static const FVector2D Lakes[] = {{18., 2950.}, {100., 2920.}, {160., 3010.}, {232., 2960.}, {305., 2930.}};
-		for (const FVector2D& Lake : Lakes)
+		// One plays under the waterfall.
+		TArray<FFloatingDuck> Out = {{FVector(850., -260., -30.) * ADuckHaven::Grow, 150.f, 1.5f}};
+		// Spectators float between the islets.
+		static const FVector2D Spots[] = {{26., 4700.}, {54., 4550.}, {83., 5300.}, {112., 4900.}, {140., 5000.}, {167., 5200.},
+			{194., 4800.}, {218., 4750.}, {241., 5300.}, {266., 5000.}, {291., 4900.}, {317., 5000.}, {342., 4800.}};
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Spots); ++I)
 		{
-			const double Level = ADuckHaven::TrackPoint(FMath::DegreesToRadians(Lake.X)).Z - ADuckHaven::Center.Z;
-			Out.Add({AtAngle(Lake.X, Lake.Y) + FVector(0., 0., Level - 30.), static_cast<float>(Lake.X * 3.), 2.6f});
+			Out.Add({AtAngle(Spots[I].X, Spots[I].Y) + FVector(0., 0., Lagoon - 4.), static_cast<float>(Spots[I].X + 180. + 35. * FMath::Sin(I * 2.1)), 2.2f + 0.7f * (I % 3)});
 		}
-		// Giants watch the race from the lagoon.
-		for (int32 I = 0; I < 7; ++I) Out.Add({AtAngle(20. + I * 51.4, 7300. + 900. * (I % 3)) + FVector(0., 0., -260.), 200.f + I * 51.4f, 17.f + 3.f * (I % 3)});
+		// Giants watch the race from further out.
+		for (int32 I = 0; I < 7; ++I) Out.Add({AtAngle(20. + I * 51.4, 7600. + 900. * (I % 3)) + FVector(0., 0., Lagoon - 20.), 200.f + I * 51.4f, 17.f + 3.f * (I % 3)});
 		return Out;
 	}
-	const FVector Pond(-900., 620., -28.);
+	const FVector Pond = FVector(-900., 620., -27.) * ADuckHaven::Grow;
 	constexpr int32 Ducklings = 5;
 }
 
@@ -80,13 +95,36 @@ ADuckHavenStation::ADuckHavenStation()
 	Model = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Model"));
 	Model->SetupAttachment(InteractSphere);
 	Model->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
+	for (auto* Part : {&Pen, &Bars})
+	{
+		*Part = CreateDefaultSubobject<UStaticMeshComponent>(Part == &Pen ? TEXT("Pen") : TEXT("Bars"));
+		(*Part)->SetupAttachment(InteractSphere);
+		(*Part)->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+	Bars->SetRelativeLocation(FVector(PenFront, 0., 0.));
+
+	auto AddText = [this](const TCHAR* Name, float Z, float Size, const FColor& Color)
+	{
+		auto* Text = CreateDefaultSubobject<UTextRenderComponent>(Name);
+		Text->SetupAttachment(Bars);
+		Text->SetRelativeLocation(FVector(21., 0., Z));
+		Text->SetHorizontalAlignment(EHTA_Center);
+		Text->SetVerticalAlignment(EVRTA_TextCenter);
+		Text->SetWorldSize(Size);
+		Text->SetText(FText::GetEmpty());
+		Text->SetTextRenderColor(Color);
+		return Text;
+	};
+	SignTitle = AddText(TEXT("SignTitle"), 350.f, 19.f, FColor(70, 38, 20));
+	SignText = AddText(TEXT("SignText"), 308.f, 34.f, FColor(150, 20, 24));
 }
 
 void ADuckHavenStation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(ADuckHavenStation, Kind, COND_InitialOnly);
-	DOREPLIFETIME_CONDITION(ADuckHavenStation, OpensAfterStage, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckHavenStation, OpensInStages, COND_InitialOnly);
 }
 
 void ADuckHavenStation::BeginPlay()
@@ -94,6 +132,20 @@ void ADuckHavenStation::BeginPlay()
 	Super::BeginPlay();
 	const TCHAR* Meshes[] = {TEXT("SM_DuckFountain"), TEXT("SM_SacrificeAltar"), TEXT("SM_RaceBoard")};
 	Model->SetStaticMesh(LoadMesh(Meshes[static_cast<uint8>(Kind)]));
+
+	if (HasPen()) Pen->SetStaticMesh(LoadMesh(TEXT("SM_HavenPen")));
+	if (HasPen() && !IsOpen())
+	{
+		Bars->SetStaticMesh(LoadMesh(TEXT("SM_HavenBars")));
+		SignTitle->SetText(FText::FromString(FString(GetTitle(Kind)).ToUpper()));
+		SignText->SetText(FText::FromString(FString::Printf(TEXT("OPENS IN<br>%d %s"), OpensInStages, OpensInStages == 1 ? TEXT("STAGE") : TEXT("STAGES"))));
+	}
+}
+
+bool ADuckHavenStation::IsTrespassing(const FVector& Location) const
+{
+	const FVector Local = GetActorTransform().InverseTransformPosition(Location);
+	return HasPen() && !IsOpen() && Local.X > PenBack && Local.X < PenFront - 45. && FMath::Abs(Local.Y) < PenHalf - 25. && Local.Z < 300.;
 }
 
 const TCHAR* ADuckHavenStation::GetTitle(EDuckHavenStation Kind)
@@ -104,15 +156,11 @@ const TCHAR* ADuckHavenStation::GetTitle(EDuckHavenStation Kind)
 
 bool ADuckHavenStation::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	return Interactor && !Interactor->IsDead();
+	return Interactor && !Interactor->IsDead() && IsOpen();
 }
 
 FText ADuckHavenStation::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	if (OpensAfterStage > 0)
-	{
-		return FText::FromString(FString::Printf(TEXT("%s \u00b7 Opens after stage %d"), GetTitle(Kind), OpensAfterStage));
-	}
 	if (Kind == EDuckHavenStation::Race)
 	{
 		const auto* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
@@ -128,7 +176,7 @@ FText ADuckHavenStation::GetInteractPrompt_Implementation(ADuckPlayerCharacter* 
 void ADuckHavenStation::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 {
 	auto* PS = Interactor ? Interactor->GetPlayerState<ADuckPlayerState>() : nullptr;
-	if (!HasAuthority() || !PS || OpensAfterStage > 0 || Interactor->IsDead()) return;
+	if (!HasAuthority() || !PS || !IsOpen() || Interactor->IsDead()) return;
 	if (Kind == EDuckHavenStation::Race)
 	{
 		PS->GetHaven()->StartRace();
@@ -177,7 +225,7 @@ ADuckHaven::ADuckHaven()
 		// The camera looks through houses and lanterns.
 		if (Info.bShadow) Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	}
-	for (int32 I = 0; I < NumGates; ++I) AddPart(FName(TEXT("Gate"), I + 1), Gates);
+	for (int32 I = 0; I <= NumSections; ++I) AddPart(FName(TEXT("Gate"), I + 1), Gates);
 	const TArray<FFloatingDuck> Floating = MakeFloatingDucks();
 	for (int32 I = 0; I < Floating.Num() + Ducklings; ++I)
 	{
@@ -192,18 +240,24 @@ ADuckHaven::ADuckHaven()
 	NextGateRing->SetVisibility(false);
 }
 
-FVector ADuckHaven::TrackPoint(double Angle)
-{
-	const double Radius = 3680. + 260. * FMath::Sin(5. * Angle) + 150. * FMath::Sin(3. * Angle + 1.1);
-	const double Height = 70. * (1. - FMath::Cos(4. * Angle)) + 45. * (1. - FMath::Cos(7. * Angle));
-	return Center + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), Height);
-}
-
 FTransform ADuckHaven::GetGate(int32 Index)
 {
-	const double Angle = UE_DOUBLE_TWO_PI * (Index % NumGates) / NumGates;
-	const FVector Along = (TrackPoint(Angle + 0.01) - TrackPoint(Angle - 0.01)).GetSafeNormal2D();
-	return FTransform(Along.Rotation(), TrackPoint(Angle));
+	Index = FMath::Clamp(Index, 0, NumSections);
+	const double Angle = FirstGateAngle + SectionAngle * Index;
+	return FTransform(FRotator(0., Angle + 90., 0.), Center + AtAngle(Angle, CourseRadius) + FVector(0., 0., DeckHeights[Index]));
+}
+
+FTransform ADuckHaven::GetCheckpoint(int32 Index, int32 Lane)
+{
+	const FTransform Gate = GetGate(Index);
+	return FTransform(Gate.GetRotation(), Gate.TransformPosition(FVector(-110., (Lane - 1.5) * 95., 115.)));
+}
+
+bool ADuckHaven::IsOffCourse(const FVector& Location)
+{
+	// Feet well below the surface, on the beach or on the islets
+	const double Distance = FVector::Dist2D(Location, Center);
+	return Location.Z - Center.Z < Lagoon + 50. || Distance < CourseRadius - 325. || Distance > CourseRadius + 480.;
 }
 
 void ADuckHaven::BeginPlay()
@@ -212,10 +266,12 @@ void ADuckHaven::BeginPlay()
 	Ground->SetStaticMesh(LoadMesh(TEXT("SM_HavenIsland")));
 	for (int32 I = 0; I < Scenery.Num(); ++I) Scenery[I]->SetStaticMesh(LoadMesh(SceneryParts[I].Mesh));
 	for (UStaticMeshComponent* Duck : Ducks) Duck->SetStaticMesh(LoadMesh(TEXT("SM_RubberDuck")));
-	for (int32 I = 0; I < NumGates; ++I)
+	for (int32 I = 0; I < Gates.Num(); ++I)
 	{
+		FTransform Gate = GetGate(I);
+		Gate.SetScale3D(FVector(GetGateSize(I)));
 		Gates[I]->SetStaticMesh(LoadMesh(TEXT("SM_RaceGate")));
-		Gates[I]->SetWorldTransform(GetGate(I));
+		Gates[I]->SetWorldTransform(Gate);
 	}
 	NextGateRing->SetStaticMesh(LoadMesh(TEXT("SM_RaceRing")));
 	if (HasAuthority()) SetActorHiddenInGame(true);
@@ -223,9 +279,10 @@ void ADuckHaven::BeginPlay()
 
 FTransform ADuckHaven::GetRaceReturn(int32 Lane)
 {
+	// Outside the gate of the pen
 	const FVector Out = AtAngle(BoardAngle, 1.);
 	const FVector Side = AtAngle(BoardAngle + 90., 1.);
-	return FTransform(Out.Rotation(), Center + Out * 850. + Side * (Lane - 1.5) * 100. + FVector(0., 0., 115.));
+	return FTransform(Out.Rotation(), Center + Out * 960. + Side * (Lane - 1.5) * 100. + FVector(0., 0., 115.));
 }
 
 void ADuckHaven::MoveDucks(float DeltaTime)
@@ -278,40 +335,32 @@ void ADuckHaven::Open(int32 ClearedStage)
 	const auto& Rules = DuckBalance::RewardRules();
 	UWorld* World = GetWorld();
 
-	auto Place = [](double Degrees, double Radius)
-	{
-		const FVector Spot = AtAngle(Degrees, Radius);
-		return FTransform((-Spot).Rotation(), Center + Spot);
-	};
 	auto AddStation = [&](EDuckHavenStation Kind, const FTransform& Pose, int32 Every)
 	{
 		auto* Station = World->SpawnActorDeferred<ADuckHavenStation>(ADuckHavenStation::StaticClass(), Pose, nullptr, nullptr,
 			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		Station->Kind = Kind;
-		Station->OpensAfterStage = ClearedStage % Every ? (ClearedStage / Every + 1) * Every : 0;
+		Station->OpensInStages = (Every - ClearedStage % Every) % Every;
 		Station->FinishSpawning(Pose);
 		Stations.Add(Station);
 	};
-	AddStation(EDuckHavenStation::Stats, FTransform(FRotator(0.f, 180.f, 0.f), Center + FVector(30., 190., 5.)), 1);
-	AddStation(EDuckHavenStation::Altar, Place(112., 1090.), Rules.AltarEveryStages);
-	AddStation(EDuckHavenStation::Race, Place(BoardAngle, 1130.), Rules.RaceEveryStages);
+	AddStation(EDuckHavenStation::Stats, FTransform(FRotator(0.f, 180.f, 0.f), Center + FVector(30., 190., 4.) * Grow), 1);
+	AddStation(EDuckHavenStation::Altar, InGarden(112., 1090.), Rules.AltarEveryStages);
+	AddStation(EDuckHavenStation::Race, InGarden(BoardAngle, 1130.), Rules.RaceEveryStages);
 
 	if (const auto* Registry = UDuckContentRegistry::Get(this))
 	{
-		const TArray<UDuckRelicData*> Stock = Registry->RollShopRelics(Rules.HavenItemCount);
-		for (int32 First = 0; First < Stock.Num(); First += ADuckShop::Slots)
+		// A row of stalls, the cheapest next to the nest
+		for (int32 Rarity = 0; Rarity < UE_ARRAY_COUNT(Rules.HavenShopItems); ++Rarity)
 		{
-			const FTransform Pose = Place(First ? -62. : -98., 1120.);
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			auto* Shop = World->SpawnActor<ADuckShop>(Pose.GetLocation(), Pose.Rotator(), Params);
-			if (!Shop) continue;
-			Shop->Stock(MakeArrayView(Stock).Slice(First, FMath::Min(ADuckShop::Slots, Stock.Num() - First)), true, First);
-			Stations.Add(Shop);
+			const auto Tier = static_cast<EDuckRarity>(Rarity);
+			const TArray<UDuckRelicData*> Stock = Registry->RollShopRelics(Tier, FMath::Min(Rules.HavenShopItems[Rarity], ADuckShop::Slots));
+			if (Stock.IsEmpty()) continue;
+			Stations.Add(ADuckShop::Open(World, InGarden(-113. + 21. * Rarity, 1120.), Tier, Stock, true, Rarity * ADuckShop::Slots));
 		}
 	}
 
-	const FTransform RiftPose = Place(30., 1130.);
+	const FTransform RiftPose = InGarden(30., 1130.);
 	auto* Rift = World->SpawnActorDeferred<ADuckBossPortal>(ADuckBossPortal::StaticClass(), RiftPose, nullptr, nullptr,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	Rift->PortalMode = EDuckPortalMode::LeaveHaven;
@@ -334,7 +383,7 @@ bool ADuckHaven::IsAtStation(const ADuckPlayerCharacter* Hero, EDuckHavenStation
 	if (!Hero || Hero->IsDead() || !IsVisiting(Hero->GetWorld())) return false;
 	for (TActorIterator<ADuckHavenStation> It(Hero->GetWorld()); It; ++It)
 	{
-		if (It->Kind == Kind) return It->OpensAfterStage == 0 && FVector::Dist2D(It->GetActorLocation(), Hero->GetActorLocation()) < 800.f;
+		if (It->Kind == Kind) return It->IsOpen() && FVector::Dist2D(It->GetActorLocation(), Hero->GetActorLocation()) < 800.f;
 	}
 	return false;
 }
@@ -347,7 +396,18 @@ void ADuckHaven::Tick(float DeltaTime)
 	{
 		for (APlayerState* Member : GetWorld()->GetGameState()->PlayerArray)
 		{
-			if (auto* Player = Cast<ADuckPlayerState>(Member)) Player->GetHaven()->TickVisit(DeltaTime);
+			auto* Player = Cast<ADuckPlayerState>(Member);
+			if (!Player) continue;
+			Player->GetHaven()->TickVisit(DeltaTime);
+			const auto* Hero = Cast<ADuckPlayerCharacter>(Player->GetPawn());
+			if (!Hero || !Hero->GetCharacterMovement()->IsMovingOnGround()) continue;
+			for (AActor* Station : Stations)
+			{
+				const auto* Closed = Cast<ADuckHavenStation>(Station);
+				if (!Closed || !Closed->IsTrespassing(Hero->GetActorLocation())) continue;
+				const FTransform Pose = Closed->GetActorTransform();
+				Player->GetHaven()->MoveHero(FTransform((-Pose.GetUnitAxis(EAxis::X)).Rotation(), Pose.TransformPosition(FVector(PenFront + 150., 0., 115.))));
+			}
 		}
 	}
 	if (GetNetMode() != NM_DedicatedServer)
@@ -369,7 +429,7 @@ void ADuckHaven::UpdateLocalRace(float DeltaTime)
 	{
 		FTransform Gate = GetGate(Haven->NextGate);
 		const float Pulse = 1.f + 0.03f * FMath::Sin(GetWorld()->GetTimeSeconds() * 7.f);
-		Gate.SetScale3D(FVector(1.f, Pulse, Pulse));
+		Gate.SetScale3D(FVector(1.f, Pulse, Pulse) * GetGateSize(Haven->NextGate));
 		NextGateRing->SetWorldTransform(Gate);
 	}
 
@@ -385,8 +445,14 @@ void ADuckHaven::UpdateLocalRace(float DeltaTime)
 	}
 	if (Haven->RacePhase == EDuckRacePhase::Running && Haven->NextGate != LastGate)
 	{
-		Play(TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup"), 0.5f, 0.9f + 0.03f * Haven->NextGate);
+		Play(TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup"), 0.5f, 0.9f + 0.05f * Haven->NextGate);
 	}
+	if (Haven->RaceFalls > LastFalls)
+	{
+		Play(TEXT("/Game/Duck/Audio/SFX_JumpPop.SFX_JumpPop"), 0.8f, 0.55f);
+		Play(TEXT("/Game/Duck/Audio/SFX_DuckQuack.SFX_DuckQuack"), 0.5f, 0.75f);
+	}
+	LastFalls = Haven->RaceFalls;
 	LastPhase = Phase;
 	LastGate = Haven->NextGate;
 }

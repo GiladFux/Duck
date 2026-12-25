@@ -113,7 +113,7 @@ bool FDuckBorerStep::Update()
 		Run->Entry = Enemy->GetActorLocation();
 		const FVector Focus = (Run->Entry + Hero->GetActorLocation()) * .5;
 		View(Focus, Focus + Hero->GetActorRightVector() * 615.f + FVector::UpVector * 460.f);
-		Enemy->PerformPrimaryEnemyAction(Hero);
+		Enemy->PerformPrimaryEnemyAction(Hero, 0);
 		Run->Next = Now + .92;
 		break;
 	}
@@ -139,17 +139,18 @@ bool FDuckBorerStep::Update()
 		break;
 	case 6:
 		Test->TestFalse(TEXT("Recovery ended"), Enemy->IsAttackCommitted());
-		Enemy->PerformPrimaryEnemyAction(Hero);
+		Enemy->PerformPrimaryEnemyAction(Hero, 0);
 		Run->Next = Now + .8;
 		break;
 	case 7:
 		Test->TestTrue(TEXT("Second warning locked"), Enemy->IsBurrowed());
 		Test->TestTrue(TEXT("Move outside circle"), Hero->SetActorLocation(Run->Entry));
+		// Looks before the ring of stones gets here. Duck.Enemies tests the ring.
 		Run->Next = Now + 1.2;
 		break;
 	default:
 		Test->TestTrue(TEXT("Second strike completed"), !Enemy->IsBurrowed() && Enemy->IsAttackCommitted());
-		Test->TestEqual(TEXT("No hit outside circle"), Run->Hits, 1);
+		Test->TestEqual(TEXT("The eruption misses outside its circle"), Run->Hits, 1);
 		Hero->GetDuckAttributeSet()->OnDamageTaken.Remove(Run->DamageHandle);
 		for (const TCHAR* File : {TEXT("model.png"), TEXT("tunnel.png"), TEXT("warning.png"), TEXT("emergence.png")})
 			Test->TestTrue(File, IFileManager::Get().FileSize(*(Run->Output / File)) > 0);

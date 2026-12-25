@@ -2,6 +2,7 @@
 #include "Stage/DuckHighlandPaths.h"
 #include "ProceduralMeshComponent.h"
 #include "Core/DuckCampaign.h"
+#include "Core/DuckEnding.h"
 #include "Core/DuckGameState.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -41,6 +42,7 @@ void ADuckWorldBuilder::SetChapterGeometry()
 	ChapterLights.Reset();
 
 	CageBars.Reset();
+	CageRest.Reset();
 	DawnEgg.Reset();
 	Districts.Reset();
 	Spans.Reset();
@@ -372,13 +374,7 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 
 	// Golden Egg of Dawn suspended inside an ornate gilded cage framed by the Crow Throne's arch.
 	const FVector Center = BossArenaCenter + FVector(4710.0, 0.0, 1000.0);
-	DawnEgg = AddWorldBlock(NAME_None, Center, FVector(4.3f, 4.3f, 5.9f), FRotator::ZeroRotator, Light[0], true, Orb);
-	if (DawnEgg.IsValid())
-	{
-		DawnEgg->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		DawnEgg->SetCastShadow(false);
-		ChapterScenery.Add(DawnEgg);
-	}
+	DawnEgg = PlaceVistaProp(TEXT("/Game/Duck/Meshes/SM_DawnEgg.SM_DawnEgg"), Orb, Center, FVector(1.f), FRotator(0.f, 180.f, 0.f));
 
 	// Ornate gilded cage rings (SM_PortalRuneRing laid horizontal) + 10 sleek fluted gothic bars (zero Cylinders!).
 	for (double Z : { -465.0, 465.0 })
@@ -405,8 +401,29 @@ void ADuckWorldBuilder::RefreshDawnCage()
 {
 	if (!DawnEgg.IsValid()) return;
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
-	const bool bFree = GS && DuckCampaign::IsFinale(GS->StageIndex) && GS->StagePhase == EDuckStagePhase::StageCleared;
-	for (auto& Bar : CageBars)
-		if (Bar.IsValid()) Bar->SetVisibility(!bFree);
-	DawnEgg->SetWorldLocation(BossArenaCenter + (bFree ? FVector(3340, 0, 640) : FVector(4710, 0, 1000)));
+	// The ending breaks the cage on screen. Until then it stays shut.
+	const bool bFree = GS && DuckCampaign::IsFinale(GS->StageIndex) && GS->StagePhase == EDuckStagePhase::StageCleared &&
+		(GS->EndingServerTime <= 0.f || GS->GetServerWorldTimeSeconds() > GS->EndingServerTime + ADuckEnding::DawnShot);
+	PoseDawnCage(bFree, bFree);
+}
+
+void ADuckWorldBuilder::PoseDawnCage(float Break, float Freed)
+{
+	if (!DawnEgg.IsValid()) return;
+	const FVector Cage = BossArenaCenter + GetCagePlace();
+	for (int32 I = 0; I < CageBars.Num(); ++I)
+	{
+		UStaticMeshComponent* Bar = CageBars[I].Get();
+		if (!Bar) continue;
+		if (!CageRest.IsValidIndex(I)) CageRest.Add(Bar->GetComponentTransform());
+		Bar->SetVisibility(Break < 1.f);
+		// The two rings fly up and down, the ten rods outward. Everything tumbles and drops.
+		const FVector Rest = CageRest[I].GetLocation();
+		const FVector Way = I < 2 ? FVector(0., 0., Rest.Z > Cage.Z ? 1. : -1.) : (Rest - Cage).GetSafeNormal2D();
+		const float Out = 1.f - FMath::Square(1.f - Break);
+		Bar->SetWorldLocationAndRotation(Rest + Way * 1050. * Out - FVector(0., 0., 900. * Break * Break),
+			FQuat(FVector::CrossProduct(FVector::UpVector, Way + FVector(0.01, 0.02, 0.)).GetSafeNormal(), 2.6f * Break) * CageRest[I].GetRotation());
+	}
+	const FVector Free = BossArenaCenter + GetFreePlace();
+	DawnEgg->SetWorldLocation(FMath::Lerp(Cage, Free, Freed) + FVector(0., 0., 210. * FMath::Sin(Freed * UE_PI)));
 }

@@ -64,9 +64,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Active Equipment")
 	float ActiveProcCoefficient = -1.f;
 
-	/** Description plus the proc coefficient, for tooltips. */
-	FString GetTooltipText() const;
-
 	/** Seconds before active equipment can be used again */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Active Equipment")
 	float ActiveCooldown = 45.f;

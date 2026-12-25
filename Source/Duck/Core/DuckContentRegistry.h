@@ -41,7 +41,7 @@ public:
 
 	UDuckRelicData* FindRelic(FName RelicId) const;
 	/** Different relics rolled with the normal rarity chances */
-	TArray<UDuckRelicData*> RollShopRelics(int32 Count) const;
+	TArray<UDuckRelicData*> RollShopRelics(EDuckRarity Rarity, int32 Count) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
 	const TArray<UDuckEnemyData*>& GetAllEnemies() const { return Enemies; }
@@ -54,6 +54,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
 	UDuckRelicData* GetRandomRelic(bool bRareOrBetter = false) const;
+
+	/** Chances are relative weights, Common to Legendary. */
+	UDuckRelicData* RollRelic(const int32 (&Chances)[4]) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Registry")
 	UDuckItemData* GetRandomActiveItem(const UDuckItemData* Exclude = nullptr) const;

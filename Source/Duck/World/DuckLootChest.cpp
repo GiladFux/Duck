@@ -113,12 +113,12 @@ void ADuckLootChest::BeginPlay()
 		? FLinearColor(0.86f, 0.36f, 1.0f, 1.f)
 		: bEquipmentChest ? FLinearColor(0.03f, 0.95f, 1.f) : Look.Color;
 
-	BaseMeshScale = bGuaranteedRareOrBetter ? 1.18f : 1.02f;
+	BaseMeshScale = bGuaranteedRareOrBetter ? 1.35f : 1.02f;
 
 	// Prefer split hinged SM_LootChest_Base + SM_LootChest_Lid (fallback cleanly to SM_LootChest)
 	auto LoadPart = [&](const TCHAR* Part)
 	{
-		const FString Name = FString::Printf(TEXT("SM_%s_%s"), bEquipmentChest ? TEXT("EquipmentChest") : Look.Mesh, Part);
+		const FString Name = FString::Printf(TEXT("SM_%s_%s"), bGuaranteedRareOrBetter ? TEXT("LargeChest") : bEquipmentChest ? TEXT("EquipmentChest") : Look.Mesh, Part);
 		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Duck/Meshes/%s.%s"), *Name, *Name));
 	};
 	UStaticMesh* SplitBase = LoadPart(TEXT("Base"));
@@ -203,7 +203,7 @@ void ADuckLootChest::BeginPlay()
 				RarityBeamMesh->SetMaterial(0, BeamMID);
 			}
 		}
-		RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, bGuaranteedRareOrBetter ? 170.f : 135.f));
+		RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, bGuaranteedRareOrBetter ? 215.f : 135.f));
 		RarityBeamMesh->SetRelativeScale3D(bGuaranteedRareOrBetter ? FVector(0.16f, 0.16f, 3.0f) : FVector(0.10f, 0.10f, 2.0f));
 		RarityBeamMesh->SetVisibility(!bIsOpened);
 	}
@@ -338,12 +338,12 @@ bool ADuckLootChest::CanInteract_Implementation(ADuckPlayerCharacter* Interactor
 
 FString ADuckLootChest::GetPingName() const
 {
-	return bGuaranteedRareOrBetter ? TEXT("Rift Vault") : bEquipmentChest ? TEXT("Equipment Chest") : ChestLook(Kind).Name;
+	return bGuaranteedRareOrBetter ? TEXT("Large Chest") : bEquipmentChest ? TEXT("Equipment Chest") : ChestLook(Kind).Name;
 }
 
 FText ADuckLootChest::GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	const TCHAR* Name = bGuaranteedRareOrBetter ? TEXT("Rift Vault") : bEquipmentChest ? TEXT("Equipment Chest") : ChestLook(Kind).Name;
+	const TCHAR* Name = bGuaranteedRareOrBetter ? TEXT("Large Chest") : bEquipmentChest ? TEXT("Equipment Chest") : ChestLook(Kind).Name;
 	switch (Kind)
 	{
 	case EDuckChestKind::Cursed:
@@ -434,7 +434,8 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 		for (int32 I = 0; I < Count; ++I)
 		{
 			UDuckItemData* Equipment = bEquipment ? Registry->GetRandomActiveItem(Inv->ActiveItem) : nullptr;
-			UDuckRelicData* Relic = bEquipment ? nullptr : Registry->GetRandomRelic(bGuaranteedRareOrBetter);
+			UDuckRelicData* Relic = bEquipment ? nullptr : bGuaranteedRareOrBetter
+				? Registry->RollRelic(DuckBalance::RelicRules().LargeChestChances) : Registry->GetRandomRelic();
 			if (Relic && FMath::FRand() < Chance) Relic = Registry->GetSacrifice(Relic->Rarity);
 
 			FActorSpawnParameters Params;

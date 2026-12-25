@@ -354,8 +354,8 @@ bool UDuckInventoryComponent::UseActiveItem()
 				UDuckAbilitySystemComponent* AllyASC = Ally->GetDuckASC();
 				const UDuckAttributeSet* Stats = AllyASC->GetSet<UDuckAttributeSet>();
 				const float Missing = FMath::Max(0.f, Stats->GetMaxHealth() - Stats->GetHealth());
-				AllyASC->ApplyHealToSelf(FMath::Min(Missing, ActiveItem->ConsumableHealAmount));
-				AllyASC->GrantTemporaryShield(ActiveItem->ConsumableHealAmount - Missing);
+				AllyASC->ApplyHealToSelf(ActiveItem->ConsumableHealAmount);
+				AllyASC->GrantTemporaryShield(ActiveItem->ConsumableHealAmount * AllyASC->GetHealingScale() - Missing);
 				if (Ally != PlayerChar) PlayerChar->MulticastSpawnBeam(Origin, Ally->GetActorLocation(), Mist, 14.f, 0.42f);
 				PlayerChar->MulticastSpawnVfx(Ally->GetActorLocation(), Mist, 16.f, 115.f, 0.52f, EDuckVfxShape::PillarBeam);
 			}

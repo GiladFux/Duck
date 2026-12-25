@@ -14,7 +14,8 @@ enum class EDuckPortalMode : uint8
 {
 	EnterBossArena,
 	AdvanceNextStage,	// After the boss: to Duck Haven
-	LeaveHaven
+	LeaveHaven,
+	LoopWithoutBoss		// Beside the boss rift of the last stage: to Duck Haven and the next loop
 };
 
 /** Stage Rift Portal: teleports the party to the dedicated Boss Arena, or advances to the next stage after Boss defeat */

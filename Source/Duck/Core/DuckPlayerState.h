@@ -77,7 +77,7 @@ public:
 	int32 GetXPToNextLevel() const { return XPToNextLevel; }
 
 	UFUNCTION(BlueprintPure, Category = "Progression")
-	float GetHealthRegenPerSecond() const { return HealthRegenPerSecond; }
+	float GetHealthRegenPerSecond() const;
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Progression")
 	void AddRunXP(int32 Amount);
@@ -144,7 +144,7 @@ protected:
 	int32 XPToNextLevel = 50;
 
 	UPROPERTY(Replicated)
-	float HealthRegenPerSecond = 1.f;
+	float RegenPercentPerSecond = 1.5f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UDuckAbilitySystemComponent> AbilitySystemComponent;

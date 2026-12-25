@@ -1,4 +1,4 @@
-"""Import Duck Haven, the shop stall and the special chests after Tools/blender/build_haven.py.
+"""Import Duck Haven, the shops, the special chests and the props of the ending after Tools/blender/build_haven.py.
 
 Run in the editor outside PIE, or with UnrealEditor-Cmd -run=pythonscript -script=<this file> -AllowCommandletRendering.
 """
@@ -10,10 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_haven_materials
 from import_sanctum import import_glb
 
-NAMES = ['HavenIsland', 'HavenTrack', 'HavenVillage', 'HavenPlants', 'HavenTrees', 'HavenGrove', 'HavenWater', 'HavenFalls', 'HavenHorizon', 'RubberDuck', 'DuckFountain', 'ShopStall', 'SacrificeAltar', 'RaceBoard', 'RaceGate', 'RaceRing',
-         'TwinChest_Base', 'TwinChest_Lid', 'CursedChest_Base', 'CursedChest_Lid', 'GambleChest_Base', 'GambleChest_Lid']
+STALLS = [shop + rarity for shop in ('ShopStall', 'ShopCart') for rarity in ('', '_Rare', '_Epic', '_Legendary')]
+NAMES = ['HavenIsland', 'HavenTrack', 'HavenVillage', 'HavenPlants', 'HavenTrees', 'HavenGrove', 'HavenWater', 'HavenFalls', 'HavenHorizon', 'RubberDuck', 'DuckFountain', *STALLS, 'SacrificeAltar', 'RaceBoard', 'RaceGate', 'RaceRing',
+         'HavenPen', 'HavenBars', 'DawnEgg', 'CrowFeather',
+         'TwinChest_Base', 'TwinChest_Lid', 'LargeChest_Base', 'LargeChest_Lid', 'CursedChest_Base', 'CursedChest_Lid', 'GambleChest_Base', 'GambleChest_Lid']
 # Heroes walk around these, so their collision follows the model.
-SOLID = {'HavenIsland', 'HavenTrack', 'HavenVillage', 'DuckFountain', 'ShopStall', 'SacrificeAltar', 'RaceBoard'}
+SOLID = {'HavenIsland', 'HavenTrack', 'HavenVillage', 'DuckFountain', *STALLS, 'SacrificeAltar', 'RaceBoard', 'HavenPen', 'HavenBars'}
 FOLDERS = ('/Game/Duck/Materials/Haven/', '/Game/Duck/Materials/Highlands/', '/Game/Duck/Materials/Instances/')
 assets = ue.EditorAssetLibrary
 

@@ -313,6 +313,7 @@ FText ADuckBossPortal::GetInteractPrompt_Implementation(ADuckPlayerCharacter* In
 			*ADuckBossCharacter::GetStageBossTitle(GS ? GS->StageIndex : 1)));
 	}
 	if (PortalMode == EDuckPortalMode::AdvanceNextStage) return FText::FromString(TEXT("[E] Enter Duck Haven"));
+	if (PortalMode == EDuckPortalMode::LoopWithoutBoss) return FText::FromString(TEXT("[E] Skip Malcor and start the next loop"));
 
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 	const FString Next = GS && DuckCampaign::Stage(GS->StageIndex) == DuckCampaign::Length
@@ -345,6 +346,10 @@ void ADuckBossPortal::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 		if (PortalMode == EDuckPortalMode::EnterBossArena)
 		{
 			GM->ActivateBossPortal();
+		}
+		else if (PortalMode == EDuckPortalMode::LoopWithoutBoss)
+		{
+			GM->LoopWithoutBoss();
 		}
 		else
 		{

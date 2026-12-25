@@ -49,6 +49,7 @@ public:
 protected:
 	double LastScatterTime = -1.;
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Ricochet Glaive — Spinning neon-cyan boomerang chakram with 6 ramping bounces (Ricochet Secondary) */
@@ -73,6 +74,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 // ============================================================
@@ -111,6 +113,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 	int32 ComboStep = 0;
 	double LastSwingTime = -10.0;
 };
@@ -167,6 +170,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle PilebunkerTimerHandle;
 	TSet<TWeakObjectPtr<AActor>> PilebunkerHitActors;
@@ -205,6 +209,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Hero 2 (Solaris SHIFT) — Ion Ascent: Blazing solar thruster blast rocketing skyward with low-gravity hover */
@@ -235,6 +240,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Hero 3 (Vex SHIFT) — Phantom Chain-Dash: Instant 10.5m shadow-slice warp restoring 1 charge on enemy hit */
@@ -259,6 +265,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Hero 4 (Bramble SHIFT) — Feral Spore-Leap: Parabolic monster leap slamming down with acid shockwave, stun, and corrosive pool */
@@ -293,6 +300,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle SafetySlamTimerHandle;
 	FDelegateHandle LandedDelegateHandle;
@@ -339,6 +347,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Thunder Pylon — Launch a hovering Magnetic Tesla Pylon that zaps 5 foes and serves as a midair grapple anchor (Ironbeak Special) */
@@ -367,6 +376,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Deadeye Mark — Penetrating guaranteed-crit execution rail-beam with Lights Out full kill reset (Ricochet Special) */
@@ -391,6 +401,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 // ============================================================
@@ -410,6 +421,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 	uint8 SalvoStep = 0;
 };
 
@@ -450,6 +462,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Starfall Cataclysm — +40 Barrier + piercing Solar Star-Beam + 8 staggered Sky-Strike Star-Meteors (Solaris Special) */
@@ -487,6 +500,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle StarfallTimerHandle;
 	int32 StarfallMeteors = 0;
@@ -530,6 +544,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 	int32 ComboStep = 0;
 	double LastSwingTime = -10.0;
 };
@@ -562,6 +577,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Eviscerate Omnislash — 1.45s invulnerability + 7 teleporting guaranteed-crit shadow strikes (Vex Special) */
@@ -596,6 +612,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle OmnislashTimerHandle;
 	int32 StrikesRemaining = 0;
@@ -631,6 +648,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Caustic Mortar — Aimed Bio-Spore Mortar spawning a 5.5s Dual Toxic/Healing Zone (Bramble Secondary) */
@@ -667,6 +685,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
 /** Epidemic Bloom — Team burst-heal (+45 HP, +35 Barrier) + Living Contagion chaining across up to 12 foes (Bramble Special) */
@@ -704,6 +723,7 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle EpidemicTimerHandle;
 	int32 EpidemicJumpsRemaining = 0;

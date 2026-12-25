@@ -775,6 +775,16 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 	if (!Relic) return nullptr;
 	if (Relic->RelicId == TEXT("EchoArmory"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_EchoArmory.T_Icon_EchoArmory");
+	for (const auto& [Id, Path] : {
+		MakeTuple(TEXT("DownyNest"), TEXT("/Game/Duck/Textures/Icons/T_Icon_DownyNest.T_Icon_DownyNest")),
+		MakeTuple(TEXT("PuddleBoots"), TEXT("/Game/Duck/Textures/Icons/T_Icon_PuddleBoots.T_Icon_PuddleBoots")),
+		MakeTuple(TEXT("BerryTart"), TEXT("/Game/Duck/Textures/Icons/T_Icon_BerryTart.T_Icon_BerryTart")),
+		MakeTuple(TEXT("EarlyWhistle"), TEXT("/Game/Duck/Textures/Icons/T_Icon_EarlyWhistle.T_Icon_EarlyWhistle")),
+		MakeTuple(TEXT("GoldenYolk"), TEXT("/Game/Duck/Textures/Icons/T_Icon_GoldenYolk.T_Icon_GoldenYolk")),
+		MakeTuple(TEXT("BrassSpyglass"), TEXT("/Game/Duck/Textures/Icons/T_Icon_BrassSpyglass.T_Icon_BrassSpyglass"))})
+	{
+		if (Relic->RelicId == Id) return Path;
+	}
 	if (Relic->RelicId == TEXT("EvergreenBonsai"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_EvergreenBonsai.T_Icon_EvergreenBonsai");
 	if (Relic->RelicId == TEXT("CommonSacrifice"))
@@ -1391,6 +1401,8 @@ void ADuckHUD::DrawHUD()
 		return;
 	}
 
+	if (PC && DrawEnding(PC, PS)) return;
+
 	if (PC && PC->HavenPanel.IsSet())
 	{
 		DrawHavenPanel(PC, PS);
@@ -1724,8 +1736,9 @@ void ADuckHUD::DrawBottomCenterAbilities()
 				ItemX, ItemY, ItemSz,
 				Item->DisplayName.ToString(),
 				FString::Printf(TEXT("[%s]  ·  Equipment  ·  %.0fs cooldown"), *ActiveKey, Item->ActiveCooldown),
-				Item->ActiveProcCoefficient >= 0.f ? Item->GetTooltipText() : BuildItemSummaryLine(Item),
+				BuildItemSummaryLine(Item),
 				GetRichRarityColor(Item->Rarity));
+			Target.Item = Item;
 			Target.KeyBadgeW = KeyW;
 		}
 	}
@@ -1839,6 +1852,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 				Sub += FString::Printf(TEXT("  ·  %d charges (%.1fs)"), MaxDashCharges, DashRechDur);
 			}
 			FDuckHudHoverTarget& Target = AddHoverTarget(X, TileY, TileSize, CDO->AbilityDisplayName.ToString(), Sub, CDO->GetFormattedDescription().ToString(), Accent);
+			Target.Ability = CDO;
 			Target.KeyBadgeW = KeyW;
 		}
 
@@ -1996,12 +2010,7 @@ void ADuckHUD::DrawBossBarAndBanner()
 
 	// Only the host can restart, so a fallen party's banner stays up and reads by role.
 	const bool bPartyWipe = PartyView.bInParty && GS->StagePhase == EDuckStagePhase::TeamWipe;
-	FString Subtitle = bPartyWipe ? GetPartyWipePrompt() : GS->BannerSubtitle;
-	if (!bPartyWipe && PartyView.bInParty && !PartyView.bHost)
-	{
-		// The finale offers [Home], which only the host can use.
-		Subtitle.ReplaceInline(TEXT("[Home] Bring the Egg home or take the Rift"), TEXT("The host can bring the Egg home, or take the Rift"));
-	}
+	const FString Subtitle = bPartyWipe ? GetPartyWipePrompt() : GS->BannerSubtitle;
 	const float Remaining = bPartyWipe ? 1.f : GS->BannerExpireServerTime - GS->GetServerWorldTimeSeconds();
 	if (Remaining > 0.f && !GS->BannerTitle.IsEmpty())
 	{
@@ -2165,7 +2174,7 @@ void ADuckHUD::DrawPortalCompassIndicator()
 	bool bExit = false;
 	const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
 	const auto* Visit = PS && GS && GS->StagePhase == EDuckStagePhase::Haven ? PS->GetHaven() : nullptr;
-	const bool bRacing = Visit && (Visit->RacePhase == EDuckRacePhase::Ready || Visit->RacePhase == EDuckRacePhase::Running);
+	const bool bRacing = Visit && Visit->IsRacing();
 	if (bInBossFight)
 	{
 		if (!GS->bBossActive || GS->bBossBarrierActive) return;
@@ -2179,9 +2188,10 @@ void ADuckHUD::DrawPortalCompassIndicator()
 		for (TActorIterator<ADuckBossPortal> It(GetWorld()); It; ++It)
 		{
 			if (!It->bPortalActive) continue;
+			// The last stage has two rifts. The boss is the main goal.
+			if (Target && It->PortalMode != EDuckPortalMode::EnterBossArena) continue;
 			Target = *It;
 			bExit = It->PortalMode != EDuckPortalMode::EnterBossArena;
-			break;
 		}
 	}
 	if (!Target && !bRacing) return;
@@ -2190,7 +2200,7 @@ void ADuckHUD::DrawPortalCompassIndicator()
 	const float DistUU = FVector::Dist(PlayerPawn->GetActorLocation(), TargetBase);
 	const int32 DistMeters = FMath::Max(1, FMath::RoundToInt(DistUU / 100.f));
 	const TCHAR* Marker = bInBossFight ? TEXT("BOSS") :
-		bRacing ? (Visit->NextGate == 0 ? TEXT("START") : Visit->NextGate == ADuckHaven::NumGates ? TEXT("FINISH") : TEXT("NEXT GATE")) :
+		bRacing ? (Visit->NextGate == 0 ? TEXT("START") : Visit->NextGate == ADuckHaven::NumSections ? TEXT("FINISH") : TEXT("NEXT GATE")) :
 		Visit ? TEXT("NEXT STAGE") : bExit ? TEXT("DUCK HAVEN") : TEXT("BOSS RIFT");
 	const FString Label = FString::Printf(TEXT("%s · %dm"), Marker, DistMeters);
 	const FLinearColor Accent = bExit && !bRacing ? JadeVital(.96f) : BurnishedGold(.96f);
@@ -2210,6 +2220,10 @@ void ADuckHUD::DrawPortalCompassIndicator()
 		return;
 	}
 
+	// A rift that is close has its own name tag.
+	const bool bTagged = !bInBossFight && !bRacing && DistUU <= 1400.f;
+	if (bTagged && ForwardDot > 0.05f && Proj.X >= 0.f && Proj.X <= Canvas->ClipX && Proj.Y >= 0.f && Proj.Y <= Canvas->ClipY) return;
+
 	const float MarginX = 112.f;
 	const float MarginTop = bInBossFight ? 150.f : 64.f;
 	const float MarginBot = 168.f;
@@ -2223,7 +2237,7 @@ void ADuckHUD::DrawPortalCompassIndicator()
 
 	if (bOnScreen)
 	{
-		// Clean subtle diamond beacon + distance tag over the portal when > 6m away
+		// Clean subtle diamond beacon + distance tag when > 6m away
 		if (DistUU > 600.f)
 		{
 			const float PX = Proj.X;
@@ -2363,9 +2377,15 @@ void ADuckHUD::DrawInteractPrompt()
 			const int32 Held = Char->GetPlayerState<ADuckPlayerState>()->GetRelicComponent()->GetRelicStacks(Shop->Relic);
 			Extra.Emplace(DuckColors::GetRarityName(Shop->Relic->Rarity) + (Held ? FString::Printf(TEXT("  ·  You have %d"), Held) : FString()),
 				GetRichRarityColor(Shop->Relic->Rarity));
-			for (const FString& Line : WrapStyledText(Shop->Relic->GetTooltipText(), 340.f * PillScale, EDuckTextStyle::BodyReadable, ExtraPt))
+			if (!Shop->bDuckPower) Extra.Emplace(TEXT("This merchant sells only one item"), MutedStone(0.95f));
+			for (const FString& Line : WrapStyledText(Shop->Relic->Description.ToString(), 340.f * PillScale, EDuckTextStyle::BodyReadable, ExtraPt))
 			{
 				Extra.Emplace(Line, ParchmentIvory(0.9f));
+			}
+			if (const TArray<FString> Details = GetDetailLines(nullptr, Shop->Relic, nullptr); !Details.IsEmpty())
+			{
+				if (WantsDetails()) for (const FString& Line : Details) Extra.Emplace(Line, BurnishedGold());
+				else Extra.Emplace(TEXT("Hold ALT for damage details"), MutedStone(0.9f));
 			}
 		}
 		const float PillH = Extra.IsEmpty() ? RowH : RowH + (7.f + 20.f * Extra.Num()) * PillScale;
@@ -2467,7 +2487,7 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 		// Leave the altar's tiles and the race clock readable.
 		const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
 		if (PC->HavenPanel.IsSet()) BaseY = Canvas->ClipY * 0.715f;
-		else if (PS && (PS->GetHaven()->RacePhase == EDuckRacePhase::Ready || PS->GetHaven()->RacePhase == EDuckRacePhase::Running)) BaseY = Canvas->ClipY * 0.21f;
+		else if (PS && PS->GetHaven()->IsRacing()) BaseY = Canvas->ClipY * 0.21f;
 	}
 
 	const float T = Banner.Elapsed;
@@ -2710,6 +2730,7 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 		const auto* Stage = GetWorld()->GetGameState<ADuckGameState>();
 		const bool bFinale = Stage && DuckCampaign::IsFinale(Stage->StageIndex);
 		const FString Tag = Portal->PortalMode == EDuckPortalMode::EnterBossArena ? TEXT("BOSS RIFT")
+			: Portal->PortalMode == EDuckPortalMode::LoopWithoutBoss ? TEXT("LOOP RIFT   ·   SKIP MALCOR")
 			: bFinale && !IsPartyGuest() ? TEXT("LOOP RIFT   ·   [Home] RETURN WITH THE EGG") : bFinale ? TEXT("LOOP RIFT") : TEXT("NEXT STAGE RIFT");
 		const FLinearColor Col = (Portal->PortalMode == EDuckPortalMode::EnterBossArena) ? AgedGold(1.f) : JadeVital(1.f);
 		DrawStyledText(Tag, Col, Proj.X, Proj.Y, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 14.f);
@@ -2973,7 +2994,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		const auto& Selected = Choices[SandboxSelection];
 		const auto Rarity = Selected.Relic ? Selected.Relic->Rarity : Selected.Item->Rarity;
 		const auto Tint = GetRichRarityColor(Rarity);
-		const FString Desc = Selected.Relic ? Selected.Relic->GetTooltipText() : Selected.Item->GetTooltipText();
+		const FString Desc = (Selected.Relic ? Selected.Relic->Description : Selected.Item->Description).ToString();
 		const FString SynergyChip = Selected.Relic ? DuckSandbox::TagLine(Selected.Tags) : FString();
 		Label(DuckColors::GetRarityName(Rarity).ToUpper(), 934.f, 118.f, 262.f, 14.f, Tint, EDuckTextStyle::BadgeCompact);
 		Label(Selected.Name, 934.f, 145.f, 262.f, 21.f, ParchmentIvory(), EDuckTextStyle::SectionHeader);
@@ -2987,10 +3008,19 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 			DescStartY = 207.f;
 			DescMaxH = 192.f;
 		}
-		const auto Lines = WrapStyledText(Desc, 262.f * S, EDuckTextStyle::BodyReadable, 15.f * S / CachedUiScale);
+		auto Lines = WrapStyledText(Desc, 262.f * S, EDuckTextStyle::BodyReadable, 15.f * S / CachedUiScale);
+		const int32 DetailsStart = Lines.Num();
+		const TArray<FString> Details = GetDetailLines(nullptr, Selected.Relic, Selected.Item);
+		const bool bDetails = !Details.IsEmpty() && WantsDetails();
+		if (bDetails)
+		{
+			for (const FString& Line : Details) Lines.Append(WrapStyledText(Line, 262.f * S, EDuckTextStyle::BodyReadable, 15.f * S / CachedUiScale));
+		}
+		else if (!Details.IsEmpty()) Lines.Add(TEXT("Hold ALT for damage details"));
 		const float LineH = FMath::Min(23.f, DescMaxH / FMath::Max(1, Lines.Num()));
 		for (int32 I = 0; I < Lines.Num(); ++I)
-			Label(Lines[I], 934.f, DescStartY + I * LineH, 262.f, FMath::Min(15.f, LineH * 0.72f), ParchmentIvory(0.95f));
+			Label(Lines[I], 934.f, DescStartY + I * LineH, 262.f, FMath::Min(15.f, LineH * 0.72f),
+				I < DetailsStart ? ParchmentIvory(0.95f) : bDetails ? BurnishedGold() : MutedStone());
 	}
 	else
 	{
@@ -3373,7 +3403,8 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 					*ActiveKey, *DuckColors::GetRarityName(Active->Rarity), Active->ActiveCooldown);
 				FDuckHudHoverTarget& T = AddHoverTargetRect(
 					X + ColX * S, Y + CardY * S, ColW * S, CardH * S,
-					Active->DisplayName.ToString(), ActSub, Active->ActiveProcCoefficient >= 0.f ? Active->GetTooltipText() : BuildItemSummaryLine(Active), ActRarity);
+					Active->DisplayName.ToString(), ActSub, BuildItemSummaryLine(Active), ActRarity);
+				T.Item = Active;
 				T.bInInventoryPanel = true;
 			}
 		}
@@ -3539,8 +3570,9 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 					X + IX * S, Y + IY * S, TileSz * S, TileSz * S,
 					Entry.Relic->DisplayName.ToString(),
 					Sub,
-					Entry.Relic->GetTooltipText(),
+					Entry.Relic->Description.ToString(),
 					RarityCol);
+				Target.Relic = Entry.Relic;
 				Target.Panel = FBox2D(FVector2D(X, Y), FVector2D(X + PanelW, Y + PanelH));
 				Target.bInInventoryPanel = true;
 			}
@@ -3552,9 +3584,9 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	// =========================================================================
 	{
 		constexpr float InspX = 34.f;
-		constexpr float InspY = 494.f;
+		constexpr float InspBottom = 578.f;
 		constexpr float InspW = DesignW - 68.f;
-		constexpr float InspH = 84.f;
+		float InspH = 84.f;
 
 		const FDuckHudHoverTarget* InspTarget = nullptr;
 		if (bHasMouse)
@@ -3563,7 +3595,32 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			InspTarget = HoverTargets.FindByPredicate([&ScreenMouse](const FDuckHudHoverTarget& T) { return T.Rect.IsInside(ScreenMouse); });
 		}
 
+		const float DescSizeDesign = 14.f;
+		const float DescPt = FMath::Max(13.f, DescSizeDesign * S) / CachedUiScale;
+		TArray<FString> Lines;
+		int32 DetailsStart = 0;
+		bool bDetails = false;
+		bool bDetailsHint = false;
+		if (InspTarget)
+		{
+			Lines = WrapStyledText(InspTarget->Description, (InspW - 32.f) * S, EDuckTextStyle::BodyReadable, DescPt);
+			if (Lines.Num() > 3) Lines.SetNum(3);
+			DetailsStart = Lines.Num();
+			// Dock icons have their own tooltip for this.
+			const TArray<FString> Details = InspTarget->bInInventoryPanel ? GetDetailLines(InspTarget->Ability, InspTarget->Relic, InspTarget->Item) : TArray<FString>();
+			bDetails = !Details.IsEmpty() && WantsDetails();
+			bDetailsHint = !Details.IsEmpty() && !bDetails;
+			if (bDetails)
+			{
+				Lines.Append(WrapStyledText(FString::Join(Details, TEXT("   ·   ")), (InspW - 32.f) * S, EDuckTextStyle::BodyReadable, DescPt));
+				// Grow upwards over the relics.
+				InspH = FMath::Max(InspH, 58.f + Lines.Num() * 17.f);
+			}
+		}
+		const float InspY = InspBottom - InspH;
+
 		const FLinearColor Accent = InspTarget ? InspTarget->Color : AgedGold(0.42f);
+		if (bDetails) DrawRect(InkDeep(0.97f), X + InspX * S, Y + InspY * S, InspW * S, InspH * S);
 		DrawGradientRect(X + InspX * S, Y + InspY * S, InspW * S, InspH * S, InkPanel(0.76f), InkRecessed(0.92f));
 		DrawRect(Accent, X + InspX * S, Y + InspY * S, 3.f * S, InspH * S);
 		FrameRect(InspX, InspY, InspW, InspH, InspTarget ? WithAlpha(Accent, 0.72f) : AgedGold(0.26f), 1.f);
@@ -3575,17 +3632,13 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			const float TextW = TextR - TextL;
 
 			Inscription(InspTarget->Title, TextL, InspY + 18.f, 18.f, TextW * 0.56f, ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-			Inscription(InspTarget->Subtitle, TextR, InspY + 18.f, 13.5f, TextW * 0.42f, Accent, EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+			Inscription(bDetailsHint ? InspTarget->Subtitle + TEXT("  ·  Hold ALT for damage details") : InspTarget->Subtitle, TextR, InspY + 18.f, 13.5f, TextW * 0.42f, Accent, EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 			DrawRect(WithAlpha(Accent, 0.28f), X + TextL * S, Y + (InspY + 32.f) * S, TextW * S, Hairline);
 
-			const float DescSizeDesign = 14.f;
-			const float DescPt = FMath::Max(13.f, DescSizeDesign * S) / CachedUiScale;
-			const TArray<FString> Lines = WrapStyledText(InspTarget->Description, TextW * S, EDuckTextStyle::BodyReadable, DescPt);
-			const int32 LinesToDraw = FMath::Min(Lines.Num(), 3);
-			const float LineStepDesign = (LinesToDraw <= 2) ? 19.f : 15.f;
-			for (int32 i = 0; i < LinesToDraw; ++i)
+			const float LineStepDesign = bDetails ? 17.f : (Lines.Num() <= 2) ? 19.f : 15.f;
+			for (int32 i = 0; i < Lines.Num(); ++i)
 			{
-				Inscription(Lines[i], TextL, InspY + 46.f + i * LineStepDesign, DescSizeDesign, TextW, ParchmentIvory(0.92f), EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
+				Inscription(Lines[i], TextL, InspY + 46.f + i * LineStepDesign, DescSizeDesign, TextW, i < DetailsStart ? ParchmentIvory(0.92f) : BurnishedGold(), EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
 			}
 		}
 		else
@@ -3643,6 +3696,19 @@ FDuckHudHoverTarget& ADuckHUD::AddHoverTargetRect(float X, float Y, float W, flo
 	return Target;
 }
 
+bool ADuckHUD::WantsDetails() const
+{
+	const auto* PC = Cast<ADuckPlayerController>(GetOwningPlayerController());
+	return PC && PC->WantsDetails();
+}
+
+TArray<FString> ADuckHUD::GetDetailLines(const UDuckGameplayAbility* Ability, const UDuckRelicData* Relic, const UDuckItemData* Item) const
+{
+	const auto* PC = GetOwningPlayerController();
+	const auto* PS = PC ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
+	return Ability ? DuckDetails::ForAbility(Ability, PS) : Relic ? DuckDetails::ForRelic(Relic, PS) : DuckDetails::ForItem(Item, PS);
+}
+
 void ADuckHUD::DrawHoverTooltip()
 {
 	const APlayerController* PC = GetOwningPlayerController();
@@ -3657,7 +3723,15 @@ void ADuckHUD::DrawHoverTooltip()
 	const float MaxTextW = 340.f;
 	const float LineH = 20.f;
 
-	const auto Lines = WrapStyledText(Target->Description, MaxTextW, EDuckTextStyle::BodyReadable, 14.f);
+	auto Lines = WrapStyledText(Target->Description, MaxTextW, EDuckTextStyle::BodyReadable, 14.f);
+	const int32 DetailsStart = Lines.Num();
+	const TArray<FString> Details = GetDetailLines(Target->Ability, Target->Relic, Target->Item);
+	const bool bDetails = !Details.IsEmpty() && WantsDetails();
+	if (bDetails)
+	{
+		for (const FString& Line : Details) Lines.Append(WrapStyledText(Line, MaxTextW, EDuckTextStyle::BodyReadable, 14.f));
+	}
+	else if (!Details.IsEmpty()) Lines.Add(TEXT("Hold ALT for damage details"));
 	const float W = MaxTextW + Pad * 2.f;
 	const float H = Pad * 2.f + 48.f + Lines.Num() * LineH;
 
@@ -3714,7 +3788,7 @@ void ADuckHUD::DrawHoverTooltip()
 	DrawFittedText(Target->Subtitle, AgedGold(0.95f), X + Pad, Y + Pad + 22.f, MaxTextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
 	for (int32 i = 0; i < Lines.Num(); ++i)
 	{
-		DrawStyledText(Lines[i], MutedStone(1.f), X + Pad, Y + Pad + 48.f + i * LineH, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 14.f);
+		DrawStyledText(Lines[i], i < DetailsStart ? MutedStone(1.f) : bDetails ? BurnishedGold() : AgedGold(0.8f), X + Pad, Y + Pad + 48.f + i * LineH, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 14.f);
 	}
 }
 
@@ -4165,6 +4239,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		Hero->PrimaryAbility, Hero->SecondaryAbility, Hero->UtilityAbility, Hero->SpecialAbility, Hero->SignatureAbility
 	};
 	FString Detail = Hero->Description.ToString();
+	const bool bDetails = PC->WantsDetails();
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Kit)); ++I)
 	{
 		const UDuckGameplayAbility* Ability = Kit[I] ? Kit[I]->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
@@ -4175,7 +4250,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		const bool bHover = Hover(Left - 6.f, CY - 35.f, InnerW + 12.f, 70.f);
 		if (bHover)
 		{
-			Detail = Ability->GetFormattedDescription(false).ToString();
+			Detail = Ability->GetFormattedDescription().ToString();
 			DrawHorizontalFadeRect((Left - 6.f) * S, (CY - 34.f) * S, (InnerW + 12.f) * S, 68.f * S, AgedGold(0.19f), AgedGold(0.02f));
 		}
 		DrawRect(InkRecessed(), Left * S, IconY * S, IconSize * S, IconSize * S);
@@ -4185,14 +4260,15 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		const float TextW = Right - TextX - 66.f;
 		Lettering(Ability->AbilityDisplayName.ToString(), TextX, CY - 14.f, TextW, 18.f, bHover ? Gold : Ivory,
 			EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		Lettering(GetAbilityShortTag(Ability), TextX, CY + 14.f, TextW, 14.f, Parchment, EDuckTextAlign::Left);
+		Lettering(bDetails ? Ability->GetProcText() : GetAbilityShortTag(Ability), TextX, CY + 14.f, bDetails ? Right - TextX : TextW, 14.f,
+			bDetails ? Gold : Parchment, EDuckTextAlign::Left);
 		const EDuckBindableAction KitActions[] = {
 			EDuckBindableAction::Primary, EDuckBindableAction::Secondary, EDuckBindableAction::Dash, EDuckBindableAction::Special, EDuckBindableAction::Signature
 		};
 		static_assert(UE_ARRAY_COUNT(KitActions) == UE_ARRAY_COUNT(Kit));
 		const FString BoundKey = PC->GetBoundKeyLabel(KitActions[I]);
 		Lettering(BoundKey, Right, CY - 14.f, 60.f, 14.f, Gold, EDuckTextAlign::Right);
-		if (Ability->BaseCooldown >= 1.f)
+		if (Ability->BaseCooldown >= 1.f && !bDetails)
 		{
 			Lettering(FString::Printf(TEXT("%.1fs"), Ability->BaseCooldown), Right, CY + 14.f, 60.f, 14.f, Parchment, EDuckTextAlign::Right);
 		}
@@ -4238,7 +4314,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		DrawRect(AgedGold(0.25f), (Left + I * ColW) * S, 185.f * S, Hairline, 48.f * S);
 	}
 
-	Lettering(TEXT("A B I L I T I E S"), Mid, 258.f, InnerW * 0.55f, 14.f, Gold);
+	Lettering(bDetails ? TEXT("PROC COEFFICIENTS") : TEXT("ABILITIES  ·  HOLD ALT"), Mid, 258.f, 156.f, 14.f, Gold);
 	DrawHorizontalFadeRect(Left * S, 258.f * S, (InnerW * 0.5f - 82.f) * S, Hairline, AgedGold(0.f), AgedGold(0.8f));
 	DrawHorizontalFadeRect((Mid + 82.f) * S, 258.f * S, (InnerW * 0.5f - 82.f) * S, Hairline, AgedGold(0.8f), AgedGold(0.f));
 

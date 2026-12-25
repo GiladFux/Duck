@@ -158,10 +158,15 @@ struct FRow
 void LoadRelicRules(const FConfigFile& File)
 {
 	Rules = FRelicRules{};
-	const FRow Drops{File, TEXT("RelicDrops")};
-	const TCHAR* Rarities[] = {TEXT("CommonChance"), TEXT("RareChance"), TEXT("EpicChance"), TEXT("LegendaryChance")};
-	static_assert(UE_ARRAY_COUNT(Rarities) == UE_ARRAY_COUNT(FRelicRules::RarityChances));
-	for (int32 I = 0; I < UE_ARRAY_COUNT(Rarities); ++I) Drops.Integer(Rarities[I], Rules.RarityChances[I]);
+	auto ReadChances = [&File](const TCHAR* Section, int32 (&Chances)[4])
+	{
+		const FRow Row{File, Section};
+		const TCHAR* Rarities[] = {TEXT("CommonChance"), TEXT("RareChance"), TEXT("EpicChance"), TEXT("LegendaryChance")};
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Rarities); ++I) Row.Integer(Rarities[I], Chances[I]);
+	};
+	ReadChances(TEXT("RelicDrops"), Rules.RarityChances);
+	ReadChances(TEXT("RelicDrops.LargeChest"), Rules.LargeChestChances);
+	ReadChances(TEXT("RelicDrops.Boss"), Rules.BossChances);
 	const FRow Armory{File, TEXT("Relic.EchoArmory")};
 	auto& A = Rules.Armory;
 	Armory.Integer(TEXT("AttacksRequired"), A.AttacksRequired, 1);
@@ -188,7 +193,6 @@ void LoadRelicRules(const FConfigFile& File)
 	Seal.Number(TEXT("BonusDamagePercentPerExtraStack"), Rules.SealBonusPerExtraStack);
 	Seal.Number(TEXT("HealthThresholdPercent"), Rules.SealThresholdPercent, 0, 100);
 	Seal.Number(TEXT("HealthThresholdPercentPerExtraStack"), Rules.SealThresholdPerExtraStack, 0, 100);
-	FRow{File, TEXT("Relic.CrimsonFang")}.Number(TEXT("RequiredAttackPowerPercent"), Rules.FangAttackPowerPercent);
 	FRow{File, TEXT("Relic.GlassCrown")}.Number(TEXT("HealthThresholdPercent"), Rules.CrownThresholdPercent, 0, 100);
 	const FRow Boot{File, TEXT("Relic.MeteorBoot")};
 	Boot.Number(TEXT("MinLandingSpeed"), Rules.BootMinLandingSpeed, 1);
@@ -245,15 +249,19 @@ void LoadRewardRules(const FConfigFile& Stages, const FConfigFile& Haven)
 
 	FRow{Haven, TEXT("DuckPower")}.Number(TEXT("StatPercent"), Rewards.StatPercent, 0.f, 100.f);
 	const FRow Shop{Haven, TEXT("Shop")};
-	Shop.Integer(TEXT("ItemCost"), Rewards.HavenItemCost);
-	Shop.Integer(TEXT("ItemCount"), Rewards.HavenItemCount);
-	Rewards.HavenItemCount = FMath::Min(Rewards.HavenItemCount, 6);
+	const TCHAR* Rarities[] = {TEXT("Common"), TEXT("Rare"), TEXT("Epic"), TEXT("Legendary")};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Rarities); ++I)
+	{
+		Shop.Integer(*FString::Printf(TEXT("%sCost"), Rarities[I]), Rewards.HavenShopCosts[I]);
+		Shop.Integer(*FString::Printf(TEXT("%sItems"), Rarities[I]), Rewards.HavenShopItems[I]);
+	}
 	const FRow Altar{Haven, TEXT("Altar")};
 	Altar.Integer(TEXT("EveryStages"), Rewards.AltarEveryStages, 1);
 	Altar.Integer(TEXT("ItemsGiven"), Rewards.AltarItemsGiven, 1);
 	Altar.Integer(TEXT("ItemsChosen"), Rewards.AltarItemsChosen, 1);
 	const FRow Race{Haven, TEXT("Race")};
 	Race.Integer(TEXT("EveryStages"), Rewards.RaceEveryStages, 1);
+	Race.Number(TEXT("MaxSeconds"), Rewards.RaceMaxSeconds, 30.f, 3600.f);
 	for (int32 I = 0; I < Rewards.Race.Num(); ++I)
 	{
 		auto& Tier = Rewards.Race[I];
@@ -334,13 +342,12 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 	{
 	case E::VampiricHeal:
 		Amount(TEXT("HealAmount"), TEXT("HealPerExtraStack"));
-		Row.Percent(TEXT("MaxHealthHealPercentPerStack"), P.HealMaxHealthFractionPerStack);
 		break;
 	case E::GrantBarrier:
 		Amount(TEXT("BarrierAmount"), TEXT("BarrierPerExtraStack"));
 		break;
 	case E::FrostZone:
-		Amount(TEXT("ImpactDamage"), TEXT("ImpactDamagePerExtraStack"));
+		Percent(TEXT("DamagePercentPerSecond"), TEXT("DamagePercentPerSecondPerExtraStack"));
 		Row.Number(TEXT("Duration"), P.Duration);
 		break;
 	case E::ChainLightning:
@@ -354,6 +361,7 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 	case E::HomingMissiles:
 	case E::AirRebound:
 	case E::RearStrike:
+	case E::OpeningStrike:
 		Percent(TEXT("DamagePercent"), TEXT("DamagePercentPerExtraStack"));
 		break;
 	case E::HoneyHeal:
@@ -522,7 +530,14 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("RelicDamagePercentPerExtraStack"), Syn.RelicDamagePerExtraStack, 500.f);
 			SynRow.Percent(TEXT("EffectDurationPercent"), Syn.EffectDuration, 500.f);
 			SynRow.Percent(TEXT("EffectDurationPercentPerExtraStack"), Syn.EffectDurationPerExtraStack, 500.f);
+			SynRow.Percent(TEXT("AreaPercent"), Syn.Area, 500.f);
+			SynRow.Percent(TEXT("AreaPercentPerExtraStack"), Syn.AreaPerExtraStack, 500.f);
+			SynRow.Percent(TEXT("HealthRegenPercent"), Syn.Regen, 1000.f);
+			SynRow.Percent(TEXT("HealthRegenPercentPerExtraStack"), Syn.RegenPerExtraStack, 1000.f);
+			SynRow.Percent(TEXT("HealingReceivedPercent"), Syn.Healing, 1000.f);
+			SynRow.Percent(TEXT("HealingReceivedPercentPerExtraStack"), Syn.HealingPerExtraStack, 1000.f);
 			SynRow.Percent(TEXT("MoveSpeedPercentOfBase"), Syn.BaseMoveSpeed);
+			SynRow.Percent(TEXT("CritDamagePercentOfBase"), Syn.BaseCritDamage, 500.f);
 			SynRow.Number(TEXT("ProcCoefficient"), Syn.ProcCoefficient, 0.f, 1.f);
 			Row.Set(R->Synergy, Syn);
 			// Reset PassiveStatBonus to clean defaults before INI load so removed keys never leave stale asset stats; keep PIE undo on the whole struct.
@@ -531,7 +546,6 @@ void Apply(const UDuckContentRegistry& Registry)
 			StatRow.Percent(TEXT("CooldownReductionPercent"), Stats.CooldownReduction);
 			StatRow.Number(TEXT("MaxHealth"), Stats.MaxHealth);
 			StatRow.Percent(TEXT("CritChancePercent"), Stats.CritChance);
-			StatRow.Percent(TEXT("CritDamagePercent"), Stats.CritMultiplier, 500.f);
 			StatRow.Percent(TEXT("OutgoingDamagePercent"), Stats.DamageBonus, MAX_flt);
 			StatRow.Percent(TEXT("AttackSpeedPercent"), Stats.AttackSpeed, MAX_flt);
 			StatRow.Percent(TEXT("BonusGoldPercent"), Stats.GoldMultiplier, MAX_flt);

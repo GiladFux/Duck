@@ -54,20 +54,58 @@ namespace DuckEnemyPartMounts
 namespace DuckEnemyTuning
 {
 	// Height of the feet above the ground. The duck is 142 tall and a standing melee swing reaches about 300.
-	constexpr float SpitterSpeed = 2240.f;
+	constexpr float SpitterSpeed = 3300.f;
+	constexpr float SpitterVenomSpeed = 2800.f;
 	constexpr float SpitterHover = 165.f;
 	constexpr float TenguHover = 180.f;
 
 	constexpr float BurrowDuration = 1.35f;
 	constexpr float BurrowRadius = 255.f;
-	constexpr float SentinelRadius = 520.f;
-	constexpr float SentinelWindup = 0.85f;
+	// The ring that flies out as the borer surfaces. It stays low enough to jump over.
+	constexpr int32 RubbleShots = 6;
+	constexpr float RubbleSpeed = 900.f;
+	constexpr float MagmaRadius = 215.f;
+	constexpr float MagmaSeconds = 3.2f;
+
+	// The sentinel leaps at its target. The wave of its landing can be jumped over.
+	constexpr float SentinelRadius = 640.f;
+	constexpr float SentinelWindup = 0.55f;
+	constexpr float SentinelFlight = 0.72f;
+	constexpr float SentinelReach = 1150.f;
+
 	constexpr float JackalRadius = 195.f;
-	constexpr float ChargerSpeed = 1500.f;
-	constexpr float ChargerRushTime = 0.64f;
+	constexpr float JackalWindup = 0.26f;
+	constexpr float JackalFlight = 0.38f;
+	constexpr int32 EmberShots = 7;
+	constexpr float EmberArc = 34.f;	// Degrees to each side
+	constexpr float EmberSpeed = 1250.f;
+	constexpr float EmberReach = 760.f;
+
+	constexpr int32 MothlingShots = 3;
+
+	constexpr float ChargerSpeed = 2450.f;
+	constexpr float ChargerRushTime = 0.48f;
+	constexpr int32 FissureSpikes = 5;
+	constexpr float FissureStep = 262.f;	// Further apart than two radii, so it hits once
+	constexpr float FissureRadius = 128.f;
+
 	constexpr float TenguWindup = 0.46f;
 	constexpr float TenguDiveSpeed = 1650.f;
+	constexpr float TenguSlashWindup = 0.36f;
+	constexpr float TenguSlashSpeed = 2050.f;
 	constexpr float TenguContactRadius = 78.f;
+
+	/** How often each kind uses its second attack. 0 when it has only one. */
+	float SecondAttackChance(EDuckEnemyBehavior Kind)
+	{
+		switch (Kind)
+		{
+		case EDuckEnemyBehavior::EmberJackal: return .4f;
+		case EDuckEnemyBehavior::Charger: return .35f;
+		case EDuckEnemyBehavior::RiftBorer: return .45f;
+		default: return 0.f;
+		}
+	}
 
 	const TCHAR* const StoneImpactSfx = TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam");
 	const TCHAR* const FireImpactSfx = TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast");
@@ -488,7 +526,7 @@ void ADuckEnemyCharacter::GetAdditionalRigAnimOffset(float DeltaTime, FVector& O
 
 bool ADuckEnemyCharacter::IsAttackCommitted() const
 {
-	return IsBurrowed() || WindupTime > 0.f || RecoveryTime > 0.f || bPouncing || bChargingNow || bRushing || bSentinelSlamming || bTenguDiving;
+	return IsBurrowed() || WindupTime > 0.f || RecoveryTime > 0.f || VolleySize > 0 || bPouncing || bChargingNow || bRushing || bSentinelSlamming || bTenguDiving;
 }
 
 void ADuckEnemyCharacter::Tick(float DeltaTime)
@@ -545,7 +583,8 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		ClawTarget.Reset();
 		WindupTime = 0.f;
 		WindupTarget.Reset();
-		bChargingNow = bSentinelSlamming = bTenguDiving = false;
+		VolleySize = 0;
+		bChargingNow = bSentinelSlamming = bTenguDiving = bTenguSlash = bTenguFollowUp = false;
 	}
 	if (ClawTarget.IsValid()) TickClaw(DeltaTime);
 	if (WindupTime > 0.f)
@@ -562,6 +601,7 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		}
 	}
 
+	if (VolleySize > 0) TickVolley(DeltaTime);
 	if (bRushing) TickRush(DeltaTime);
 	if (IsFlyer()) TickHover(DeltaTime);
 
@@ -584,32 +624,16 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		WraithBlinkCooldown = FMath::Max(0.f, WraithBlinkCooldown - DeltaTime);
 	}
 
-	// Terracotta Sentinel telegraphed Jade Earth-Slam resolution (wind-up -> low shockwave, 1.4x AP + knockback. Jump over it!)
+	// Stone Sentinel: crouches, then leaps onto the marked place. Landed() sends out the wave.
 	if (bSentinelSlamming)
 	{
 		SentinelSlamTimer -= DeltaTime;
 		if (SentinelSlamTimer <= 0.f)
 		{
 			bSentinelSlamming = false;
-			RecoveryTime = 0.45f;
-			// Stone and dust instead of the jade of the warning circle.
-			const FLinearColor StoneCol(1.f, .80f, .48f, 1.f);
-			MulticastSpawnVfx(SentinelSlamCenter, StoneCol, 60.f, DuckEnemyTuning::SentinelRadius, .36f, EDuckVfxShape::ImpactWave);
-			MulticastSpawnNiagara(SentinelSlamCenter, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact")), 1.3f);
-			MulticastWorldSfx(DuckEnemyTuning::StoneImpactSfx, SentinelSlamCenter, 1.f, 1.f);
-			PlayAttackPulse(StoneCol);
-
-			for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
-			{
-				ADuckPlayerCharacter* Player = *It;
-				// The wave hugs the ground, so anyone in the air clears it.
-				if (Player->IsDead() || Player->GetCharacterMovement()->IsFalling()) continue;
-				const FVector Feet = Player->GetCharacterMovement()->GetActorFeetLocation();
-				const FVector Offset = Feet - SentinelSlamCenter;
-				if (Offset.Size2D() > DuckEnemyTuning::SentinelRadius || FMath::Abs(Offset.Z) > 70.f + Offset.Size2D() * .6f) continue;
-				AbilitySystemComponent->ApplyDamageToTarget(Player, 0.f, 1.4f, DuckTags::Damage_Physical, 0.f, this, nullptr);
-				Player->LaunchCharacter(Offset.GetSafeNormal2D() * 720.f + FVector(0.f, 0.f, 290.f), false, false);
-			}
+			BeginLeap(SentinelSlamCenter, DuckEnemyTuning::SentinelFlight, 250.f);
+			MulticastSpawnNiagara(GetCharacterMovement()->GetActorFeetLocation(), GetActorRotation(), FName(TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust")), 2.6f);
+			MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), GetActorLocation(), .8f, .55f);
 		}
 	}
 
@@ -620,10 +644,14 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		if (TenguTelegraphTimer <= 0.f)
 		{
 			bTenguDiving = false;
-			const FVector Path = StrikePoint + FVector(0.f, 0.f, 18.f) - GetActorLocation();
+			const bool bSlash = bTenguSlash;
+			bTenguSlash = false;
+			bTenguFollowUp = !bSlash;
+			const FVector Path = StrikePoint + (bSlash ? FVector::ZeroVector : FVector(0.f, 0.f, 18.f)) - GetActorLocation();
 			// Carry a little past the mark so stepping straight back does not outrun the dive.
-			BeginRush(Path.GetSafeNormal() * DuckEnemyTuning::TenguDiveSpeed, FMath::Min((Path.Size() + 110.f) / DuckEnemyTuning::TenguDiveSpeed, .75f));
-			MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), GetActorLocation(), .8f, .9f);
+			const float Speed = bSlash ? DuckEnemyTuning::TenguSlashSpeed : DuckEnemyTuning::TenguDiveSpeed;
+			BeginRush(Path.GetSafeNormal() * Speed, FMath::Min((Path.Size() + (bSlash ? 300.f : 110.f)) / Speed, .75f));
+			MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), GetActorLocation(), .8f, bSlash ? 1.15f : .9f);
 			PlayAttackPulse(FLinearColor(0.25f, 0.88f, 1.0f, 1.f));
 		}
 	}
@@ -689,7 +717,7 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 	}
 }
 
-void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
+void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target, int32 Attack)
 {
 	if (!HasAuthority() || !Target || !EnemyData || IsDead() || IsAttackCommitted()) return;
 
@@ -701,9 +729,16 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 	// Commit the attack direction before the release frame. Sidestepping the
 	// initial pose dodges the strike even if the caster is still tracking a player.
 	StrikePoint = Target->GetActorLocation();
+	const float SecondChance = DuckEnemyTuning::SecondAttackChance(EnemyData->BehaviorType);
+	bSecondAttack = Attack < 0 ? FMath::FRand() < SecondChance : Attack == 1 && SecondChance > 0.f;
 	switch (EnemyData->BehaviorType)
 	{
-	case EDuckEnemyBehavior::RiftBorer: WindupTime = .40f; break;
+	case EDuckEnemyBehavior::RiftBorer: WindupTime = bSecondAttack ? .55f : .40f; break;
+	case EDuckEnemyBehavior::MoonMoth: WindupTime = .55f; break;
+	case EDuckEnemyBehavior::Charger:
+		// The charge times itself. Only the stomp needs a wind-up here.
+		if (bSecondAttack) WindupTime = .50f;
+		break;
 	case EDuckEnemyBehavior::Swarmer: WindupTime = .40f; break;
 	case EDuckEnemyBehavior::Spitter:
 	{
@@ -721,15 +756,26 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 	}
 	case EDuckEnemyBehavior::LanternWraith: WindupTime = .56f; break;
 	case EDuckEnemyBehavior::EmberJackal:
-		WindupTime = .48f;
+	{
+		const FLinearColor Heat = EncounterStage == 2 ? DuckColors::GetEliteColor(EDuckEliteAffix::Glacial) : EnemyData->AccentColor;
+		if (bSecondAttack)
+		{
+			// Two lines show how wide the embers will sweep.
+			WindupTime = .36f;
+			const FVector Mouth = GetActorLocation() + FVector(0.f, 0.f, 8.f);
+			const FVector Aim = (DuckEnemyTuning::DuckChest(StrikePoint) - Mouth).GetSafeNormal() * DuckEnemyTuning::EmberReach;
+			for (const float Side : {-1.f, 1.f})
+			{
+				MulticastSpawnBeam(Mouth, Mouth + Aim.RotateAngleAxis(Side * DuckEnemyTuning::EmberArc, FVector::UpVector), Heat, 20.f, WindupTime);
+			}
+			break;
+		}
+		WindupTime = DuckEnemyTuning::JackalWindup;
 		// Quiet and flat. The dust, flash and sound all belong to the landing.
-		MulticastSpawnThemedWarning(
-			StrikePoint,
-			EncounterStage == 2 ? DuckColors::GetEliteColor(EDuckEliteAffix::Glacial) : EnemyData->AccentColor,
-			DuckEnemyTuning::JackalRadius,
-			WindupTime + .68f,
+		MulticastSpawnThemedWarning(StrikePoint, Heat, DuckEnemyTuning::JackalRadius, WindupTime + DuckEnemyTuning::JackalFlight + .06f,
 			EncounterStage == 2 ? EDuckVfxGroundTheme::Frost : EDuckVfxGroundTheme::Seismic);
 		break;
+	}
 	default: break;
 	}
 	if (WindupTime > 0.f)
@@ -746,6 +792,12 @@ void ADuckEnemyCharacter::PerformPrimaryEnemyAction(AActor* Target)
 bool ADuckEnemyCharacter::IsFlyer() const
 {
 	return !bIsBoss && EnemyData && (EnemyData->BehaviorType == EDuckEnemyBehavior::Spitter || EnemyData->BehaviorType == EDuckEnemyBehavior::StormTengu);
+}
+
+bool ADuckEnemyCharacter::IsAirborne() const
+{
+	const auto* Move = GetCharacterMovement();
+	return IsFlyer() || Move->IsFalling() || Move->IsFlying();
 }
 
 void ADuckEnemyCharacter::ApplyEffectiveMoveSpeed(float BaseMoveSpeed)
@@ -769,6 +821,12 @@ void ADuckEnemyCharacter::TickHover(float DeltaTime)
 	}
 	KnockbackTime = 0.f;
 	if (bRushing) return;
+	// Hang at the height of the target before the second dash.
+	if (bTenguSlash)
+	{
+		Move->Velocity = FVector::ZeroVector;
+		return;
+	}
 
 	const FVector Here = GetActorLocation();
 	HoverProbeIn -= DeltaTime;
@@ -896,6 +954,7 @@ void ADuckEnemyCharacter::EndRush(bool bBlocked)
 	ApplyEffectiveMoveSpeed(AttributeSet->GetMoveSpeed());
 	if (EnemyData->BehaviorType == EDuckEnemyBehavior::StormTengu)
 	{
+		if (bTenguFollowUp && AimTenguSlash()) return;
 		// Glide on while TickHover lifts it back up.
 		Move->Velocity = bBlocked ? FVector::ZeroVector : RushVelocity.GetSafeNormal2D() * 780.f;
 		RecoveryTime = .62f;
@@ -925,12 +984,12 @@ namespace DuckEnemyTuning
 	}
 }
 
-void ADuckEnemyCharacter::BeginBurrow(const FVector& TargetLocation)
+bool ADuckEnemyCharacter::BeginBurrow(const FVector& TargetLocation)
 {
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	FHitResult Soil;
 	if (!Movement->IsMovingOnGround() || !DuckEnemyTuning::ProbeSoil(GetWorld(), TargetLocation, Soil) ||
-		!Movement->IsWalkable(Soil)) return;
+		!Movement->IsWalkable(Soil)) return false;
 
 	const FVector Entry = Movement->GetActorFeetLocation();
 	const FVector Goal = Soil.ImpactPoint;
@@ -940,7 +999,7 @@ void ADuckEnemyCharacter::BeginBurrow(const FVector& TargetLocation)
 	{
 		const FVector Sample = FMath::Lerp(Entry, Goal, float(I) / Steps);
 		if (!DuckEnemyTuning::ProbeSoil(GetWorld(), Sample, Soil) ||
-			FMath::Abs(Soil.ImpactPoint.Z - Sample.Z) > 120.) return;
+			FMath::Abs(Soil.ImpactPoint.Z - Sample.Z) > 120.) return false;
 	}
 
 	Movement->StopMovementImmediately();
@@ -952,6 +1011,7 @@ void ADuckEnemyCharacter::BeginBurrow(const FVector& TargetLocation)
 	ForceNetUpdate();
 	MulticastWorldSfx(DuckEnemyTuning::StoneImpactSfx, Entry, .52f, .65f);
 	MulticastSpawnNiagara(Entry, GetActorRotation(), TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust"), 2.1f);
+	return true;
 }
 
 void ADuckEnemyCharacter::OnRep_Burrow()
@@ -1085,6 +1145,7 @@ void ADuckEnemyCharacter::FinishBurrow(bool bErupt)
 	MulticastSpawnVfx(Contact, EnemyData->AccentColor, 32.f, DuckEnemyTuning::BurrowRadius, .38f, EDuckVfxShape::ImpactWave);
 	MulticastSpawnNiagara(Contact, GetActorRotation(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), .68f);
 	MulticastWorldSfx(DuckEnemyTuning::StoneImpactSfx, Contact, .88f, .86f);
+	TSet<AActor*> Struck;
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		ADuckPlayerCharacter* Player = *It;
@@ -1092,21 +1153,225 @@ void ADuckEnemyCharacter::FinishBurrow(bool bErupt)
 		if (Player->IsDead() || Offset.Size2D() > DuckEnemyTuning::BurrowRadius || FMath::Abs(Offset.Z) > 85.) continue;
 		if (GetWorld()->LineTraceTestByObjectType(Contact + FVector::UpVector * 52.f,
 			Player->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		Struck.Add(Player);
 		AbilitySystemComponent->ApplyDamageToTarget(Player, 0.f, 1.25f, DuckTags::Damage_Physical, 0.f, this, nullptr);
+	}
+	ThrowRubbleRing(Struck);
+}
+
+void ADuckEnemyCharacter::ThrowRubbleRing(const TSet<AActor*>& Spared)
+{
+	// One stone always heads for the nearest player. Whoever the eruption hit is spared the ring.
+	const FVector Here = GetActorLocation();
+	FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	double Nearest = MAX_dbl;
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		const FVector Offset = It->GetActorLocation() - Here;
+		if (It->IsDead() || Offset.SizeSquared2D() >= Nearest || Offset.SizeSquared2D() < 1.) continue;
+		Nearest = Offset.SizeSquared2D();
+		Forward = Offset.GetSafeNormal2D();
+	}
+	const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (int32 I = 0; I < DuckEnemyTuning::RubbleShots; ++I)
+	{
+		const FVector Out = Forward.RotateAngleAxis(I * 360.f / DuckEnemyTuning::RubbleShots, FVector::UpVector);
+		auto* Stone = GetWorld()->SpawnActor<ADuckProjectile>(Feet + Out * 62.f + FVector(0.f, 0.f, 58.f), Out.Rotation(), Params);
+		if (!Stone) continue;
+		Stone->ConfigureProjectile(this, 0.f, .8f, DuckEnemyTuning::RubbleSpeed, FLinearColor(1.f, .42f, .08f), false, DuckTags::Damage_Physical, 0.f);
+		Stone->ConfigureBossTrajectory(EDuckProjectileStyle::ThornSpike, 1.3f, 0.f, 0.f, 0.f, 15.f);
+		Stone->bHugGround = true;
+		Stone->SetLifeSpan(1.55f);
+		for (AActor* Player : Spared) Stone->AddIgnoredAlreadyHitActor(Player);
 	}
 }
 
-void ADuckEnemyCharacter::BeginPounce()
+void ADuckEnemyCharacter::SpitMagma()
 {
-	constexpr float Flight = .59f;
-	const FVector Delta = StrikePoint - GetActorLocation();
-	FVector Velocity = Delta.GetSafeNormal2D() * FMath::Min(Delta.Size2D() / Flight, 1150.);
-	Velocity.Z = FMath::Clamp(Delta.Z / Flight - .5 * GetCharacterMovement()->GetGravityZ() * Flight, 225., 460.);
+	// The pool marks its place while the glob is in the air. The glob itself is only for show.
+	RecoveryTime = .7f;
+	const FVector Mouth = GetActorLocation() + GetActorForwardVector() * 58.f + FVector(0.f, 0.f, 46.f);
+	FHitResult Ground;
+	if (!GetWorld()->LineTraceSingleByObjectType(Ground, StrikePoint + FVector(0.f, 0.f, 60.f), StrikePoint - FVector(0.f, 0.f, 700.f),
+		FCollisionObjectQueryParams(ECC_WorldStatic)) || Ground.ImpactPoint.Z < ADuckWorldBuilder::MinLandZ) return;
+	const FVector Path = Ground.ImpactPoint - Mouth;
+	const float Flight = FMath::Clamp(Path.Size2D() / 1150.f, .75f, 1.2f);
+	const FLinearColor Lava(1.f, .30f, .04f);
+	const FTransform Place(Ground.ImpactPoint);
+	if (auto* Pool = GetWorld()->SpawnActorDeferred<ADuckHazardZone>(ADuckHazardZone::StaticClass(), Place, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	{
+		Pool->VisualStyle = EDuckHazardVisualStyle::BlazingMagmaPool;
+		Pool->ConfigureHazard(this, DuckEnemyTuning::MagmaRadius, Flight, DuckEnemyTuning::MagmaSeconds, AttributeSet->GetAttackPower(), true, false, Lava, DuckTags::Damage_Fire);
+		Pool->TickDamageRatio = .3f;
+		Pool->BlastSound = DuckEnemyTuning::FireImpactSfx;
+		Pool->BlastVolume = .8f;
+		Pool->BlastPitch = .75f;
+		Pool->FinishSpawning(Place);
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (auto* Glob = GetWorld()->SpawnActor<ADuckProjectile>(Mouth, Path.Rotation(), Params))
+	{
+		Glob->ConfigureProjectile(this, 0.f, 0.f, 1000.f, Lava, false, DuckTags::Damage_Fire, 0.f);
+		Glob->ConfigureBossTrajectory(EDuckProjectileStyle::FallingStar, .9f);
+		Glob->ConfigureLob(Ground.ImpactPoint, Flight);
+	}
+	MulticastSpawnNiagara(Mouth, GetActorRotation(), FName(TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact")), 1.1f);
+	MulticastWorldSfx(DuckEnemyTuning::FireImpactSfx, Mouth, .5f, 1.25f);
+	MulticastPlayAnimAction(EDuckAnimAction::EnemyRecover, RecoveryTime, EnemyData->AccentColor);
+	PlayAttackPulse(Lava);
+}
+
+void ADuckEnemyCharacter::BeginLeap(const FVector& Landing, float Flight, float MinRise)
+{
+	const FVector Delta = Landing - GetCharacterMovement()->GetActorFeetLocation();
+	FVector Velocity = Delta.GetSafeNormal2D() * FMath::Min(Delta.Size2D() / Flight, 1900.);
+	Velocity.Z = FMath::Clamp(Delta.Z / Flight - .5 * GetCharacterMovement()->GetGravityZ() * Flight, double(MinRise), 680.);
 	bPouncing = true;
 	LaunchCharacter(Velocity, true, true);
-	MulticastSpawnNiagara(GetCharacterMovement()->GetActorFeetLocation(), GetActorRotation(),
-		TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst"), .68f);
-	MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), GetActorLocation(), .45f, .85f);
+}
+
+void ADuckEnemyCharacter::SentinelQuake()
+{
+	RecoveryTime = .55f;
+	const FVector Center = GetCharacterMovement()->GetActorFeetLocation();
+	// Stone and dust instead of the jade of the warning circle.
+	const FLinearColor StoneCol(1.f, .80f, .48f, 1.f);
+	MulticastSpawnVfx(Center, StoneCol, 60.f, DuckEnemyTuning::SentinelRadius, .4f, EDuckVfxShape::ImpactWave);
+	MulticastSpawnNiagara(Center, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact")), 1.5f);
+	MulticastWorldSfx(DuckEnemyTuning::StoneImpactSfx, Center, 1.f, 1.f);
+	MulticastPlayAnimAction(EDuckAnimAction::EnemyRecover, RecoveryTime, EnemyData->AccentColor);
+	PlayAttackPulse(StoneCol);
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		ADuckPlayerCharacter* Player = *It;
+		// The wave hugs the ground, so anyone in the air clears it.
+		if (Player->IsDead() || Player->GetCharacterMovement()->IsFalling()) continue;
+		const FVector Offset = Player->GetCharacterMovement()->GetActorFeetLocation() - Center;
+		if (Offset.Size2D() > DuckEnemyTuning::SentinelRadius || FMath::Abs(Offset.Z) > 70.f + Offset.Size2D() * .6f) continue;
+		AbilitySystemComponent->ApplyDamageToTarget(Player, 0.f, 1.4f, DuckTags::Damage_Physical, 0.f, this, nullptr);
+		Player->LaunchCharacter(Offset.GetSafeNormal2D() * 720.f + FVector(0.f, 0.f, 290.f), false, false);
+	}
+}
+
+bool ADuckEnemyCharacter::AimTenguSlash()
+{
+	bTenguFollowUp = false;
+	if (AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned) || GetActorLocation().Z < ADuckWorldBuilder::MinLandZ) return false;
+	const FVector Here = GetActorLocation();
+	const ADuckPlayerCharacter* Target = nullptr;
+	double Nearest = FMath::Square(1300.);
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		const double Gap = FVector::DistSquared(It->GetActorLocation(), Here);
+		if (It->IsDead() || Gap >= Nearest || GetWorld()->LineTraceTestByObjectType(Here, It->GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		Nearest = Gap;
+		Target = *It;
+	}
+	if (!Target) return false;
+
+	bTenguDiving = bTenguSlash = true;
+	TenguTelegraphTimer = DuckEnemyTuning::TenguSlashWindup;
+	StrikePoint = DuckEnemyTuning::DuckChest(Target->GetActorLocation());
+	GetCharacterMovement()->StopMovementImmediately();
+	SetActorRotation((StrikePoint - Here).GetSafeNormal2D().Rotation());
+	const FLinearColor VoltaicCol(0.25f, 0.88f, 1.0f, 1.f);
+	MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, DuckEnemyTuning::TenguSlashWindup, VoltaicCol);
+	// The line reaches as far as the dash does.
+	MulticastSpawnBeam(Here, StrikePoint + (StrikePoint - Here).GetSafeNormal() * 300.f, VoltaicCol, 34.f, DuckEnemyTuning::TenguSlashWindup);
+	return true;
+}
+
+void ADuckEnemyCharacter::EruptFissure()
+{
+	// Spikes break out one after another in a line. Step sideways.
+	RecoveryTime = 1.f;
+	const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
+	const FVector Forward = (StrikePoint - GetActorLocation()).GetSafeNormal2D();
+	const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
+	FVector Last = Feet;
+	for (int32 I = 0; I < DuckEnemyTuning::FissureSpikes; ++I)
+	{
+		const FVector Next = FVector(Feet + Forward * (230.f + I * DuckEnemyTuning::FissureStep)) * FVector(1, 1, 0) + FVector(0.f, 0.f, Last.Z);
+		FHitResult Ground;
+		if (GetWorld()->LineTraceTestByObjectType(Last + FVector(0.f, 0.f, 130.f), Next + FVector(0.f, 0.f, 130.f), Scenery) ||
+			!GetWorld()->LineTraceSingleByObjectType(Ground, Next + FVector(0.f, 0.f, 130.f), Next - FVector(0.f, 0.f, 300.f), Scenery) ||
+			Ground.ImpactNormal.Z < .6f || Ground.ImpactPoint.Z < ADuckWorldBuilder::MinLandZ) break;
+		Last = Ground.ImpactPoint;
+		const FTransform Place(Last);
+		if (auto* Spike = GetWorld()->SpawnActorDeferred<ADuckHazardZone>(ADuckHazardZone::StaticClass(), Place, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Spike->VisualStyle = EDuckHazardVisualStyle::GroundSpike;
+			Spike->ConfigureHazard(this, DuckEnemyTuning::FissureRadius, .34f + I * .13f, 0.f, AttributeSet->GetAttackPower() * 1.2f, true, false,
+				FLinearColor(1.f, .32f, .08f), DuckTags::Damage_Physical);
+			Spike->BlastSound = DuckEnemyTuning::StoneImpactSfx;
+			Spike->BlastVolume = .45f;
+			Spike->BlastPitch = 1.1f + I * .06f;
+			Spike->FinishSpawning(Place);
+		}
+	}
+	MulticastSpawnVfx(Feet, FLinearColor(1.f, .55f, .2f), 40.f, 210.f, .3f, EDuckVfxShape::ImpactWave);
+	MulticastSpawnNiagara(Feet, GetActorRotation(), FName(TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust")), 2.4f);
+	MulticastWorldSfx(DuckEnemyTuning::StoneImpactSfx, Feet, .85f, .8f);
+	MulticastPlayAnimAction(EDuckAnimAction::EnemyRecover, .5f, EnemyData->AccentColor);
+	PlayAttackPulse(FLinearColor(1.f, .32f, .08f));
+}
+
+void ADuckEnemyCharacter::TickVolley(float DeltaTime)
+{
+	const float Gap = EnemyData->BehaviorType == EDuckEnemyBehavior::MoonMoth ? .2f : .055f;
+	VolleyIn -= DeltaTime;
+	// A slow frame may owe more than one shot.
+	while (VolleyIn <= 0.f && VolleyShot < VolleySize)
+	{
+		FireVolleyShot();
+		++VolleyShot;
+		VolleyIn += Gap;
+	}
+	if (VolleyShot < VolleySize) return;
+	VolleySize = 0;
+	RecoveryTime = .5f;
+	MulticastPlayAnimAction(EDuckAnimAction::EnemyRecover, RecoveryTime, EnemyData->AccentColor);
+}
+
+void ADuckEnemyCharacter::FireVolleyShot()
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	// From -1 to 1 across the volley.
+	const float Step = VolleySide * (2.f * VolleyShot / FMath::Max(1, VolleySize - 1) - 1.f);
+	if (EnemyData->BehaviorType == EDuckEnemyBehavior::MoonMoth)
+	{
+		// Mothlings fan out, then flutter after the player until they tire or meet a wall.
+		const FVector Wing = GetActorLocation() + GetActorForwardVector() * 40.f + GetActorRightVector() * (Step * 62.f) + FVector(0.f, 0.f, 26.f);
+		const FRotator Out(6.f, GetActorRotation().Yaw + Step * 58.f, 0.f);
+		if (auto* Mothling = GetWorld()->SpawnActor<ADuckProjectile>(Wing, Out, Params))
+		{
+			Mothling->ConfigureProjectile(this, 0.f, .8f, 420.f, EnemyData->AccentColor, false, DuckTags::Damage_Arcane, 0.f);
+			Mothling->ConfigureBossTrajectory(EDuckProjectileStyle::Mothling, 1.f, 0.f, 150.f, 0.f, 24.f, false, VolleyTarget.Get(), 2.1f, 3.7f, 740.f);
+			Mothling->HomingHeight = -24.f;
+			Mothling->SetLifeSpan(4.6f);
+		}
+		MulticastSpawnNiagara(Wing, Out, FName(TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact")), .6f);
+		MulticastWorldSfx(DuckEnemyTuning::MoonBlastSfx, Wing, .32f, 1.5f + VolleyShot * .12f);
+		return;
+	}
+
+	// Ember Jackal: a breath of sparks that sweeps from one side to the other.
+	const bool bIce = EncounterStage == 2;
+	const FLinearColor Heat = bIce ? DuckColors::GetEliteColor(EDuckEliteAffix::Glacial) : FLinearColor(1.f, .42f, .06f);
+	const FVector Mouth = GetActorLocation() + GetActorForwardVector() * 66.f + FVector(0.f, 0.f, 8.f);
+	const FRotator Aim = (DuckEnemyTuning::DuckChest(StrikePoint) - Mouth).Rotation() + FRotator(0.f, Step * DuckEnemyTuning::EmberArc, 0.f);
+	if (auto* Ember = GetWorld()->SpawnActor<ADuckProjectile>(Mouth, Aim, Params))
+	{
+		Ember->ConfigureProjectile(this, 0.f, .55f, DuckEnemyTuning::EmberSpeed, Heat, false, bIce ? DuckTags::Damage_Frost : DuckTags::Damage_Fire, 0.f);
+		Ember->ConfigureBossTrajectory(bIce ? EDuckProjectileStyle::CrystalShard : EDuckProjectileStyle::FallingStar, bIce ? 1.f : .7f, 0.f, 0.f, 0.f, 20.f, bIce);
+		Ember->SetLifeSpan(DuckEnemyTuning::EmberReach / DuckEnemyTuning::EmberSpeed);
+	}
+	MulticastSpawnNiagara(Mouth, Aim, FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), .7f);
+	if (VolleyShot % 2 == 0) MulticastWorldSfx(DuckEnemyTuning::FireImpactSfx, Mouth, .4f, 1.3f + VolleyShot * .04f);
 }
 
 void ADuckEnemyCharacter::Landed(const FHitResult& Hit)
@@ -1116,6 +1381,12 @@ void ADuckEnemyCharacter::Landed(const FHitResult& Hit)
 	bPouncing = false;
 	RecoveryTime = .54f;
 	if (IsDead() || !EnemyData || AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned)) return;
+
+	if (EnemyData->BehaviorType == EDuckEnemyBehavior::TerracottaSentinel)
+	{
+		SentinelQuake();
+		return;
+	}
 
 	// Resolve at actual contact, so colliding with a ruin interrupts a pounce.
 	const FVector Contact = Hit.ImpactPoint + FVector::UpVector * 8.f;
@@ -1138,39 +1409,6 @@ void ADuckEnemyCharacter::Landed(const FHitResult& Hit)
 			{
 				Victim->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Chilled, 1.25f, .75f);
 			}
-		}
-	}
-}
-
-void ADuckEnemyCharacter::CastMoonBloom(const FVector& Center)
-{
-	// The two outer petals flare after the heart. Dodge through the open sides
-	// of the crescent instead of running along the line of sigils.
-	const FVector Forward = (Center - GetActorLocation()).GetSafeNormal2D();
-	const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward);
-	MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, .91f, EnemyData->AccentColor);
-	RecoveryTime = 1.16f;
-	for (int32 Petal = -1; Petal <= 1; ++Petal)
-	{
-		const bool bHeart = Petal == 0;
-		const FVector Mark = Center + Side * (Petal * 345.f) - Forward * (bHeart ? 0.f : 120.f);
-		FHitResult Ground;
-		if (!GetWorld()->LineTraceSingleByObjectType(Ground, Mark + FVector::UpVector * 100.f, Mark - FVector::UpVector * 540.f,
-			FCollisionObjectQueryParams(ECC_WorldStatic)) || Ground.ImpactNormal.Z < .68f) continue;
-		const FTransform GroundTransform(Ground.ImpactPoint);
-		if (ADuckHazardZone* Bloom = GetWorld()->SpawnActorDeferred<ADuckHazardZone>(ADuckHazardZone::StaticClass(),
-			GroundTransform, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
-		{
-			const FLinearColor Tint = bHeart ? EnemyData->AccentColor : FLinearColor(.48f, .39f, 1.f);
-			// Configure before BeginPlay so the telegraph matches the visible radius and tint on the host too.
-			Bloom->VisualStyle = EDuckHazardVisualStyle::VoidStarSeal;
-			Bloom->ConfigureHazard(this, bHeart ? 185.f : 145.f, bHeart ? .91f : 1.43f, 0.f,
-				AttributeSet->GetAttackPower() * (bHeart ? 1.f : .72f), true, false, Tint, DuckTags::Damage_Arcane);
-			Bloom->BlastSound = DuckEnemyTuning::MoonBlastSfx;
-			Bloom->BlastVolume = bHeart ? .8f : .5f;
-			Bloom->BlastPitch = bHeart ? 1.f : 1.22f;
-			Bloom->FinishSpawning(GroundTransform);
-			MulticastSpawnBeam(GetActorLocation() + FVector::UpVector * 16.f, Ground.ImpactPoint, Tint, 5.f, .30f);
 		}
 	}
 }
@@ -1211,13 +1449,28 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 	switch (EnemyData->BehaviorType)
 	{
 	case EDuckEnemyBehavior::RiftBorer:
-		BeginBurrow(Target->GetActorLocation());
+		// It spits as well when a gap or a cliff keeps it from digging.
+		if (bSecondAttack || !BeginBurrow(Target->GetActorLocation())) SpitMagma();
 		break;
 	case EDuckEnemyBehavior::EmberJackal:
-		BeginPounce();
+		if (bSecondAttack)
+		{
+			VolleySize = DuckEnemyTuning::EmberShots;
+			VolleyShot = 0;
+			VolleyIn = 0.f;
+			VolleySide = FMath::RandBool() ? 1.f : -1.f;
+			break;
+		}
+		BeginLeap(StrikePoint - FVector(0.f, 0.f, Target->GetSimpleCollisionHalfHeight()), DuckEnemyTuning::JackalFlight, 110.f);
+		MulticastSpawnNiagara(GetCharacterMovement()->GetActorFeetLocation(), GetActorRotation(), TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst"), .68f);
+		MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), GetActorLocation(), .45f, 1.f);
 		break;
 	case EDuckEnemyBehavior::MoonMoth:
-		CastMoonBloom(TargetLoc);
+		VolleySize = DuckEnemyTuning::MothlingShots;
+		VolleyShot = 0;
+		VolleyIn = 0.f;
+		VolleySide = FMath::RandBool() ? 1.f : -1.f;
+		VolleyTarget = Target;
 		break;
 	case EDuckEnemyBehavior::Swarmer:
 	{
@@ -1267,7 +1520,7 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 					this,
 					0.f,
 					0.75f,
-					1900.f,
+					DuckEnemyTuning::SpitterVenomSpeed,
 					FLinearColor(0.45f, 1.0f, 0.28f, 1.f),
 					false,
 					DuckTags::Damage_Arcane,
@@ -1283,7 +1536,11 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 
 	case EDuckEnemyBehavior::Charger:
 	{
-		if (!bChargingNow)
+		if (bSecondAttack)
+		{
+			EruptFissure();
+		}
+		else if (!bChargingNow)
 		{
 			bChargingNow = true;
 			ChargerTelegraphTimer = 0.72f;
@@ -1330,19 +1587,19 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 				Eruption->BlastVolume = .9f;
 			}
 		};
+		// One under the player and two at random places around them.
 		Mark(TargetLoc, 1.05f, 1.45f);
-		const FVector Run = Target->GetVelocity().GetClampedToMaxSize2D(720.f) * FVector(1, 1, 0);
-		if (Run.SizeSquared() > FMath::Square(350.f))
+		TArray<FVector2D, TInlineAllocator<3>> Marks{FVector2D(TargetLoc)};
+		const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
+		for (int32 Try = 0; Try < 40 && Marks.Num() < 3; ++Try)
 		{
-			const FVector Ahead = TargetLoc + Run * 1.3f;
+			const FVector Spot = TargetLoc + FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * FMath::FRandRange(330.f, 640.f);
+			if (Marks.ContainsByPredicate([&](const FVector2D& Taken) { return FVector2D::Distance(Taken, FVector2D(Spot)) < 325.; })) continue;
 			FHitResult Floor;
-			const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
-			if (!GetWorld()->LineTraceTestByObjectType(TargetLoc, Ahead, Scenery) &&
-				GetWorld()->LineTraceSingleByObjectType(Floor, Ahead, Ahead - FVector(0, 0, 320), Scenery) &&
-				Floor.ImpactNormal.Z > .65f && Floor.ImpactPoint.Z > ADuckWorldBuilder::MinLandZ)
-			{
-				Mark(Floor.ImpactPoint + FVector(0, 0, 80), 1.3f, 1.f);
-			}
+			if (!GetWorld()->LineTraceSingleByObjectType(Floor, Spot + FVector(0, 0, 220), Spot - FVector(0, 0, 420), Scenery) ||
+				Floor.bStartPenetrating || Floor.ImpactNormal.Z < .65f || Floor.ImpactPoint.Z < ADuckWorldBuilder::MinLandZ) continue;
+			Mark(Floor.ImpactPoint + FVector(0, 0, 80), 1.05f + Marks.Num() * .16f, 1.45f);
+			Marks.Add(FVector2D(Spot));
 		}
 		PlayAttackPulse(FLinearColor(0.75f, 0.22f, 1.0f, 1.f));
 		break;
@@ -1388,12 +1645,26 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 			bSentinelSlamming = true;
 			SentinelSlamTimer = DuckEnemyTuning::SentinelWindup;
 			GetCharacterMovement()->StopMovementImmediately();
-			SentinelSlamCenter = GetCharacterMovement()->GetActorFeetLocation();
+			SetActorRotation(DirToTarget.GetSafeNormal2D().Rotation());
 			SentinelAttackCounter++;
+			// Lands just short of the player. Without a clear way there it jumps on the spot.
+			const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
+			SentinelSlamCenter = Feet;
+			const FVector Way = (TargetLoc - MyLoc) * FVector(1, 1, 0);
+			const FVector Goal = MyLoc + Way.GetSafeNormal() * FMath::Clamp(Way.Size() - 95., 0., double(DuckEnemyTuning::SentinelReach));
+			const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
+			FHitResult Floor;
+			if (GetWorld()->LineTraceSingleByObjectType(Floor, Goal + FVector(0, 0, 260), Goal - FVector(0, 0, 520), Scenery) &&
+				!Floor.bStartPenetrating && GetCharacterMovement()->IsWalkable(Floor) && Floor.ImpactPoint.Z > ADuckWorldBuilder::MinLandZ &&
+				!GetWorld()->LineTraceTestByObjectType(MyLoc + FVector(0, 0, 90), Floor.ImpactPoint + FVector(0, 0, 190), Scenery))
+			{
+				SentinelSlamCenter = Floor.ImpactPoint;
+			}
 
 			const FLinearColor JadeCol(0.18f, 0.96f, 0.58f, 1.f);
 			MulticastPlayAnimAction(EDuckAnimAction::EnemyTelegraph, DuckEnemyTuning::SentinelWindup, JadeCol);
-			MulticastSpawnThemedWarning(SentinelSlamCenter, JadeCol, DuckEnemyTuning::SentinelRadius, DuckEnemyTuning::SentinelWindup, EDuckVfxGroundTheme::Seismic);
+			MulticastSpawnThemedWarning(SentinelSlamCenter, JadeCol, DuckEnemyTuning::SentinelRadius,
+				DuckEnemyTuning::SentinelWindup + DuckEnemyTuning::SentinelFlight, EDuckVfxGroundTheme::Seismic);
 
 			// Every 2nd attack pulses a +35 Jade Shield Bolster to nearby allies within 650 uu!
 			// Only the beams show it: a second jade ring here would be mistaken for the reach of the slam.
@@ -1425,6 +1696,7 @@ void ADuckEnemyCharacter::ReleaseAttack(AActor* Target, FVector AimPoint)
 		if (!bTenguDiving)
 		{
 			bTenguDiving = true;
+			bTenguSlash = bTenguFollowUp = false;
 			TenguTelegraphTimer = DuckEnemyTuning::TenguWindup;
 			GetCharacterMovement()->StopMovementImmediately();
 			SetActorRotation(DirToTarget.GetSafeNormal2D().Rotation());
