@@ -1,6 +1,12 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "Components/StaticMeshComponent.h"
+#include "UI/DuckIconPaths.h"
+#include "GAS/DuckAbilities.h"
+#include "Combat/DuckTurretActor.h"
+#include "Combat/DuckEmberOrb.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Boss/DuckBossPortal.h"
@@ -194,7 +200,114 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Act();
 			return Before - HealthOf(Victim);
 		};
-		Check(TEXT("Ember Core blast"), TEXT("EmberCore"), 0.1f, [&]() { return DamageTo(1, [&]() { Hit(0, DuckTags::Event_Combat_OnKill); }); });
+		// Ember Core: a 15% chance per kill, checked on its own, then made certain to measure the damage.
+		auto Orbs = [&]()
+		{
+			TArray<ADuckEmberOrb*> Out;
+			for (TActorIterator<ADuckEmberOrb> It(World); It; ++It) if (!It->IsActorBeingDestroyed()) Out.Add(*It);
+			return Out;
+		};
+		auto ClearOrbs = [&]() { for (auto* Orb : Orbs()) Orb->Destroy(); };
+		if (auto* Ember = Find(TEXT("EmberCore")); Test.TestTrue(TEXT("Ember Core has its proc"), Ember && Ember->Procs.Num() == 1))
+		{
+			auto& Proc = Ember->Procs[0];
+			Test.TestTrue(TEXT("Ember Core is 15%, 30% [+15%] damage, 8 m [+1.5 m], no cooldown"),
+				FMath::IsNearlyEqual(Proc.BaseProcChance, 0.15f) && Proc.ChancePerExtraStack == 0.f &&
+				FMath::IsNearlyEqual(Proc.BaseMagnitude, 0.3f) && FMath::IsNearlyEqual(Proc.MagnitudePerExtraStack, 0.15f) &&
+				Proc.Radius == 800.f && Proc.RadiusPerExtraStack == 150.f && Proc.InternalCooldown == 0.f && Proc.Duration == 2.f);
+			Relics->AddRelic(Ember, 1);
+			for (auto* Target : Targets) Target->SetActorLocation(Target->GetActorLocation() + FVector(0.f, 0.f, 20000.f));
+			for (int32 I = 0; I < 600; ++I) Hit(0, DuckTags::Event_Combat_OnKill);
+			const int32 Seen = Orbs().Num();
+			Test.TestTrue(FString::Printf(TEXT("Ember Core triggers on about 90 of 600 kills (%d)"), Seen), Seen > 55 && Seen < 130);
+			ClearOrbs();
+			for (auto* Target : Targets) Target->SetActorLocation(Target->GetActorLocation() - FVector(0.f, 0.f, 20000.f));
+
+			TGuardValue<float> Certain(Proc.BaseProcChance, 1.f);
+			// Damage lands in whole points, so use enough Attack Power to see the percentages.
+			const auto Power = UDuckAttributeSet::GetAttackPowerAttribute();
+			const float SavedPower = ASC->GetNumericAttributeBase(Power);
+			ASC->SetNumericAttributeBase(Power, 1000.f);
+			for (auto* Target : Targets)
+			{
+				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 1000000.f);
+				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1000000.f);
+			}
+			Check(TEXT("Ember Core blast"), TEXT("EmberCore"), 0.1f, [&]() { return DamageTo(1, [&]() { Hit(0, DuckTags::Event_Combat_OnKill); }); });
+			ClearOrbs();
+			auto OrbValue = [&](TFunctionRef<float(ADuckEmberOrb&)> Read)
+			{
+				Hit(0, DuckTags::Event_Combat_OnKill);
+				const auto Found = Orbs();
+				const float Value = Found.Num() == 1 ? Read(*Found[0]) : 0.f;
+				ClearOrbs();
+				return Value;
+			};
+			Check(TEXT("Ember Core orb"), TEXT("EmberCore"), 0.1f, [&]() { return OrbValue([](ADuckEmberOrb& Orb) { return Orb.DamagePerSecond; }); });
+
+			Relics->ClearRelics();
+			Relics->AddRelic(Ember, 2);
+			Test.TestEqual(TEXT("Two cores burn for 30% per second"), OrbValue([](ADuckEmberOrb& Orb) { return Orb.DamagePerSecond; }), 0.3f, 0.001f);
+			Test.TestEqual(TEXT("Two cores reach 9.5 m"), OrbValue([](ADuckEmberOrb& Orb) { return Orb.Radius; }), 950.f);
+
+			// Burn a target through a whole orb: 2 s at 20% must equal one 40% hit, however long it lasts per tick.
+			Relics->ClearRelics();
+			const float Reference = DamageTo(1, [&]() { ASC->ApplyDamageToTarget(Targets[1], 0.f, 0.4f, DuckTags::Damage_Fire, 0.f); });
+			auto BurnThrough = [&](float Duration)
+			{
+				auto* Orb = World->SpawnActorDeferred<ADuckEmberOrb>(ADuckEmberOrb::StaticClass(), FTransform(Targets[1]->GetActorLocation()), PC->GetPawn(), PC->GetPawn(), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+				Orb->Duration = Duration;
+				Orb->FinishSpawning(FTransform(Targets[1]->GetActorLocation()));
+				return DamageTo(1, [&]() { for (int32 I = 0; I < 200 && !Orb->IsActorBeingDestroyed(); ++I) Orb->Tick(0.05f); });
+			};
+			const float Full = BurnThrough(2.f), Longer = BurnThrough(2.3f);
+			Test.TestTrue(FString::Printf(TEXT("A 2 s orb deals 40%% Attack Power (%.2f vs %.2f)"), Full, Reference), Full > 0.f && FMath::IsNearlyEqual(Full, Reference, Reference * 0.05f));
+			Test.TestTrue(FString::Printf(TEXT("15%% more time deals 15%% more (%.2f vs %.2f)"), Longer, Full), FMath::IsNearlyEqual(Longer / Full, 1.15f, 0.03f));
+
+			ASC->SetNumericAttributeBase(Power, SavedPower);
+
+			// Evergreen Bonsai lengthens relic and ability effects by 15% per copy.
+			TGuardValue<UDuckRelicData*> UseBonsai(Lyre, Find(TEXT("EvergreenBonsai")));
+			Test.TestTrue(TEXT("Evergreen Bonsai has a replicated asset"), Lyre && Lyre->IsAsset());
+			auto TagTime = [](ADuckCharacterBase* Who, FGameplayTag Tag)
+			{
+				float Left = 0.f, Total = 0.f;
+				Who->GetDuckASC()->GetCooldownRemainingForTag(Tag, Left, Total);
+				Who->GetDuckASC()->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(Tag));
+				return Total;
+			};
+			Check(TEXT("Bonsai: fire orb"), TEXT("EmberCore"), 0.15f, [&]() { return OrbValue([](ADuckEmberOrb& Orb) { return Orb.Duration; }); });
+			Check(TEXT("Bonsai: orb damage stays"), TEXT("EmberCore"), 0.f, [&]() { return OrbValue([](ADuckEmberOrb& Orb) { return Orb.DamagePerSecond; }); });
+			Check(TEXT("Bonsai: Riptide Comb stun"), TEXT("RiptideComb"), 0.15f, [&]()
+			{
+				Hit(0, DuckTags::Event_Combat_OnDodge);
+				return TagTime(Targets[0], DuckTags::State_Stunned);
+			});
+			Check(TEXT("Bonsai: Glacial Heart slow"), TEXT("GlacialHeart"), 0.15f, [&]() { return Relics->GetSynergyProfile().SlowDuration; });
+			Check(TEXT("Bonsai: Glacial Heart field"), TEXT("GlacialHeart"), 0.15f, [&]()
+			{
+				Hit(1);
+				float Time = 0.f;
+				TArray<ADuckHazardZone*> Zones;
+				for (TActorIterator<ADuckHazardZone> It(World); It; ++It) if (It->bDamagesEnemies && !It->bDamagesPlayers) Zones.Add(*It);
+				for (auto* Zone : Zones) { Time = Zone->ActiveDuration; Zone->Destroy(); }
+				return Time;
+			});
+			Check(TEXT("Bonsai: Thunder Pylon"), NAME_None, 0.15f, [&]()
+			{
+				FGameplayAbilitySpec Spec(UGA_DuckLeapSlam::StaticClass());
+				ASC->GiveAbilityAndActivateOnce(Spec);
+				float Time = 0.f;
+				TArray<ADuckTurretActor*> Pylons;
+				for (TActorIterator<ADuckTurretActor> It(World); It; ++It) Pylons.Add(*It);
+				for (auto* Pylon : Pylons) { Time = Pylon->Lifetime; Pylon->Destroy(); }
+				ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(GetDefault<UGA_DuckLeapSlam>()->CooldownTag));
+				return Time;
+			});
+			Relics->ClearRelics();
+			Test.TestEqual(TEXT("Nothing is longer without it"), UDuckRelicComponent::GetDurationScale(PC->GetPawn()), 1.f);
+			Test.TestEqual(TEXT("Enemies are not affected"), UDuckRelicComponent::GetDurationScale(Targets[0]), 1.f);
+		}
 		Check(TEXT("Meteor Boot shockwave"), TEXT("MeteorBoot"), 0.1f, [&]()
 		{
 			return DamageTo(0, [&]()
@@ -982,12 +1095,46 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		for (const auto& Proc : Relic->Procs) CollectStats(Stats, Proc.TempBuffStats);
 		TestTrue(Relic->RelicId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
 	}
-	TestEqual(TEXT("Relic catalog holds 33 relics"), Registry->GetAllRelics().Num(), 33);
+	TestEqual(TEXT("Relic catalog holds 34 relics"), Registry->GetAllRelics().Num(), 34);
 	TestEqual(TEXT("Common relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Common)], 9);
 	TestEqual(TEXT("Uncommon relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Uncommon)], 9);
-	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 7);
+	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 8);
 	TestEqual(TEXT("Epic relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Epic)], 5);
 	TestEqual(TEXT("Legendary relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Legendary)], 3);
+	for (const UDuckRelicData* Relic : Registry->GetAllRelics())
+	{
+		const FString Icon = DuckIconPaths::ForRelic(Relic);
+		FString Key = FPackageName::ObjectPathToObjectName(Icon);
+		Key.RemoveFromStart(TEXT("T_Icon_"));
+		TestTrue(Relic->RelicId.ToString() + TEXT(" has its own icon and model"), Icon != DuckIconPaths::Missing &&
+			FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Icon)) && FPackageName::DoesPackageExist(TEXT("/Game/Duck/Meshes/SM_Loot_") + Key));
+	}
+	{
+		auto* Unknown = NewObject<UDuckRelicData>();
+		Unknown->RelicId = TEXT("NotARealRelic");
+		TestEqual(TEXT("An unknown relic shows the missing icon"), FString(DuckIconPaths::ForRelic(Unknown)), FString(DuckIconPaths::Missing));
+		auto* Drop = World->SpawnActor<ADuckLootPickup>();
+		Drop->InitAsRelic(Unknown);
+		TestEqual(TEXT("An unknown relic drops as the missing block"), Drop->CoreMesh->GetStaticMesh()->GetName(), FString(TEXT("SM_Loot_Missing")));
+		Drop->Destroy();
+	}
+	{
+		// 60 / 25 / 10 / 4 / 1, within about five standard deviations of 20000 rolls.
+		constexpr int32 Rolls = 20000;
+		int32 Seen[5] = {}, RareSeen[5] = {};
+		for (int32 I = 0; I < Rolls; ++I)
+		{
+			++Seen[static_cast<uint8>(Registry->GetRandomRelic(false)->Rarity)];
+			++RareSeen[static_cast<uint8>(Registry->GetRandomRelic(true)->Rarity)];
+		}
+		const float Expected[5] = {.60f, .25f, .10f, .04f, .01f}, RareExpected[5] = {0.f, 0.f, 10.f / 15.f, 4.f / 15.f, 1.f / 15.f};
+		for (int32 I = 0; I < 5; ++I)
+		{
+			const float Share = Seen[I] / float(Rolls), RareShare = RareSeen[I] / float(Rolls);
+			TestTrue(FString::Printf(TEXT("Rarity %d drops %.1f%% of the time"), I, Share * 100.f), FMath::Abs(Share - Expected[I]) <= 5.f * FMath::Sqrt(Expected[I] * (1.f - Expected[I]) / Rolls));
+			TestTrue(FString::Printf(TEXT("Rare-or-better rarity %d drops %.1f%%"), I, RareShare * 100.f), FMath::Abs(RareShare - RareExpected[I]) <= 5.f * FMath::Sqrt(RareExpected[I] * (1.f - RareExpected[I]) / Rolls));
+		}
+	}
 	{
 		bool bAllRareOrBetter = true;
 		for (int32 Roll = 0; Roll < 50; ++Roll)

@@ -9,6 +9,8 @@ namespace DuckBalance
 	// Rules that do not belong to a generic stat or triggered effect.
 	struct FRelicRules
 	{
+		// Relative chance of each rarity, Common to Legendary. Rare-or-better rolls use the last three.
+		int32 RarityChances[5] = {60, 25, 10, 4, 1};
 		// Echoing Armory. The greatsword fires every swing; other weapons every AttacksRequired attacks.
 		struct
 		{
@@ -43,8 +45,10 @@ namespace DuckBalance
 		float KeyGold = 5.f;
 		float KeyGoldPerExtraStack = 5.f;
 		float CombDodgeChancePercent = 50.f;
-		float CombDodgeDuration = 0.5f;
+		float CombDodgeDuration = 0.35f;
 		float CombDodgeGrowthPercent = 50.f;	// Each extra copy multiplies the duration
+		float EmberBurnPercent = 20.f;	// Attack Power per second inside the fire orb
+		float EmberBurnPerExtraStack = 10.f;
 		float KiteLaunchSpeed = 580.f;
 		float LanternMarkPercent = 2.f;
 		float LanternMarkPerExtraStack = 2.f;

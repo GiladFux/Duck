@@ -492,6 +492,7 @@ protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
 
 	FTimerHandle StarfallTimerHandle;
+	int32 StarfallMeteors = 0;
 	int32 MeteorsSpawned = 0;
 	FVector StarfallCenter = FVector::ZeroVector;
 	float CachedStarfallAP = 32.f;

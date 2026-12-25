@@ -32,6 +32,8 @@ treasures = {
     'FoxMask': ('FM', 'OnHit', 'REAR_STRIKE', (1, 0.05, 0.12)),
     'KingfisherBeak': ('KB', None, None, (0.06, 0.82, 1)),
     'MaestroLyre': ('ML', None, None, (1, 0.36, 0.62)),
+    'EvergreenBonsai': ('EB', None, None, (0.16, 0.9, 0.5)),
+    'EchoArmory': ('EA', None, None, (0.3, 0.95, 0.85)),
     'LuckyAbacus': ('LA', 'OnKill', 'KILL_TALLY', (0.08, 1, 0.53)),
 }
 
@@ -162,6 +164,22 @@ def build(selected=None):
     return {'meshes': meshes(selected, include_chest),
             'icons': runpy.run_path(str(scripts / 'import_duck_icons.py'))['import_sources'](icons),
             'relics': data(selected)}
+
+
+def missing_marker():
+    """Import the block shown for anything without its own model or icon. It has no relic data."""
+    name, folder = 'MI_Loot_magenta', '/Game/Duck/Materials/Instances'
+    path = folder + '/' + name
+    mi = (assets.load_asset(path) if assets.does_asset_exist(path) else
+          tools.create_asset(name, folder, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew()))
+    mel.set_material_instance_parent(mi, assets.load_asset('/Game/Duck/Materials/M_LootEnamel'))
+    if not mel.set_material_instance_vector_parameter_value(mi, 'Tint', loot['_linear']('FF10D8')):
+        raise RuntimeError(path)
+    mel.update_material_instance(mi)
+    loot['_save'](mi)
+    icon = root / 'AssetsStaging/Textures/Icons/T_Icon_Missing.png'
+    return {'meshes': meshes(['Missing'], False),
+            'icons': runpy.run_path(str(scripts / 'import_duck_icons.py'))['import_sources']([icon])}
 
 
 if __name__ == '__main__':

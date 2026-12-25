@@ -1,4 +1,5 @@
 #include "Combat/DuckHazardZone.h"
+#include "Items/DuckRelicComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -1305,7 +1306,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 		if (bApplyChillSlow && TargetASC)
 		{
 			TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-			TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f, ChillSpeedMultiplier);
+			TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f * UDuckRelicComponent::GetDurationScale(GetInstigator()), ChillSpeedMultiplier);
 		}
 	}
 }

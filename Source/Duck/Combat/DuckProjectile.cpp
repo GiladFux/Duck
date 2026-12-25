@@ -976,7 +976,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		if (bChillOnHit && VictimASC)
 		{
 			VictimASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-			VictimASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f, 0.62f);
+			VictimASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f * UDuckRelicComponent::GetDurationScale(GetInstigator()), 0.62f);
 		}
 	};
 
@@ -1083,7 +1083,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 							UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Candidate)))
 						{
 							CandASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-							CandASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.0f, 0.65f);
+							CandASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.0f * UDuckRelicComponent::GetDurationScale(GetInstigator()), 0.65f);
 						}
 					}
 				}

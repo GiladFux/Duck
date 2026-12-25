@@ -49,6 +49,9 @@ struct DUCK_API FDuckSynergyProfile
 	// Multiplies damage the relics deal themselves. Stat bonuses and marks are not affected.
 	float RelicDamageScale = 1.f;
 
+	// Multiplies how long relic and ability effects last. SlowDuration above already includes it.
+	float DurationScale = 1.f;
+
 	// Trigger booleans
 	bool bHasWaveTrigger = false;
 	bool bHasDashTrigger = false;
@@ -111,6 +114,10 @@ public:
 
 	/** Order-independent folded Synergy profile across all held relics */
 	FDuckSynergyProfile GetSynergyProfile() const;
+
+	/** How much longer Instigator's relic and ability effects last. 1 for anyone without a relic that extends them. */
+	static float GetDurationScale(const AActor* Instigator);
+	float GetDurationScale() const;
 
 	/** Ready orbiting Arcane Prisms (server-authoritative) */
 	UFUNCTION(BlueprintCallable, Category = "Relics|Synergy")

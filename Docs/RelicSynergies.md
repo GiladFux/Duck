@@ -1,6 +1,6 @@
 # Duck relic synergies
 
-This guide covers all 33 relics in [Relics.ini](../Config/Balance/Relics.ini) and how combat combines their shared properties in any pickup order.
+This guide covers all 34 relics in [Relics.ini](../Config/Balance/Relics.ini) and how combat combines their shared properties in any pickup order.
 
 ## Try these in Sandbox
 
@@ -10,11 +10,12 @@ This guide covers all 33 relics in [Relics.ini](../Config/Balance/Relics.ini) an
 | Briar Mirror + a sword | Hit an enemy | A green slash follows each sword hit. |
 | Briar Mirror + Kingfisher Beak | Shoot a line of enemies | The shot splits in two on the first hit, then keeps going. |
 | Volt Coil + 3 copies | Hit an enemy in a group | An orb crosses to a random enemy and shocks everything on the way. |
-| Riptide Comb + Gale Fan + Ember Core | Dash toward a group | A crescent flies at the crosshair, nearby foes are stunned and kills implode. |
+| Riptide Comb + Gale Fan + Ember Core | Dash toward a group | A crescent flies at the crosshair, nearby foes are stunned and some kills implode. |
 | Hourglass Pearl + Executioner's Seal | Attack three times | The shortest interval wins. All three shots fire together. |
 | Soul Chalice + Aether Prism | Wait for four prisms, then use your secondary | Four homing prisms launch together. |
 | Meteor Boot + Phantom Feather | Jump twice, then land by a group | Faster landings deal more damage, up to triple. |
-| Maestro's Lyre + Ember Core | Kill an enemy in a group | The implosion deals 10% more. |
+| Maestro's Lyre + Ember Core | Kill enemies in a group | The implosion and its fire orb deal 10% more. |
+| Evergreen Bonsai + Riptide Comb | Dash near enemies | The dodge and the stun last 15% longer. |
 | Sunfire Lantern | Keep hitting a boss | Each hit adds 2% damage taken for 5 seconds, so one hit per second holds at 10%. |
 
 ## Echoing Armory
@@ -38,9 +39,13 @@ The equipped weapon picks the shot, whichever hero holds it. Every shot also car
 - **Volley damage** uses the listed attack power (AP) multiplier divided by the shot count raised to 0.35 for each projectile. For example, Executioner's Seal and Hourglass Pearl give three shots every third attack at 155% AP before scaling, about 106% AP each.
 - **Splitting** occurs on the first direct hit and always makes 2 smaller shots. Each deals 55% [+55%] of the hit, with up to one pierce. They ignore the original victim and cannot split again.
 - **Maestro's Lyre** boosts damage relics deal themselves: shots, crescents, splits, echo slashes, blasts, shocks and frost. Stat bonuses such as Iron Knuckle, Executioner's Seal's execute bonus and Sunfire Lantern's mark stay the same.
+- **Evergreen Bonsai** lengthens relic effects (fire orb, frost field, slows, stuns, dodge, Glass Crown, Sunfire marks) and ability effects (Thunder Pylon, pools, gravity well, cloak, hover, Void-Scythe, Binary Stars, Briar Patch, stuns and slows). Starfall Cataclysm drops more meteors instead of slowing down. Cooldowns, wind-ups, dash invulnerability and equipment effects keep their time.
+- **Ember Core's** implosion kills cannot set off another implosion, but the orb's kills can.
 - **Stack limits** apply to the relic contributions. Fractional counts add before rounding down. Caps are 5 primary volley shots, 3 dash waves, 5 prisms, 5 pierces, +200% speed and 80% slow. Bounces, homing, size and blast radius still work as Relics.ini keys, but no relic uses them. Extra projectiles use a zero proc coefficient and share a 28-projectile budget per player.
 
-## All 33 relics and duplicate stacks
+## All 34 relics and duplicate stacks
+
+Drops are 60% Common, 25% Uncommon, 10% Rare, 4% Epic and 1% Legendary. Set them under `[RelicDrops]` in Relics.ini. Sources that promise Rare or better use the last three.
 
 Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unless a different interval is shown. Shared caps apply after adding all sources.
 
@@ -53,7 +58,8 @@ Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unl
 | Comet Fletching | Common | Shots fly 50% [+50%] faster. |
 | Crimson Fang | Rare | +6% [+6%] crit chance and crit damage. Kills with a 300%+ AP hit (crit damage counts) heal 6 [+6] + 0.6% [+0.6%] max HP. |
 | Echoing Armory | Legendary | Fires an extra shot chosen by your weapon (see above). [+50% damage] |
-| Ember Core | Rare | Kills implode foes within 8 m [+1.5 m] for 165% [+75%] AP (0.2s CD). |
+| Ember Core | Rare | Kills have a 15% chance to implode foes in 8 m [+1.5 m] for 30% [+15%] AP, leaving a fire orb that burns for 20% [+10%] AP/s for 2s. |
+| Evergreen Bonsai | Rare | Your relic and ability effects last 15% [+15%] longer. |
 | Executioner's Seal | Rare | +40% [+20%] damage under 35% [+1%] HP. Every 3rd attack fires 1 [+1] wave (80% [+25%] AP). |
 | Fox Mask | Uncommon | Backstabs fire 2 crescents (120% [+120%] AP, 2s CD). |
 | Gale Fan | Uncommon | Dash fires a crescent (90% [+90%] AP) and erases shots in 4 m [+1 m]. |
@@ -71,7 +77,7 @@ Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unl
 | Maestro's Lyre | Rare | Your other relics deal 10% [+10%] more damage. |
 | Meteor Boot | Rare | Heavy landings launch foes within 5 m for 120% [+120%] AP, up to triple from a high fall (3s CD). |
 | Phantom Feather | Uncommon | Gain 1 [+1] midair jump. |
-| Riptide Comb | Uncommon | Dash gives a 50% chance to dodge attacks for 0.5s [+50%] and stuns foes in 4.5 m for 1s [+0.35s] (1s CD). |
+| Riptide Comb | Uncommon | Dash gives a 50% chance to dodge attacks for 0.35s [+50%] and stuns foes in 4.5 m for 1s [+0.35s] (1s CD). |
 | Soul Chalice | Legendary | Orbit 2 [+1, max 5] prisms that launch on ability use (85% [+85%] AP). |
 | Spring Drum | Common | Kills restore 10% [+10%] of your dash cooldown. |
 | Sunfire Lantern | Epic | Every hit makes the foe take 2% [+2%] more damage for 5s. Hits add up. |
@@ -82,4 +88,4 @@ Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unl
 
 ## Pair & build combinations
 
-All 528 two-relic pairs follow the additive rules and caps above in any pickup order. Treat [Config/Balance/Relics.ini](../Config/Balance/Relics.ini) and [Source/Duck/UI/DuckSandboxCatalog.cpp](../Source/Duck/UI/DuckSandboxCatalog.cpp) as the live source of truth.
+All 561 two-relic pairs follow the additive rules and caps above in any pickup order. Treat [Config/Balance/Relics.ini](../Config/Balance/Relics.ini) and [Source/Duck/UI/DuckSandboxCatalog.cpp](../Source/Duck/UI/DuckSandboxCatalog.cpp) as the live source of truth.
