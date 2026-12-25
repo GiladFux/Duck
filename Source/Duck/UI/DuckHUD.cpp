@@ -865,6 +865,8 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_FoxMask.T_Icon_FoxMask");
 	if (Relic->RelicId == TEXT("KingfisherBeak"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_KingfisherBeak.T_Icon_KingfisherBeak");
+	if (Relic->RelicId == TEXT("MaestroLyre"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_MaestroLyre.T_Icon_MaestroLyre");
 	if (Relic->RelicId == TEXT("LuckyAbacus"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_LuckyAbacus.T_Icon_LuckyAbacus");
 

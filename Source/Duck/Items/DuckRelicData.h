@@ -59,6 +59,10 @@ struct FDuckSynergyContrib
 	float WeaponShot = 0.f;
 	float WeaponShotPerExtraStack = 0.f;
 
+	// Extra damage dealt by the holder's other relics
+	float RelicDamage = 0.f;
+	float RelicDamagePerExtraStack = 0.f;
+
 	// Fraction of the hero's own base move speed added per copy
 	float BaseMoveSpeed = 0.f;
 
@@ -66,7 +70,7 @@ struct FDuckSynergyContrib
 	{
 		return WaveCount > 0 || DashCount > 0 || OrbitalCount > 0 || TriggerVolleyCount > 0 || Pierce > 0.f || Bounces > 0.f ||
 			Splits > 0.f || Homing > 0.f || SizeBonus > 0.f || SpeedBonus > 0.f || BlastRadius > 0.f || Slow > 0.f ||
-			WeaponShot > 0.f || BaseMoveSpeed > 0.f;
+			WeaponShot > 0.f || RelicDamage > 0.f || BaseMoveSpeed > 0.f;
 	}
 };
 

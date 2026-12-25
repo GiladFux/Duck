@@ -413,6 +413,8 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("Synergy.SlowPercentPerExtraStack"), Syn.SlowPerExtraStack);
 			SynRow.Percent(TEXT("Synergy.WeaponShotPercent"), Syn.WeaponShot, 500.f);
 			SynRow.Percent(TEXT("Synergy.WeaponShotPercentPerExtraStack"), Syn.WeaponShotPerExtraStack, 500.f);
+			SynRow.Percent(TEXT("RelicDamagePercent"), Syn.RelicDamage, 500.f);
+			SynRow.Percent(TEXT("RelicDamagePercentPerExtraStack"), Syn.RelicDamagePerExtraStack, 500.f);
 			SynRow.Percent(TEXT("MoveSpeedPercentOfBase"), Syn.BaseMoveSpeed);
 			Row.Set(R->Synergy, Syn);
 			// Reset PassiveStatBonus to clean defaults before INI load so removed keys never leave stale asset stats; keep PIE undo on the whole struct.

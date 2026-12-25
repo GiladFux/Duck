@@ -31,6 +31,7 @@ treasures = {
     'HoneyKey': ('HK', 'OnChestOpened', 'HONEY_HEAL', (1, 0.58, 0.02)),
     'FoxMask': ('FM', 'OnHit', 'REAR_STRIKE', (1, 0.05, 0.12)),
     'KingfisherBeak': ('KB', None, None, (0.06, 0.82, 1)),
+    'MaestroLyre': ('ML', None, None, (1, 0.36, 0.62)),
     'LuckyAbacus': ('LA', 'OnKill', 'KILL_TALLY', (0.08, 1, 0.53)),
 }
 

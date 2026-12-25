@@ -1,6 +1,6 @@
 # Duck relic synergies
 
-This guide covers all 32 relics in [Relics.ini](../Config/Balance/Relics.ini) and how combat combines their shared properties in any pickup order.
+This guide covers all 33 relics in [Relics.ini](../Config/Balance/Relics.ini) and how combat combines their shared properties in any pickup order.
 
 ## Try these in Sandbox
 
@@ -14,6 +14,7 @@ This guide covers all 32 relics in [Relics.ini](../Config/Balance/Relics.ini) an
 | Hourglass Pearl + Executioner's Seal | Attack three times | The shortest interval wins. All three shots fire together. |
 | Soul Chalice + Aether Prism | Wait for four prisms, then use your secondary | Four homing prisms launch together. |
 | Meteor Boot + Phantom Feather | Jump twice, then land by a group | Faster landings deal more damage, up to triple. |
+| Maestro's Lyre + Ember Core | Kill an enemy in a group | The implosion deals 10% more. |
 | Sunfire Lantern | Keep hitting a boss | Each hit adds 2% damage taken for 5 seconds, so one hit per second holds at 10%. |
 
 ## Echoing Armory
@@ -36,9 +37,10 @@ The equipped weapon picks the shot, whichever hero holds it. Every shot also car
 - **Primary volleys** fire crescents for melee or bonus bolts for ranged. Use the shortest attack interval and add all counts and AP values for that trigger. Dash waves and orbiting prisms each have their own count and damage pool. Ready prisms launch on secondary or special. Crits launch Aether Prism's share only. They recharge one at a time every 2.4 seconds before cooldown reduction.
 - **Volley damage** uses the listed attack power (AP) multiplier divided by the shot count raised to 0.35 for each projectile. For example, Executioner's Seal and Hourglass Pearl give three shots every third attack at 155% AP before scaling, about 106% AP each.
 - **Splitting** occurs on the first direct hit and always makes 2 smaller shots. Each deals 55% [+55%] of the hit, with up to one pierce. They ignore the original victim and cannot split again.
+- **Maestro's Lyre** boosts damage relics deal themselves: shots, crescents, splits, echo slashes, blasts, shocks and frost. Stat bonuses such as Iron Knuckle, Executioner's Seal's execute bonus and Sunfire Lantern's mark stay the same.
 - **Stack limits** apply to the relic contributions. Fractional counts add before rounding down. Caps are 5 primary volley shots, 3 dash waves, 5 prisms, 5 pierces, +200% speed and 80% slow. Bounces, homing, size and blast radius still work as Relics.ini keys, but no relic uses them. Extra projectiles use a zero proc coefficient and share a 28-projectile budget per player.
 
-## All 32 relics and duplicate stacks
+## All 33 relics and duplicate stacks
 
 Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unless a different interval is shown. Shared caps apply after adding all sources.
 
@@ -66,6 +68,7 @@ Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unl
 | Kingfisher Beak | Uncommon | Shots pierce 1 [+1] more foe. |
 | Lotus Ward | Uncommon | When hit, repel foes and grant you & allies 44 [+24.2] Barrier in 6.2 m (5s CD). |
 | Lucky Abacus | Uncommon | Every 10 kills give +1 [+1] Attack Power for the rest of the run, up to 15 times. |
+| Maestro's Lyre | Rare | Your other relics deal 10% [+10%] more damage. |
 | Meteor Boot | Rare | Heavy landings launch foes within 5 m for 120% [+120%] AP, up to triple from a high fall (3s CD). |
 | Phantom Feather | Uncommon | Gain 1 [+1] midair jump. |
 | Riptide Comb | Uncommon | Dash gives a 50% chance to dodge attacks for 0.5s [+50%] and stuns foes in 4.5 m for 1s [+0.35s] (1s CD). |
@@ -79,4 +82,4 @@ Brackets give the increase per extra copy (`[+1/2]` = +1 per 2 extra copies) unl
 
 ## Pair & build combinations
 
-All 496 two-relic pairs follow the additive rules and caps above in any pickup order. Treat [Config/Balance/Relics.ini](../Config/Balance/Relics.ini) and [Source/Duck/UI/DuckSandboxCatalog.cpp](../Source/Duck/UI/DuckSandboxCatalog.cpp) as the live source of truth.
+All 528 two-relic pairs follow the additive rules and caps above in any pickup order. Treat [Config/Balance/Relics.ini](../Config/Balance/Relics.ini) and [Source/Duck/UI/DuckSandboxCatalog.cpp](../Source/Duck/UI/DuckSandboxCatalog.cpp) as the live source of truth.

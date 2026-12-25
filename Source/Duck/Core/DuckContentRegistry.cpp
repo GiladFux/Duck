@@ -572,7 +572,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relics.Add(Relic);
 	}
 
-	// Relics that only shape shots. Relics.ini sets their numbers.
+	// Relics without a stat or proc. Relics.ini sets their numbers.
 	auto AddShotRelic = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, EDuckRarity Rarity,
 		const TCHAR* Description, FLinearColor Color) -> FDuckSynergyContrib*
 	{
@@ -596,6 +596,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		TEXT("Shots pierce 1 [+1 per stack] more enemy."), FLinearColor(0.06f, 0.82f, 1.f)))
 	{
 		Syn->Pierce = Syn->PiercePerExtraStack = 1.f;
+	}
+	if (auto* Syn = AddShotRelic(TEXT("MaestroLyre"), TEXT("Maestro's Lyre"), TEXT("ML"), EDuckRarity::Rare,
+		TEXT("Your other relics deal 10% [+10% per stack] more damage."), FLinearColor(1.f, 0.36f, 0.62f)))
+	{
+		Syn->RelicDamage = Syn->RelicDamagePerExtraStack = 0.1f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("HourglassPearl"), TEXT("Hourglass Pearl"), TEXT("HP"), EDuckRarity::Epic,
 		TEXT("Every 4th attack fires 2 extra shots."), FLinearColor(0.63f, 0.28f, 1.f)))

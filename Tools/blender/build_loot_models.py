@@ -120,9 +120,9 @@ def gem(color,center,radii):
 from types import SimpleNamespace
 api=SimpleNamespace(**{key:globals()[key] for key in ('start','lathe','plate','box','rod','ring','gem','loft')})
 modules = (loot_items,loot_trinkets,loot_curios,loot_keepsakes,loot_heirlooms,loot_treasures,loot_trio)
-expected = 41
+expected = 42
 for option, subset, count in [('--keepsakes', loot_keepsakes, 4), ('--heirlooms', loot_heirlooms, 5),
-                              ('--treasures', loot_treasures, 5), ('--trio', loot_trio, 3)]:
+                              ('--treasures', loot_treasures, 6), ('--trio', loot_trio, 3)]:
     if option in sys.argv:
         modules, expected = (subset,), count
         break

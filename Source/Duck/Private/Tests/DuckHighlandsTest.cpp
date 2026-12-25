@@ -8,6 +8,7 @@
 #include "Camera/CameraActor.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Character/DuckCharacterClassData.h"
+#include "Combat/DuckHazardZone.h"
 #include "Combat/DuckProjectile.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -149,6 +150,106 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Targets[I] = World->SpawnActor<ADuckEnemyCharacter>(Place, FRotator::ZeroRotator, Params);
 			Targets[I]->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
 		}
+	}
+	// Maestro's Lyre boosts every kind of relic damage by 10% per copy, and nothing else.
+	{
+		auto Find = [&](FName Id)
+		{
+			auto* const* Entry = Registry->GetAllRelics().FindByPredicate([Id](const UDuckRelicData* Data) { return Data && Data->RelicId == Id; });
+			return Entry ? *Entry : nullptr;
+		};
+		auto* Lyre = Find(TEXT("MaestroLyre"));
+		Test.TestTrue(TEXT("Maestro's Lyre has a replicated asset"), Lyre && Lyre->IsAsset());
+		const auto Chance = UDuckAttributeSet::GetCritChanceAttribute();
+		const float SavedChance = ASC->GetNumericAttributeBase(Chance);
+		ASC->SetNumericAttributeBase(Chance, -1.f);
+		auto HealthOf = [&](int32 I) { return Targets[I]->GetDuckAttributeSet()->GetHealth(); };
+		auto ShotScale = [&]()
+		{
+			const auto Shots = CollectFriendlyProjectiles();
+			return Shots.IsEmpty() ? 0.f : Shots[0]->AttackPowerScale;
+		};
+		auto Check = [&](const TCHAR* Label, FName Id, float ExpectedPerLyre, TFunctionRef<float()> Measure)
+		{
+			float Results[3] = {};
+			for (int32 Copies = 0; Copies < 3; ++Copies)
+			{
+				Relics->ClearRelics();
+				Relics->ResetProcState();
+				ClearProjectiles();
+				if (!Id.IsNone()) Relics->AddRelic(Find(Id), 1);
+				if (Copies > 0) Relics->AddRelic(Lyre, Copies);
+				Results[Copies] = Measure();
+			}
+			ClearProjectiles();
+			for (int32 Copies = 1; Copies < 3; ++Copies)
+			{
+				Test.TestTrue(FString::Printf(TEXT("%s with %d lyres: %.3f from %.3f"), Label, Copies, Results[Copies], Results[0]),
+					Results[0] > 0.f && FMath::IsNearlyEqual(Results[Copies] / Results[0], 1.f + ExpectedPerLyre * Copies, 0.02f));
+			}
+		};
+		auto DamageTo = [&](int32 Victim, TFunctionRef<void()> Act)
+		{
+			const float Before = HealthOf(Victim);
+			Act();
+			return Before - HealthOf(Victim);
+		};
+		Check(TEXT("Ember Core blast"), TEXT("EmberCore"), 0.1f, [&]() { return DamageTo(1, [&]() { Hit(0, DuckTags::Event_Combat_OnKill); }); });
+		Check(TEXT("Meteor Boot shockwave"), TEXT("MeteorBoot"), 0.1f, [&]()
+		{
+			return DamageTo(0, [&]()
+			{
+				FGameplayEventData Event;
+				Event.EventTag = DuckTags::Event_Combat_OnLand;
+				Event.Instigator = Event.Target = PC->GetPawn();
+				Event.EventMagnitude = 1200.f;
+				ASC->HandleGameplayEvent(Event.EventTag, &Event);
+			});
+		});
+		Check(TEXT("Volt Coil shock"), TEXT("VoltCoil"), 0.1f, [&]() { return DamageTo(0, [&]() { Hit(0); }); });
+		Check(TEXT("Volt Coil orb"), TEXT("VoltCoil"), 0.1f, [&]() { Hit(0); return ShotScale(); });
+		Check(TEXT("Aether Prism shot"), TEXT("AetherPrism"), 0.1f, [&]()
+		{
+			Relics->TryLaunchReadyOrbitals(PC->GetPawn()->GetActorLocation(), PC->GetPawn()->GetActorForwardVector());
+			return ShotScale();
+		});
+		Check(TEXT("Glacial Heart frost"), TEXT("GlacialHeart"), 0.1f, [&]()
+		{
+			Hit(1);
+			float Damage = 0.f;
+			TArray<ADuckHazardZone*> Zones;
+			for (TActorIterator<ADuckHazardZone> It(World); It; ++It)
+			{
+				if (It->bDamagesEnemies && !It->bDamagesPlayers) Zones.Add(*It);
+			}
+			for (auto* Zone : Zones)
+			{
+				Damage = Zone->DamageAmount;
+				Zone->Destroy();
+			}
+			return Damage;
+		});
+		Check(TEXT("Briar Mirror split"), TEXT("BriarMirror"), 0.1f, [&]()
+		{
+			auto* Shot = World->SpawnActor<ADuckProjectile>(PC->GetPawn()->GetActorLocation() + FVector(0.f, 0.f, 400.f), FRotator::ZeroRotator, Params);
+			Relics->StampRangedProjectile(Shot);
+			return Shot->SplitDamageRatio;
+		});
+		// Relic shots are boosted once, so their own splits keep the plain share.
+		Check(TEXT("Split share of a relic shot"), TEXT("BriarMirror"), 0.f, [&]()
+		{
+			Relics->AddRelic(Find(TEXT("AetherPrism")), 1);
+			Relics->TryLaunchReadyOrbitals(PC->GetPawn()->GetActorLocation(), PC->GetPawn()->GetActorForwardVector());
+			const auto Shots = CollectFriendlyProjectiles();
+			return Shots.IsEmpty() ? 0.f : Shots[0]->SplitDamageRatio;
+		});
+		auto Attack = [&]() { return DamageTo(1, [&]() { ASC->ApplyDamageToTarget(Targets[1], 0.f, 1.f, DuckTags::Damage_Physical, 0.f); }); };
+		Check(TEXT("Your own attack"), NAME_None, 0.f, Attack);
+		Check(TEXT("Attack with Iron Knuckle"), TEXT("IronKnuckle"), 0.f, Attack);
+		Relics->ClearRelics();
+		Relics->ResetProcState();
+		for (auto* Target : Targets) Target->GetCharacterMovement()->StopMovementImmediately();
+		ASC->SetNumericAttributeBase(Chance, SavedChance);
 	}
 	int32 Tested = 0;
 	for (auto* Relic : Registry->GetAllRelics())
@@ -881,10 +982,10 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		for (const auto& Proc : Relic->Procs) CollectStats(Stats, Proc.TempBuffStats);
 		TestTrue(Relic->RelicId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
 	}
-	TestEqual(TEXT("Relic catalog holds 32 relics"), Registry->GetAllRelics().Num(), 32);
+	TestEqual(TEXT("Relic catalog holds 33 relics"), Registry->GetAllRelics().Num(), 33);
 	TestEqual(TEXT("Common relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Common)], 9);
 	TestEqual(TEXT("Uncommon relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Uncommon)], 9);
-	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 6);
+	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 7);
 	TestEqual(TEXT("Epic relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Epic)], 5);
 	TestEqual(TEXT("Legendary relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Legendary)], 3);
 	{

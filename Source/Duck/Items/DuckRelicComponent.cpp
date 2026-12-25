@@ -86,6 +86,7 @@ TArray<FString> FDuckSynergyProfile::GetActiveModifierLabels() const
 	if (SlowFraction > 0.f) Labels.Add(FString::Printf(TEXT("Slow %.0f%%"), SlowFraction * 100.f));
 	if (SizeMultiplier > 1.01f) Labels.Add(FString::Printf(TEXT("Size +%d%%"), FMath::RoundToInt((SizeMultiplier - 1.f) * 100.f)));
 	if (SpeedMultiplier > 1.01f) Labels.Add(FString::Printf(TEXT("Speed +%d%%"), FMath::RoundToInt((SpeedMultiplier - 1.f) * 100.f)));
+	if (RelicDamageScale > 1.f) Labels.Add(FString::Printf(TEXT("Relic damage +%.0f%%"), (RelicDamageScale - 1.f) * 100.f));
 	return Labels;
 }
 
@@ -515,6 +516,7 @@ FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
 			SlowSum += Syn.Slow + Extra * Syn.SlowPerExtraStack;
 			Result.SlowDuration = FMath::Max(Result.SlowDuration, Syn.SlowDuration);
 		}
+		if (Syn.RelicDamage > 0.f) Result.RelicDamageScale += Syn.RelicDamage + Extra * Syn.RelicDamagePerExtraStack;
 		if (Syn.WeaponShot > 0.f) Result.WeaponShotScale += Syn.WeaponShot + Extra * Syn.WeaponShotPerExtraStack;
 
 		for (const FDuckRelicProcDefinition& Proc : Entry.Relic->Procs)
@@ -641,7 +643,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
 	// RoR2-inspired multi-projectile damage distribution: powerful without runaway exponential scaling
-	const float PerProjDamageScale = DamageScale / FMath::Pow(static_cast<float>(FMath::Max(1, Count)), 0.35f);
+	const float PerProjDamageScale = DamageScale * Profile.RelicDamageScale / FMath::Pow(static_cast<float>(FMath::Max(1, Count)), 0.35f);
 
 	float BaseSpeed = 2250.f;
 	if (Style == EDuckProjectileStyle::CrescentWave) BaseSpeed = 1600.f;
@@ -743,7 +745,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 				ProjSplits,
 				HomingRate,
 				Profile.SlowDuration);
-			Proj->SplitDamageRatio = Profile.SplitDamage;
+			Proj->SplitDamageRatio = Profile.SplitDamage; // The shot already carries RelicDamageScale
 			Proj->SlowFraction = Profile.SlowFraction;
 			if (Customize) Customize(*Proj);
 
@@ -802,7 +804,7 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 		Projectile->MovementComp->Velocity = Projectile->MovementComp->Velocity.GetSafeNormal() * NewSpeed;
 	}
 
-	if (Profile.SplitCount > 0) Projectile->SplitDamageRatio = Profile.SplitDamage;
+	if (Profile.SplitCount > 0) Projectile->SplitDamageRatio = Profile.SplitDamage * Profile.RelicDamageScale;
 	if (Profile.SlowFraction > 0.f) Projectile->SlowFraction = Profile.SlowFraction;
 	const float PartialScale = 1.f + (Profile.SizeMultiplier - 1.f) * 0.55f;
 	Projectile->ApplySynergyConfig(
@@ -869,7 +871,7 @@ void UDuckRelicComponent::NotifyMeleeHit(AActor* Target, float AttackScale)
 
 	FTimerHandle Timer;
 	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this,
-		[this, WeakTarget = TWeakObjectPtr<AActor>(Target), Damage = AttackScale * Profile.SplitDamage]()
+		[this, WeakTarget = TWeakObjectPtr<AActor>(Target), Damage = AttackScale * Profile.SplitDamage * Profile.RelicDamageScale]()
 		{
 			auto* ASC = BoundASC.Get();
 			auto* Hero = ASC ? Cast<ADuckPlayerCharacter>(ASC->GetAvatarActor()) : nullptr;
@@ -1276,6 +1278,8 @@ void UDuckRelicComponent::ExecuteProc(
 	AActor* TargetActor = Payload ? const_cast<AActor*>(Payload->Target.Get()) : nullptr;
 	const FVector EffectOrigin = TargetActor ? TargetActor->GetActorLocation() : (Avatar ? Avatar->GetActorLocation() : FVector::ZeroVector);
 	const float Power = Proc.BaseMagnitude + Proc.MagnitudePerExtraStack * (Stacks - 1);
+	// For damage dealt here. LaunchSynergyVolley scales its own shots.
+	const float DamagePower = Power * GetSynergyProfile().RelicDamageScale;
 	const float ProcRadius = Proc.GetRadius(Stacks);
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FDuckSynergyContrib Syn = Relic ? Relic->Synergy : FDuckSynergyContrib{};
@@ -1297,13 +1301,13 @@ void UDuckRelicComponent::ExecuteProc(
 		{
 			if (It->IsDead() || FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(ProcRadius)) continue;
 			if (!It->IsBoss()) It->LaunchCharacter(FVector::UpVector * Rules.BootLaunchSpeed, false, true);
-			ASC->ApplyDamageToTarget(*It, 0.f, Power * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
 		}
 		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 		{
 			if (It->IsPylonActive() && FVector::DistSquared(Origin, It->GetActorLocation()) <= FMath::Square(ProcRadius))
 			{
-				ASC->ApplyDamageToTarget(*It, 0.f, Power * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
 			}
 		}
 		break;
@@ -1477,7 +1481,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Orb.HomingTurnRate = 14.f;
 				Orb.FinalTarget = Goal;
 			});
-		ASC->ApplyDamageToTarget(TargetActor, 0.f, Power, DuckTags::Damage_Lightning, 0.f, Avatar, nullptr);
+		ASC->ApplyDamageToTarget(TargetActor, 0.f, DamagePower, DuckTags::Damage_Lightning, 0.f, Avatar, nullptr);
 		break;
 	}
 
@@ -1509,13 +1513,13 @@ void UDuckRelicComponent::ExecuteProc(
 			{
 				It->LaunchCharacter(Delta.GetSafeNormal2D() * FMath::Min(1350., Delta.Size2D() * 2.5) + FVector(0, 0, 230), true, true);
 			}
-			ASC->ApplyDamageToTarget(*It, 0.f, Power, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
 		}
 		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 		{
 			if (It->IsPylonActive() && FVector::DistSquared(It->GetActorLocation(), EffectOrigin) <= FMath::Square(ProcRadius))
 			{
-				ASC->ApplyDamageToTarget(*It, 0.f, Power, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
 			}
 		}
 		break;
@@ -1583,7 +1587,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Proc.Radius,
 				0.2f,
 				Proc.Duration,
-				Power,
+				DamagePower,
 				false,
 				true,
 				Proc.VfxColor,

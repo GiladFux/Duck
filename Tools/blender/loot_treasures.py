@@ -68,6 +68,21 @@ def build(api):
         api.gem('ink', (7,s*20,12), (5,4,6))
         api.gem('ivory', (5,s*23,14), (2,2,2))
 
+    api.start('MaestroLyre')
+    # Curled horns over a round sound box, with a gem where the strings meet it.
+    for s in (-1,1):
+        arm=[(14,-22,8),(33,-6,8),(38,14,7),(29,32,6),(31,46,5),(43,50,3.5)]
+        api.loft('gold',[[(s*(x+w),0,z),(s*x,w,z+w*.5),(s*(x-w),0,z),(s*x,-w,z-w*.5)] for x,z,w in arm])
+        api.gem('pink',(s*44,0,50),(7,7,7))
+    api.lathe('red',[(-52,12),(-44,27),(-28,29),(-18,14)],n=8)
+    api.box('gold',(0,0,-52),(40,24,6))
+    api.box('amber',(0,0,34),(70,11,8))
+    for x in (-15,-5,5,15):
+        api.rod('ivory',(x,0,-20),(x,0,34),1.7,3)
+        api.gem('ivory',(x,0,40),(3.5,5,4))
+    for s in (-1,1):
+        api.gem('pink',(0,s*27,-35),(10,5,10))
+
     api.start('LuckyAbacus')
     for s in (-1,1):
         api.box('wood',(s*46,0,0),(8,13,78))

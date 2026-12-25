@@ -46,6 +46,9 @@ struct DUCK_API FDuckSynergyProfile
 	// Echoing Armory (0 = not held)
 	float WeaponShotScale = 0.f;
 
+	// Multiplies damage the relics deal themselves. Stat bonuses and marks are not affected.
+	float RelicDamageScale = 1.f;
+
 	// Trigger booleans
 	bool bHasWaveTrigger = false;
 	bool bHasDashTrigger = false;

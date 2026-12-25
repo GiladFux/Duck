@@ -485,16 +485,16 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 				BuildChoices(*Reg, Relics, 0, Filter, Inv).Num(), 0);
 		}
 
-		// Clear filters -> restores all 32 relics
+		// Clear filters -> restores all 33 relics
 		Filter = {};
 		const int32 TotalRelics = Reg->GetAllRelics().Num();
-		TestEqual(TEXT("Registry contains 32 relics"), TotalRelics, 32);
+		TestEqual(TEXT("Registry contains 33 relics"), TotalRelics, 33);
 
 		// ESort::Name (A-Z)
 		Filter.Sort = ESort::Name;
 		{
 			const TArray<FChoice> Sorted = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("Clear filters restores all 32 relics"), Sorted.Num(), 32);
+			TestEqual(TEXT("Clear filters restores all 33 relics"), Sorted.Num(), 33);
 			for (int32 I = 0; I + 1 < Sorted.Num(); ++I)
 			{
 				TestTrue(TEXT("ESort::Name ordered A-Z"),
@@ -506,7 +506,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		Filter.Sort = ESort::Rarity;
 		{
 			const TArray<FChoice> Sorted = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("ESort::Rarity keeps all 32 relics"), Sorted.Num(), 32);
+			TestEqual(TEXT("ESort::Rarity keeps all 33 relics"), Sorted.Num(), 33);
 			if (Sorted.Num() >= 4)
 			{
 				TestEqual(TEXT("ESort::Rarity #1 is Legendary"), Sorted[0].Rarity, EDuckRarity::Legendary);
@@ -531,7 +531,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		Filter.Sort = ESort::Synergy;
 		{
 			const TArray<FChoice> Sorted = BuildChoices(*Reg, Relics, 0, Filter, Inv);
-			TestEqual(TEXT("ESort::Synergy keeps all 32 relics"), Sorted.Num(), 32);
+			TestEqual(TEXT("ESort::Synergy keeps all 33 relics"), Sorted.Num(), 33);
 			int32 FirstUntaggedIdx = Sorted.Num();
 			for (int32 I = 0; I < Sorted.Num(); ++I)
 			{
