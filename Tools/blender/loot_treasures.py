@@ -68,6 +68,74 @@ def build(api):
         api.gem('ink', (7,s*20,12), (5,4,6))
         api.gem('ivory', (5,s*23,14), (2,2,2))
 
+    api.start('MaestroLyre')
+    # Curled horns over a round sound box, with a gem where the strings meet it.
+    for s in (-1,1):
+        arm=[(14,-22,8),(33,-6,8),(38,14,7),(29,32,6),(31,46,5),(43,50,3.5)]
+        api.loft('gold',[[(s*(x+w),0,z),(s*x,w,z+w*.5),(s*(x-w),0,z),(s*x,-w,z-w*.5)] for x,z,w in arm])
+        api.gem('pink',(s*44,0,50),(7,7,7))
+    api.lathe('red',[(-52,12),(-44,27),(-28,29),(-18,14)],n=8)
+    api.box('gold',(0,0,-52),(40,24,6))
+    api.box('amber',(0,0,34),(70,11,8))
+    for x in (-15,-5,5,15):
+        api.rod('ivory',(x,0,-20),(x,0,34),1.7,3)
+        api.gem('ivory',(x,0,40),(3.5,5,4))
+    for s in (-1,1):
+        api.gem('pink',(0,s*27,-35),(10,5,10))
+
+    api.start('EvergreenBonsai')
+    # Flat clouds of needles on a leaning trunk, in a shallow pot.
+    api.box('ink',(0,0,-38),(62,40,13))
+    api.box('gold',(0,0,-31),(70,47,4))
+    for s in (-1,1):
+        api.box('gold',(s*22,0,-46),(9,30,4))
+    api.gem('teal',(0,0,-28),(27,17,6))
+    trunk=[(-8,-28),(6,-10),(-7,8),(4,28)]
+    for i,(a,b) in enumerate(zip(trunk,trunk[1:])):
+        api.rod('wood',(a[0],0,a[1]),(b[0],0,b[1]),6-i*1.2,5)
+    api.rod('wood',(4,0,-8),(28,3,2),3,4)
+    api.rod('wood',(-6,0,8),(-27,-3,16),3,4)
+    for x,y,z,r in [(29,3,6,17),(-28,-3,20,18),(4,0,36,23)]:
+        api.gem('teal',(x,y,z-3),(r*1.04,r*.86,r*.36))
+        api.gem('jade',(x-1,y,z+3),(r*.88,r*.74,r*.42))
+    for x,y,z in [(-15,-14,38),(16,-13,42),(-35,-13,23),(35,-9,9)]:
+        api.gem('gold',(x,y,z),(3.4,3.4,3.4))
+
+    api.start('EchoArmory')
+    # A blade with two ghost copies fanned out behind it.
+    def sword(tilt,y,blade,guard,size):
+        def turn(points):
+            return [(size*(x*cos(tilt)+z*sin(tilt)),size*(z*cos(tilt)-x*sin(tilt))-22) for x,z in points]
+        api.plate(blade,turn([(-6,0),(6,0),(7,46),(0,62),(-7,46)]),5,y)
+        api.plate(guard,turn([(-17,-4),(17,-4),(20,3),(-20,3)]),9,y)
+        api.plate('ink',turn([(-3.5,-21),(3.5,-21),(3.5,-4),(-3.5,-4)]),7,y)
+        x,z=turn([(0,-25)])[0]
+        api.gem(guard,(x,y,z),(6,6,6))
+    sword(-.72,9,'violet','purple',.92)
+    sword(.72,9,'cyan','blue',.92)
+    sword(0,-3,'steel','gold',1.12)
+    api.gem('cyan',(0,-10,-22),(6,4,6))
+
+    api.start('Missing')
+    # Placeholder for anything without a model: a pink and black block with a question mark on each side.
+    for i in range(8):
+        x,y,z=(1 if i>>k&1 else -1 for k in range(3))
+        api.box('magenta' if x*y*z>0 else 'ink',(x*16,y*16,z*16),(32,32,32))
+    for turns in range(4):
+        def side(x0,x1,z0,z1):
+            points=[]
+            for y in (-36,-30):
+                for x,z in ((x0,z0),(x1,z0),(x1,z1),(x0,z1)):
+                    px,py=x,y
+                    for _ in range(turns):
+                        px,py=-py,px
+                    points.append((px,py,z))
+            api.loft('ivory',[points[:4],points[4:]])
+        side(-12,12,15,23)
+        side(4,12,1,15)
+        side(-4,4,-9,1)
+        side(-4,4,-23,-15)
+
     api.start('LuckyAbacus')
     for s in (-1,1):
         api.box('wood',(s*46,0,0),(8,13,78))

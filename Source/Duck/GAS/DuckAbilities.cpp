@@ -854,7 +854,7 @@ void UGA_DuckOverdrivePilebunker::TickPilebunkerSweep()
 				Enemy->LaunchCharacter(KnockDir * 820.f + FVector(0.f, 0.f, 300.f), false, false);
 				if (UDuckAbilitySystemComponent* TargetASC = Enemy->GetDuckASC())
 				{
-					TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
+					TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration * UDuckRelicComponent::GetDurationScale(Char), 0.1f);
 				}
 			}
 		}
@@ -938,7 +938,7 @@ void UGA_DuckSmokebombVanish::ActivateAbility(
 	if (Char->HasAuthority() && Char->GetWorld())
 	{
 		Char->ConsumeDashCharge();
-		Char->ActivateStealthCloak(CloakDuration);
+		Char->ActivateStealthCloak(CloakDuration * UDuckRelicComponent::GetDurationScale(Char));
 		Char->MulticastPlayAnimAction(EDuckAnimAction::DashRoll, DashDuration + 0.08f, AbilityAccentColor);
 		Char->MulticastSpawnVfx(TakeoffLoc, FLinearColor(0.32f, 0.88f, 1.0f, 1.f), 32.f, SmokeRadius, 0.44f, EDuckVfxShape::ShockwaveRing);
 		Char->MulticastSpawnColoredNiagara(TakeoffLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst")), 1.25f, FLinearColor(0.30f, 0.86f, 1.0f, 1.f));
@@ -969,7 +969,7 @@ void UGA_DuckSmokebombVanish::ActivateAbility(
 						{
 							if (UDuckAbilitySystemComponent* TargetASC = Enemy->GetDuckASC())
 							{
-								TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
+								TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration * UDuckRelicComponent::GetDurationScale(Char), 0.1f);
 							}
 						}
 					}
@@ -1022,7 +1022,7 @@ void UGA_DuckIonAscent::ActivateAbility(
 
 	// Rocket Solaris skyward with low-gravity hover so she rains spells from above
 	Char->LaunchCharacter(MoveDir * ForwardVelocity + FVector(0.f, 0.f, UpwardVelocity), true, true);
-	Char->ActivateLowGravityHover(HoverDuration);
+	Char->ActivateLowGravityHover(HoverDuration * UDuckRelicComponent::GetDurationScale(Char));
 	if (Char->IsLocallyControlled())
 	{
 		Char->PunchCamera(FVector::UpVector, 14.f, 0.16f, 6.0f);
@@ -1314,7 +1314,7 @@ void UGA_DuckFeralSporeLeap::ExecuteSporeSlam()
 					{
 						if (UDuckAbilitySystemComponent* TargetASC = Enemy->GetDuckASC())
 						{
-							TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration, 0.1f);
+							TargetASC->ApplyTimedTagEffect(DuckTags::State_Stunned, StunDuration * UDuckRelicComponent::GetDurationScale(Char), 0.1f);
 						}
 					}
 				}
@@ -1332,7 +1332,7 @@ void UGA_DuckFeralSporeLeap::ExecuteSporeSlam()
 				Char,
 				320.f,
 				0.05f,
-				PoolDuration,
+				PoolDuration * UDuckRelicComponent::GetDurationScale(Char),
 				AP * 0.55f,
 				false,
 				true,
@@ -1627,7 +1627,7 @@ void UGA_DuckLeapSlam::ActivateAbility(
 		SpawnParams.Owner = Char;
 		if (ADuckTurretActor* Pylon = Char->GetWorld()->SpawnActor<ADuckTurretActor>(PylonLoc, FRotator::ZeroRotator, SpawnParams))
 		{
-			Pylon->ConfigureAsThunderPylon();
+			Pylon->ConfigureAsThunderPylon(UDuckRelicComponent::GetDurationScale(Char));
 		}
 
 		Char->MulticastPlayAnimAction(EDuckAnimAction::AbilityCast, 0.36f, AbilityAccentColor);
@@ -1887,7 +1887,7 @@ void UGA_DuckFirebolt::ActivateAbility(
 				Orb->CurveFadeDuration = 0.55f;
 				if (bFrostSalvo)
 				{
-					Orb->ChillDuration = FMath::Max(Orb->ChillDuration, 2.2f);
+					Orb->ChillDuration = FMath::Max(Orb->ChillDuration, 2.2f * UDuckRelicComponent::GetDurationScale(Char));
 				}
 
 				if (RelicComp)
@@ -1978,7 +1978,7 @@ void UGA_DuckSolarEruption::ActivateAbility(
 				Char,
 				EruptionRadius,
 				TelegraphDuration,
-				ActiveDuration,
+				ActiveDuration * UDuckRelicComponent::GetDurationScale(Char),
 				AP * AttackPowerScale,
 				AP * FinalImplosionScale,
 				GravityPullStrength,
@@ -2093,9 +2093,11 @@ void UGA_DuckSupernovaRing::ActivateAbility(
 		BroadcastAbilityUsedEvent();
 
 		// 3. Call down 8 staggered Sky-Strike Star-Meteors over 1.8s
+		// A longer starfall keeps its pace and drops more meteors.
 		MeteorsSpawned = 0;
+		StarfallMeteors = FMath::Max(1, FMath::RoundToInt(MeteorCount * UDuckRelicComponent::GetDurationScale(Char)));
 		SpawnNextStarMeteor();
-		if (MeteorsSpawned < MeteorCount)
+		if (MeteorsSpawned < StarfallMeteors)
 		{
 			const float Interval = BuffDuration / FMath::Max(1, MeteorCount);
 			Char->GetWorldTimerManager().SetTimer(StarfallTimerHandle, this, &UGA_DuckSupernovaRing::SpawnNextStarMeteor, Interval, true);
@@ -2122,7 +2124,7 @@ void UGA_DuckSupernovaRing::SpawnNextStarMeteor()
 	const int32 Idx = MeteorsSpawned++;
 	// Golden-angle spiral around StarfallCenter with gentle enemy snapping so meteors crush packs
 	const float AngleRad = Idx * 2.3999632f;
-	const float RingDist = (Idx == 0) ? 0.f : FMath::Lerp(180.f, NovaRadius, static_cast<float>(Idx) / static_cast<float>(FMath::Max(1, MeteorCount - 1)));
+	const float RingDist = (Idx == 0) ? 0.f : FMath::Lerp(180.f, NovaRadius, static_cast<float>(Idx) / static_cast<float>(FMath::Max(1, StarfallMeteors - 1)));
 	FVector DropLoc = StarfallCenter + FVector(FMath::Cos(AngleRad) * RingDist, FMath::Sin(AngleRad) * RingDist, 0.f);
 
 	// Snap odd meteors toward a nearby living enemy inside the cataclysm zone
@@ -2165,7 +2167,7 @@ void UGA_DuckSupernovaRing::SpawnNextStarMeteor()
 		Meteor->ConfigureBossStyle(EDuckHazardVisualStyle::SkyStrike, false, 0.f);
 	}
 
-	if (MeteorsSpawned >= MeteorCount)
+	if (MeteorsSpawned >= StarfallMeteors)
 	{
 		CleanupStarfallTimer();
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
@@ -2456,7 +2458,7 @@ void UGA_DuckShadowFan::ActivateAbility(
 
 			Scythe->VisualStyle = EDuckProjectileStyle::CrescentWave;
 			Scythe->VisualScale = 1.65f;
-			Scythe->ConfigureBoomerang(ReturnDelay, HoverDuration, SawTickInterval, SawDamageScale, SawRadius, 2400.f);
+			Scythe->ConfigureBoomerang(ReturnDelay, HoverDuration * UDuckRelicComponent::GetDurationScale(Char), SawTickInterval, SawDamageScale, SawRadius, 2400.f);
 
 			if (UDuckRelicComponent* RelicComp = FindPlayerRelicComponent(Char))
 			{
@@ -2899,7 +2901,7 @@ void UGA_DuckGaleCyclone::ActivateAbility(
 				Char,
 				CycloneRadius,
 				TelegraphDelay,
-				PoolDuration,
+				PoolDuration * UDuckRelicComponent::GetDurationScale(Char),
 				AP * AttackPowerScale,
 				HealAmount,
 				AllyShieldPerTick,
@@ -3035,7 +3037,7 @@ void UGA_DuckSanctuaryTotem::ActivateAbility(
 			if (UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PatientZero)))
 			{
 				TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-				TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.8f, 0.60f);
+				TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.8f * UDuckRelicComponent::GetDurationScale(Char), 0.60f);
 			}
 			FActorSpawnParameters PoolParams;
 			PoolParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -3109,7 +3111,7 @@ void UGA_DuckSanctuaryTotem::ExecuteNextEpidemicJump()
 	if (UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(NextTarget)))
 	{
 		TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-		TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.8f, 0.60f);
+		TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.8f * UDuckRelicComponent::GetDurationScale(Char), 0.60f);
 	}
 
 	// Spawn brief 2.5s corrosive spore pools under chained foes (capped at 6 pools for rock-solid framerate)

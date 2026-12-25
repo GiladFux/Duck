@@ -709,13 +709,17 @@ UTexture2D* ADuckHUD::GetPortraitForClass(const UDuckCharacterClassData* Cls)
 UTexture2D* ADuckHUD::GetIconForItem(const UDuckItemData* Item)
 {
 	const TCHAR* Path = DuckIconPaths::ForItem(Item);
-	return Path ? LoadCachedTexture(Path) : nullptr;
+	if (!Path) return nullptr;
+	UTexture2D* Icon = LoadCachedTexture(Path);
+	return Icon ? Icon : LoadCachedTexture(DuckIconPaths::Missing);
 }
 
 UTexture2D* ADuckHUD::GetIconForRelic(const UDuckRelicData* Relic)
 {
 	const TCHAR* Path = DuckIconPaths::ForRelic(Relic);
-	return Path ? LoadCachedTexture(Path) : nullptr;
+	if (!Path) return nullptr;
+	UTexture2D* Icon = LoadCachedTexture(Path);
+	return Icon ? Icon : LoadCachedTexture(DuckIconPaths::Missing);
 }
 
 const TCHAR* DuckIconPaths::ForItem(const UDuckItemData* Item)
@@ -778,22 +782,16 @@ const TCHAR* DuckIconPaths::ForItem(const UDuckItemData* Item)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_BerserkTonic.T_Icon_BerserkTonic");
 	}
 
-	if (Item->Category == EDuckItemCategory::Defense)
-	{
-		return TEXT("/Game/Duck/Textures/Icons/T_Icon_AegisPlate.T_Icon_AegisPlate");
-	}
-	if (Item->Category == EDuckItemCategory::Consumable)
-	{
-		return TEXT("/Game/Duck/Textures/Icons/T_Icon_ElixirMending.T_Icon_ElixirMending");
-	}
-	return TEXT("/Game/Duck/Textures/Icons/T_Icon_StarforgedCarbine.T_Icon_StarforgedCarbine");
+	return Missing;
 }
 
 const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 {
 	if (!Relic) return nullptr;
 	if (Relic->RelicId == TEXT("EchoArmory"))
-		return TEXT("/Game/Duck/Textures/Icons/T_Icon_Skill_EviscerateOmnislash.T_Icon_Skill_EviscerateOmnislash");
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_EchoArmory.T_Icon_EchoArmory");
+	if (Relic->RelicId == TEXT("EvergreenBonsai"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_EvergreenBonsai.T_Icon_EvergreenBonsai");
 	if (Relic->RelicId == TEXT("IronKnuckle"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_IronKnuckle.T_Icon_IronKnuckle");
 	if (Relic->RelicId == TEXT("SwiftSpool"))
@@ -826,6 +824,8 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_FoxMask.T_Icon_FoxMask");
 	if (Relic->RelicId == TEXT("KingfisherBeak"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_KingfisherBeak.T_Icon_KingfisherBeak");
+	if (Relic->RelicId == TEXT("MaestroLyre"))
+		return TEXT("/Game/Duck/Textures/Icons/T_Icon_MaestroLyre.T_Icon_MaestroLyre");
 	if (Relic->RelicId == TEXT("LuckyAbacus"))
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_LuckyAbacus.T_Icon_LuckyAbacus");
 
@@ -889,22 +889,7 @@ const TCHAR* DuckIconPaths::ForRelic(const UDuckRelicData* Relic)
 		return TEXT("/Game/Duck/Textures/Icons/T_Icon_PhantomFeather.T_Icon_PhantomFeather");
 	}
 
-	for (const FDuckRelicProcDefinition& Proc : Relic->Procs)
-	{
-		switch (Proc.ProcType)
-		{
-		case EDuckRelicProcType::ChainLightning: return TEXT("/Game/Duck/Textures/Icons/T_Icon_ChainFeather.T_Icon_ChainFeather");
-		case EDuckRelicProcType::ExplosiveNova:  return TEXT("/Game/Duck/Textures/Icons/T_Icon_NovaEgg.T_Icon_NovaEgg");
-		case EDuckRelicProcType::FrostZone:      return TEXT("/Game/Duck/Textures/Icons/T_Icon_FrostQuill.T_Icon_FrostQuill");
-		case EDuckRelicProcType::VampiricHeal:   return TEXT("/Game/Duck/Textures/Icons/T_Icon_VampiricFang.T_Icon_VampiricFang");
-		case EDuckRelicProcType::HomingMissiles: return TEXT("/Game/Duck/Textures/Icons/T_Icon_AetherPrism.T_Icon_AetherPrism");
-		case EDuckRelicProcType::GrantBarrier:   return TEXT("/Game/Duck/Textures/Icons/T_Icon_BastionSigil.T_Icon_BastionSigil");
-		case EDuckRelicProcType::TempFrenzyBuff: return TEXT("/Game/Duck/Textures/Icons/T_Icon_PhantomFeather.T_Icon_PhantomFeather");
-		default: break;
-		}
-	}
-
-	return TEXT("/Game/Duck/Textures/Icons/T_Icon_GoldenIdol.T_Icon_GoldenIdol");
+	return Missing;
 }
 
 bool ADuckHUD::DrawAbilityEmblem(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor Tint)

@@ -314,19 +314,21 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* EmberCore = NewObject<UDuckRelicData>(this, TEXT("Relic_EmberCore"));
 		EmberCore->RelicId = TEXT("EmberCore");
 		EmberCore->DisplayName = FText::FromString(TEXT("Ember Core"));
-		EmberCore->Description = FText::FromString(TEXT("Kills pull nearby non-boss enemies inward and deal 165% [+75% per stack] Attack Power to nearby enemies."));
+		EmberCore->Description = FText::FromString(TEXT("Kills have a 15% chance to pull nearby non-boss enemies inward for 30% [+15% per stack] Attack Power. A fire orb stays for 2s and burns for 20% [+10% per stack] per second."));
 		EmberCore->ShortGlyph = TEXT("EC");
 		EmberCore->Rarity = EDuckRarity::Rare;
 		EmberCore->AccentColor = FLinearColor(1.0f, 0.42f, 0.12f, 1.f);
 		FDuckRelicProcDefinition EmberProc;
 		EmberProc.TriggerEventTag = DuckTags::Event_Combat_OnKill;
 		EmberProc.ProcType = EDuckRelicProcType::ExplosiveNova;
-		EmberProc.BaseProcChance = 1.0f;
-		EmberProc.BaseMagnitude = 1.65f;
-		EmberProc.MagnitudePerExtraStack = 0.75f;
+		EmberProc.BaseProcChance = 0.15f;
+		EmberProc.ChancePerExtraStack = 0.f;
+		EmberProc.BaseMagnitude = 0.3f;
+		EmberProc.MagnitudePerExtraStack = 0.15f;
 		EmberProc.Radius = 800.f;
 		EmberProc.RadiusPerExtraStack = 150.f;
-		EmberProc.InternalCooldown = 0.2f;
+		EmberProc.InternalCooldown = 0.f;
+		EmberProc.Duration = 2.f;
 		EmberProc.VfxColor = FLinearColor(1.0f, 0.40f, 0.10f, 1.f);
 		EmberCore->Procs.Add(EmberProc);
 		Relics.Add(EmberCore);
@@ -572,7 +574,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relics.Add(Relic);
 	}
 
-	// Relics that only shape shots. Relics.ini sets their numbers.
+	// Relics without a stat or proc. Relics.ini sets their numbers.
 	auto AddShotRelic = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, EDuckRarity Rarity,
 		const TCHAR* Description, FLinearColor Color) -> FDuckSynergyContrib*
 	{
@@ -596,6 +598,16 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		TEXT("Shots pierce 1 [+1 per stack] more enemy."), FLinearColor(0.06f, 0.82f, 1.f)))
 	{
 		Syn->Pierce = Syn->PiercePerExtraStack = 1.f;
+	}
+	if (auto* Syn = AddShotRelic(TEXT("MaestroLyre"), TEXT("Maestro's Lyre"), TEXT("ML"), EDuckRarity::Rare,
+		TEXT("Your other relics deal 10% [+10% per stack] more damage."), FLinearColor(1.f, 0.36f, 0.62f)))
+	{
+		Syn->RelicDamage = Syn->RelicDamagePerExtraStack = 0.1f;
+	}
+	if (auto* Syn = AddShotRelic(TEXT("EvergreenBonsai"), TEXT("Evergreen Bonsai"), TEXT("EB"), EDuckRarity::Rare,
+		TEXT("Your relic and ability effects last 15% [+15% per stack] longer."), FLinearColor(0.16f, 0.9f, 0.5f)))
+	{
+		Syn->EffectDuration = Syn->EffectDurationPerExtraStack = 0.15f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("HourglassPearl"), TEXT("Hourglass Pearl"), TEXT("HP"), EDuckRarity::Epic,
 		TEXT("Every 4th attack fires 2 extra shots."), FLinearColor(0.63f, 0.28f, 1.f)))
@@ -638,7 +650,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relics.Add(Relic);
 	};
 	AddEventRelic(TEXT("RiptideComb"), TEXT("Riptide Comb"), TEXT("RC"), EDuckRarity::Uncommon,
-		TEXT("Dashing stuns non-boss enemies within 4.5 m and gives you a 50% chance to dodge attacks for 0.5s."),
+		TEXT("Dashing stuns non-boss enemies within 4.5 m and gives you a 50% chance to dodge attacks for 0.35s."),
 		FLinearColor(0.04f, 0.92f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::Undertow,
 		1.f, 0.35f, 450.f, 1.f);
 	AddEventRelic(TEXT("KingsKite"), TEXT("King's Kite"), TEXT("KK"), EDuckRarity::Rare,
@@ -1144,8 +1156,9 @@ UDuckRelicData* UDuckContentRegistry::GetRandomRelic(bool bRareOrBetter) const
 		return nullptr;
 	};
 
-	static constexpr int32 NormalWeights[TierCount] = { 50, 28, 14, 6, 2 };
-	static constexpr int32 RarePlusWeights[TierCount] = { 0, 0, 64, 27, 9 };
+	const auto& NormalWeights = DuckBalance::RelicRules().RarityChances;
+	static_assert(UE_ARRAY_COUNT(NormalWeights) == TierCount);
+	const int32 RarePlusWeights[TierCount] = { 0, 0, NormalWeights[2], NormalWeights[3], NormalWeights[4] };
 
 	if (UDuckRelicData* Pick = RollFromWeights(bRareOrBetter ? RarePlusWeights : NormalWeights))
 	{

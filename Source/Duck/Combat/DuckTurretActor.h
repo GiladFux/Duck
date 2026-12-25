@@ -56,7 +56,7 @@ public:
 	float SanctuaryShieldAmount = 10.f;
 
 	void ConfigureAsSanctuarySpire();
-	void ConfigureAsThunderPylon();
+	void ConfigureAsThunderPylon(float DurationScale = 1.f);
 	bool IsThunderPylon() const { return bThunderPylon; }
 
 protected:

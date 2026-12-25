@@ -689,6 +689,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		Relic4->Foes.Reset();
 		PlayerState->GetRelicComponent()->ClearRelics();
 		if (auto* Data = FindRelic(Reg, TEXT("BriarMirror"))) PlayerState->GetRelicComponent()->AddRelic(Data, 1);
+		if (auto* Data = FindRelic(Reg, TEXT("MaestroLyre"))) PlayerState->GetRelicComponent()->AddRelic(Data, 1);
 		const FVector Aim = Pawn->GetActorForwardVector().GetSafeNormal2D();
 		Controller->SetControlRotation(Aim.Rotation());
 		Relic4->Foes.Add(SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Aim * 170.f));
@@ -728,8 +729,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	{
 		if (!TestTrue(TEXT("Briar foe alive"), Relic4->Foes.Num() == 1 && Relic4->Foes[0].IsValid())) return;
 		const float Echo = Relic4->Health[0] - Relic4->Foes[0]->GetDuckAttributeSet()->GetHealth();
-		TestTrue(FString::Printf(TEXT("Briar Mirror adds one 55%% slash (%.0f after a %.0f swing)"), Echo, *SwingDamage),
-			FMath::IsNearlyEqual(Echo, *SwingDamage * 0.55f, 1.5f));
+		TestTrue(FString::Printf(TEXT("Briar Mirror and one lyre add one 60.5%% slash (%.0f after a %.0f swing)"), Echo, *SwingDamage),
+			FMath::IsNearlyEqual(Echo, *SwingDamage * 0.605f, 1.f));
 		auto* PlayerState = WeakState.IsValid() ? WeakState->GetWorld()->GetFirstPlayerController()->GetPlayerState<ADuckPlayerState>() : nullptr;
 		if (PlayerState) PlayerState->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), *SavedCrit);
 	}, 0.4f));

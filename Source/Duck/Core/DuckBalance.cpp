@@ -157,6 +157,10 @@ struct FRow
 void LoadRelicRules(const FConfigFile& File)
 {
 	Rules = FRelicRules{};
+	const FRow Drops{File, TEXT("RelicDrops")};
+	const TCHAR* Rarities[] = {TEXT("CommonChance"), TEXT("UncommonChance"), TEXT("RareChance"), TEXT("EpicChance"), TEXT("LegendaryChance")};
+	static_assert(UE_ARRAY_COUNT(Rarities) == UE_ARRAY_COUNT(FRelicRules::RarityChances));
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Rarities); ++I) Drops.Integer(Rarities[I], Rules.RarityChances[I]);
 	const FRow Armory{File, TEXT("Relic.EchoArmory")};
 	auto& A = Rules.Armory;
 	Armory.Integer(TEXT("AttacksRequired"), A.AttacksRequired, 1);
@@ -196,6 +200,9 @@ void LoadRelicRules(const FConfigFile& File)
 	Comb.Number(TEXT("DodgeChancePercent"), Rules.CombDodgeChancePercent, 0, 100);
 	Comb.Number(TEXT("DodgeDuration"), Rules.CombDodgeDuration, 0, 10);
 	Comb.Number(TEXT("DodgeDurationIncreasePercentPerExtraStack"), Rules.CombDodgeGrowthPercent, 0, 500);
+	const FRow Ember{File, TEXT("Relic.EmberCore")};
+	Ember.Number(TEXT("BurnDamagePercentPerSecond"), Rules.EmberBurnPercent, 0, 1000);
+	Ember.Number(TEXT("BurnDamagePercentPerSecondPerExtraStack"), Rules.EmberBurnPerExtraStack, 0, 1000);
 	FRow{File, TEXT("Relic.VoltCoil")}.Number(TEXT("OrbReach"), Rules.CoilReach, 100, 5000);
 	FRow{File, TEXT("Relic.KingsKite")}.Number(TEXT("LaunchSpeed"), Rules.KiteLaunchSpeed);
 	const FRow Lantern{File, TEXT("Relic.SunfireLantern")};
@@ -227,7 +234,7 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 	Row.Number(TEXT("Cooldown"), P.InternalCooldown);
 	Row.Percent(TEXT("CooldownCutPercentPerExtraStack"), P.CooldownCutPerExtraStack);
 	if (P.ProcType != E::WindSweep) Row.Number(TEXT("Radius"), P.Radius);
-	if (P.ProcType == E::FrostZone || P.ProcType == E::HomingMissiles)
+	if (P.ProcType == E::FrostZone || P.ProcType == E::HomingMissiles || P.ProcType == E::ExplosiveNova)
 	{
 		Row.Percent(TEXT("ChancePercent"), P.BaseProcChance);
 		Row.Percent(TEXT("ChancePercentPerExtraStack"), P.ChancePerExtraStack);
@@ -251,6 +258,7 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 		break;
 	case E::ExplosiveNova:
 		Row.Number(TEXT("RadiusPerExtraStack"), P.RadiusPerExtraStack);
+		Row.Number(TEXT("Duration"), P.Duration, 0.f, 60.f);
 		[[fallthrough]];
 	case E::HomingMissiles:
 	case E::AirRebound:
@@ -413,6 +421,10 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("Synergy.SlowPercentPerExtraStack"), Syn.SlowPerExtraStack);
 			SynRow.Percent(TEXT("Synergy.WeaponShotPercent"), Syn.WeaponShot, 500.f);
 			SynRow.Percent(TEXT("Synergy.WeaponShotPercentPerExtraStack"), Syn.WeaponShotPerExtraStack, 500.f);
+			SynRow.Percent(TEXT("RelicDamagePercent"), Syn.RelicDamage, 500.f);
+			SynRow.Percent(TEXT("RelicDamagePercentPerExtraStack"), Syn.RelicDamagePerExtraStack, 500.f);
+			SynRow.Percent(TEXT("EffectDurationPercent"), Syn.EffectDuration, 500.f);
+			SynRow.Percent(TEXT("EffectDurationPercentPerExtraStack"), Syn.EffectDurationPerExtraStack, 500.f);
 			SynRow.Percent(TEXT("MoveSpeedPercentOfBase"), Syn.BaseMoveSpeed);
 			Row.Set(R->Synergy, Syn);
 			// Reset PassiveStatBonus to clean defaults before INI load so removed keys never leave stale asset stats; keep PIE undo on the whole struct.

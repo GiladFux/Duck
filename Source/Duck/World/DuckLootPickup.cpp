@@ -127,7 +127,13 @@ void ADuckLootPickup::RefreshVisuals()
 		FString Key = FPackageName::ObjectPathToObjectName(FString(Path));
 		Key.RemoveFromStart(TEXT("T_Icon_"));
 		const FString ModelPath = FString::Printf(TEXT("/Game/Duck/Meshes/SM_Loot_%s.SM_Loot_%s"), *Key, *Key);
-		if (UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, *ModelPath))
+		UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, *ModelPath);
+		if (!Model)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("No pickup model at %s. Showing the missing marker."), *ModelPath);
+			Model = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_Loot_Missing.SM_Loot_Missing"));
+		}
+		if (Model)
 		{
 			// A pickup starts as currency. Clear the orb's emissive override before using enamel slots.
 			CoreMesh->EmptyOverrideMaterials();

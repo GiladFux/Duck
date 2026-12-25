@@ -183,7 +183,7 @@ bool UGA_DuckBinaryStars::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 				I ? DuckTags::Damage_Frost : DuckTags::Damage_Fire,1.08f,1);
 		}
 	}
-	return Step < 19;
+	return Step < FMath::RoundToInt(20.f * UDuckRelicComponent::GetDurationScale(Hero)) - 1;
 }
 
 UGA_DuckDeathMark::UGA_DuckDeathMark()
@@ -254,7 +254,7 @@ bool UGA_DuckBriarPatch::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 	if (!bTriggered)
 	{
 		if (Step%5==0) Hero->MulticastSpawnVfx(Center,AbilityAccentColor,410,410,.75f,EDuckVfxShape::ShockwaveRing);
-		return Step < 30;
+		return Step < FMath::RoundToInt(30.f * UDuckRelicComponent::GetDurationScale(Hero));
 	}
 	for (int32 I=0; I<8; ++I)
 	{
@@ -263,7 +263,7 @@ bool UGA_DuckBriarPatch::Pulse(ADuckPlayerCharacter* Hero, int32 Step)
 	}
 	SignatureArea(Hero,Origin,500,[&](ADuckEnemyCharacter* Enemy)
 	{
-		if (!Enemy->IsBoss()) Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned,1.4f);
+		if (!Enemy->IsBoss()) Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned,1.4f * UDuckRelicComponent::GetDurationScale(Hero));
 		Hero->GetDuckASC()->ApplyDamageToTarget(Enemy,0,2.45f,DuckTags::Damage_Physical,.65f,Hero);
 	});
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)

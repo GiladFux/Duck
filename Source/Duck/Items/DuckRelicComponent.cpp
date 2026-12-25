@@ -14,6 +14,7 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Combat/DuckProjectile.h"
+#include "Combat/DuckEmberOrb.h"
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Character/DuckCharacterBase.h"
@@ -86,6 +87,8 @@ TArray<FString> FDuckSynergyProfile::GetActiveModifierLabels() const
 	if (SlowFraction > 0.f) Labels.Add(FString::Printf(TEXT("Slow %.0f%%"), SlowFraction * 100.f));
 	if (SizeMultiplier > 1.01f) Labels.Add(FString::Printf(TEXT("Size +%d%%"), FMath::RoundToInt((SizeMultiplier - 1.f) * 100.f)));
 	if (SpeedMultiplier > 1.01f) Labels.Add(FString::Printf(TEXT("Speed +%d%%"), FMath::RoundToInt((SpeedMultiplier - 1.f) * 100.f)));
+	if (RelicDamageScale > 1.f) Labels.Add(FString::Printf(TEXT("Relic damage +%.0f%%"), (RelicDamageScale - 1.f) * 100.f));
+	if (DurationScale > 1.f) Labels.Add(FString::Printf(TEXT("Duration +%.0f%%"), (DurationScale - 1.f) * 100.f));
 	return Labels;
 }
 
@@ -439,6 +442,25 @@ void UDuckRelicComponent::ResetProcState()
 	SyncOrbitalStateToHero(true);
 }
 
+float UDuckRelicComponent::GetDurationScale() const
+{
+	float Scale = 1.f;
+	for (const FDuckRelicEntry& Entry : Relics.Entries)
+	{
+		if (!Entry.Relic || Entry.StackCount <= 0 || Entry.Relic->Synergy.EffectDuration <= 0.f) continue;
+		Scale += Entry.Relic->Synergy.EffectDuration + Entry.Relic->Synergy.EffectDurationPerExtraStack * (Entry.StackCount - 1);
+	}
+	return Scale;
+}
+
+float UDuckRelicComponent::GetDurationScale(const AActor* Instigator)
+{
+	const auto* Pawn = Cast<APawn>(Instigator);
+	const auto* PS = Pawn ? Pawn->GetPlayerState<ADuckPlayerState>() : nullptr;
+	const auto* Component = PS ? PS->GetRelicComponent() : nullptr;
+	return Component ? Component->GetDurationScale() : 1.f;
+}
+
 FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
 {
 	FDuckSynergyProfile Result;
@@ -515,6 +537,7 @@ FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
 			SlowSum += Syn.Slow + Extra * Syn.SlowPerExtraStack;
 			Result.SlowDuration = FMath::Max(Result.SlowDuration, Syn.SlowDuration);
 		}
+		if (Syn.RelicDamage > 0.f) Result.RelicDamageScale += Syn.RelicDamage + Extra * Syn.RelicDamagePerExtraStack;
 		if (Syn.WeaponShot > 0.f) Result.WeaponShotScale += Syn.WeaponShot + Extra * Syn.WeaponShotPerExtraStack;
 
 		for (const FDuckRelicProcDefinition& Proc : Entry.Relic->Procs)
@@ -535,6 +558,9 @@ FDuckSynergyProfile UDuckRelicComponent::GetSynergyProfile() const
 			}
 		}
 	}
+
+	Result.DurationScale = GetDurationScale();
+	Result.SlowDuration *= Result.DurationScale;
 
 	Result.WaveCount = FMath::Clamp(FMath::FloorToInt(WaveCountSum), 0, 5);
 	Result.DashCount = FMath::Clamp(FMath::FloorToInt(DashCountSum), 0, 3);
@@ -641,7 +667,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
 	// RoR2-inspired multi-projectile damage distribution: powerful without runaway exponential scaling
-	const float PerProjDamageScale = DamageScale / FMath::Pow(static_cast<float>(FMath::Max(1, Count)), 0.35f);
+	const float PerProjDamageScale = DamageScale * Profile.RelicDamageScale / FMath::Pow(static_cast<float>(FMath::Max(1, Count)), 0.35f);
 
 	float BaseSpeed = 2250.f;
 	if (Style == EDuckProjectileStyle::CrescentWave) BaseSpeed = 1600.f;
@@ -743,7 +769,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 				ProjSplits,
 				HomingRate,
 				Profile.SlowDuration);
-			Proj->SplitDamageRatio = Profile.SplitDamage;
+			Proj->SplitDamageRatio = Profile.SplitDamage; // The shot already carries RelicDamageScale
 			Proj->SlowFraction = Profile.SlowFraction;
 			if (Customize) Customize(*Proj);
 
@@ -802,7 +828,7 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 		Projectile->MovementComp->Velocity = Projectile->MovementComp->Velocity.GetSafeNormal() * NewSpeed;
 	}
 
-	if (Profile.SplitCount > 0) Projectile->SplitDamageRatio = Profile.SplitDamage;
+	if (Profile.SplitCount > 0) Projectile->SplitDamageRatio = Profile.SplitDamage * Profile.RelicDamageScale;
 	if (Profile.SlowFraction > 0.f) Projectile->SlowFraction = Profile.SlowFraction;
 	const float PartialScale = 1.f + (Profile.SizeMultiplier - 1.f) * 0.55f;
 	Projectile->ApplySynergyConfig(
@@ -869,7 +895,7 @@ void UDuckRelicComponent::NotifyMeleeHit(AActor* Target, float AttackScale)
 
 	FTimerHandle Timer;
 	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this,
-		[this, WeakTarget = TWeakObjectPtr<AActor>(Target), Damage = AttackScale * Profile.SplitDamage]()
+		[this, WeakTarget = TWeakObjectPtr<AActor>(Target), Damage = AttackScale * Profile.SplitDamage * Profile.RelicDamageScale]()
 		{
 			auto* ASC = BoundASC.Get();
 			auto* Hero = ASC ? Cast<ADuckPlayerCharacter>(ASC->GetAvatarActor()) : nullptr;
@@ -1062,10 +1088,10 @@ void UDuckRelicComponent::FireWeaponShot(
 		LaunchSynergyVolley(Hero->GetActorLocation() + FlatAim * 70.f, FlatAim, Rules.HalberdThorns, 16.f,
 			Rules.HalberdDamagePercent * 0.01f * Profile.WeaponShotScale,
 			EDuckProjectileStyle::ThornSpike, 0, EDuckAttackOrigin::Weapon, nullptr, DuckTags::Damage_Physical, 1500.f,
-			[&Rules](ADuckProjectile& Shot)
+			[&Rules, &Profile](ADuckProjectile& Shot)
 			{
 				Shot.ProjectileColor = FLinearColor(0.34f, 1.0f, 0.32f, 1.f);
-				Shot.StunDuration = Rules.HalberdStunDuration;
+				Shot.StunDuration = Rules.HalberdStunDuration * Profile.DurationScale;
 				Shot.bHugGround = true;
 			});
 		Hero->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast")), Origin, 0.6f, 0.8f);
@@ -1276,6 +1302,10 @@ void UDuckRelicComponent::ExecuteProc(
 	AActor* TargetActor = Payload ? const_cast<AActor*>(Payload->Target.Get()) : nullptr;
 	const FVector EffectOrigin = TargetActor ? TargetActor->GetActorLocation() : (Avatar ? Avatar->GetActorLocation() : FVector::ZeroVector);
 	const float Power = Proc.BaseMagnitude + Proc.MagnitudePerExtraStack * (Stacks - 1);
+	// For damage dealt here. LaunchSynergyVolley scales its own shots.
+	const float RelicDamageScale = GetSynergyProfile().RelicDamageScale;
+	const float DamagePower = Power * RelicDamageScale;
+	const float DurationScale = GetDurationScale();
 	const float ProcRadius = Proc.GetRadius(Stacks);
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FDuckSynergyContrib Syn = Relic ? Relic->Synergy : FDuckSynergyContrib{};
@@ -1297,13 +1327,13 @@ void UDuckRelicComponent::ExecuteProc(
 		{
 			if (It->IsDead() || FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(ProcRadius)) continue;
 			if (!It->IsBoss()) It->LaunchCharacter(FVector::UpVector * Rules.BootLaunchSpeed, false, true);
-			ASC->ApplyDamageToTarget(*It, 0.f, Power * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
 		}
 		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 		{
 			if (It->IsPylonActive() && FVector::DistSquared(Origin, It->GetActorLocation()) <= FMath::Square(ProcRadius))
 			{
-				ASC->ApplyDamageToTarget(*It, 0.f, Power * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
+				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, 0.f, Avatar, nullptr);
 			}
 		}
 		break;
@@ -1371,13 +1401,13 @@ void UDuckRelicComponent::ExecuteProc(
 	case EDuckRelicProcType::LastGleam:
 	{
 		if (!OwnerChar || OwnerChar->IsDead()) break;
-		ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, Power, 1.f);
+		ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, Power * DurationScale, 1.f);
 		if (const auto* Stats = ASC->GetSet<UDuckAttributeSet>())
 		{
 			const float Goal = Stats->GetMaxHealth() * DuckBalance::RelicRules().CrownThresholdPercent * 0.01f;
 			if (Stats->GetHealth() < Goal) ASC->ApplyHealToSelf(Goal - Stats->GetHealth());
 		}
-		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 35.f, 120.f, Power, EDuckVfxShape::PillarBeam);
+		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 35.f, 120.f, Power * DurationScale, EDuckVfxShape::PillarBeam);
 		break;
 	}
 	case EDuckRelicProcType::QuickStep:
@@ -1408,13 +1438,13 @@ void UDuckRelicComponent::ExecuteProc(
 		if (!OwnerChar || OwnerChar->IsDead()) break;
 		const FVector Origin = OwnerChar->GetActorLocation();
 		const auto& Rules = DuckBalance::RelicRules();
-		DodgeUntil = Now + Rules.CombDodgeDuration * FMath::Pow(1.f + Rules.CombDodgeGrowthPercent * 0.01f, ExtraStacks);
+		DodgeUntil = Now + DurationScale * Rules.CombDodgeDuration * FMath::Pow(1.f + Rules.CombDodgeGrowthPercent * 0.01f, ExtraStacks);
 		OwnerChar->MulticastSpawnVfx(Origin, Proc.VfxColor, 15.f, Proc.Radius, 0.36f, EDuckVfxShape::ShockwaveRing);
 		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 		{
 			if (It->IsDead() || It->IsBoss() || !It->GetDuckASC() ||
 				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Proc.Radius)) continue;
-			It->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, Power, 0.1f);
+			It->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, Power * DurationScale, 0.1f);
 			OwnerChar->MulticastSpawnVfx(It->GetActorLocation(), Proc.VfxColor, 10.f, 95.f, 0.35f, EDuckVfxShape::PillarBeam);
 		}
 		break;
@@ -1477,7 +1507,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Orb.HomingTurnRate = 14.f;
 				Orb.FinalTarget = Goal;
 			});
-		ASC->ApplyDamageToTarget(TargetActor, 0.f, Power, DuckTags::Damage_Lightning, 0.f, Avatar, nullptr);
+		ASC->ApplyDamageToTarget(TargetActor, 0.f, DamagePower, DuckTags::Damage_Lightning, 0.f, Avatar, nullptr);
 		break;
 	}
 
@@ -1489,7 +1519,7 @@ void UDuckRelicComponent::ExecuteProc(
 			if (auto* Enemy = Cast<ADuckEnemyCharacter>(TargetActor))
 			{
 				const auto& Rules = DuckBalance::RelicRules();
-				Enemy->AddDamageMark((Rules.LanternMarkPercent + Rules.LanternMarkPerExtraStack * ExtraStacks) * 0.01f, Rules.LanternMarkDuration);
+				Enemy->AddDamageMark((Rules.LanternMarkPercent + Rules.LanternMarkPerExtraStack * ExtraStacks) * 0.01f, Rules.LanternMarkDuration * DurationScale);
 				// The ring grows with the total mark.
 				OwnerChar->MulticastSpawnVfx(EffectOrigin, Proc.VfxColor, 12.f,
 					FMath::Min(50.f + 400.f * Enemy->GetBonusDamageTaken(), 160.f), 0.24f, EDuckVfxShape::ShockwaveRing);
@@ -1509,13 +1539,28 @@ void UDuckRelicComponent::ExecuteProc(
 			{
 				It->LaunchCharacter(Delta.GetSafeNormal2D() * FMath::Min(1350., Delta.Size2D() * 2.5) + FVector(0, 0, 230), true, true);
 			}
-			ASC->ApplyDamageToTarget(*It, 0.f, Power, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
 		}
 		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
 		{
 			if (It->IsPylonActive() && FVector::DistSquared(It->GetActorLocation(), EffectOrigin) <= FMath::Square(ProcRadius))
 			{
-				ASC->ApplyDamageToTarget(*It, 0.f, Power, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, 0.f, Avatar, nullptr);
+			}
+		}
+		if (Proc.Duration > 0.f)
+		{
+			// The implosion leaves a burning orb behind.
+			const FTransform Pose(EffectOrigin);
+			if (auto* Orb = GetWorld()->SpawnActorDeferred<ADuckEmberOrb>(ADuckEmberOrb::StaticClass(), Pose, Avatar,
+				Cast<APawn>(Avatar), ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				const auto& Rules = DuckBalance::RelicRules();
+				Orb->Radius = ProcRadius;
+				Orb->Duration = Proc.Duration * DurationScale;
+				Orb->DamagePerSecond = (Rules.EmberBurnPercent + Rules.EmberBurnPerExtraStack * ExtraStacks) * 0.01f * RelicDamageScale;
+				Orb->Color = Proc.VfxColor;
+				Orb->FinishSpawning(Pose);
 			}
 		}
 		break;
@@ -1540,7 +1585,7 @@ void UDuckRelicComponent::ExecuteProc(
 
 	case EDuckRelicProcType::TempFrenzyBuff:
 	{
-		ASC->ApplyStatBonusesEffect(Proc.TempBuffStats, 1.0f + 0.35f * (Stacks - 1), Proc.Duration);
+		ASC->ApplyStatBonusesEffect(Proc.TempBuffStats, 1.0f + 0.35f * (Stacks - 1), Proc.Duration * DurationScale);
 		if (OwnerChar)
 		{
 			OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 20.f, 130.f, 0.3f, EDuckVfxShape::ShockwaveRing);
@@ -1582,8 +1627,8 @@ void UDuckRelicComponent::ExecuteProc(
 				Avatar,
 				Proc.Radius,
 				0.2f,
-				Proc.Duration,
-				Power,
+				Proc.Duration * DurationScale,
+				DamagePower,
 				false,
 				true,
 				Proc.VfxColor,
