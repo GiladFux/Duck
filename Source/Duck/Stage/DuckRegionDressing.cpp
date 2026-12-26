@@ -119,14 +119,14 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	FKind Boulder = bMoss ? Make(TEXT("Boulder"), DUCK_MESH("SM_IslandRock"), nullptr, true)
 		: Make(TEXT("Boulder"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), true, Theme.Cliff, Theme.Top);
 	FKind Crag = Make(TEXT("Crag"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), true, Theme.Cliff, Theme.Top);
-	FKind HighCrag = Make(TEXT("HighCrag"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), false, Theme.Cliff, Theme.Top);
+	FKind HighCrag = Make(TEXT("HighCrag"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), true, Theme.Cliff, Theme.Top);
 	// Crags are broken from the walls beside them
 	for (FKind* Kind : {&Boulder, &Crag, &HighCrag})
 	{
 		if (!bMoss && bVisual && Kind->Mesh && CaveMesh && CaveMesh->GetMaterial(0)) Kind->Mesh->SetMaterial(0, CaveMesh->GetMaterial(0));
 	}
 	FKind Accent = Make(TEXT("Accent"), Theme.Accent, Theme.AccentFallback, true);
-	FKind HighAccent = Make(TEXT("HighAccent"), Theme.Accent, Theme.AccentFallback, false);
+	FKind HighAccent = Make(TEXT("HighAccent"), Theme.Accent, Theme.AccentFallback, true);
 	FKind Lamp = Make(TEXT("Lamp"), Theme.Lamp, DUCK_MESH("SM_Votive"), true);
 	FKind Gate = Make(TEXT("Arch"), Theme.Gate, DUCK_MESH("SM_AbbeyGate"), true);
 	FKind Monument;
@@ -141,12 +141,12 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	if (bWoods)
 	{
 		Tree.Mesh = TreesISM;
-		HighTree = Make(TEXT("HighTree"), bGold ? DUCK_MESH("SM_BlackPine") : DUCK_MESH("SM_SnowPine"), nullptr, false);
+		HighTree = Make(TEXT("HighTree"), bGold ? DUCK_MESH("SM_BlackPine") : DUCK_MESH("SM_SnowPine"), nullptr, true);
 	}
 	if (bGold)
 	{
 		Maple.Mesh = GoldenTreesISM;
-		HighMaple = Make(TEXT("HighMaple"), DUCK_MESH("SM_AmberMaple"), nullptr, false);
+		HighMaple = Make(TEXT("HighMaple"), DUCK_MESH("SM_AmberMaple"), nullptr, true);
 		Leaves.Mesh = FallingLeaves;
 	}
 	for (FKind* Kind : {&HighTree, &HighMaple})
