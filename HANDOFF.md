@@ -7,6 +7,8 @@
 - **Step 2 (1ae45b3) Portals & guest fox:** 5 environment-matched random portals; exact-instance cave-tooth sweeps (Duck.Campaign); shop reachability check; replicated fox look + `coop.py --visuals`.
 - **Step 3 (b0a680d) Sorrel & Bosses 2-5:** Sorrel replaces Prism Warden (Boss/DuckFox*); capsule-matched brazier/pier dashes (ClearPath, graze-steer, monotonic FDash), vermilion telegraphs, tuned Claw/Tail Slam/Pounce; replicated Masquerade dusk-stone stage + shadow spotlight (ADuckFoxMark::Stage); Bosses 2-5 stats + parity (85% slow floor, 0.35s stun-cleanse/7s CD, phase-gate clamp); Duck.BossDuel.
 
+- **Step 4 Minibosses, difficulty, achievements:** 4 minibosses (Enemies/DuckMiniboss*, acts replicated; own director timer, `[Minibosses]` in Stages.ini; meshes from Tools/blender/build_minibosses.py); Easy/Normal/Hard (`[Difficulty.*]` in Progression.ini, host only, `DuckScaling::DifficultyRules`); 21 multi-run achievements with lifetime totals (Docs/SKINS.md); hero moves stepped at 1/60 s; steering probes see carts (Traversal fixed); Vex nerfed (FoxDuel ~60 s); RunSummary, HeroKits and moth-outrun tests repaired.
+
 ## Boss Balance & Verification (`Saved/DuckQA/<id>`, Linux scripted)
 `Config/Balance/Enemies.ini` & `DuckBossCharacter.cpp` (DuckEditor Dev 6.23s, 0 errors):
 
@@ -19,19 +21,19 @@
 | 5 Spire / Malcor | 12500/55/950 (4095/58) | 64.4s (24.8) | 95.7s (hit 296<313) |
 
 - **PASS:** FoxBoss 595feb16 (9 brazier rows + 16 graze, 0 stuck, shadow ok), BossPressure 476071c6, PartyScaling 5ae15d29, Campaign d5b4894a, Terrain 2ed08288, Scenery bd6db1c6, WayOut 614206ac, coop.py 4/4 (945dd7dc, 06267807, 6584c0b6, bb7bba7f), --visuals 147bdd6e.
-- **FAIL:** Traversal aca205cb/c5ebc0f7. Pre-campaign 2026-12-14 highlands.py/--patrols/package.py (456/456 cooked) passed; not re-run.
+- Pre-campaign 2026-12-14 highlands.py/--patrols/package.py (456/456 cooked) passed; not re-run.
 
 ## Open Items
-1. **Duck.Traversal S4 seed 4104 (aca205cb):** PrismSpitter stalls at (-542,726,4535) (36s) - Step 2 1ae45b3 DuckHighlandRewards.cpp shop relocation regression.
-2. **UmbraBlade (Vex) DPS outlier:** 0-relic FoxDuel 30.5s (8219c953, FAIL <45s) vs 62-92s other 4 heroes (VoidfangEdge, Reaper's Reave Hit-3 double hit, Eviscerate).
-3. **Pre-existing warnings/flakes:** VSM non-Nanite overflow (Sanctum), LogNetPlayerMovement base warnings on co-op stage jumps; older RunSummary (19 vs 25 dmg) & HeroKits punch distance.
+1. **Balance to try with people:** minibosses (2300-2600 HP, one per 75-110 s) on stages 2-5 and as elites, Easy/Hard, achievement run counts (estimates).
+2. **Achievement loophole:** F6 keeps gear and counts as a new run, so commander totals can be farmed. Owner's call.
+3. **Pre-existing warnings/flakes:** VSM non-Nanite overflow (Sanctum), LogNetPlayerMovement base warnings on co-op stage jumps.
 4. **Untested:** Windows, post-campaign package.py, live 2-4P multi-PC co-op ([Party] Progression.ini), human play/audio mix (-NoSound QA).
 
-## Next Steps (Steps 4-6)
-- **Step 4 (Polish):** Fix fox trot paw slide (Duck.FoxLooks 6.6 vs 3 cm); tone down purple Moonlit Cliffs portal; review SFX_FoxHowl/Fire/Vanish.
-- **Step 5 (Pacing):** Tune ThreatPerMinute for larger mountainous stages.
-- **Step 6 (Lore/docs):** Clean remaining Prism Warden refs in Docs/ARCHITECTURE_NOTES.md & lore.md.
+## Next Steps
+- **Step 5 (Polish):** Fix fox trot paw slide (Duck.FoxLooks 6.6 vs 3 cm); tone down purple Moonlit Cliffs portal; review SFX_FoxHowl/Fire/Vanish.
+- **Step 6 (Pacing):** Tune ThreatPerMinute for larger mountainous stages.
+- **Step 7 (Lore/docs):** Clean remaining Prism Warden refs in Docs/ARCHITECTURE_NOTES.md & lore.md.
 
 ## Notes
 - `git fetch` first (Alon pushes main); ask user to close Unreal before building in main; commit/push only when asked; co-op needs matching builds.
-- Run Highlands.Opening & Highlands.Patrol separately; campaign tests: Duck.{FoxBoss,BossDuel,BossPressure,PortalVisuals,Terrain,Scenery,WayOut,Traversal,PartyScaling,Campaign}.
+- Run Highlands.Opening & Highlands.Patrol separately; campaign tests: Duck.{FoxBoss,BossDuel,BossPressure,PortalVisuals,Terrain,Scenery,WayOut,Traversal,PartyScaling,Campaign,Enemies,Minibosses,Difficulty,Profile}.
