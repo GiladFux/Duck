@@ -3,10 +3,11 @@
     UnrealEditor-Cmd <Duck.uproject> -ExecutePythonScript=<this file> -RenderOffscreen -unattended -nosplash \
         "-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False"
 
-Materials need a renderer, so do not add -nullrhi. Sources come from Tools/blender/build_rift.py. Set DUCK_RIFT_ONLY=materials to skip the import.
-ADuckBossPortal drives the materials: custom primitive data 0-2 is the rift's color, 3 the power of the runes, 4 the surge.
+Materials need a renderer, so do not add -nullrhi. Sources come from Tools/blender/build_rift.py and build_rift_looks.py. Set DUCK_RIFT_ONLY=materials
+to skip the import, or to a list like Mire,Spire to import only those looks.
+ADuckBossPortal drives the materials: custom primitive data 0-2 is the rift's color, 3 the power of the runes, 4 the surge, 5 hides the glow from afar.
 """
-from math import atan2, cos, degrees, pi, sin, tau
+import json
 import os
 from pathlib import Path
 import runpy
@@ -21,7 +22,10 @@ import build_haven_materials as base  # noqa: E402
 
 base.FOLDER = FOLDER = "/Game/Duck/Materials/Rift"
 assets, mel = ue.EditorAssetLibrary, ue.MaterialEditingLibrary
-MIDDLE = 330.
+LOOKS = ("Highlands", "Mire", "Cliffs", "Caldera", "Spire", "Haven")
+# Which dresses have gems, and what the floating parts of each look are made of
+GEMS = {"Cliffs": ("Gem",), "Spire": ("Gem",)}
+DRIFTING = {"Highlands": ("Stone", "Gold"), "Mire": ("Gem",), "Cliffs": ("Gem",), "Caldera": ("Stone", "Gem"), "Spire": ("Stone", "Gold"), "Haven": ("Gem", "Gold")}
 
 # The spinning noise repeats in no visible way and never winds up: every layer turns rigidly, its twist only depends on the radius.
 NOISE = '''
@@ -146,6 +150,9 @@ SOLID = '''
 float Luma = dot(Rock.rgb, float3(0.3, 0.59, 0.11));
 float3 Color = Tint.rgb * lerp(1, 0.40 + Luma * 1.7, Texture) * lerp(1, 0.80 + 0.40 * Baked.z, Texture);
 Color = lerp(Color, WearColor.rgb * (0.6 + Luma), saturate(Baked.y * (0.35 + 1.3 * Luma)) * Wear);
+// Snow, moss or ash settles on what faces up.
+float Settled = saturate((Normal.z - 0.45) * 2.4 + (Luma - 0.35) * 1.2) * Dust * saturate(Baked.x * 1.6 - 0.35);
+Color = lerp(Color, DustColor.rgb * (0.62 + Luma * 0.9), Settled);
 Color *= lerp(lerp(0.5, 0.16, Texture), 1, Baked.x);
 // A dormant gate is darker, as if burnt out.
 Color *= lerp(0.5, 0.85, saturate(Power));
@@ -155,7 +162,8 @@ return float4(Color, saturate(Roughness + (Rough.r - 0.6) * Texture * 0.7 + (1 -
 GLOW = '''
 float Beat = 0.72 + 0.28 * sin(TimeSec * 1.25 + Baked.z * 6.2831);
 float Power = Rift.w * Beat + Surge * 1.1;
-return float4(lerp(Rift.rgb, 1, 0.03 + 0.22 * saturate(Surge)) * Power * Glow, 1);
+float Dim = lerp(1, 0.25, HideFar * smoothstep(3000, 4800, Depth));
+return float4(lerp(Rift.rgb, 1, 0.03 + 0.22 * saturate(Surge)) * Power * Glow * Dim, 1);
 '''
 
 FLOAT = '''
@@ -221,13 +229,15 @@ def solid():
     surge = scalar(g, "RiftSurge", 0., use_custom_primitive_data=True, primitive_data_index=4)
     amount = scalar(g, "Texture", 1.)
     color = g.custom(SOLID, Rock=textures["Rock"], Rough=textures["Rough"], Baked=baked, Texture=amount, Tint=vector(g, "Tint", .2, .19, .24),
-                     WearColor=vector(g, "WearColor", .4, .37, .34), Wear=scalar(g, "Wear", 1.), Roughness=scalar(g, "Roughness", .8), Power=power)
+                     WearColor=vector(g, "WearColor", .4, .37, .34), Wear=scalar(g, "Wear", 1.), Roughness=scalar(g, "Roughness", .8), Power=power,
+                     Normal=g.node("VertexNormalWS"), Dust=scalar(g, "Dust", 0.), DustColor=vector(g, "DustColor", .5, .5, .5))
     g.output(color, True, "BASE_COLOR")
     g.output(color, False, "ROUGHNESS")
     join = g.node("AppendVector", -850)
     g.link(rift, join, "A")
     g.link(power, join, "B")
-    g.output(g.custom(GLOW, TimeSec=clock, Baked=baked, Rift=join, Surge=surge, Glow=scalar(g, "Glow", 0.)), True, "EMISSIVE_COLOR")
+    g.output(g.custom(GLOW, TimeSec=clock, Baked=baked, Rift=join, Surge=surge, Glow=scalar(g, "Glow", 0.), Depth=g.node("PixelDepth"),
+                      HideFar=scalar(g, "RiftHideFar", 0., use_custom_primitive_data=True, primitive_data_index=5)), True, "EMISSIVE_COLOR")
     flat = g.node("Constant3Vector", constant=ue.LinearColor(0, 0, 1, 0))
     blend = g.node("LinearInterpolate", -500)
     g.link(flat, blend, "A")
@@ -243,22 +253,45 @@ def solid():
     g.link(mask, turn)
     mel.connect_material_property(turn, "", ue.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     g.finish()
-    finishes = {
-        "RiftStone": (dict(), dict(Tint=(.088, .084, .112), WearColor=(.27, .25, .25))),
-        "RiftGold": (dict(Texture=.15, Metallic=.55, Roughness=.36, Wear=.6), dict(Tint=(.90, .42, .07), WearColor=(1., .66, .24))),
-        "RiftRune": (dict(Texture=0., Roughness=.4, Glow=1.7, Wear=0.), dict(Tint=(.030, .026, .040))),
-    }
-    for name, (scalars, colors) in finishes.items():
-        for drifting in (False, True):
-            full = f"MI_{name}{'Float' if drifting else ''}"
-            mi = base.asset(full, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew())
-            mel.set_material_instance_parent(mi, g.mat)
-            for key, value in {**scalars, "Float": float(drifting)}.items():
-                mel.set_material_instance_scalar_parameter_value(mi, key, value)
-            for key, value in colors.items():
-                mel.set_material_instance_vector_parameter_value(mi, key, ue.LinearColor(*value, 1))
-            mel.update_material_instance(mi)
-            base.save(mi)
+    gold = dict(Texture=.15, Metallic=.55, Roughness=.36, Wear=.6)
+    for end, drifting in (("", 0.), ("Float", 1.)):
+        save_finish(g.mat, "MI_RiftRune" + end, dict(Texture=0., Roughness=.4, Glow=1.7, Wear=0., Float=drifting), dict(Tint=(.030, .026, .040)))
+    save_finish(g.mat, "MI_RiftSnow", dict(Texture=.22, Roughness=.75, Wear=0.), dict(Tint=(.80, .88, .97)))
+    # Tint, worn edges, what settles on top and how much of it, roughness, then the trim and the gem. Stone comes from the scans the stage's cliffs use.
+    for name, scan, tint, wear, dust, amount, rough, trim, trim_wear, gem, gem_wear, gem_glow in (
+        ("Highlands", "mossy_sandstone", (.38, .235, .115), (.58, .39, .21), (.10, .15, .035), .85, .85, (.72, .36, .09), (1., .70, .28), (.5, .3, .1), (1., .7, .3), .1),
+        ("Mire", "rock_face_03", (.062, .076, .100), (.30, .38, .47), (.78, .88, 1.), .95, .72, (.42, .58, .74), (.85, .95, 1.), (.30, .66, .95), (.9, .97, 1.), .16),
+        ("Cliffs", "rock_face_03", (.27, .265, .345), (.60, .60, .74), (.34, .30, .54), .30, .55, (.78, .82, .90), (1., 1., 1.), (.40, .26, .80), (.88, .82, 1.), .34),
+        ("Caldera", "rock_face_03", (.020, .018, .021), (.060, .045, .042), (.10, .065, .05), .20, .60, (.34, .125, .040), (.85, .40, .14), (.10, .03, .015), (.4, .1, .03), 1.3),
+        ("Spire", "monastery_stone_floor", (.022, .018, .034), (.10, .08, .14), (.1, .1, .1), 0., .34, (.86, .47, .095), (1., .74, .30), (.30, .01, .02), (.8, .2, .15), 1.),
+        ("Haven", "mossy_sandstone", (.80, .57, .30), (1., .86, .60), (.10, .34, .03), .55, .85, (.95, .60, .09), (1., .84, .36), (1., .52, .68), (1., .8, .86), .05),
+    ):
+        # The duck's garden is painted, so its stone shows less grain.
+        maps = {key: f"/Game/Duck/Textures/Highlands/T_{scan}_{kind}" for key, kind in (("Rock", "Color"), ("Normal", "Normal"), ("Rough", "Rough"))}
+        grain = .45 if name == "Haven" else 1.
+        looks = dict(
+            Stone=(dict(Roughness=rough, Dust=amount, Texture=grain), dict(Tint=tint, WearColor=wear, DustColor=dust), maps),
+            Gold=(gold, dict(Tint=trim, WearColor=trim_wear), {}),
+            Gem=(dict(Texture=.22, Roughness=.2 if name != "Haven" else .7, Wear=1., Glow=gem_glow), dict(Tint=gem, WearColor=gem_wear), {}))
+        for kind in ("Stone", "Gold") + GEMS.get(name, ()):
+            save_finish(g.mat, f"MI_Rift{kind}_{name}", *looks[kind])
+        for kind in DRIFTING[name]:
+            scalars, colors, textures_ = looks[kind]
+            save_finish(g.mat, f"MI_Rift{kind}_{name}Float", dict(scalars, Float=1.), colors, textures_)
+
+
+def save_finish(parent, name, scalars, colors, maps={}):
+    mi = base.asset(name, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, parent)
+    mel.clear_all_material_instance_parameters(mi)
+    for key, value in scalars.items():
+        mel.set_material_instance_scalar_parameter_value(mi, key, value)
+    for key, value in colors.items():
+        mel.set_material_instance_vector_parameter_value(mi, key, ue.LinearColor(*value, 1))
+    for key, path in maps.items():
+        mel.set_material_instance_texture_parameter_value(mi, key, assets.load_asset(path))
+    mel.update_material_instance(mi)
+    base.save(mi)
 
 
 def build_materials():
@@ -276,36 +309,37 @@ def build_materials():
     beam.finish()
 
 
-def box(center, size, roll=0.):
-    x, y, z = center
-    return f"(Center=(X={x},Y={y},Z={z}),Rotation=(Pitch=0,Yaw=0,Roll={roll}),X={size[0]},Y={size[1]},Z={size[2]})"
-
-
 def convex(points):
     low, high = [[f(p[i] for p in points) for i in range(3)] for f in (min, max)]
     text = lambda p: "(X=%.3f,Y=%.3f,Z=%.3f)" % tuple(p)
     return f"(VertexData=({','.join(map(text, points))}),ElemBox=(Min={text(low)},Max={text(high)},IsValid=1))"
 
 
-def gate_collision():
-    """A smooth ramp instead of three steps, a box for each block of the ring, and the cradles. Unreal mirrors Y."""
-    hulls = [convex([(r * cos(tau * i / 24), r * sin(tau * i / 24), z) for r, z in ((400, -90), (366, 0), (262, 54)) for i in range(24)])]
-    boxes = []
-    for i in range(15):
-        if i in (2, 3, 4):
-            continue
-        a = pi / 2 - tau * i / 15
-        boxes.append(box((0, -262 * cos(a), MIDDLE + 262 * sin(a)), (88, 114, 76), -degrees(a - pi / 2)))
-    for y0, y1, high, deep in ((76, 142, 98, 74), (136, 196, 146, 64), (190, 240, 204, 54)):
-        boxes += [box((0, side * (y0 + y1) / 2, high / 2 + 20), (deep * 2, y1 - y0, high - 40)) for side in (-1, 1)]
-    return boxes, hulls
-
-
+CAMPAIGN, HIGHLANDS = "/Game/Duck/Materials/Campaign/MI_", "/Game/Duck/Materials/Highlands/MI_"
+# What the dresses wear besides the finishes of the rift: the materials of the land around them
+WORN = {**{name: HIGHLANDS + name for name in ("Meadow", "Bark", "Moss", "Amber", "Honey", "Russet")},
+        **{name: CAMPAIGN + name for name in ("MireSnow", "FrostIce", "MoonGround", "CalderaAsh", "CalderaLava", "SpireFlagstone")},
+        "HavenGround": "/Game/Duck/Materials/Haven/MI_HavenGround", "HavenPaint": "/Game/Duck/Materials/Haven/MI_HavenPaint"}
 # Triangle share and screen size of the lower levels of detail
-LODS = {"RiftGate": ((.45, .34), (.14, .13)), "RiftShards": ((.45, .3), (.14, .12)), "RiftRingOuter": ((.3, .25),), "RiftRingInner": ((.3, .25),)}
+LODS = {"RiftGate": ((.45, .34), (.14, .13)), "RiftDress": ((.5, .3), (.22, .12)), "RiftShards": ((.45, .3), (.14, .12)), "RiftRingOuter": ((.3, .25),), "RiftRingInner": ((.3, .25),)}
 
 
-def import_model(name, import_glb, read_glb):
+def finish_of(slot, name):
+    """The material of a slot. RiftGate_Mire and the like have a look of their own; the turning rings get theirs from the portal."""
+    kind = slot.removeprefix("M_")
+    if kind in WORN:
+        return WORN[kind]
+    if kind in ("RiftSurface", "RiftCorona", "RiftBeam"):
+        return f"{FOLDER}/M_{kind}"
+    part, _, look = name.partition("_")
+    look = {"": "Highlands", "Loop": "Spire"}.get(look, look)
+    drift = "Float" if part == "RiftShards" else ""
+    if kind in ("RiftRune", "RiftSnow"):
+        return f"{FOLDER}/MI_{kind}{drift}"
+    return f"{FOLDER}/MI_{kind}_{look}{drift}"
+
+
+def import_model(name, import_glb, read_glb, hulls):
     path = f"/Game/Duck/Meshes/SM_{name}"
     if assets.does_asset_exist(path) and not assets.delete_asset(path):
         raise RuntimeError(f"Could not replace {path}")
@@ -315,24 +349,23 @@ def import_model(name, import_glb, read_glb):
     if sorted(slots) != sorted(glb["materials"]):
         raise RuntimeError(f"{name} slots {slots}, GLB has {glb['materials']}")
     for index, slot in enumerate(slots):
-        kind = slot.removeprefix("M_")
-        look = f"M_{kind}" if kind in ("RiftSurface", "RiftCorona", "RiftBeam") else f"MI_{kind}{'Float' if name == 'RiftShards' else ''}"
-        found = assets.load_asset(f"{FOLDER}/{look}")
+        look = finish_of(slot, name)
+        found = assets.load_asset(look)
         if not found:
             raise RuntimeError(f"Missing {look}")
         mesh.set_material(index, found)
     editor = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
-    if name in LODS:
-        levels = [ue.StaticMeshReductionSettings(1., 1.)] + [ue.StaticMeshReductionSettings(share, screen) for share, screen in LODS[name]]
+    levels = LODS.get(name.partition('_')[0])
+    if levels:
+        levels = [ue.StaticMeshReductionSettings(1., 1.)] + [ue.StaticMeshReductionSettings(share, screen) for share, screen in levels]
         if editor.set_lods(mesh, ue.StaticMeshReductionOptions(auto_compute_lod_screen_size=False, reduction_settings=levels)) != len(levels):
             raise RuntimeError(f"No LODs on {name}")
     editor.remove_collisions(mesh)
-    wanted = 0
-    if name == "RiftGate":
-        boxes, hulls = gate_collision()
-        wanted = len(boxes) + len(hulls)
+    wanted = len(hulls)
+    if hulls:
         shape = ue.KAggregateGeom()
-        shape.import_text(f"(BoxElems=({','.join(boxes)}),ConvexElems=({','.join(hulls)}))")
+        # Unreal mirrors Y
+        shape.import_text("(ConvexElems=(%s))" % ",".join(convex([(x, -y, z) for x, y, z in points]) for points in hulls))
         mesh.get_editor_property("body_setup").set_editor_property("agg_geom", shape)
     box_ = mesh.get_bounding_box()
     size = box_.max - box_.min
@@ -349,9 +382,13 @@ def import_model(name, import_glb, read_glb):
 
 if __name__ == "__main__":
     build_materials()
-    if os.environ.get("DUCK_RIFT_ONLY") != "materials":
+    only = os.environ.get("DUCK_RIFT_ONLY", "")
+    if only != "materials":
         importer = runpy.run_path(str(ROOT / "Tools/unreal/import_sanctum.py"))["import_glb"]
         reader = runpy.run_path(str(ROOT / "Tools/unreal/import_new_heroes_pack.py"))["read_glb_info_cm"]
-        for part in ("RiftGate", "RiftShards", "RiftRingOuter", "RiftRingInner", "RiftSurface", "RiftCorona", "RiftBeam"):
-            import_model(part, importer, reader)
+        solid = json.loads((ROOT / "AssetsStaging/Meshes/SM_RiftCollision.json").read_text())
+        parts = [f"{part}_{look}" for look in LOOKS for part in ("RiftGate", "RiftDress", "RiftShards")] + ["RiftDress_Loop"]
+        parts = [part for part in parts if part.partition("_")[2] in only.split(",")] if only else parts + ["RiftRingOuter", "RiftRingInner", "RiftSurface", "RiftCorona", "RiftBeam"]
+        for part in parts:
+            import_model(part, importer, reader, solid.get(part, []))
     ue.log("DUCK_RIFT_ASSETS_DONE")

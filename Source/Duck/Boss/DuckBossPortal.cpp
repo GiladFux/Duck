@@ -24,6 +24,27 @@ namespace DuckRiftArt
 	/** Glow, light and motes of the boss rift end here. It is found by exploring, not from across the map. */
 	constexpr float GlowRange = 4500.f;
 	constexpr float LightIntensity = 2600.f;
+
+	struct FLook
+	{
+		const TCHAR* Name;
+		/** The rift to the boss: the light of the stage itself */
+		FLinearColor Boss, BossAccent;
+		/** Every way onwards is some green, so it is never mistaken for the way to a boss. */
+		FLinearColor Way, WayAccent;
+	};
+	const FLook& GetLook(EDuckRiftLook Look)
+	{
+		static const FLook Looks[] = {
+			{TEXT("Highlands"), {1.35f, .50f, .045f}, {1.4f, .95f, .32f}, {.10f, .66f, .10f}, {.80f, .95f, .24f}},
+			{TEXT("Mire"), {.035f, .36f, 1.f}, {.62f, .92f, 1.f}, {.02f, .72f, .42f}, {.66f, 1.f, .80f}},
+			{TEXT("Cliffs"), {.27f, .31f, 1.f}, {.90f, .95f, 1.1f}, {.03f, .70f, .50f}, {.70f, 1.f, .90f}},
+			{TEXT("Caldera"), {1.25f, .14f, .010f}, {1.4f, .74f, .10f}, {.03f, .74f, .30f}, {.72f, 1.f, .40f}},
+			{TEXT("Spire"), {.90f, .012f, .045f}, {1.f, .55f, .10f}, {.02f, .66f, .28f}, {.95f, .86f, .32f}},
+			{TEXT("Haven"), {.10f, .70f, .62f}, {1.f, .90f, .45f}, {.04f, .74f, .50f}, {1.f, .92f, .46f}},
+		};
+		return Looks[FMath::Min<int32>(static_cast<int32>(Look), UE_ARRAY_COUNT(Looks) - 1)];
+	}
 }
 
 ADuckBossPortal::ADuckBossPortal()
@@ -57,6 +78,10 @@ ADuckBossPortal::ADuckBossPortal()
 	GateMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GateMesh->SetCollisionResponseToAllChannels(ECR_Block);
 	GateMesh->SetCastShadow(true);
+	DressMesh = AddPart(TEXT("DressMesh"), FVector::ZeroVector, 0.f);
+	DressMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	DressMesh->SetCollisionResponseToAllChannels(ECR_Block);
+	DressMesh->SetCastShadow(true);
 	ShardsMesh = AddPart(TEXT("ShardsMesh"), FVector::ZeroVector, 14000.f);
 	ShardsMesh->SetCastShadow(true);
 	ShardsMesh->SetBoundsScale(1.25f);
@@ -93,6 +118,7 @@ void ADuckBossPortal::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckBossPortal, PortalMode);
 	DOREPLIFETIME(ADuckBossPortal, bPortalActive);
+	DOREPLIFETIME(ADuckBossPortal, Look);
 }
 
 void ADuckBossPortal::BeginPlay()
@@ -104,6 +130,12 @@ void ADuckBossPortal::BeginPlay()
 void ADuckBossPortal::SetPortalActive(bool bActive)
 {
 	bPortalActive = bActive;
+	RefreshVisuals();
+}
+
+void ADuckBossPortal::SetChapter(int32 Chapter)
+{
+	Look = static_cast<EDuckRiftLook>(FMath::Clamp(Chapter, 1, DuckCampaign::Length) - 1);
 	RefreshVisuals();
 }
 
@@ -131,46 +163,68 @@ bool ADuckBossPortal::IsInSight(const FVector& Eye, const AActor* Viewer) const
 		|| !GetWorld()->LineTraceSingleByChannel(Hit, Eye, GetRiftTop(), ECC_Visibility, Params);
 }
 
-void ADuckBossPortal::GetRiftColors(EDuckPortalMode Mode, FLinearColor& OutColor, FLinearColor& OutAccent)
+void ADuckBossPortal::GetRiftColors(EDuckPortalMode Mode, EDuckRiftLook Look, FLinearColor& OutColor, FLinearColor& OutAccent)
 {
+	const DuckRiftArt::FLook& Art = DuckRiftArt::GetLook(Look);
 	const bool bBoss = Mode == EDuckPortalMode::EnterBossArena;
-	OutColor = bBoss ? FLinearColor(0.42f, 0.12f, 1.f) : FLinearColor(0.03f, 0.74f, 0.36f);
-	OutAccent = bBoss ? FLinearColor(1.f, 0.40f, 0.055f) : FLinearColor(0.62f, 1.f, 0.42f);
+	OutColor = bBoss ? Art.Boss : Art.Way;
+	OutAccent = bBoss ? Art.BossAccent : Art.WayAccent;
 }
 
 void ADuckBossPortal::LoadArt()
 {
-	if (bArtLoaded) return;
-	bArtLoaded = true;
-	auto SetMesh = [](UStaticMeshComponent* Part, const TCHAR* Name)
+	// The way out of the boss arena stays for the whole run and changes with the stage.
+	const bool bLoop = PortalMode == EDuckPortalMode::LoopWithoutBoss;
+	const int32 Wanted = static_cast<int32>(Look) * 2 + (bLoop ? 1 : 0);
+	if (LoadedArt == Wanted) return;
+	const bool bFirst = LoadedArt == INDEX_NONE;
+	LoadedArt = Wanted;
+	const FString Name = DuckRiftArt::GetLook(Look).Name;
+	auto SetMesh = [](UStaticMeshComponent* Part, const FString& File)
 	{
-		auto* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Duck/Meshes/%s.%s"), Name, Name));
-		if (!Mesh) UE_LOG(LogTemp, Error, TEXT("Rift gate is missing %s"), Name);
+		auto* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Duck/Meshes/%s.%s"), *File, *File));
+		if (!Mesh) UE_LOG(LogTemp, Error, TEXT("Rift gate is missing %s"), *File);
 		Part->SetStaticMesh(Mesh);
 	};
-	// A dedicated server only needs the solid part.
-	SetMesh(GateMesh, TEXT("SM_RiftGate"));
+	// A dedicated server only needs the solid parts.
+	SetMesh(GateMesh, TEXT("SM_RiftGate_") + Name);
+	SetMesh(DressMesh, TEXT("SM_RiftDress_") + (bLoop ? FString(TEXT("Loop")) : Name));
 	if (GetNetMode() == NM_DedicatedServer) return;
-	SetMesh(ShardsMesh, TEXT("SM_RiftShards"));
-	SetMesh(OuterRing, TEXT("SM_RiftRingOuter"));
-	SetMesh(InnerRing, TEXT("SM_RiftRingInner"));
-	SetMesh(SurfaceMesh, TEXT("SM_RiftSurface"));
-	SetMesh(CoronaFront, TEXT("SM_RiftCorona"));
-	SetMesh(CoronaBack, TEXT("SM_RiftCorona"));
-	SetMesh(BeamMesh, TEXT("SM_RiftBeam"));
-	for (UStaticMeshComponent* Part : { SurfaceMesh.Get(), CoronaFront.Get(), BeamMesh.Get() })
+	SetMesh(ShardsMesh, TEXT("SM_RiftShards_") + Name);
+	if (bFirst)
 	{
-		if (UMaterialInterface* Material = Part->GetMaterial(0)) RiftMaterials.Add(Part->CreateDynamicMaterialInstance(0, Material));
+		SetMesh(OuterRing, TEXT("SM_RiftRingOuter"));
+		SetMesh(InnerRing, TEXT("SM_RiftRingInner"));
+		SetMesh(SurfaceMesh, TEXT("SM_RiftSurface"));
+		SetMesh(CoronaFront, TEXT("SM_RiftCorona"));
+		SetMesh(CoronaBack, TEXT("SM_RiftCorona"));
+		SetMesh(BeamMesh, TEXT("SM_RiftBeam"));
+		for (UStaticMeshComponent* Part : { SurfaceMesh.Get(), CoronaFront.Get(), BeamMesh.Get() })
+		{
+			if (UMaterialInterface* Material = Part->GetMaterial(0)) RiftMaterials.Add(Part->CreateDynamicMaterialInstance(0, Material));
+		}
+		if (CoronaFront->GetStaticMesh()) CoronaBack->SetMaterial(0, CoronaFront->GetMaterial(0));
+		AmbientVfxComp->SetAsset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_PortalAmbient.NS_PortalAmbient")));
+		// Two rifts side by side should not turn in step.
+		SpinPhase = FMath::Frac(GetActorLocation().X * 0.0137f + GetActorLocation().Y * 0.0071f) * UE_TWO_PI;
 	}
-	if (CoronaFront->GetStaticMesh()) CoronaBack->SetMaterial(0, CoronaFront->GetMaterial(0));
-	AmbientVfxComp->SetAsset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_PortalAmbient.NS_PortalAmbient")));
-	// Two rifts side by side should not turn in step.
-	SpinPhase = FMath::Frac(GetActorLocation().X * 0.0137f + GetActorLocation().Y * 0.0071f) * UE_TWO_PI;
+	// The turning rings are the same in every stage, but cut from the stone and metal of this gate.
+	for (UStaticMeshComponent* Ring : { OuterRing.Get(), InnerRing.Get() })
+	{
+		for (const TCHAR* Kind : { TEXT("RiftStone"), TEXT("RiftGold") })
+		{
+			const int32 Slot = Ring->GetMaterialIndex(*FString::Printf(TEXT("M_%s"), Kind));
+			const FString File = FString::Printf(TEXT("MI_%s_%s"), Kind, *Name);
+			auto* Material = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Duck/Materials/Rift/%s.%s"), *File, *File));
+			if (Slot != INDEX_NONE && Material) Ring->SetMaterial(Slot, Material);
+		}
+	}
 }
 
 void ADuckBossPortal::RefreshVisuals()
 {
 	if (!HasActorBegunPlay() && !IsActorBeginningPlay()) return;
+	if (PortalMode == EDuckPortalMode::LeaveHaven) Look = EDuckRiftLook::Haven;
 	LoadArt();
 	Gate->SetRelativeScale3D(FVector(GetScale()));
 	if (GetNetMode() == NM_DedicatedServer)
@@ -180,7 +234,7 @@ void ADuckBossPortal::RefreshVisuals()
 	}
 
 	FLinearColor Color, Accent;
-	GetRiftColors(PortalMode, Color, Accent);
+	GetRiftColors(PortalMode, Look, Color, Accent);
 	for (UMaterialInstanceDynamic* Material : RiftMaterials)
 	{
 		if (!Material) continue;
@@ -200,7 +254,7 @@ void ADuckBossPortal::RefreshVisuals()
 void ADuckBossPortal::ApplyLook(float Surge)
 {
 	FLinearColor Color, Accent;
-	GetRiftColors(PortalMode, Color, Accent);
+	GetRiftColors(PortalMode, Look, Color, Accent);
 	const bool bOpen = Open > 0.01f;
 	const float Eased = FMath::InterpEaseInOut(0.f, 1.f, Open, 2.f);
 	SurfaceMesh->SetVisibility(bOpen);
@@ -218,10 +272,11 @@ void ADuckBossPortal::ApplyLook(float Surge)
 	}
 	// Dormant runes keep a last trace of light.
 	const float Power = FMath::Lerp(0.045f, PortalMode == EDuckPortalMode::LeaveHaven ? 2.f : 1.f, Eased);
-	for (UStaticMeshComponent* Part : { GateMesh.Get(), ShardsMesh.Get(), OuterRing.Get(), InnerRing.Get() })
+	for (UStaticMeshComponent* Part : { GateMesh.Get(), DressMesh.Get(), ShardsMesh.Get(), OuterRing.Get(), InnerRing.Get() })
 	{
 		Part->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Power));
 		Part->SetCustomPrimitiveDataFloat(4, Surge);
+		Part->SetCustomPrimitiveDataFloat(5, IsHiddenRift() ? 1.f : 0.f);
 	}
 }
 
@@ -237,7 +292,7 @@ void ADuckBossPortal::PlayActivationSurge()
 	SetActorTickInterval(0.f);
 	SetActorTickEnabled(true);
 	FLinearColor Color, Accent;
-	GetRiftColors(PortalMode, Color, Accent);
+	GetRiftColors(PortalMode, Look, Color, Accent);
 	ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"),
 		GetActorLocation() + FVector(0.f, 0.f, 70.f * GetScale()), GetActorRotation(), FVector(1.45f * GetScale()), Color);
 }
@@ -257,10 +312,10 @@ void ADuckBossPortal::Tick(float DeltaTime)
 
 	const FVector* Eye = nullptr;
 	FVector Spot;
-	FRotator Look;
+	FRotator Turn;
 	if (const auto* PC = GetWorld()->GetFirstPlayerController())
 	{
-		PC->GetPlayerViewPoint(Spot, Look);
+		PC->GetPlayerViewPoint(Spot, Turn);
 		Eye = &Spot;
 	}
 	const bool bFar = Eye && FVector::DistSquared(*Eye, GetActorLocation()) > FMath::Square(12000.f);

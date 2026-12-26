@@ -1,7 +1,7 @@
-"""The rift: a broken stone ring gate on a stepped dais, its rune rings, the floating shards and the round rift itself.
+"""The rift: a stone ring gate on a stepped dais, its rune rings and the round rift itself.
 
-Run in background Blender with --factory-startup. Add -- --only=RiftGate,RiftShards to rebuild some of them, and
---preview=FOLDER to render the whole gate instead of writing the staged files. Shapes are in centimetres, +X faces front.
+Run in background Blender with --factory-startup. Add -- --only=RiftSurface,RiftBeam to rebuild some of them.
+build_rift_looks.py uses these shapes for the gate of every stage. Shapes are in centimetres, +X faces front.
 All parts share one origin on the ground, except the rune rings, which turn around the ring's middle.
 Corner colors hold ambient occlusion (R), worn edges (G) and a random value for each block (B).
 Tools/unreal/build_rift_assets.py imports the parts and makes their materials.
@@ -21,7 +21,6 @@ MIDDLE = 330.                   # Height of the ring's middle. ADuckBossPortal u
 INNER, OUTER = 225., 300.       # Opening and stone ring
 TOP = 54.                       # Height of the dais
 BLOCKS = 15
-LOOSE = (2, 3, 4)               # Blocks that broke out of the ring and float beside it
 COLORS = dict(RiftStone='6A6674', RiftGold='E0A33A', RiftRune='B05CFF', RiftSurface='7A2CFF', RiftCorona='8A40FF', RiftBeam='40FFA0')
 
 
@@ -91,7 +90,7 @@ def wear(points, seed, rough=1.6, chips=9.):
     return out
 
 
-def arc_block(part, slot, outline, a0, a1, place, gap=.55, bevel=2.2, steps=7, worn=True, seed=0):
+def arc_block(part, slot, outline, a0, a1, place, gap=.55, bevel=2.2, steps=7, worn=True, seed=0, rough=1.):
     """An outline of (depth or height, radius) swept along an arc, with bevelled ends. gap is in cm at radius 260."""
     pad, soft = gap / 260, bevel / 260
     angles = [a0 + pad, a0 + pad + soft] + [a0 + pad + soft + (a1 - a0 - 2 * (pad + soft)) * i / steps for i in range(1, steps)] + [a1 - pad - soft, a1 - pad]
@@ -101,7 +100,7 @@ def arc_block(part, slot, outline, a0, a1, place, gap=.55, bevel=2.2, steps=7, w
         rings.append([place(a, r, d) for d, r in shape])
     if worn:
         n = len(rings[0])
-        points = wear([p for ring in rings for p in ring], seed)
+        points = wear([p for ring in rings for p in ring], seed, 1.6 * rough, 9. * rough)
         rings = [points[i * n:(i + 1) * n] for i in range(len(rings))]
     part.loft(slot, rings)
 
@@ -131,16 +130,16 @@ def glyph(part, which, place, half_w, half_h, width, depth):
         part.add('RiftRune', verts, [(0, 1, 5, 4), (2, 3, 4, 5), (1, 2, 5), (3, 0, 4)])
 
 
-def voussoir(index, seed):
-    """One block of the ring with its rune channel, gold inlay and glyphs on both faces"""
+def voussoir(index, seed, crown=15, worn=1.):
+    """One block of the ring with its rune channel, gold inlay and glyphs on both faces. crown is how far every third block stands out."""
     part = Part(seed)
     a0 = tau * (index - .5) / BLOCKS + pi / 2
     a1 = a0 + tau / BLOCKS
     grand = index % 3 == 0
-    d, out = (50, OUTER + 15) if grand else (43, OUTER)
+    d, out = (50, OUTER + crown) if grand else (43, OUTER)
     outline = [(-d + 7, INNER - 3), (-14, INNER - 3), (-9, INNER + 5), (9, INNER + 5), (14, INNER - 3), (d - 7, INNER - 3), (d, INNER + 4), (d, 242), (d - 7, 245), (d - 7, 277),
                (d, 280), (d, out - 8), (d - 8, out), (12, out), (8, out - 4), (-8, out - 4), (-12, out), (-d + 8, out), (-d, out - 8), (-d, 280), (-d + 7, 277), (-d + 7, 245), (-d, 242), (-d, INNER + 4)]
-    arc_block(part, 'RiftStone', resample(outline, 11), a0, a1, upright, seed=seed)
+    arc_block(part, 'RiftStone', resample(outline, 11), a0, a1, upright, seed=seed, rough=worn)
     for face in (-1, 1):
         for r in (241.5, 280.5):
             band = [(face * (d - 3), r - 2.6), (face * (d + 1.6), r - 1.7), (face * (d + 1.6), r + 1.7), (face * (d - 3), r + 2.6)]
@@ -151,7 +150,7 @@ def voussoir(index, seed):
             glyph(part, index * 5 + k * 3 + (face > 0) * 2 + seed, lambda u, v, w: upright(a + u / 261, 261 + v, face * (d - 7.3 + w)), 8.5 if k == 1 else 6.5, 11.5 if k == 1 else 8, 2.7, 3.4)
         if grand:
             # A gold boss with a glowing heart on the big blocks' crown
-            tip = [upright(middle + u / 295, 297 + v, face * (d + w)) for u, v, w in ((-8, 0, -1), (0, -8, -1), (8, 0, -1), (0, 8, -1), (-5, 0, 3), (0, -5, 3), (5, 0, 3), (0, 5, 3), (0, 0, 7))]
+            tip = [upright(middle + u / 295, 282 + crown + v, face * (d + w)) for u, v, w in ((-8, 0, -1), (0, -8, -1), (8, 0, -1), (0, 8, -1), (-5, 0, 3), (0, -5, 3), (5, 0, 3), (0, 5, 3), (0, 0, 7))]
             part.add('RiftGold', tip[:8], [(i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i) for i in range(4)])
             part.add('RiftRune', tip[4:], [(i, (i + 1) % 4, 4) for i in range(4)])
     return part
@@ -179,11 +178,18 @@ def rock(size, seed, stretch=(1, 1, 1), detail=3):
     return part
 
 
-def RiftGate():
-    gate = Part(7)
+def polygon(sides):
+    """How much further out the edge of a polygon is than its flat sides. One of them faces front."""
+    return lambda a: 1 / cos((a + pi / sides) % (tau / sides) - pi / sides) if sides else 1.
+
+
+def gate(name, loose=(), sides=0, crown=15, worn=1., rubble=True):
+    """The ring on its dais. loose blocks are missing, sides makes the dais a polygon."""
+    gate, edge = Part(7), polygon(sides)
+    slab_at = lambda a, r, z: flat(a, r * edge(a), z)
     for i in range(BLOCKS):
-        if i not in LOOSE:
-            gate.join(voussoir(BLOCKS - i, i))
+        if i not in loose:
+            gate.join(voussoir(BLOCKS - i, i, crown, worn))
     # Three low steps out of separate slabs over a rough foundation that hides uneven ground
     number = 0
     for ring, (inner, outer, low, top, count) in enumerate(((246, 360, -30, 18, 17), (200, 311, 0, 36, 15), (92, 263, 14, TOP, 12))):
@@ -193,13 +199,13 @@ def RiftGate():
             number += 1
             sink, slab = gate.rng.uniform(-1.6, .4), Part(number)
             outline = [(low, inner), (low, outer), (top - 4 + sink, outer), (top + sink, outer - 4), (top + sink, inner + 1)]
-            arc_block(slab, 'RiftStone', resample(outline[::-1], 17), cuts[k], cuts[k + 1] if k + 1 < count else cuts[0] + tau, flat, gap=.9 * 260 / outer, bevel=2, steps=5, seed=number + 40)
+            arc_block(slab, 'RiftStone', resample(outline[::-1], 17), cuts[k], cuts[k + 1] if k + 1 < count else cuts[0] + tau, slab_at, gap=.9 * 260 / outer, bevel=2, steps=5, seed=number + 40, rough=worn)
             gate.join(slab)
     heart = Part(60)
     heart.loft('RiftStone', [wear([flat(tau * i / 40, r, z) for i in range(40)], 77 + z, 1.) for r, z in ((93, 10), (93, 50), (89, 53), (60, 53.5), (30, 53.5), (6, 53.5))])
     gate.join(heart)
     base = Part(61)
-    base.loft('RiftStone', [wear([flat(tau * i / 72, r, z) for i in range(72)], 90 + k, 7., 14.) for k, (r, z) in enumerate(((430, -170), (405, -90), (384, -40), (366, -8), (352, 5), (200, 5)))])
+    base.loft('RiftStone', [wear([slab_at(tau * i / 72, r, z) for i in range(72)], 90 + k, 7., 14.) for k, (r, z) in enumerate(((430, -170), (405, -90), (384, -40), (366, -8), (352, 5), (200, 5)))])
     gate.join(base)
 
     # A glowing circle of runes on the top step, between two gold rings
@@ -221,7 +227,7 @@ def RiftGate():
             grid = resample(grid, .34)
             rows = [(1.06, 40), (1.06, 62), (1., 66), (1., 66 + (high - 66) * .4), (1., high - 13), (1.05, high - 9), (1.05, high - 1), (.99, high + 2)]
             points = [Vector((x * deep * s, side * ((y0 + y1) / 2 + y * (y1 - y0) / 2 * s), z)) for s, z in rows for x, y in grid]
-            points = wear(points, 120 + k + side, 1.3, 7.)
+            points = wear(points, 120 + k + side, 1.3 * worn, 7. * worn)
             n = len(grid)
             cradle.loft('RiftStone', [points[i * n:(i + 1) * n] for i in range(len(rows))])
             for face in (-1, 1):
@@ -232,28 +238,25 @@ def RiftGate():
             gate.join(cradle)
 
     # What fell off
-    for k, (degrees, r, size) in enumerate(((52, 330, 30), (66, 392, 38), (80, 372, 16), (38, 398, 17), (112, 405, 22), (196, 398, 26), (214, 372, 13), (300, 402, 20), (-18, 395, 12))):
+    for k, (degrees, r, size) in enumerate(((52, 330, 30), (66, 392, 38), (80, 372, 16), (38, 398, 17), (112, 405, 22), (196, 398, 26), (214, 372, 13), (300, 402, 20), (-18, 395, 12)) if rubble else ()):
         a = radians(degrees)
         z = 36 if r < 312 else 18 if r < 360 else 0
         gate.join(rock(size, 200 + k, (1, .85, .7)), Matrix.Translation(flat(a, r, z + size * .22)) @ Euler((k, k * 2.1, k * .7)).to_matrix().to_4x4())
-    return gate.export('RiftGate')
+    return gate.export(name)
 
 
-def RiftShards():
-    shards = Part(9)
-    # The three loose blocks drift out and turn away
-    for i, (out, turn, lift) in zip(LOOSE, ((26, (6, -5, 7), 4), (74, (-12, 10, -14), 26), (30, (8, 7, -9), -6))):
-        a = pi / 2 - tau * i / BLOCKS
-        middle = upright(a, 262, 0)
-        away = Vector((0, cos(a), sin(a))) * out + Vector((lift * .5, 0, lift))
-        spin = Euler([radians(v) for v in turn]).to_matrix().to_4x4()
-        block = voussoir(BLOCKS - i, i)
-        block.blocks = [0] * len(block.blocks)
-        shards.join(block, Matrix.Translation(middle + away) @ spin @ Matrix.Translation(-middle))
-    for k, (degrees, r, x, size) in enumerate(((58, 398, 22, 24), (38, 428, -30, 30), (22, 372, 34, 15), (70, 352, -36, 13), (12, 420, 6, 19), (47, 470, 10, 13), (84, 372, 28, 10),
-                                               (30, 344, -44, 10), (150, 352, 26, 14), (168, 372, -22, 20), (184, 350, 30, 11), (134, 382, -10, 10), (2, 352, -26, 12), (64, 452, -12, 8), (26, 478, -14, 9))):
-        shards.join(rock(size, 300 + k, (.8, .8, 1.35), 3 if size > 14 else 2), Matrix.Translation(upright(radians(degrees), r, x)) @ Euler((k * .9, k * 1.7, k * 2.9)).to_matrix().to_4x4())
-    return shards.export('RiftShards')
+def gate_hulls(loose=(), sides=0):
+    """A smooth ramp instead of three steps, a wedge for each block of the ring, and the cradles"""
+    n, edge = sides or 24, polygon(sides)
+    corners = [tau * (i + .5) / n for i in range(n)]
+    hulls = [[flat(a, r * edge(a), z) for r, z in ((400, -90), (366, 0), (262, TOP)) for a in corners]]
+    for i in range(BLOCKS):
+        if i not in loose:
+            a = pi / 2 - tau * i / BLOCKS
+            hulls.append([upright(a + t * pi / BLOCKS, r, x) for t in (-1, 1) for r in (INNER, OUTER) for x in (-44, 44)])
+    for y0, y1, high, deep in ((76, 142, 98, 74), (136, 196, 146, 64), (190, 240, 204, 54)):
+        hulls += [[Vector((x, side * y, z)) for x in (-deep, deep) for y in (y0, y1) for z in (40, high)] for side in (-1, 1)]
+    return hulls
 
 
 def rune_ring(name, inner, outer, arcs, glyphs, thick):
@@ -334,7 +337,7 @@ def material(slot):
     shader.inputs['Base Color'].default_value = (*color, 1)
     shader.inputs['Roughness'].default_value = .35 if slot == 'RiftGold' else .85
     shader.inputs['Metallic'].default_value = float(slot == 'RiftGold')
-    if slot not in ('RiftStone', 'RiftGold'):
+    if slot in ('RiftRune', 'RiftSurface', 'RiftCorona', 'RiftBeam'):
         shader.inputs['Emission Color'].default_value = (*color, 1)
         shader.inputs['Emission Strength'].default_value = dict(RiftRune=4, RiftSurface=.8).get(slot, .3)
     if slot == 'RiftStone':
@@ -386,10 +389,12 @@ def bake(bm, blocks, seed, worn=1.):
 def export(part, name):
     mesh = bpy.data.meshes.new('SM_' + name)
     mesh.from_pydata([v / 100 for v in part.verts], [], part.faces)
-    order = list(dict.fromkeys(part.slots))
+    # A slot like Paint12 is a color of Duck Haven's palette, which its shared material picks by UV.
+    slots = ['HavenPaint' if slot.startswith('Paint') else slot for slot in part.slots]
+    order = list(dict.fromkeys(slots))
     for slot in order:
         mesh.materials.append(material(slot))
-    for poly, slot in zip(mesh.polygons, part.slots):
+    for poly, slot in zip(mesh.polygons, slots):
         poly.material_index = order.index(slot)
     wide = getattr(part, 'wide', 0)
     bm = bmesh.new()
@@ -404,7 +409,9 @@ def export(part, name):
         axis = max(range(3), key=lambda i: abs(face.normal[i]))
         for loop in face.loops:
             p = loop.vert.co * 100
-            if name == 'RiftBeam':
+            if part.slots[face.index].startswith('Paint'):
+                loop[uv].uv = ((int(part.slots[face.index][5:]) + .5) / 32, .5)
+            elif name == 'RiftBeam':
                 loop[uv].uv = (.5 + p.y / wide / 2, p.z / 2800)
             elif wide:
                 loop[uv].uv = (.5 + p.y / wide / 2, .5 + (p.z - MIDDLE) / wide / 2)
@@ -414,7 +421,7 @@ def export(part, name):
     for edge in bm.edges:
         edge.smooth = bool(wide) or (len(edge.link_faces) == 2 and edge.calc_face_angle(0) < radians(38))
     if not wide:
-        bake(bm, part.blocks, 5, 0. if 'Ring' in name else 1.)
+        bake(bm, part.blocks, 5, 0. if 'Ring' in name else getattr(part, 'worn', 1.))
     bm.to_mesh(mesh)
     bm.free()
     obj = bpy.data.objects.new('SM_' + name, mesh)
@@ -436,48 +443,13 @@ def export(part, name):
 Part.export = export
 
 
-def preview(objects):
-    scene = bpy.context.scene
-    scene.render.engine = 'BLENDER_EEVEE_NEXT'
-    scene.eevee.taa_render_samples = 32
-    scene.eevee.use_shadows = True
-    scene.eevee.use_raytracing = True
-    scene.render.resolution_x, scene.render.resolution_y = 1000, 800
-    scene.view_settings.view_transform = 'AgX'
-    world = scene.world = bpy.data.worlds.new('World')
-    world.use_nodes = True
-    world.node_tree.nodes['Background'].inputs[0].default_value = (.55, .68, .9, 1)
-    world.node_tree.nodes['Background'].inputs[1].default_value = .7
-    bpy.ops.object.light_add(type='SUN', rotation=(radians(48), radians(12), radians(55)))
-    bpy.context.object.data.energy = 3.4
-    bpy.ops.mesh.primitive_plane_add(size=120)
-    ground = bpy.data.materials.new('Ground')
-    ground.use_nodes = True
-    ground.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.09, .13, .04, 1)
-    bpy.context.object.data.materials.append(ground)
-    for obj in objects:
-        if 'Ring' in obj.name:
-            obj.location = ((.3 if 'Outer' in obj.name else .4), 0, MIDDLE / 100)
-        if obj.name in ('SM_RiftBeam', 'SM_RiftCorona'):
-            obj.hide_render = True
-    bpy.ops.object.camera_add()
-    camera = scene.camera = bpy.context.object
-    camera.data.lens = 32
-    for view, (spot, aim) in dict(front=((11, 0, 2.2), (0, 0, 3.1)), side=((7.5, -7.5, 2.4), (0, 0, 2.9)), high=((8, 4, 7.5), (0, 0, 2.2)), back=((-9, 4.5, 1.8), (0, 0, 3)), close=((4.4, 1.8, 2.0), (0, 1.9, 2.4))).items():
-        camera.location = spot
-        camera.rotation_euler = (Vector(aim) - Vector(spot)).to_track_quat('-Z', 'Y').to_euler()
-        scene.render.filepath = str(Path(folder) / f'rift_{view}.png')
-        bpy.ops.render.render(write_still=True)
-
-
-ALL = [RiftGate, RiftShards, RiftRingOuter, RiftRingInner, RiftSurface, RiftCorona, RiftBeam]
-folder = ''
+ALL = [RiftRingOuter, RiftRingInner, RiftSurface, RiftCorona, RiftBeam]
+folder = ''                     # Set by a preview, which writes no staged files
 
 if __name__ == '__main__':
     options = dict(arg.removeprefix('--').split('=', 1) for arg in sys.argv if arg.startswith('--') and '=' in arg)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    folder = options.get('preview', '')
     chosen = options['only'].split(',') if 'only' in options else [build.__name__ for build in ALL]
-    objects = [build() for build in ALL if build.__name__ in chosen]
-    if folder:
-        preview(objects)
+    for build in ALL:
+        if build.__name__ in chosen:
+            build()

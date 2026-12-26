@@ -80,9 +80,10 @@ bool FDuckPortalVisualsTest::RunTest(const FString& Parameters)
 		const FString Path = Output / Name + TEXT(".png");
 		Step(Wait, [Path]() { FScreenshotRequest::RequestScreenshot(Path, false, false); });
 	};
-	auto CheckArt = [=, this](const ADuckBossPortal* Rift, const TCHAR* Name)
+	auto CheckArt = [=, this](const ADuckBossPortal* Rift, EDuckRiftLook Look, const TCHAR* Name)
 	{
 		if (!TestNotNull(FString::Printf(TEXT("%s exists"), Name), Rift)) return;
+		TestTrue(FString::Printf(TEXT("%s has the look of its place"), Name), Rift->Look == Look);
 		int32 Parts = 0;
 		Rift->ForEachComponent<UStaticMeshComponent>(false, [&](const UStaticMeshComponent* Part)
 		{
@@ -93,13 +94,35 @@ bool FDuckPortalVisualsTest::RunTest(const FString& Parameters)
 			TestTrue(Label + TEXT(" is no engine shape"), Mesh->GetPathName().StartsWith(TEXT("/Game/Duck/Meshes/SM_Rift")));
 			for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
 			{
-				const UMaterialInterface* Look = Part->GetMaterial(Slot);
+				const UMaterialInterface* Finish = Part->GetMaterial(Slot);
 				TestTrue(FString::Printf(TEXT("%s slot %d has its material"), *Label, Slot),
-					Look && Look->GetMaterial()->GetPathName().StartsWith(TEXT("/Game/Duck/Materials/Rift/")));
+					Finish && Finish->GetMaterial()->GetPathName().StartsWith(TEXT("/Game/Duck/Materials/")));
 			}
 		});
-		TestEqual(FString(Name) + TEXT(" is complete"), Parts, 8);
+		TestEqual(FString(Name) + TEXT(" is complete"), Parts, 9);
 		TestNotNull(FString(Name) + TEXT(" has motes"), Rift->AmbientVfxComp->GetAsset());
+	};
+	// Nothing the land adds may stand in the way in, on either side, and its rocks, roots and columns are as solid as they look.
+	auto CheckDress = [=, this](const ADuckBossPortal* Rift, const TCHAR* Name)
+	{
+		if (!Rift) return;
+		const FTransform Pose = Rift->GateMesh->GetComponentTransform();
+		auto Hits = [&](const FVector& From, const FVector& To)
+		{
+			FHitResult Hit;
+			return Rift->DressMesh->LineTraceComponent(Hit, Pose.TransformPosition(From), Pose.TransformPosition(To), FCollisionQueryParams());
+		};
+		int32 Blocked = 0, Solid = 0;
+		for (double Y = -200.; Y <= 200.; Y += 20.)
+		{
+			for (double Z = 30.; Z <= 500.; Z += 30.)
+			{
+				Blocked += Hits({800., Y, Z}, {60., Y, Z}) + Hits({-800., Y, Z}, {-60., Y, Z});
+			}
+		}
+		for (double X = -140.; X <= 140.; X += 20.) Solid += Hits({X, 800., 60.}, {X, 0., 60.}) + Hits({X, -800., 60.}, {X, 0., 60.});
+		TestEqual(FString(Name) + TEXT(": the way in is free"), Blocked, 0);
+		TestTrue(FString(Name) + TEXT(": what stands beside the ring is solid"), Solid > 0);
 	};
 	auto CheckOpen = [=, this](const ADuckBossPortal* Rift, bool bOpen, const TCHAR* Name)
 	{
@@ -121,9 +144,10 @@ bool FDuckPortalVisualsTest::RunTest(const FString& Parameters)
 		Mode->ThreatDirector->SetDirectorPaused(true);
 		Mode->ThreatDirector->ClearAllNonBossEnemies();
 		ADuckBossPortal* Rift = Boss();
-		CheckArt(Rift, TEXT("Boss rift"));
-		CheckArt(Exit(), TEXT("Exit"));
+		CheckArt(Rift, EDuckRiftLook::Highlands, TEXT("Boss rift"));
+		CheckArt(Exit(), EDuckRiftLook::Highlands, TEXT("Exit"));
 		if (!Rift) return;
+		CheckDress(Rift, TEXT("Boss rift"));
 		TestTrue(TEXT("The stage is being explored"), State->StagePhase == EDuckStagePhase::Exploring && Rift->bPortalActive);
 		CheckOpen(Rift, true, TEXT("Boss rift"));
 		CheckOpen(Exit(), false, TEXT("Exit before the boss"));
@@ -156,15 +180,35 @@ bool FDuckPortalVisualsTest::RunTest(const FString& Parameters)
 		}
 	});
 
+	// Stands where nothing blocks the view: tries the wanted spot first, then turns around the gate.
+	auto Clear = [&](const FString& Name, FPick Pick, FVector From, FVector At, float Wait = 0.7f)
+	{
+		Picture(Name, Pick, From, At, 0.05f);
+		Step(0.05f, [=]()
+		{
+			const ADuckBossPortal* Rift = Pick();
+			if (!Rift || !Camera->IsValid()) return;
+			const FTransform Pose = Rift->GetActorTransform();
+			for (const double Turn : {0., 15., -15., 30., -30., 45., -45., 60., -60., 80., -80.})
+			{
+				FVector Eye = Pose.TransformPosition(From.RotateAngleAxis(Turn, FVector::UpVector));
+				Eye.Z = double(Land->SampleGroundZ(FVector2D(Eye), Eye.Z)) + From.Z;
+				if (!Rift->IsInSight(Eye, nullptr)) continue;
+				(*Camera)->SetActorLocationAndRotation(Eye, (Pose.TransformPosition(At) - Eye).Rotation());
+				break;
+			}
+		});
+		const FString Path = Output / Name + TEXT(".png");
+		Step(Wait, [Path]() { FScreenshotRequest::RequestScreenshot(Path, false, false); });
+	};
+
 	// Highlands, by day
-	Picture(TEXT("1-day-front"), Boss, {1000., 0., 230.}, Middle, 1.5f);
-	Picture(TEXT("1-day-side"), Boss, {560., 640., 260.}, Middle);
-	Picture(TEXT("1-day-other-side"), Boss, {500., -900., 520.}, Middle);
-	Picture(TEXT("1-day-back"), Boss, {-900., 380., 260.}, Middle);
-	Picture(TEXT("1-day-close"), Boss, {430., 120., 190.}, {0., -40., 340.});
-	Picture(TEXT("1-day-edge"), Boss, {200., 800., 240.}, Middle);
-	Picture(TEXT("1-day-40m"), Boss, {3800., 900., 420.}, Middle);
-	Picture(TEXT("1-day-60m"), Boss, {5800., -900., 260.}, Middle);
+	Clear(TEXT("s1-far"), Boss, {3400., 500., 330.}, Middle, 2.f);
+	Clear(TEXT("s1-near"), Boss, {980., 180., 210.}, Middle);
+	Clear(TEXT("s1-side"), Boss, {560., 820., 260.}, Middle);
+	Picture(TEXT("s1-back"), Boss, {-900., 380., 260.}, Middle);
+	Picture(TEXT("s1-close"), Boss, {430., 260., 190.}, {0., 120., 200.});
+	Picture(TEXT("s1-60m"), Boss, {5800., -900., 260.}, Middle);
 	auto Surge = [&](FPick Pick, const TCHAR* Name)
 	{
 		// The gate alone, without starting the journey
@@ -221,34 +265,55 @@ bool FDuckPortalVisualsTest::RunTest(const FString& Parameters)
 	});
 	Step(0.2f, [Path = Output / TEXT("4-player-view.png")]() { FScreenshotRequest::RequestScreenshot(Path, true, false); });
 
-	// The last stage: dark, and with two rifts
-	Step(0.4f, [=]() { Mode->StartStage(5); });
-	Step(2.f, [=, this]()
+	// Every other stage, and the way out of each boss arena
+	auto ShowExit = [&](int32 Stage)
 	{
-		Mode->ThreatDirector->SetDirectorPaused(true);
-		Mode->ThreatDirector->ClearAllNonBossEnemies();
-		CheckArt(Loop(), TEXT("Loop rift"));
-		CheckOpen(Loop(), true, TEXT("Loop rift"));
-		TestNull(TEXT("Nothing marks the two rifts of the last stage"), ADuckHUD::FindCompassTarget(World));
-	});
-	Picture(TEXT("5-dark-front"), Boss, {1000., 0., 230.}, Middle, 1.5f);
-	Picture(TEXT("5-dark-side"), Boss, {560., 640., 260.}, Middle);
-	Picture(TEXT("5-dark-pair"), Boss, {1500., 0., 420.}, {0., 0., 280.});
-	Picture(TEXT("5-dark-loop"), Loop, {800., -250., 230.}, {0., 0., 270.});
-	Picture(TEXT("5-dark-60m"), Boss, {5900., 300., 600.}, Middle);
-	Surge(Boss, TEXT("5-dark-surge"));
-
-	// The way out after the boss
-	Step(0.3f, [=, this]()
+		Step(0.3f, [=, this]()
+		{
+			State->StagePhase = EDuckStagePhase::StageCleared;
+			if (auto* Rift = Exit()) Rift->SetPortalActive(true);
+			TestTrue(TEXT("The way out is marked"), Exit() && ADuckHUD::FindCompassTarget(World) == Exit());
+		});
+		Step(1.8f, [=, this]() { CheckOpen(Exit(), true, TEXT("Exit after the boss")); });
+		Picture(FString::Printf(TEXT("s%d-exit"), Stage), Exit, {1000., 200., 230.}, Middle, 1.2f);
+		Picture(FString::Printf(TEXT("s%d-exit-far"), Stage), Exit, {3200., 900., 500.}, {0., 0., 700.});
+	};
+	ShowExit(1);
+	for (int32 Stage = 2; Stage <= 5; ++Stage)
 	{
-		State->StagePhase = EDuckStagePhase::StageCleared;
-		if (auto* Rift = Exit()) Rift->SetPortalActive(true);
-		TestTrue(TEXT("The way out is marked"), Exit() && ADuckHUD::FindCompassTarget(World) == Exit());
-	});
-	Step(1.8f, [=, this]() { CheckOpen(Exit(), true, TEXT("Exit after the boss")); });
-	Picture(TEXT("6-exit-front"), Exit, {1000., 200., 230.}, Middle);
-	Picture(TEXT("6-exit-far"), Exit, {3200., 900., 500.}, {0., 0., 700.});
-	Surge(Exit, TEXT("6-exit-surge"));
+		Step(0.4f, [=]() { Mode->StartStage(Stage); });
+		Step(2.5f, [=, this]()
+		{
+			Mode->ThreatDirector->SetDirectorPaused(true);
+			Mode->ThreatDirector->ClearAllNonBossEnemies();
+			const EDuckRiftLook Look = static_cast<EDuckRiftLook>(Stage - 1);
+			CheckArt(Boss(), Look, *FString::Printf(TEXT("Stage %d rift"), Stage));
+			CheckArt(Exit(), Look, *FString::Printf(TEXT("Stage %d exit"), Stage));
+			CheckDress(Boss(), *FString::Printf(TEXT("Stage %d rift"), Stage));
+			CheckOpen(Boss(), true, *FString::Printf(TEXT("Stage %d rift"), Stage));
+			TestNull(TEXT("Nothing marks the rifts of a stage"), ADuckHUD::FindCompassTarget(World));
+			if (Stage < 5) return;
+			CheckArt(Loop(), Look, TEXT("Loop rift"));
+			CheckDress(Loop(), TEXT("Loop rift"));
+			CheckOpen(Loop(), true, TEXT("Loop rift"));
+		});
+		const FString Name = FString::Printf(TEXT("s%d"), Stage);
+		Clear(Name + TEXT("-far"), Boss, {3400., 500., 330.}, Middle, 2.f);
+		Clear(Name + TEXT("-near"), Boss, {980., 180., 210.}, Middle);
+		Clear(Name + TEXT("-side"), Boss, {560., 820., 260.}, Middle);
+		Picture(Name + TEXT("-close"), Boss, {430., 260., 190.}, {0., 120., 200.});
+		if (Stage == 5)
+		{
+			Picture(TEXT("s5-pair"), Boss, {1500., 0., 420.}, {0., 0., 280.});
+			Picture(TEXT("s5-loop"), Loop, {800., -250., 230.}, {0., 0., 270.});
+			Picture(TEXT("s5-before-surge"), Boss, {1100., 200., 300.}, Middle);
+			Surge(Boss, TEXT("s5-surge"));
+			Picture(TEXT("s5-60m"), Boss, {5900., 300., 600.}, Middle);
+		}
+		ShowExit(Stage);
+	}
+	Picture(TEXT("s5-exit-before-surge"), Exit, {1100., 200., 300.}, Middle);
+	Surge(Exit, TEXT("s5-exit-surge"));
 
 	// A visit to Duck Haven
 	Step(0.3f, [=]() { Mode->AdvanceToNextStage(); });
@@ -256,7 +321,8 @@ bool FDuckPortalVisualsTest::RunTest(const FString& Parameters)
 	{
 		const ADuckBossPortal* Way = nullptr;
 		for (TActorIterator<ADuckBossPortal> It(World); It; ++It) if (It->PortalMode == EDuckPortalMode::LeaveHaven) Way = *It;
-		CheckArt(Way, TEXT("Haven rift"));
+		CheckArt(Way, EDuckRiftLook::Haven, TEXT("Haven rift"));
+		CheckDress(Way, TEXT("Haven rift"));
 		TestTrue(TEXT("The way out of Duck Haven is marked"), Way && ADuckHUD::FindCompassTarget(World) == Way);
 	});
 	const FPick Haven = [=]() -> ADuckBossPortal*
@@ -264,8 +330,8 @@ bool FDuckPortalVisualsTest::RunTest(const FString& Parameters)
 		for (TActorIterator<ADuckBossPortal> It(World); It; ++It) if (It->PortalMode == EDuckPortalMode::LeaveHaven) return *It;
 		return nullptr;
 	};
-	Picture(TEXT("7-haven-front"), Haven, {800., -120., 230.}, {0., 0., 260.}, 1.2f);
-	Picture(TEXT("7-haven-high"), Haven, {1100., -900., 900.}, {0., 0., 150.});
+	Picture(TEXT("haven-front"), Haven, {800., -120., 230.}, {0., 0., 260.}, 1.2f);
+	Picture(TEXT("haven-high"), Haven, {1100., -900., 900.}, {0., 0., 150.});
 	Step(0.6f, []() {});
 	return true;
 }

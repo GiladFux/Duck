@@ -10,8 +10,6 @@ smart UV projected, applied transforms) into AssetsStaging/Meshes/:
                                  H=85..155m, base Z=-26m, strict clearance >= 200m from Boss Arena (780,0)).
   3. SM_BossTerrain.glb        — Sunken obsidian temple arena (flat R<=22m at Z=0, engraved rune rings
                                  at R=12..14m & 19..20.5m, stepped walls & rim pillars R=22.5..32m, cliffs to -16m).
-  4. SM_BossPortalArch.glb     — Monumental dark-basalt & gilded-bronze mythic temple gateway (~6.4m W x 7.6m H,
-                                 min_z=0, +X forward) with 3-step dais, cloud-scroll lintels, keystone, flanking braziers.
   5. SM_PortalRuneRing.glb     — Ornate bronze & glowing rune wheel (R=2.15m, thickness 0.24m, pivot strictly (0,0,0),
                                  plane in YZ facing +X so local Roll spins cleanly in-plane).
   6. SM_LootChest_Base.glb     — Articulated dark lacquered-iron & brushed-gold chest base with hollow interior,
@@ -1274,251 +1272,6 @@ def build_boss_terrain():
 
 
 # ============================================================================
-# 4. SM_BossPortalArch.glb — Monumental Mythic Wukong Ancient Temple Gateway
-#    (~6.4m W along Y x 7.6m H along Z, min_z = 0, facing +X)
-# ============================================================================
-
-def build_boss_portal_arch():
-    clear_scene()
-
-    m_stone = make_mat("M_PortalStone", (0.15, 0.15, 0.18, 1.0), roughness=0.74, metallic=0.12)
-    m_gold = make_mat("M_PortalGold", (0.76, 0.56, 0.18, 1.0), roughness=0.28, metallic=0.88)
-    m_glow = make_mat(
-        "M_PortalRuneGlow",
-        (0.98, 0.62, 0.16, 1.0),
-        roughness=0.15,
-        emission=(1.0, 0.56, 0.14, 1.0),
-        emission_strength=4.5,
-    )
-
-    parts = []
-
-    # 1. Wide weathered 3-step stone dais base (Z = 0.00 .. 0.55m, Y = -3.15 .. +3.15m)
-    dais_steps = [
-        (0.09, 2.60, 6.25, 0.18),
-        (0.27, 2.15, 5.75, 0.18),
-        (0.455, 1.75, 5.30, 0.19),
-    ]
-    for si, (cz, sx, sy, sz) in enumerate(dais_steps):
-        parts.append(
-            add_part(
-                "cube",
-                location=(0.0, 0.0, cz),
-                scale=(sx, sy, sz),
-                bevel=0.04,
-                bevel_segs=2,
-                mat=m_stone,
-                sharp_angle_deg=42.0,
-                name=f"DaisStep_{si}",
-            )
-        )
-
-    # Recessed bronze-framed threshold rune line on top dais step (Z = 0.55m)
-    parts.append(add_part("cube", (0.0, 0.0, 0.555), scale=(0.34, 4.30, 0.03), bevel=0.008, mat=m_gold, name="ThresholdBronze"))
-    parts.append(add_part("cube", (0.0, 0.0, 0.572), scale=(0.14, 4.00, 0.025), bevel=0.005, mat=m_glow, name="ThresholdRune"))
-
-    # 2. Twin carved square-chamfered guardian pillars (Y = +-2.40m -> inner clear opening ~4.1m; Z = 0.55 .. 5.55m)
-    pillar_y = 2.40
-    for side in (-1.0, 1.0):
-        py = side * pillar_y
-        # Heavy carved stone plinth drum & collar
-        parts.append(add_part("cube", (0.0, py, 0.78), scale=(1.12, 1.04, 0.46), bevel=0.06, bevel_segs=2, mat=m_stone, sharp_angle_deg=40.0, name=f"PillarPlinth_{side}"))
-        parts.append(add_part("cube", (0.0, py, 1.06), scale=(0.94, 0.88, 0.16), bevel=0.035, bevel_segs=2, mat=m_gold, sharp_angle_deg=40.0, name=f"PillarPlinthGold_{side}"))
-
-        # Main tapered chamfered guardian shaft (lofted octagonal-chamfered square)
-        shaft_rings = []
-        for z, w in [(1.12, 0.36), (2.40, 0.345), (3.90, 0.325), (5.35, 0.31)]:
-            c = w * 0.72
-            shaft_rings.append([
-                ( w,  c + py, z), ( c,  w + py, z),
-                (-c,  w + py, z), (-w,  c + py, z),
-                (-w, -c + py, z), (-c, -w + py, z),
-                ( c, -w + py, z), ( w, -c + py, z),
-            ])
-        parts.append(build_loft(shaft_rings, name=f"GuardianPillar_{side}", mat=m_stone, bevel=0.02, bevel_segs=1, sharp_angle_deg=38.0))
-
-        # 3 Ornate bronze collar bands with studs wrapping each pillar
-        for bz, bw in [(1.95, 0.76), (3.35, 0.73), (4.75, 0.70)]:
-            parts.append(
-                add_part(
-                    "cube",
-                    location=(0.0, py, bz),
-                    scale=(bw, bw, 0.16),
-                    bevel=0.025,
-                    bevel_segs=2,
-                    mat=m_gold,
-                    sharp_angle_deg=42.0,
-                    name=f"BronzeBand_{side}_{bz:.2f}",
-                )
-            )
-            # Raised bronze rivet bosses on +X/-X faces
-            for fx in (-1.0, 1.0):
-                for oy in (-0.18, 0.0, 0.18):
-                    parts.append(
-                        add_part(
-                            "sphere",
-                            location=(fx * (bw * 0.50), py + oy, bz),
-                            radius=0.032,
-                            segments=8,
-                            rings=6,
-                            mat=m_gold,
-                            name=f"BandBoss_{side}_{bz:.2f}_{fx}_{oy:.2f}",
-                        )
-                    )
-
-        # Glowing vertical rune inlays recessed on +X and -X pillar faces
-        for fx in (-1.0, 1.0):
-            for rz in (1.52, 2.65, 4.05):
-                parts.append(
-                    add_part(
-                        "cube",
-                        location=(fx * 0.345, py, rz),
-                        scale=(0.05, 0.11, 0.62),
-                        bevel=0.01,
-                        mat=m_glow,
-                        name=f"PillarRune_{side}_{fx}_{rz:.2f}",
-                    )
-                )
-
-        # Carved dougong-style stepped capital bracket crowning pillar top (Z = 5.25 .. 5.65m)
-        parts.append(add_part("cube", (0.0, py, 5.42), scale=(0.92, 0.88, 0.22), bevel=0.03, bevel_segs=2, mat=m_stone, sharp_angle_deg=40.0, name=f"PillarCap1_{side}"))
-        parts.append(add_part("cube", (0.0, py, 5.62), scale=(1.10, 1.06, 0.18), bevel=0.03, bevel_segs=2, mat=m_gold, sharp_angle_deg=40.0, name=f"PillarCap2_{side}"))
-
-    # 3. Double-tier Eastern Mythic Cloud-Scroll Lintel Beams (span Y = -3.20 .. +3.20m -> 6.40m wide!)
-    # Lower structural tie-beam (Z = 5.38m)
-    parts.append(
-        add_part(
-            "cube",
-            location=(0.0, 0.0, 5.38),
-            scale=(0.56, 5.65, 0.34),
-            bevel=0.035,
-            bevel_segs=2,
-            mat=m_stone,
-            sharp_angle_deg=40.0,
-            name="LowerLintelBeam",
-        )
-    )
-    # Bronze decorative brackets between lower & upper lintel (dougong rhythm)
-    for by in (-1.65, -0.85, 0.0, 0.85, 1.65):
-        parts.append(
-            add_part(
-                "cube",
-                location=(0.0, by, 5.72),
-                scale=(0.68, 0.24, 0.34),
-                bevel=0.025,
-                bevel_segs=2,
-                mat=m_gold,
-                sharp_angle_deg=42.0,
-                name=f"DougongBracket_{by:.2f}",
-            )
-        )
-
-    # Upper sweeping mythic roof-lintel beam with graceful upturned cloud-scroll eaves (lofted along Y!)
-    lintel_stations = [
-        # (y, z_bot, z_top, half_x)
-        (-3.20, 6.22, 6.56, 0.44),
-        (-2.85, 5.96, 6.42, 0.56),
-        (-2.25, 5.84, 6.38, 0.64),
-        (-1.20, 5.82, 6.42, 0.66),
-        ( 0.00, 5.84, 6.48, 0.68),
-        ( 1.20, 5.82, 6.42, 0.66),
-        ( 2.25, 5.84, 6.38, 0.64),
-        ( 2.85, 5.96, 6.42, 0.56),
-        ( 3.20, 6.22, 6.56, 0.44),
-    ]
-    lintel_rings = []
-    for ly, zb, zt, hx in lintel_stations:
-        zm = 0.5 * (zb + zt)
-        lintel_rings.append([
-            (-hx,        ly, zb),
-            ( hx,        ly, zb),
-            ( hx * 1.12, ly, zm + 0.04),
-            ( hx * 0.78, ly, zt),
-            (-hx * 0.78, ly, zt),
-            (-hx * 1.12, ly, zm + 0.04),
-        ])
-    parts.append(build_loft(lintel_rings, name="UpperCloudLintel", mat=m_stone, bevel=0.025, bevel_segs=2, sharp_angle_deg=38.0))
-
-    # Gilded bronze eave trim & upturned cloud-scroll finials at Y = +-3.18m
-    for side in (-1.0, 1.0):
-        parts.append(
-            build_tube_along_spine(
-                [
-                    (0.0, side * 2.65, 6.42),
-                    (0.0, side * 3.05, 6.62),
-                    (0.0, side * 3.20, 6.92),
-                    (0.0, side * 3.04, 7.06),
-                ],
-                radii=[0.11, 0.095, 0.075, 0.032],
-                segments=8,
-                subsurf=1,
-                mat=m_gold,
-                name=f"CloudScrollEave_{side}",
-            )
-        )
-
-    # Central glowing bronze inscription plaque under upper lintel
-    parts.append(add_part("cube", (0.0, 0.0, 5.90), scale=(0.82, 1.48, 0.56), bevel=0.03, bevel_segs=2, mat=m_gold, sharp_angle_deg=42.0, name="CentralPlaqueFrame"))
-    parts.append(add_part("cube", (0.0, 0.0, 5.90), scale=(0.87, 1.12, 0.24), bevel=0.012, mat=m_glow, name="CentralPlaqueRune"))
-
-    # 4. Carved Top Finial Keystone crowning gateway (reaching Z = 7.60m!)
-    parts.append(add_part("cube", (0.0, 0.0, 6.68), scale=(0.94, 1.56, 0.36), bevel=0.04, bevel_segs=2, mat=m_stone, sharp_angle_deg=40.0, name="KeystoneBase"))
-    parts.append(add_part("cube", (0.0, 0.0, 6.98), scale=(0.72, 1.04, 0.32), bevel=0.035, bevel_segs=2, mat=m_gold, sharp_angle_deg=40.0, name="KeystoneTier"))
-    # Sculpted bronze flame/cloud finial peak reaching Z = 7.60m
-    finial_rings = [
-        [(-0.24, -0.34, 7.10), (0.24, -0.34, 7.10), (0.24, 0.34, 7.10), (-0.24, 0.34, 7.10)],
-        [(-0.18, -0.24, 7.36), (0.18, -0.24, 7.36), (0.18, 0.24, 7.36), (-0.18, 0.24, 7.36)],
-        [(-0.06, -0.08, 7.60), (0.06, -0.08, 7.60), (0.06, 0.08, 7.60), (-0.06, 0.08, 7.60)],
-    ]
-    parts.append(build_loft(finial_rings, name="KeystoneCrest", mat=m_stone, bevel=0.02, bevel_segs=1, sharp_angle_deg=38.0))
-    # Glowing runic jewel inlaid in keystone
-    parts.append(
-        add_part(
-            "cube",
-            location=(0.0, 0.0, 7.06),
-            rotation=(math.radians(45), 0.0, 0.0),
-            scale=(0.82, 0.28, 0.28),
-            bevel=0.015,
-            mat=m_glow,
-            name="KeystoneRuneGem",
-        )
-    )
-
-    # 5. Twin Flanking Carved Stone Brazier Bowls on Pedestals at Y = +-2.80m (X = +1.05m flanking steps)
-    for side in (-1.0, 1.0):
-        bx = 1.05
-        by = side * 2.80
-        # Stepped stone pedestal base
-        parts.append(add_part("cylinder", (bx, by, 0.14), radius=0.46, depth=0.28, segments=8, bevel=0.025, bevel_segs=2, mat=m_stone, sharp_angle_deg=42.0, name=f"BrazierFoot_{side}"))
-        parts.append(add_part("cone", (bx, by, 0.56), radius=0.34, radius2=0.24, depth=0.58, segments=8, bevel=0.02, bevel_segs=1, mat=m_stone, sharp_angle_deg=42.0, name=f"BrazierShaft_{side}"))
-        parts.append(add_part("torus", (bx, by, 0.86), radius=0.28, depth=0.045, segments=16, minor_segments=8, mat=m_gold, name=f"BrazierCollar_{side}"))
-        # Sculpted bronze-rimmed cauldron brazier bowl
-        bowl_rings = []
-        for z, r in [(0.88, 0.26), (1.02, 0.44), (1.20, 0.50), (1.30, 0.46), (1.26, 0.36), (1.06, 0.24)]:
-            ring = []
-            for s in range(12):
-                a = 2.0 * math.pi * s / 12
-                ring.append((bx + math.cos(a) * r, by + math.sin(a) * r, z))
-            bowl_rings.append(ring)
-        parts.append(build_loft(bowl_rings, name=f"BrazierBowl_{side}", mat=m_stone, sharp_angle_deg=40.0))
-        parts.append(add_part("torus", (bx, by, 1.28), radius=0.47, depth=0.045, segments=16, minor_segments=8, mat=m_gold, name=f"BrazierRim_{side}"))
-        # Glowing mythic ember coal bed inside bowl
-        parts.append(
-            add_part(
-                "ico",
-                location=(bx, by, 1.24),
-                scale=(0.33, 0.33, 0.14),
-                segments=2,
-                mat=m_glow,
-                name=f"BrazierEmbers_{side}",
-            )
-        )
-
-    final_obj = join_parts(parts, "SM_BossPortalArch")
-    export_obj(final_obj, "SM_BossPortalArch", shift_min_z=True, smart_uv=True, preserve_shading=True)
-
-
-# ============================================================================
 # 5. SM_PortalRuneRing.glb — Floating Animated Runic Wheel (R = 2.15m)
 #    CRITICAL: Centered strictly at (0,0,0), ring plane in YZ facing +X!
 # ============================================================================
@@ -2357,13 +2110,12 @@ def render_wukong_preview():
         root.scale = scale
         return root
 
-    # --- Showcase 1: Hero Props Lineup (Portal Arch + Rune Ring, Closed & Open Chest, Pine, Rock, Bolt) ---
+    # --- Showcase 1: Hero Props Lineup (Rune Ring, Closed & Open Chest, Pine, Rock, Bolt) ---
     # Ground matte stage
     m_ground = make_mat("M_StageFloor", (0.14, 0.15, 0.17, 1.0), roughness=0.88)
     add_part("cube", (0.0, 0.0, -0.15), scale=(26.0, 26.0, 0.30), mat=m_ground, name="ShowcaseFloor")
 
-    # Mythic Portal Arch + Rune Ring mounted cleanly inside opening at Z = 3.0m
-    import_glb("SM_BossPortalArch.glb", loc=(0.0, 0.0, 0.0))
+    # Rune Ring at Z = 3.0m
     import_glb("SM_PortalRuneRing.glb", loc=(0.0, 0.0, 3.05))
 
     # Closed Chest (front left)
@@ -2451,7 +2203,6 @@ def build_all(render_previews=True):
     build_stage_terrain()
     build_distant_islands()
     build_boss_terrain()
-    build_boss_portal_arch()
     build_portal_rune_ring()
     build_loot_chest_base()
     build_loot_chest_lid()
