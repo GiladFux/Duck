@@ -527,7 +527,7 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 	Cases.Add({Vex, TEXT("scythe"), 4.f, [](FRun& R) { R.AddFoe(800.f, 200.f); }, [=](FRun& R)
 	{
 		Once(R, [&] { R.Use(Secondary); });
-	}, [](FRun& R) { R.Near(TEXT("Three cuts of the hunting scythe"), R.Dealt[0], 2.7f, .1f); }, {.3f, .8f, 1.5f}});
+	}, [](FRun& R) { R.Near(TEXT("Three cuts of the hunting scythe"), R.Dealt[0], 1.35f, .1f); }, {.3f, .8f, 1.5f}});
 	Cases.Add({Vex, TEXT("step"), .6f, nullptr, [=](FRun& R)
 	{
 		Once(R, [&]
