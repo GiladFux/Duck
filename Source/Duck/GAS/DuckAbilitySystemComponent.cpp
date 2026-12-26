@@ -6,6 +6,7 @@
 #include "Core/DuckPlayerState.h"
 #include "Items/DuckRelicComponent.h"
 #include "Enemies/DuckEnemyCharacter.h"
+#include "Enemies/DuckMiniboss.h"
 #include "AbilitySystemGlobals.h"
 
 namespace
@@ -272,6 +273,12 @@ FActiveGameplayEffectHandle UDuckAbilitySystemComponent::ApplyTimedTagEffect(
 	if (!GetOwner() || !GetOwner()->HasAuthority() || DurationSeconds <= 0.f)
 	{
 		return FActiveGameplayEffectHandle();
+	}
+
+	if (TagToGrant == DuckTags::State_Stunned)
+	{
+		const auto* Foe = Cast<ADuckEnemyCharacter>(GetAvatarActor());
+		if (Foe && Foe->IsMiniboss()) DurationSeconds *= ADuckMiniboss::Heaviness;
 	}
 
 	const bool bChangeSpeed = !FMath::IsNearlyEqual(MoveSpeedMult, 1.f);

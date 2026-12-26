@@ -1195,6 +1195,95 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Enemies.Add(Puffer);
 	}
 
+	// Minibosses. They have a timer of their own and never join patrols or shrines.
+	if (!HasEnemyId(TEXT("EmberscaleElder")))
+	{
+		UDuckEnemyData* Elder = NewObject<UDuckEnemyData>(this, TEXT("Enemy_EmberscaleElder"));
+		Elder->EnemyId = TEXT("EmberscaleElder");
+		Elder->DisplayName = FText::FromString(TEXT("Emberscale Elder"));
+		Elder->BehaviorType = EDuckEnemyBehavior::EmberscaleElder;
+		Elder->MinThreatLevel = 1.f;
+		Elder->DirectorCreditCost = 200.f;
+		Elder->SpawnWeight = 1.f;
+		Elder->BaseHealth = 2300.f;
+		Elder->BaseAttackPower = 36.f;
+		Elder->MoveSpeed = 455.f;
+		Elder->AttackRange = 820.f;
+		Elder->AttackCooldown = 1.5f;
+		Elder->GoldReward = 110;
+		Elder->RelicDropChance = .2f;
+		Elder->PrimaryColor = FLinearColor(.62f, .14f, .07f);
+		Elder->AccentColor = FLinearColor(1.f, .42f, .08f);
+		Elder->Scale = 1.f;
+		Enemies.Add(Elder);
+	}
+
+	if (!HasEnemyId(TEXT("GlacierTortoise")))
+	{
+		UDuckEnemyData* Tortoise = NewObject<UDuckEnemyData>(this, TEXT("Enemy_GlacierTortoise"));
+		Tortoise->EnemyId = TEXT("GlacierTortoise");
+		Tortoise->DisplayName = FText::FromString(TEXT("Glacier Tortoise"));
+		Tortoise->BehaviorType = EDuckEnemyBehavior::GlacierTortoise;
+		Tortoise->MinThreatLevel = 1.f;
+		Tortoise->DirectorCreditCost = 200.f;
+		Tortoise->SpawnWeight = 1.f;
+		Tortoise->BaseHealth = 2400.f;
+		Tortoise->BaseAttackPower = 38.f;
+		Tortoise->MoveSpeed = 390.f;
+		Tortoise->AttackRange = 1150.f;
+		Tortoise->AttackCooldown = 1.6f;
+		Tortoise->GoldReward = 130;
+		Tortoise->RelicDropChance = .2f;
+		Tortoise->PrimaryColor = FLinearColor(.24f, .40f, .55f);
+		Tortoise->AccentColor = FLinearColor(.32f, .82f, 1.f);
+		Tortoise->Scale = 1.f;
+		Enemies.Add(Tortoise);
+	}
+
+	if (!HasEnemyId(TEXT("MoonbladeMantis")))
+	{
+		UDuckEnemyData* Mantis = NewObject<UDuckEnemyData>(this, TEXT("Enemy_MoonbladeMantis"));
+		Mantis->EnemyId = TEXT("MoonbladeMantis");
+		Mantis->DisplayName = FText::FromString(TEXT("Moonblade Mantis"));
+		Mantis->BehaviorType = EDuckEnemyBehavior::MoonbladeMantis;
+		Mantis->MinThreatLevel = 1.f;
+		Mantis->DirectorCreditCost = 200.f;
+		Mantis->SpawnWeight = 1.f;
+		Mantis->BaseHealth = 2600.f;
+		Mantis->BaseAttackPower = 40.f;
+		Mantis->MoveSpeed = 560.f;
+		Mantis->AttackRange = 1100.f;
+		Mantis->AttackCooldown = 1.2f;
+		Mantis->GoldReward = 145;
+		Mantis->RelicDropChance = .2f;
+		Mantis->PrimaryColor = FLinearColor(.42f, .20f, .50f);
+		Mantis->AccentColor = FLinearColor(.78f, .62f, 1.f);
+		Mantis->Scale = 1.f;
+		Enemies.Add(Mantis);
+	}
+
+	if (!HasEnemyId(TEXT("ThunderToad")))
+	{
+		UDuckEnemyData* Toad = NewObject<UDuckEnemyData>(this, TEXT("Enemy_ThunderToad"));
+		Toad->EnemyId = TEXT("ThunderToad");
+		Toad->DisplayName = FText::FromString(TEXT("Thunder Toad"));
+		Toad->BehaviorType = EDuckEnemyBehavior::ThunderToad;
+		Toad->MinThreatLevel = 1.f;
+		Toad->DirectorCreditCost = 200.f;
+		Toad->SpawnWeight = 1.f;
+		Toad->BaseHealth = 2300.f;
+		Toad->BaseAttackPower = 36.f;
+		Toad->MoveSpeed = 430.f;
+		Toad->AttackRange = 1250.f;
+		Toad->AttackCooldown = 1.4f;
+		Toad->GoldReward = 120;
+		Toad->RelicDropChance = .2f;
+		Toad->PrimaryColor = FLinearColor(.08f, .34f, .30f);
+		Toad->AccentColor = FLinearColor(1.f, .87f, .22f);
+		Toad->Scale = 1.f;
+		Enemies.Add(Toad);
+	}
+
 	// Resolve authored themes by ID, independently of asset discovery order.
 	const auto Authored = MoveTemp(StageThemes);
 	auto AddChapter = [&](FName Id, const TCHAR* Title, const TCHAR* Story, EDuckStageThemeMechanic Mechanic,

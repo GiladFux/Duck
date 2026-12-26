@@ -168,8 +168,24 @@ namespace DuckBalance
 		} Trial;
 	};
 	const FEventRules& EventRules();
+	// Minibosses. Set in Stages.ini [Minibosses], where each field is explained.
+	struct FMinibossRules
+	{
+		float FirstSeconds = 60.f;
+		float FirstExtraSeconds = 25.f;
+		float MinSeconds = 75.f;
+		float MaxSeconds = 110.f;
+		int32 MaxAlive = 1;
+		int32 MaxAliveLater = 2;
+		int32 BigPartyPlayers = 3;
+		float EliteFromThreat = 4.f;
+		float EliteChancePercent = 25.f;
+	};
+	const FMinibossRules& MinibossRules();
+
 	void Apply(const UDuckContentRegistry& Registry);
 	TConstArrayView<FName> StageEnemies(int32 StageIndex);
+	TConstArrayView<FName> StageMinibosses(int32 StageIndex);
 	float BossValue(int32 StageIndex, const TCHAR* Key, float Default);
 	FString BossText(int32 StageIndex, const TCHAR* Key, const FString& Default);
 #if WITH_EDITOR

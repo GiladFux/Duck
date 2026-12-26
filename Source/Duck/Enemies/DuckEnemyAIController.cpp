@@ -1,6 +1,7 @@
 #include "Enemies/DuckEnemyAIController.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
+#include "Enemies/DuckMiniboss.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
@@ -156,7 +157,12 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 	const UDuckEnemyData* Data = Enemy->EnemyData;
 	if (!Data) return;
 	AttackTimer += DeltaTime;
-	if (Enemy->IsAttackCommitted()) return;
+	if (Enemy->IsAttackCommitted())
+	{
+		// The attacks of a miniboss are long. Its cooldown is the pause after one, in which it walks.
+		if (Enemy->IsMiniboss()) AttackTimer = 0.f;
+		return;
+	}
 
 	AActor* Target = FindNearestLivingPlayer(Enemy->GetActorLocation());
 	if (!Target) return;
@@ -176,7 +182,11 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	// Direct responsive steering (works seamlessly even without a prebaked NavMesh!)
 	FVector DesiredMove = FVector::ZeroVector;
-	if (Data->BehaviorType == EDuckEnemyBehavior::RiftBorer)
+	if (const auto* Miniboss = Cast<ADuckMiniboss>(Enemy))
+	{
+		DesiredMove = Miniboss->ChooseMove(Dist, Dir2D, StrafeDir);
+	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::RiftBorer)
 	{
 		// Give the next tunnel a readable approach, even after a point-blank hit.
 		const float Advance = Dist > Data->AttackRange * .68f ? 1.f : (Dist < 480.f ? -.65f : .1f);
@@ -315,6 +325,6 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	// Face target when close
 	const FRotator LookRot = (bHasClearSight && Dist <= Data->AttackRange * 1.35f ? Dir2D : DesiredMove).Rotation();
-	Enemy->SetActorRotation(FMath::RInterpTo(Enemy->GetActorRotation(), FRotator(0.f, LookRot.Yaw, 0.f), DeltaTime, 8.f));
+	Enemy->SetActorRotation(FMath::RInterpTo(Enemy->GetActorRotation(), FRotator(0.f, LookRot.Yaw, 0.f), DeltaTime, Enemy->IsMiniboss() ? 4.f : 8.f));
 
 }

@@ -132,7 +132,12 @@ enum class EDuckEnemyBehavior : uint8
 	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrow + Stone Ring + Magma)"),
 	MirrorBeetle		UMETA(DisplayName = "Mirrorback Beetle (Reflecting Shield + Shard Fan)"),
 	BellKeeper			UMETA(DisplayName = "Bell Keeper (Protects Allies + Toll)"),
-	CinderPuffer		UMETA(DisplayName = "Cinder Puffer (Rolling Bomb)")
+	CinderPuffer		UMETA(DisplayName = "Cinder Puffer (Rolling Bomb)"),
+	// Minibosses. ADuckMiniboss::IsKind counts on them being together and last.
+	EmberscaleElder		UMETA(DisplayName = "Emberscale Elder (Fire Breath + Tail + Shed Skin)"),
+	GlacierTortoise		UMETA(DisplayName = "Glacier Tortoise (Ice Spikes + Shell Spin)"),
+	MoonbladeMantis		UMETA(DisplayName = "Moonblade Mantis (Returning Blades + Dash + Parry)"),
+	ThunderToad			UMETA(DisplayName = "Thunder Toad (Tongue + Belly Leap + Storm)")
 };
 
 UENUM(BlueprintType)

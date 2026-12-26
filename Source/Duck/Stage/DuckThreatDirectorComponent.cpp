@@ -3,6 +3,7 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckCampaign.h"
+#include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckParty.h"
 #include "Core/DuckProgression.h"
@@ -11,6 +12,7 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
+#include "Enemies/DuckMiniboss.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/CapsuleComponent.h"
 #include "Camera/CameraComponent.h"
@@ -56,7 +58,7 @@ namespace DuckEncounters
 		const float UnlockThreat = DuckScaling::ClimbedThreat(Threat, Players);
 		for (UDuckEnemyData* Data : Registry.GetAllEnemies())
 		{
-			if (!Data || (Playtest && !Playtest->AllowsEnemy(Data->DisplayName))) continue;
+			if (!Data || ADuckMiniboss::IsKind(Data->BehaviorType) || (Playtest && !Playtest->AllowsEnemy(Data->DisplayName))) continue;
 			if (!bIgnoreUnlocks && (!Roster.Contains(Data->EnemyId) || Data->MinThreatLevel > UnlockThreat)) continue;
 			if (Data->SpawnWeight <= 0.f ||
 				Data->DirectorCreditCost <= 0.f || Data->DirectorCreditCost > Credits) continue;
@@ -147,11 +149,12 @@ namespace DuckEncounters
 				if (IsInSight(*Player, Candidate, 260.f * Scale)) return false;
 			}
 		}
-		if (!Land.IsClearOfFoliage(Candidate, 90.f * FMath::Max(Scale, 1.f))) return false;
+		const UCapsuleComponent* Capsule = GetDefault<ADuckEnemyCharacter>(ADuckMiniboss::ClassFor(&Data))->GetCapsuleComponent();
+		const float Girth = FMath::Max(1.f, Capsule->GetUnscaledCapsuleRadius() / 60.f);
+		if (!Land.IsClearOfFoliage(Candidate, 90.f * Girth * FMath::Max(Scale, 1.f))) return false;
 
 		// InitializeEnemy scales the capsule *after* SpawnActor. Reserve clearance for
 		// both sizes and lift the base just enough for the uphill side of the capsule.
-		const UCapsuleComponent* Capsule = GetDefault<ADuckEnemyCharacter>()->GetCapsuleComponent();
 		const float Radius = Capsule->GetUnscaledCapsuleRadius() * FMath::Max(Scale, 1.f);
 		const float HalfHeight = Capsule->GetUnscaledCapsuleHalfHeight() * FMath::Max(Scale, 1.f);
 		OutLocation = Candidate + FVector::UpVector * (HalfHeight + Radius * (1.f / Normal.Z - 1.f) + 5.f);
@@ -192,6 +195,8 @@ void UDuckThreatDirectorComponent::ResetForNewStage(int32 StageIndex)
 	// Preserve 7s opening road grace on Stage 1, then hit fast on every subsequent floor.
 	StageGraceTimer = StageIndex == 1 ? 7.0f : 2.0f;
 	NextPlayerIndex = 0;
+	const auto& Big = DuckBalance::MinibossRules();
+	MinibossIn = Big.FirstSeconds + FMath::FRandRange(0.f, Big.FirstExtraSeconds);
 	LastEnemyId = NAME_None;
 	bIsPaused = false;
 }
@@ -222,6 +227,7 @@ void UDuckThreatDirectorComponent::TickComponent(float DeltaTime, ELevelTick Tic
 		if (DeltaTime <= 0.f) return;
 	}
 
+	TickMinibosses(DeltaTime, GS->ThreatLevel);
 	if (StageGraceTimer > 0.f)
 	{
 		StageGraceTimer -= DeltaTime;
@@ -422,6 +428,83 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	}
 }
 
+int32 UDuckThreatDirectorComponent::CountMinibosses() const
+{
+	int32 Count = 0;
+	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It) Count += It->IsMiniboss() && !It->IsDead();
+	return Count;
+}
+
+int32 UDuckThreatDirectorComponent::GetMinibossLimit() const
+{
+	const auto& Rules = DuckBalance::MinibossRules();
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	const bool bLater = (GS && GS->StageIndex > DuckCampaign::Length) || DuckParty::Size(GetWorld()) >= Rules.BigPartyPlayers;
+	return bLater ? Rules.MaxAliveLater : Rules.MaxAlive;
+}
+
+void UDuckThreatDirectorComponent::TickMinibosses(float DeltaTime, float ThreatLevel)
+{
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>();
+	// The sandbox has a button for them.
+	if (Mode && Mode->IsSandbox()) return;
+	// The wait only runs while there is room for another, so beating one always earns a break.
+	if (CountMinibosses() >= GetMinibossLimit()) return;
+	MinibossIn -= DeltaTime * DuckScaling::DifficultyRules(GS->Difficulty).MinibossRate;
+	if (MinibossIn > 0.f) return;
+	const auto& Rules = DuckBalance::MinibossRules();
+	MinibossIn = SpawnMiniboss(ThreatLevel) ? FMath::FRandRange(Rules.MinSeconds, FMath::Max(Rules.MinSeconds, Rules.MaxSeconds)) : 1.f;
+}
+
+ADuckEnemyCharacter* UDuckThreatDirectorComponent::SpawnMiniboss(float ThreatLevel, const UDuckEnemyData* Kind)
+{
+	using namespace DuckEncounters;
+	auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	const UDuckContentRegistry* Registry = UDuckContentRegistry::Get(GetWorld());
+	TActorIterator<ADuckWorldBuilder> Land(GetWorld());
+	const TArray<ADuckPlayerCharacter*> Party = LivingParty(GetWorld());
+	if (!GetOwner()->HasAuthority() || !GS || !Registry || !Land || Party.IsEmpty()) return nullptr;
+	if (!Kind)
+	{
+		const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
+		const auto Roster = DuckBalance::StageMinibosses(GS->StageIndex);
+		float Total = 0.f;
+		for (const UDuckEnemyData* Data : Registry->GetAllEnemies())
+		{
+			if (!Data || !ADuckMiniboss::IsKind(Data->BehaviorType) || Data->SpawnWeight <= 0.f) continue;
+			if (Playtest ? !Playtest->AllowsEnemy(Data->DisplayName) || (!Playtest->bIgnoreUnlocks && !Roster.Contains(Data->EnemyId)) : !Roster.Contains(Data->EnemyId)) continue;
+			const float Weight = Data->SpawnWeight * (Data->EnemyId == LastMinibossId ? .3f : 1.f);
+			Total += Weight;
+			if (FMath::FRand() * Total < Weight) Kind = Data;
+		}
+		if (!Kind) return nullptr;
+	}
+
+	const auto& Rules = DuckBalance::MinibossRules();
+	const float Climbed = DuckScaling::ClimbedThreat(ThreatLevel, DuckParty::Size(GetWorld()));
+	const bool bElite = Climbed >= Rules.EliteFromThreat && FMath::FRand() * 100.f < Rules.EliteChancePercent;
+	const EDuckEliteAffix Affix = bElite ? RollEliteAffix(ThreatLevel, true) : EDuckEliteAffix::None;
+	const ADuckPlayerCharacter* Target = Party[FMath::RandHelper(Party.Num())];
+	const FVector Focus = Target->GetActorLocation();
+	const float Heading = Target->GetControlRotation().Yaw;
+	for (int32 Attempt = 0; Attempt < 40; ++Attempt)
+	{
+		const float Arc = Attempt < 14 ? 100.f : 180.f;
+		const FVector Candidate = Focus + FRotator(0.f, Heading + FMath::FRandRange(-Arc, Arc), 0.f).Vector() * FMath::FRandRange(2200.f, 3700.f);
+		FVector Entry;
+		if (!CanEnter(**Land, Party, Candidate, *Kind, Affix, false, Focus, 6800., Entry)) continue;
+		auto* Enemy = Cast<ADuckMiniboss>(SpawnSingleEnemy(Kind, Entry, Focus, ThreatLevel, Affix));
+		if (!Enemy) continue;
+		RoamingEnemies.Add(Enemy);
+		LastMinibossId = Kind->EnemyId;
+		GS->SetStageBanner(Enemy->DisplayTitle, Enemy->GetHint(), 5.f);
+		Enemy->Announce();
+		return Enemy;
+	}
+	return nullptr;
+}
+
 EDuckEliteAffix UDuckThreatDirectorComponent::RollEliteAffix(float ThreatLevel, bool bForceElite) const
 {
 	const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive();
@@ -494,16 +577,16 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 }
 
 ADuckEnemyCharacter* UDuckThreatDirectorComponent::SpawnSingleEnemy(
-	UDuckEnemyData* Data, const FVector& Location, const FVector& FaceTowards, float ThreatLevel, EDuckEliteAffix Affix)
+	const UDuckEnemyData* Data, const FVector& Location, const FVector& FaceTowards, float ThreatLevel, EDuckEliteAffix Affix)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
 	const FRotator Facing = (FaceTowards - Location).GetSafeNormal2D().Rotation();
-	ADuckEnemyCharacter* Enemy = GetWorld()->SpawnActor<ADuckEnemyCharacter>(Location, Facing, Params);
+	ADuckEnemyCharacter* Enemy = ADuckMiniboss::Spawn(GetWorld(), Data, Location, Facing, Params);
 	if (Enemy)
 	{
 		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
-		Enemy->InitializeEnemy(Data, ThreatLevel, Affix, GS ? static_cast<uint8>(DuckCampaign::Stage(GS->StageIndex)) : 1);
+		Enemy->InitializeEnemy(const_cast<UDuckEnemyData*>(Data), ThreatLevel, Affix, GS ? static_cast<uint8>(DuckCampaign::Stage(GS->StageIndex)) : 1);
 	}
 	return Enemy;
 }

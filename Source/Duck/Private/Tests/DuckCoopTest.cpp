@@ -38,6 +38,8 @@
 #include "Enemies/DuckRivalDuck.h"
 #include "EngineUtils.h"
 #include "Stage/DuckStageEvents.h"
+#include "Enemies/DuckMiniboss.h"
+#include "Enemies/DuckEnemyData.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -104,6 +106,9 @@ namespace DuckCoopQA
 				(Fox.*(&FDirector::StartAttack))(EDuckFoxAttack::EmberDash);
 			}
 		};
+		int32 Kind = 0;		// Minibosses shown to the guest
+		TWeakObjectPtr<ADuckEnemyCharacter> Mini;
+		EDuckMinibossAct Seen = EDuckMinibossAct::None;
 		bool Visuals(UWorld* World, ADuckGameState* GS, ADuckGameMode* Mode, ADuckPlayerController* Guest, int32 Seed)
 		{
 			const FString Dir = FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
@@ -114,6 +119,50 @@ namespace DuckCoopQA
 				if (!Done(Name) && !FScreenshotRequest::IsScreenshotRequested()) FScreenshotRequest::RequestScreenshot(Path(Name), true, false);
 			};
 			auto Next = [&]() { ++Beat; Since = Now(); };
+			static const FName Kinds[] = {TEXT("EmberscaleElder"), TEXT("GlacierTortoise"), TEXT("MoonbladeMantis"), TEXT("ThunderToad")};
+			if (Kind < 4)
+			{
+				if (GS->StageIndex != 1 || GS->StagePhase != EDuckStagePhase::Exploring || !Guest || !Guest->GetPawn()) return true;
+				const FString Name = TEXT("mini-") + Kinds[Kind].ToString();
+				if (Done(Name))
+				{
+					if (bHost && Mini.IsValid()) Mini->Destroy();
+					++Kind;
+					Since = Now();
+					return true;
+				}
+				if (bHost)
+				{
+					if (Mini.IsValid() || Now() - Since < 1.5) return true;
+					Mode->ThreatDirector->SetDirectorPaused(true);
+					Mode->ThreatDirector->ClearAllNonBossEnemies();
+					for (TActorIterator<ADuckPlayerCharacter> Hero(World); Hero; ++Hero)
+						if (!Hero->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable)) Hero->GetDuckASC()->AddLooseGameplayTag(DuckTags::State_Invulnerable);
+					const FVector From = Guest->GetPawn()->GetActorLocation();
+					const FVector Way = Guest->GetPawn()->GetActorForwardVector().GetSafeNormal2D();
+					FVector Spot = From + Way * 620.;
+					FHitResult Ground;
+					if (World->LineTraceSingleByObjectType(Ground, Spot + FVector(0, 0, 500), Spot - FVector(0, 0, 900), FCollisionObjectQueryParams(ECC_WorldStatic))) Spot.Z = Ground.ImpactPoint.Z + 160.;
+					for (UDuckEnemyData* Data : UDuckContentRegistry::Get(World)->GetAllEnemies())
+					{
+						if (Data->EnemyId != Kinds[Kind]) continue;
+						Mini = ADuckMiniboss::Spawn(World, Data, Spot, (-Way).Rotation());
+						if (Mini.IsValid()) Mini->InitializeEnemy(Data, 1.f);
+					}
+					Guest->ClientSetRotation(FRotator(-6., Way.Rotation().Yaw, 0.), true);
+					return true;
+				}
+				for (TActorIterator<ADuckMiniboss> It(World); It; ++It)
+				{
+					if (!It->EnemyData || It->EnemyData->EnemyId != Kinds[Kind]) continue;
+					if (It->GetAct() != Seen) { Seen = It->GetAct(); Since = Now(); }
+					if (Seen == EDuckMinibossAct::None || Seen == EDuckMinibossAct::Gone || Now() - Since < .3) continue;
+					if (FScreenshotRequest::IsScreenshotRequested()) continue;
+					UE_LOG(LogTemp, Display, TEXT("DuckVisual guest sees %s in act %d"), *Kinds[Kind].ToString(), int32(Seen));
+					Shot(Name);
+				}
+				return true;
+			}
 			if (Chapter <= 5)
 			{
 				if (GS->StageIndex != Chapter || GS->StagePhase != EDuckStagePhase::Exploring) return true;

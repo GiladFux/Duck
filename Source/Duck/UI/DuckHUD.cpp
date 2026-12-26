@@ -2539,7 +2539,8 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 		ADuckEnemyCharacter* Enemy = *It;
 		if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed() || Enemy->IsBoss()) continue;
 
-		const FVector WorldPos = Enemy->GetActorLocation() + FVector(0.f, 0.f, 145.f * Enemy->GetActorScale3D().Z);
+		const bool bMiniboss = Enemy->IsMiniboss();
+		const FVector WorldPos = Enemy->GetActorLocation() + FVector(0.f, 0.f, bMiniboss ? Enemy->GetSimpleCollisionHalfHeight() * 2.f : 145.f * Enemy->GetActorScale3D().Z);
 		const FVector Proj = Project(WorldPos);
 		if (Proj.Z <= 0.f || Proj.X < 0.f || Proj.X > Canvas->ClipX || Proj.Y < 0.f || Proj.Y > Canvas->ClipY) continue;
 		// A patrol moving behind a ruin should not announce itself through the wall.
@@ -2547,6 +2548,17 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 
 		const bool bRival = Enemy->IsA<ADuckRivalDuck>();
 		const bool bElite = bRival || Enemy->EliteAffix != EDuckEliteAffix::None;
+		if (bMiniboss)
+		{
+			// Seen from afar as well, in a frame of its own
+			const float S = GetCombatHudScale();
+			const float Wide = 210.f * S, High = 12.f * S, Left = Proj.X - Wide * .5f;
+			const FLinearColor Tint = bElite ? DuckColors::GetEliteColor(Enemy->EliteAffix) : SRGB(255, 132, 48);
+			DrawRect(AgedGold(0.95f), Left - 2.f, Proj.Y - 2.f, Wide + 4.f, High + 4.f);
+			DrawProgressBar(Left, Proj.Y, Wide, High, Enemy->GetHealthPercent(), Tint, InkRecessed(0.96f), TEXT(""), 5);
+			DrawStyledText(Enemy->DisplayTitle.ToUpper(), bElite ? Tint : BurnishedGold(), Proj.X, Proj.Y - 27.f * S, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 17.f);
+			continue;
+		}
 		const float W = bElite ? 104.f : 72.f;
 		const float X = Proj.X - W * 0.5f;
 		const float Y = Proj.Y;
@@ -2934,13 +2946,14 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		: FString::Printf(TEXT("%s   ·   LMB +1  ·  RMB -1   ·   Any/All filters   ·   AP = Attack Power   ·   [+] per extra copy   ·   Paused"), *MatchLabel);
 	const FString Hint = PC->SandboxFeedback.IsEmpty() ? DefaultHint : PC->SandboxFeedback;
 	Label(Hint, 24.f, 591.f, 1192.f, 14.f, PC->SandboxFeedback.IsEmpty() ? MutedStone() : BurnishedGold());
-	if (Button(24.f, 614.f, 156.f, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
-	if (Button(190.f, 614.f, 162.f, TEXT("Clear relics"))) PC->ClearSandboxRelics();
-	if (Button(362.f, 614.f, 170.f, TEXT("Reset combat"))) PC->ResetSandboxCombat();
-	if (Button(542.f, 614.f, 254.f, PC->bSandboxImmortal ? TEXT("Death protection ON") : TEXT("Death protection OFF"), PC->bSandboxImmortal))
+	if (Button(24.f, 614.f, 126.f, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
+	if (Button(160.f, 614.f, 136.f, TEXT("Clear relics"))) PC->ClearSandboxRelics();
+	if (Button(306.f, 614.f, 150.f, TEXT("Reset combat"))) PC->ResetSandboxCombat();
+	if (Button(466.f, 614.f, 238.f, PC->bSandboxImmortal ? TEXT("Death protection ON") : TEXT("Death protection OFF"), PC->bSandboxImmortal))
 		PC->bSandboxImmortal = !PC->bSandboxImmortal;
-	if (Button(806.f, 614.f, 196.f, TEXT("Spawn pack"))) PC->SpawnSandboxPack();
-	if (Button(1012.f, 614.f, 204.f, TEXT("[B]  Resume"), true)) PC->ToggleSandboxPanel();
+	if (Button(714.f, 614.f, 136.f, TEXT("Spawn pack"))) PC->SpawnSandboxPack();
+	if (Button(860.f, 614.f, 176.f, TEXT("Spawn miniboss"))) PC->SpawnSandboxMiniboss();
+	if (Button(1046.f, 614.f, 170.f, TEXT("[B]  Resume"), true)) PC->ToggleSandboxPanel();
 }
 
 void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)

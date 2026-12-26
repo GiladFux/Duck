@@ -115,6 +115,9 @@ public:
 	void ClearSandboxRelics();
 	void ResetSandboxCombat();
 	void SpawnSandboxPack();
+	/** One after another, each press brings the next kind. */
+	void SpawnSandboxMiniboss();
+	int32 NextSandboxMiniboss = 0;
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
