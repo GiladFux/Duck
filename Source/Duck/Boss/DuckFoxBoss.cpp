@@ -157,7 +157,7 @@ void ADuckFoxBoss::ClearFight(bool bEverything)
 	}
 	for (TActorIterator<ADuckFoxMirage> It(GetWorld()); It; ++It)
 	{
-		if (It->GetOwner() == this) It->Destroy();
+		if (It->GetCaster() == this) It->Destroy();
 	}
 }
 
@@ -610,8 +610,11 @@ void ADuckFoxBoss::TickDashes(float DeltaTime)
 			Dash.LastTrail = To;
 			SpawnBossHazard(To, 135.f, .35f, 2.4f, TrailDamage, EDuckHazardVisualStyle::BlazingMagmaPool, DuckTags::Damage_Fire);
 		}
-		if (FVector::Dist2D(To, Dash.End) < 5.)
+		// The windup keeps counting below zero, so a dash that something holds up still ends.
+		Dash.Windup -= DeltaTime;
+		if (FVector::Dist2D(To, Dash.End) < 5. || Dash.Windup < -1.f)
 		{
+			if (Dash.Windup < -1.f) UE_LOG(LogTemp, Warning, TEXT("Fox dash held up at %s, bound for %s"), *To.ToCompactString(), *Dash.End.ToCompactString());
 			BodyOf(Runner)->Strike(EDuckFoxPose::Prowl);
 			Dashes.RemoveAt(I);
 		}
@@ -781,7 +784,7 @@ void ADuckFoxBoss::LaunchWisp(int32 Index)
 	FRotator Way = (Target->GetActorLocation() - From).Rotation();
 	Way.Yaw += Swing;
 	Way.Pitch = FMath::Clamp(Way.Pitch, -35., 25.) * .5f;
-	auto* Wisp = SpawnBossProjectile(From, Way, 900.f, WispDamage, DuckTags::Damage_Fire, EDuckProjectileStyle::Wisp, 1.7f, 0.f, 330.f, 0.f, 24.f, false, Target, 2.6f, 1.7f);
+	auto* Wisp = SpawnBossProjectile(From, Way, 900.f, WispDamage, DuckTags::Damage_Fire, EDuckProjectileStyle::Wisp, 1.7f, 0.f, 330.f, 0.f, 24.f, false, Target, 5.f, 1.8f);
 	if (Wisp)
 	{
 		Wisp->HomingHeight = 0.f;
@@ -797,7 +800,7 @@ void ADuckFoxBoss::TickWisps()
 		ADuckProjectile* Wisp = Wisps[I].Get();
 		const auto* Target = Wisp ? Cast<ADuckPlayerCharacter>(Wisp->HomingTarget.Get()) : nullptr;
 		// A dash shakes it off for good, and close up it can no longer turn.
-		if (!Target || IsDodging(*Target) || FVector::Dist(Target->GetActorLocation(), Wisp->GetActorLocation()) < 330.)
+		if (!Target || IsDodging(*Target) || FVector::Dist(Target->GetActorLocation(), Wisp->GetActorLocation()) < 230.)
 		{
 			if (Wisp) Wisp->HomingTurnRate = 0.f;
 			Wisps.RemoveAt(I);
@@ -1043,7 +1046,7 @@ void ADuckFoxBoss::EndMasquerade()
 	Dashes.Reset();
 	for (TActorIterator<ADuckFoxMirage> It(GetWorld()); It; ++It)
 	{
-		if (It->GetOwner() == this) It->Dispel();
+		if (It->GetCaster() == this) It->Dispel();
 	}
 	Troupe.Reset();
 	Body->SetGone(false);
@@ -1066,7 +1069,7 @@ void ADuckFoxBoss::HandleMirageBurst(ADuckFoxMirage& Mirage, AActor* Striker)
 		const FVector From = Ground + FVector(0., 0., 190.);
 		FRotator Way = (Player->GetActorLocation() - From).Rotation();
 		Way.Yaw += 40.f * I;
-		if (auto* Wisp = SpawnBossProjectile(From, Way, 700.f, WispDamage, DuckTags::Damage_Fire, EDuckProjectileStyle::Wisp, 1.7f, 0.f, 260.f, 0.f, 24.f, false, Player, 1.9f, 1.4f))
+		if (auto* Wisp = SpawnBossProjectile(From, Way, 700.f, WispDamage, DuckTags::Damage_Fire, EDuckProjectileStyle::Wisp, 1.7f, 0.f, 260.f, 0.f, 24.f, false, Player, 3.2f, 1.5f))
 		{
 			Wisp->HomingHeight = 0.f;
 			Wisps.Add(Wisp);

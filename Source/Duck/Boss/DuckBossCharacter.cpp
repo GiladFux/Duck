@@ -406,7 +406,7 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	SetActorLocation(FVector(GetActorLocation().X, GetActorLocation().Y,
 		FloorZ + GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f), false, nullptr, ETeleportType::TeleportPhysics);
 	MulticastSpawnVfx(GetCharacterMovement()->GetActorFeetLocation(), GetSpellColor(), 80.f, 650.f, .72f, EDuckVfxShape::ShockwaveRing);
-	float DefaultHP = 3400.f;
+	float DefaultHP = 7600.f;
 	float DefaultAP = 50.f;
 	float DefaultSpeed = 700.f;
 	switch (Form)

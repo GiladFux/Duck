@@ -37,49 +37,30 @@ bool FDuckBossPressureTest::RunTest(const FString& Parameters)
 	Mode->StartSinglePlayerRun(0);
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Mode](){ Mode->ActivateBossPortal(); }, .5f));
 
-	// Stage 1 (Prism Warden): Approach once the opening rays lock. Sample only between
-	// the sweep tell and the next ray lock, excluding all other boss damage regardless of rendering speed.
-	for (bool bEscape : {true, false})
+	// Stage 1 (Sorrel): a hero who stands still beside her is hurt by several different attacks,
+	// each announced on the HUD. Duck.FoxBoss covers every attack's hit and its miss.
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=, this, Tells = TSet<FString>(), Hurt = 0, Last = -1.f]() mutable
 	{
-		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=, this, bApproached = false, Before = -1.f]() mutable
+		auto* Player = Cast<ADuckPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
+		TActorIterator<ADuckBossCharacter> Boss(World);
+		if (!Boss || !Player || !Player->GetDuckAttributeSet() || State->StagePhase != EDuckStagePhase::BossFight) return false;
+		if (Last < 0.f) TestTrue(TEXT("Stage 1 spawns the fox"), Boss->Form == EDuckBossForm::NineTailedFox);
+		const auto* Stats = Player->GetDuckAttributeSet();
+		const float Life = Stats->GetHealth() + Stats->GetShield();
+		if (Last >= 0.f && Life < Last - 1.f)
 		{
-			auto* Player = Cast<ADuckPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
-			TActorIterator<ADuckBossCharacter> Boss(World);
-			if (!Boss || !Player || !Player->GetDuckAttributeSet()) return false;
-			const FString& Tell = State->BossGimmickPrompt;
-			const auto* Stats = Player->GetDuckAttributeSet();
-			const float Life = Stats->GetHealth() + Stats->GetShield();
-			auto Position = [&](float Distance)
-			{
-				const FVector Feet = Boss->GetCharacterMovement()->GetActorFeetLocation();
-				const FVector Offset = Player->GetActorLocation() - Player->GetCharacterMovement()->GetActorFeetLocation();
-				Player->GetCharacterMovement()->StopMovementImmediately();
-				Player->SetActorLocation(Feet + Offset + (bEscape ? FVector(0, Distance, 3) : FVector(Distance, 0, 3)), false, nullptr, ETeleportType::TeleportPhysics);
-			};
-			if (!bApproached && Tell.Contains(TEXT("PRISM RAYS")))
-			{
-				Position(280.f);
-				bApproached = true;
-			}
-			if (!bApproached) return false;
-			if (Before < 0.f)
-			{
-				if (!Tell.Contains(TEXT("SWEEP"))) return false;
-				Before = Life;
-				if (bEscape) Position(750.f);
-				return false;
-			}
-			if (Tell.Contains(TEXT("SWEEP"))) return false;
-			TestTrue(TEXT("Warden follows sweep with locked rays"), Tell.Contains(TEXT("PRISM RAYS")));
-			if (bEscape) TestTrue(TEXT("Outside sweep remains safe"), Life >= Before);
-			else TestTrue(TEXT("Staying at melee range takes damage"), Life < Before);
-			return true;
-		}, [this]()
-		{
-			AddError(TEXT("Timed out waiting for Warden proximity sweep and follow-up"));
-			return true;
-		}, 20.f));
-	}
+			++Hurt;
+			TestTrue(TEXT("Her attacks are announced"), State->BossGimmickPrompt.Contains(TEXT("PHASE")));
+		}
+		if (State->BossGimmickPrompt.Contains(TEXT("\u00b7"))) Tells.Add(State->BossGimmickPrompt);
+		Player->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Stats->GetMaxHealth());
+		Last = Stats->GetHealth() + Stats->GetShield();
+		return Hurt >= 4 && Tells.Num() >= 3;
+	}, [this]()
+	{
+		AddError(TEXT("Timed out waiting for Sorrel to press a stationary hero"));
+		return true;
+	}, 40.f));
 
 	// Stages 2-5 (Glacier Rook, Veil of the Eclipse, Caldera King, Malcor):
 	// Verify each commander spawns with its expected form, executes a signature spell,

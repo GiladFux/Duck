@@ -8,8 +8,8 @@
 
 namespace
 {
-	const FLinearColor Amber(1.f, .42f, .06f);
-	const FLinearColor BlueWhite(.62f, .82f, 1.f);
+	const FLinearColor Amber(1.f, .2f, .015f);
+	const FLinearColor BlueWhite(.45f, .72f, 1.f);
 	constexpr float Step = 150.f;
 	constexpr int32 RingPieces = 56;
 }
@@ -173,10 +173,10 @@ void ADuckFoxMark::Draw()
 	if (Glow)
 	{
 		// Turns white-hot in the last moments, whatever the shape.
-		const float Heat = Shape == EDuckFoxMarkShape::Lane || Shape == EDuckFoxMarkShape::Fan ? FMath::Clamp((Done - .7f) / .25f, 0.f, 1.f) : .25f;
+		const float Heat = Shape == EDuckFoxMarkShape::Lane || Shape == EDuckFoxMarkShape::Fan ? FMath::Clamp((Done - .7f) / .25f, 0.f, 1.f) : 0.f;
 		const FLinearColor Color = FMath::Lerp(Amber, BlueWhite, Heat);
 		Glow->SetVectorParameterValue(TEXT("Color"), Color);
-		Glow->SetVectorParameterValue(TEXT("EmissiveColor"), Color * FMath::Lerp(3.2f, 8.f, Heat));
+		Glow->SetVectorParameterValue(TEXT("EmissiveColor"), Color * FMath::Lerp(1.6f, 4.5f, Heat));
 	}
 
 	int32 Lines = 0, Bars = 0, Fires = 0;
@@ -202,7 +202,7 @@ void ADuckFoxMark::Draw()
 		const bool bWhole = Width >= 180.f;
 		auto Arc = [&](UInstancedStaticMeshComponent* Mesh, int32& Used, float At, float Thick)
 		{
-			const int32 Pieces = FMath::Max(6, FMath::RoundToInt(Width / 7.f));
+			const int32 Pieces = FMath::Max(6, FMath::RoundToInt(Width / 4.f));
 			const float Turn = 2.f * Width / Pieces;
 			for (int32 I = 0; I < Pieces; ++I)
 			{

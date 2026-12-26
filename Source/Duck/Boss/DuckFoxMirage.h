@@ -23,6 +23,7 @@ public:
 	void Conjure(ADuckFoxBoss& Fox);
 	/** Fades away without a burst. */
 	void Dispel();
+	const ADuckFoxBoss* GetCaster() const { return Caster.Get(); }
 	UDuckFoxBody* GetBody() const { return Body; }
 
 protected:
