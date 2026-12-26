@@ -108,6 +108,15 @@ enum class EDuckActiveItemEffect : uint8
 	CinderFirestorm		UMETA(DisplayName = "Cinder Censer (Pulsing Solar Firestorm)")
 };
 
+/** Chosen before a run by the solo player or the host. Values are in [Difficulty.*] of Progression.ini. */
+UENUM(BlueprintType)
+enum class EDuckDifficulty : uint8
+{
+	Easy,
+	Normal,
+	Hard
+};
+
 UENUM(BlueprintType)
 enum class EDuckEnemyBehavior : uint8
 {

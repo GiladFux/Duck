@@ -26,6 +26,10 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	float ThreatLevel = 1.0f;
 
+	/** Fixed while a run is on. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
+	EDuckDifficulty Difficulty = EDuckDifficulty::Normal;
+
 	UPROPERTY(ReplicatedUsing=OnRep_StageLighting, BlueprintReadOnly, Category = "Stage")
 	EDuckStagePhase StagePhase = EDuckStagePhase::MainMenu;
 
