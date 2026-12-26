@@ -21,6 +21,14 @@ namespace
 	constexpr uint32 FileMark = 0x4B435544;	// "DUCK"
 	constexpr int32 ProfileHeaderSize = 2 * sizeof(uint32);
 
+	constexpr int32 LedgersKept = 16;
+	constexpr float CounterSaveDelay = 10.f;	// Counters change all the time during a fight
+
+	FName StatKey(EDuckFeat Feat, FName ClassId, int32 Param)
+	{
+		return FName(FString::Printf(TEXT("%s.%s.%d"), *StaticEnum<EDuckFeat>()->GetNameStringByValue(int64(Feat)), *ClassId.ToString(), Param));
+	}
+
 	bool IsAutomatedRun()
 	{
 		const TCHAR* Args = FCommandLine::Get();
@@ -75,7 +83,12 @@ void UDuckProfileSubsystem::UseSlot(const FString& NewSlot)
 		if (UGameplayStatics::LoadDataFromSlot(File, Slot, 0)) Save = Decode(File);
 		if (!Save) UE_LOG(LogTemp, Warning, TEXT("Duck profile '%s' is unreadable. Starting a new one."), *Slot);
 	}
-	if (!Save) Save = NewObject<UDuckProfileSave>(this);
+	if (!Save)
+	{
+		Save = NewObject<UDuckProfileSave>(this);
+		Save->Version = UDuckProfileSave::CurrentVersion;
+	}
+	Upgrade();
 
 	// A badge for something that no longer exists could never be cleared. Other unknown ids are kept but ignored.
 	TSet<FName> Known;
@@ -89,10 +102,24 @@ void UDuckProfileSubsystem::UseSlot(const FString& NewSlot)
 	for (auto It = Save->Unseen.CreateIterator(); It; ++It) if (!Known.Contains(*It)) It.RemoveCurrent();
 
 	// Targets may have been lowered since the last session.
-	CountRelics();
+	UnlockReached();
+}
+
+void UDuckProfileSubsystem::Upgrade()
+{
+	if (Save->Version >= UDuckProfileSave::CurrentVersion) return;
+	// Old values are bests of a single run and must not pass for totals. Only the furthest stage still means the same.
+	if (const int32 Stage = Save->Progress.FindRef("Loop"); Stage > 0) Save->Stats.Add(StatKey(EDuckFeat::ReachStage, NAME_None, 0), Stage);
+	Save->Progress.Empty();
+	Save->Version = UDuckProfileSave::CurrentVersion;
+	SaveSoon();
+}
+
+void UDuckProfileSubsystem::UnlockReached()
+{
 	for (const FDuckAchievementDef& Def : DuckAchievements::GetAll())
 	{
-		if (!IsAchieved(Def.Id) && Save->Progress.FindRef(Def.Id) >= Def.Target) Unlock(Def);
+		if (!IsAchieved(Def.Id) && GetProgress(Def.Id) >= Def.Target) Unlock(Def);
 	}
 }
 
@@ -145,7 +172,6 @@ void UDuckProfileSubsystem::Discover(const UDuckRelicData* Relic)
 	// Sacrifices are altar tokens without a place in the collection.
 	if (!Relic->IsSacrifice()) Save->Unseen.Add(Relic->RelicId);
 	SaveSoon();
-	CountRelics();
 }
 
 void UDuckProfileSubsystem::Discover(const UDuckItemData* Item)
@@ -156,34 +182,55 @@ void UDuckProfileSubsystem::Discover(const UDuckItemData* Item)
 	SaveSoon();
 }
 
-void UDuckProfileSubsystem::CountRelics()
-{
-	const auto* Registry = GetGameInstance()->GetSubsystem<UDuckContentRegistry>();
-	if (!Registry) return;
-	int32 Found = 0;
-	for (const UDuckRelicData* Relic : Registry->GetAllRelics()) if (Relic && !Relic->IsSacrifice() && Save->Relics.Contains(Relic->RelicId)) ++Found;
-	Report(EDuckFeat::RelicsDiscovered, Found, NAME_None);
-}
-
 bool UDuckProfileSubsystem::IsAchieved(FName AchievementId) const { return Save->Achieved.Contains(AchievementId); }
 
 int32 UDuckProfileSubsystem::GetProgress(FName AchievementId) const
 {
 	const FDuckAchievementDef* Def = DuckAchievements::Find(AchievementId);
 	if (!Def) return 0;
-	return IsAchieved(AchievementId) ? Def->Target : FMath::Clamp(Save->Progress.FindRef(AchievementId), 0, Def->Target);
+	if (IsAchieved(AchievementId)) return Def->Target;
+	return FMath::Clamp(Def->PerRun > 0 ? Save->Stats.FindRef(Def->Id) : GetStat(Def->Feat, Def->ClassId, Def->Param), 0, Def->Target);
 }
 
-void UDuckProfileSubsystem::Report(EDuckFeat Feat, int32 Value, FName ClassId, int32 Param)
+int32 UDuckProfileSubsystem::GetStat(EDuckFeat Feat, FName ClassId, int32 Param) const { return Save->Stats.FindRef(StatKey(Feat, ClassId, Param)); }
+
+FDuckRunLedger& UDuckProfileSubsystem::OpenLedger(const FGuid& Run)
 {
+	if (FDuckRunLedger* Open = Save->Runs.FindByPredicate([&Run](const FDuckRunLedger& Ledger) { return Ledger.Run == Run; })) return *Open;
+	if (Save->Runs.Num() >= LedgersKept) Save->Runs.RemoveAt(0);
+	FDuckRunLedger& Ledger = Save->Runs.AddDefaulted_GetRef();
+	Ledger.Run = Run;
+	return Ledger;
+}
+
+void UDuckProfileSubsystem::Report(const FDuckFeatReport& Report)
+{
+	if (Report.Value <= 0 || Report.Feat >= EDuckFeat::Num) return;
+	FDuckRunLedger& Ledger = OpenLedger(Report.Run);
+	int32& Counted = Ledger.Counted.FindOrAdd(FName(FString::Printf(TEXT("%d.%s"), Report.Session, *StatKey(Report.Feat, Report.ClassId, Report.Param).ToString())));
+	const int32 New = Report.Value - Counted;
+	if (New <= 0) return;
+	Counted = Report.Value;
+
+	// Every sum an achievement can ask for: this champion or all of them, this chapter or any.
+	const bool bTotal = DuckAchievements::IsTotal(Report.Feat);
+	for (const FName ClassId : TSet<FName>{ Report.ClassId, NAME_None })
+	{
+		for (const int32 Param : TSet<int32>{ Report.Param, 0 })
+		{
+			int32& Stat = Save->Stats.FindOrAdd(StatKey(Report.Feat, ClassId, Param));
+			Stat = bTotal ? int32(FMath::Min<int64>(int64(Stat) + New, MAX_int32)) : FMath::Max(Stat, Report.Value);
+		}
+	}
 	for (const FDuckAchievementDef& Def : DuckAchievements::GetAll())
 	{
-		if (Def.Feat != Feat || (Def.Param && Def.Param != Param) || (!Def.ClassId.IsNone() && Def.ClassId != ClassId) ||
-			IsAchieved(Def.Id) || Value <= Save->Progress.FindRef(Def.Id)) continue;
-		Save->Progress.Add(Def.Id, Value);
-		SaveSoon();
-		if (Value >= Def.Target) Unlock(Def);
+		if (Def.PerRun <= 0 || Def.Feat != Report.Feat || (Def.Param && Def.Param != Report.Param) || (!Def.ClassId.IsNone() && Def.ClassId != Report.ClassId) ||
+			Report.Value < Def.PerRun || Ledger.Counted.Contains(Def.Id)) continue;
+		Ledger.Counted.Add(Def.Id, 1);
+		++Save->Stats.FindOrAdd(Def.Id);
 	}
+	SaveSoon(CounterSaveDelay);
+	UnlockReached();
 }
 
 bool UDuckProfileSubsystem::IsUnseen(FName Id) const { return Save->Unseen.Contains(Id); }
@@ -212,16 +259,19 @@ void UDuckProfileSubsystem::Unlock(const FDuckAchievementDef& Def)
 	OnAchievementUnlocked.Broadcast(Def);
 }
 
-void UDuckProfileSubsystem::SaveSoon()
+void UDuckProfileSubsystem::SaveSoon(float Delay)
 {
 	bDirty = true;
-	if (!bPersistent || SaveTicker.IsValid()) return;
+	const double At = FPlatformTime::Seconds() + Delay;
+	if (!bPersistent || (SaveTicker.IsValid() && SaveAt <= At)) return;
+	if (SaveTicker.IsValid()) FTSTicker::RemoveTicker(SaveTicker);
+	SaveAt = At;
 	SaveTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
 	{
 		SaveTicker.Reset();
 		SaveNow();
 		return false;
-	}), 2.f);
+	}), Delay);
 }
 
 void UDuckProfileSubsystem::SaveNow()

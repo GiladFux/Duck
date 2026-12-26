@@ -57,6 +57,8 @@ public:
 	/** Debug keys were used: nothing counts for achievements until the next embark. */
 	void MarkAssistedRun() { bAssistedRun = true; }
 	bool IsAssistedRun() const { return bAssistedRun; }
+	/** New for every Embark and F6. Players' profiles use it to count each run once. */
+	const FGuid& GetRunId() const { return RunId; }
 
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void ReturnToMainMenu();
@@ -108,6 +110,7 @@ protected:
 	bool bHasFreshMenuWorld = false;
 	bool bSandbox = false;
 	bool bAssistedRun = false;
+	FGuid RunId = FGuid::NewGuid();
 
 	// --- Run summary (DuckRunSummary.cpp) ---
 	/** Publishes every player's totals. Call before anything resets them. */

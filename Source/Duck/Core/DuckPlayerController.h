@@ -6,6 +6,7 @@
 #include "InputCoreTypes.h"
 #include "GameplayTagContainer.h"
 #include "DuckTypes.h"
+#include "Core/DuckAchievements.h"
 #include "Haven/DuckHaven.h"
 #include "UI/DuckSandboxCatalog.h"
 #include "DuckPlayerController.generated.h"
@@ -262,9 +263,9 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerSetSkin(FName SkinId);
 
-	/** Achievement progress (an EDuckFeat) and new loot for this player's own profile. */
+	/** Achievement progress and new loot for this player's own profile. */
 	UFUNCTION(Client, Reliable)
-	void ClientReportFeat(uint8 Feat, int32 Value, FName ClassId, int32 Param);
+	void ClientReportFeat(const FDuckFeatReport& Report);
 
 	UFUNCTION(Client, Reliable)
 	void ClientDiscover(FName Id, bool bRelic);

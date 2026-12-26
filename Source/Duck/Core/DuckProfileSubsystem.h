@@ -11,6 +11,16 @@
 class UDuckItemData;
 class UDuckRelicData;
 
+/** How much of one run is already part of the totals. */
+USTRUCT()
+struct FDuckRunLedger
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid Run;
+	UPROPERTY() TMap<FName, int32> Counted;	// Counter -> value, and achievement id -> 1 for runs that counted for it
+};
+
 /** What this player has earned, on this machine. */
 UCLASS()
 class DUCK_API UDuckProfileSave : public USaveGame
@@ -18,7 +28,12 @@ class DUCK_API UDuckProfileSave : public USaveGame
 	GENERATED_BODY()
 
 public:
-	UPROPERTY() TMap<FName, int32> Progress;		// Achievement id -> best value
+	static constexpr int32 CurrentVersion = 1;
+
+	UPROPERTY() int32 Version = 0;					// 0 = from before totals
+	UPROPERTY() TMap<FName, int32> Progress;		// Version 0 only: achievement id -> best value in one run
+	UPROPERTY() TMap<FName, int32> Stats;			// Feat.Champion.Param -> total or best. Achievement id -> runs that counted for it
+	UPROPERTY() TArray<FDuckRunLedger> Runs;		// The latest ones
 	UPROPERTY() TSet<FName> Achieved;
 	UPROPERTY() TSet<FName> Relics;
 	UPROPERTY() TSet<FName> Items;
@@ -64,8 +79,10 @@ public:
 	bool IsAchieved(FName AchievementId) const;
 	/** Clamped to 0..Target */
 	int32 GetProgress(FName AchievementId) const;
-	/** Best value so far for a feat, by the champion that did it. */
-	void Report(EDuckFeat Feat, int32 Value, FName ClassId, int32 Param = 0);
+	/** A counter's value so far in its run. Only what is new since the last report is added. */
+	void Report(const FDuckFeatReport& Report);
+	/** Lifetime total, or best in one run. ClassId None = all champions, Param 0 = any. */
+	int32 GetStat(EDuckFeat Feat, FName ClassId = NAME_None, int32 Param = 0) const;
 
 	// --- NEW badges. Id = skin, relic, item or achievement id ---
 	bool IsUnseen(FName Id) const;
@@ -77,8 +94,10 @@ public:
 
 private:
 	void Unlock(const FDuckAchievementDef& Def);
-	void CountRelics();
-	void SaveSoon();
+	void Upgrade();
+	void UnlockReached();
+	FDuckRunLedger& OpenLedger(const FGuid& Run);
+	void SaveSoon(float Delay = 2.f);
 	void SaveNow();
 
 	UPROPERTY() TObjectPtr<UDuckProfileSave> Save;
@@ -89,4 +108,5 @@ private:
 	bool bShowAll = false;
 	TMap<FName, FName> BorrowedSkins;	// Champion -> skin worn in the developer view without being earned
 	FTSTicker::FDelegateHandle SaveTicker;
+	double SaveAt = 0.0;
 };

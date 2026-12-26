@@ -303,9 +303,7 @@ void UDuckRelicComponent::AddRelic(UDuckRelicData* Relic, int32 Count)
 	if (auto* PS = Relic->IsSacrifice() ? nullptr : Cast<ADuckPlayerState>(GetOwner()))
 	{
 		PS->AnnounceLoot(Relic->RelicId, true);
-		int32 Kinds = 0;
-		for (const FDuckRelicEntry& Entry : Relics.Entries) if (Entry.Relic && !Entry.Relic->IsSacrifice()) ++Kinds;
-		PS->ReportFeat(EDuckFeat::RunRelicKinds, Kinds);
+		PS->CountRelic(Relic->RelicId);
 	}
 
 	ReapplyAllPassiveEffects();

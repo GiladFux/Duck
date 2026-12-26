@@ -121,7 +121,7 @@ void UDuckInventoryComponent::AddGold(int32 Amount)
 	if (auto* PS = Cast<ADuckPlayerState>(GetOwner()))
 	{
 		PS->RunStats.GoldEarned += Earned;
-		PS->ReportFeat(EDuckFeat::GoldHeld, Gold);
+		PS->CountFeat(EDuckFeat::GoldEarned, Earned);
 	}
 	OnInventoryChanged.Broadcast();
 }

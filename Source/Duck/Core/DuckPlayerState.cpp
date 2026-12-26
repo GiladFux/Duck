@@ -3,6 +3,7 @@
 #include "Core/DuckSkins.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckBalance.h"
+#include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckPlayerController.h"
@@ -83,6 +84,13 @@ void ADuckPlayerState::BeginPlay()
 	}
 }
 
+void ADuckPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Quitting mid-run keeps the last second as well.
+	if (HasAuthority()) FlushFeats();
+	Super::EndPlay(EndPlayReason);
+}
+
 void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 {
 	if (!HasAuthority() || !NewClass || !AbilitySystemComponent || !AttributeSet)
@@ -92,7 +100,6 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 
 	if (SelectedClass != NewClass)
 	{
-		FlushFeats();
 		KillTimes.Reset();
 		LoseFlawless();
 	}
@@ -203,8 +210,8 @@ void ADuckPlayerState::AddKill(bool bElite)
 	Kills++;
 	++RunStats.Kills;
 	if (bElite) ++RunStats.Elites;
-	CountFeat(EDuckFeat::RunKills);
-	if (bElite) CountFeat(EDuckFeat::RunElites);
+	CountFeat(EDuckFeat::Kills);
+	if (bElite) CountFeat(EDuckFeat::Elites);
 	const double Now = GetWorld()->GetTimeSeconds();
 	KillTimes.RemoveAll([Now](double Time) { return Now - Time > 4.0; });
 	KillTimes.Add(Now);
@@ -232,43 +239,71 @@ bool ADuckPlayerState::CountsFeats() const
 		!UDuckPlaytestSettings::GetActive() && IsRunActive(GetWorld()->GetGameState<ADuckGameState>());
 }
 
-void ADuckPlayerState::ReportFeat(EDuckFeat Feat, int32 Value)
+void ADuckPlayerState::ReportFeat(EDuckFeat Feat, int32 Value, int32 Param)
 {
 	if (!CountsFeats()) return;
-	int32& Best = RunFeats.FindOrAdd(SelectedClassId).Best[int32(Feat)];
-	if (Value <= Best) return;
-	Best = Value;
-	PendingFeats |= 1u << int32(Feat);
+	FFeatCount& Count = RunFeats.FindOrAdd({ Feat, SelectedClassId, Param });
+	if (Value <= Count.Value) return;
+	Count.Value = Value;
+	Count.bPending = true;
 }
 
-void ADuckPlayerState::CountFeat(EDuckFeat Feat)
+void ADuckPlayerState::CountFeat(EDuckFeat Feat, int32 Amount, int32 Param)
 {
-	const FFeats* Feats = RunFeats.Find(SelectedClassId);
-	ReportFeat(Feat, Feats ? Feats->Best[int32(Feat)] + 1 : 1);
+	const FFeatCount* Count = RunFeats.Find({ Feat, SelectedClassId, Param });
+	ReportFeat(Feat, int32(FMath::Min<int64>(int64(Count ? Count->Value : 0) + Amount, MAX_int32)), Param);
 }
 
-void ADuckPlayerState::SendFeat(EDuckFeat Feat, int32 Value, int32 Param)
+void ADuckPlayerState::CountRelic(FName RelicId)
 {
-	if (auto* PC = Cast<ADuckPlayerController>(GetPlayerController())) PC->ClientReportFeat(uint8(Feat), Value, SelectedClassId, Param);
+	RunRelics.Add(RelicId);
+	ReportFeat(EDuckFeat::RelicKinds, RunRelics.Num());
 }
 
 void ADuckPlayerState::FlushFeats()
 {
-	const FFeats* Feats = PendingFeats ? RunFeats.Find(SelectedClassId) : nullptr;
-	for (int32 Feat = 0; Feats && Feat < UE_ARRAY_COUNT(Feats->Best); ++Feat)
+	auto* PC = Cast<ADuckPlayerController>(GetPlayerController());
+	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr;
+	if (!PC || !Mode) return;
+	for (auto& [Key, Count] : RunFeats)
 	{
-		if (PendingFeats & (1u << Feat)) SendFeat(EDuckFeat(Feat), Feats->Best[Feat]);
+		if (!Count.bPending) continue;
+		Count.bPending = false;
+		FDuckFeatReport Report;
+		Report.Run = Mode->GetRunId();
+		Report.Session = GetPlayerId();
+		Report.Feat = Key.Get<0>();
+		Report.ClassId = Key.Get<1>();
+		Report.Param = Key.Get<2>();
+		Report.Value = Count.Value;
+		PC->ClientReportFeat(Report);
 	}
-	PendingFeats = 0;
+}
+
+void ADuckPlayerState::CountHavenVisit()
+{
+	auto* PC = Cast<ADuckPlayerController>(GetPlayerController());
+	if (!PC || !CountsFeats()) return;
+	// No session or champion: whoever leaves and rejoins gets new ones, but it is still the same visit.
+	FDuckFeatReport Report;
+	Report.Run = GetWorld()->GetAuthGameMode<ADuckGameMode>()->GetRunId();
+	Report.Feat = EDuckFeat::VisitHaven;
+	Report.Param = GetWorld()->GetGameState<ADuckGameState>()->StageIndex;
+	Report.Value = 1;
+	PC->ClientReportFeat(Report);
 }
 
 void ADuckPlayerState::CreditBoss(int32 Chapter, bool bParty)
 {
 	if (!CountsFeats()) return;
-	SendFeat(EDuckFeat::DefeatCommander, 1, Chapter);
-	if (bParty) SendFeat(EDuckFeat::PartyCommander, 1);
-	if (bFlawlessFight && !bIsDowned && GetPawn()) SendFeat(EDuckFeat::FlawlessCommander, 1);
+	const auto* State = GetWorld()->GetGameState<ADuckGameState>();
+	CountFeat(EDuckFeat::DefeatCommander, 1, Chapter);
+	if (bParty) CountFeat(EDuckFeat::PartyCommander, 1, Chapter);
+	if (State->Difficulty == EDuckDifficulty::Hard) CountFeat(EDuckFeat::HardCommander, 1, Chapter);
+	if (State->StageIndex > DuckCampaign::Length) CountFeat(EDuckFeat::LoopCommander, 1, Chapter);
+	if (bFlawlessFight && !bIsDowned && GetPawn()) CountFeat(EDuckFeat::FlawlessCommander, 1, Chapter);
 	LoseFlawless();
+	FlushFeats();
 }
 
 void ADuckPlayerState::AnnounceLoot(FName Id, bool bRelic)
@@ -359,6 +394,7 @@ void ADuckPlayerState::ResetRunStats()
 	{
 		FlushFeats();
 		RunFeats.Reset();
+		RunRelics.Reset();
 		KillTimes.Reset();
 		LoseFlawless();
 		Kills = 0;

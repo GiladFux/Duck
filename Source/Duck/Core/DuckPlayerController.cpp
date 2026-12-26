@@ -2018,9 +2018,9 @@ void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 	}
 }
 
-void ADuckPlayerController::ClientReportFeat_Implementation(uint8 Feat, int32 Value, FName ClassId, int32 Param)
+void ADuckPlayerController::ClientReportFeat_Implementation(const FDuckFeatReport& Report)
 {
-	if (auto* Profile = UDuckProfileSubsystem::Get(this)) Profile->Report(EDuckFeat(Feat), Value, ClassId, Param);
+	if (auto* Profile = UDuckProfileSubsystem::Get(this)) Profile->Report(Report);
 }
 
 void ADuckPlayerController::ClientDiscover_Implementation(FName Id, bool bRelic)
