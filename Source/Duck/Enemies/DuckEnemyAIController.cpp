@@ -52,6 +52,8 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 		// Tall bosses also need clearance under lintels and above low parapets.
 		const FCollisionShape Clearance = Enemy->IsBoss()
 			? FCollisionShape::MakeCapsule(Radius, Body->GetScaledCapsuleHalfHeight() - 45.f)
+			// Wings touch no ground, so whatever is in the way of any part of the body stops them.
+			: Enemy->IsFlyer() ? FCollisionShape::MakeCapsule(Radius, FMath::Max(Radius, Body->GetScaledCapsuleHalfHeight() - 4.f))
 			: FCollisionShape::MakeSphere(Radius);
 		CrossingHeading = FVector::ZeroVector;
 		// Wings go straight at whatever they can see. Around a mountain they take the valleys like everyone else.
@@ -92,13 +94,22 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 	const auto* Self = CastChecked<ADuckEnemyCharacter>(GetPawn());
 	const bool bOnPath = !CrossingHeading.IsNearlyZero();
 	const bool bClimbs = Self->IsFlyer() && !bOnPath && Target.Z > Origin.Z + 150.;
+	// Whatever stops the body counts, also things that are no scenery, like the cart of a shop. Other creatures move out of the way.
+	const UCapsuleComponent* Capsule = Self->GetCapsuleComponent();
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(DuckProbeRoute), false, Self);
+	FCollisionResponseParams Solid(Capsule->GetCollisionResponseToChannels());
+	Solid.CollisionResponse.SetResponse(ECC_Pawn, ECR_Ignore);
+	auto Sweep = [&](FHitResult& Hit, const FVector& From, const FVector& To)
+	{
+		return GetWorld()->SweepSingleByChannel(Hit, From, To, FQuat::Identity, Capsule->GetCollisionObjectType(), Clearance, Query, Solid);
+	};
 	auto Blocked = [&](float Yaw)
 	{
 		const FVector End = Origin + Approach.RotateAngleAxis(Yaw, FVector::UpVector) * 180.f;
-		FHitResult Hit;
-		if (!GetWorld()->SweepSingleByObjectType(Hit, Origin, End, FQuat::Identity, Scenery, Clearance)) return false;
+		FHitResult Hit, Above;
+		if (!Sweep(Hit, Origin, End)) return false;
 		// Wings rise along a cliff to reach whoever stands on top of it.
-		if (bClimbs && !GetWorld()->SweepTestByObjectType(Origin, Origin + FVector(0.f, 0.f, 400.f), FQuat::Identity, Scenery, Clearance)) return false;
+		if (bClimbs && !Sweep(Above, Origin, Origin + FVector(0.f, 0.f, 400.f))) return false;
 		// A slope that can be walked up is not a wall. Follow it and check only for what stands on it.
 		const float WalkableZ = Body->GetWalkableFloorZ();
 		for (int32 Pass = 0; Pass < (bOnPath ? 4 : 2) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= WalkableZ; ++Pass)
@@ -107,7 +118,7 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 			const FVector From = Hit.Location + Hit.ImpactNormal * 3.f;
 			const float Left = FVector::Dist2D(From, End);
 			const FVector To = From + Along * (Left / FMath::Max(1., Along.Size2D()));
-			if (!GetWorld()->SweepSingleByObjectType(Hit, From, To, FQuat::Identity, Scenery, Clearance)) return false;
+			if (!Sweep(Hit, From, To)) return false;
 		}
 		return true;
 	};
