@@ -5,7 +5,7 @@
 
 Materials need a renderer, so do not add -nullrhi. Set DUCK_FOX_ONLY=materials to skip the rest.
 UDuckFoxRigComponent drives everything with custom primitive data, so equal parts share one draw:
-0 how far she has dissolved, 1 hit flash, 2 how strongly a tail burns, 3 mirage, 4 a random number per part.
+0 how far she has dissolved, 1 hit flash, 2 how strongly a tail burns (-1 puts out her eyes), 3 mirage, 4 a random number per part.
 """
 import os
 from pathlib import Path
@@ -50,23 +50,28 @@ float3 Out = 0;
 float Keep = 1;
 if (Flame > 0.5)
 {
-    float Heat = V.r, Always = V.g;
+    float Always = V.g, Heat = V.r;
     float On = saturate(Lit);
     // Strands of fire run towards the tip and tear it apart
     float Lick = N.Value(float3(Local.x * 0.055 - T * (2.2 + On), Local.yz * 0.10) + V.b * 17 + Seed * 31);
-    float3 Amber = lerp(float3(0.75, 0.10, 0.006), float3(1.0, 0.46, 0.07), saturate(Heat * 1.1 + Lick * 0.35 - 0.1));
-    float3 Blue = lerp(float3(0.05, 0.26, 1.0), float3(0.62, 0.90, 1.0), saturate(Heat * 1.3 + Lick * 0.4 - 0.25));
+    // Bright where one looks deep into it, darker and torn at the borders
+    float Deep = Heat * lerp(1.1, 0.35, pow(Edge, 1.5));
+    float3 Amber = lerp(float3(0.80, 0.09, 0.004), float3(1.0, 0.42, 0.05), saturate(Deep * 1.25 + Lick * 0.45 - 0.2));
+    float3 Blue = lerp(float3(0.012, 0.14, 1.0), float3(0.60, 0.88, 1.0), smoothstep(0.30, 1.0, Deep + Lick * 0.40));
     float Beat = 0.85 + 0.25 * Lick;
-    float3 Fire = lerp(Amber * 1.5, Blue * 4.2, On) * Beat;
-    float3 Eye = lerp(float3(1.0, 0.36, 0.03), float3(1.0, 0.72, 0.26), Heat) * 3.4;
+    float3 Fire = lerp(Amber * 1.15, Blue * 1.7, On) * Beat;
+    float3 Eye = lerp(float3(1.0, 0.24, 0.01), float3(1.0, 0.50, 0.07), Heat) * 1.25 * saturate(1 + Lit);
     Out = lerp(Fire, Eye, step(0.5, Always));
-    Keep = Always > 0.5 ? 1 : saturate((Heat + 0.55 - Lick * 0.95) * 8);
+    Keep = Always > 0.5 ? 1 : saturate((Heat + 0.62 - Lick * 0.95 - 0.45 * smoothstep(0.5, 1.0, Edge)) * 8);
 }
 else
 {
+    // The arenas are lit from behind, so she brings some light of her own.
+    float3 Facing = Normal * (dot(View, Normal) < 0 ? -1 : 1);
+    Out = V * Fill * saturate(0.50 + 0.55 * dot(Facing, normalize(View + float3(0, 0, 0.9))));
     // Warm light around the silhouette, stronger from above
     float Up = saturate(Normal.z * 0.5 + 0.5);
-    Out = lerp(V, RimColor.rgb, 0.55) * pow(Edge, 3.2) * Rim * (0.35 + 0.85 * Up);
+    Out += lerp(V, RimColor.rgb, 0.55) * pow(Edge, 3.2) * Rim * (0.35 + 0.85 * Up);
 }
 // An illusion shimmers at the edges
 float Wave = N.Value(float3(World.xy * 0.02, World.z * 0.05 - T * 2.6));
@@ -75,11 +80,11 @@ Out += float3(0.20, 0.45, 1.0) * Shiver * 0.55;
 Keep *= 1 - step(0.72, Shiver * N.Hash(floor(World * 0.6) + floor(T * 14)) * 1.6);
 // Smoke eats her from the inside out, with a burning border
 float Smoke = N.Value(float3(World.xy * 0.030, World.z * 0.022 - T * 0.9)) * 0.62 + N.Value(float3(World.xy * 0.085, World.z * 0.06 - T * 1.7) + 9) * 0.38;
-float Left = Smoke * 0.72 + 0.14 - Gone;
+float Left = Smoke - lerp(0.16, 0.84, Gone);
 Keep *= Gone > 0.003 ? step(0, Left) : 1;
-float Burn = Gone > 0.003 ? smoothstep(0.10, 0.0, Left) : 0;
-Out = lerp(Out, lerp(float3(1.0, 0.36, 0.04), float3(0.45, 0.75, 1.0), smoothstep(0.03, 0.0, Left)) * 3.0, Burn);
-Out = lerp(Out, float3(1.0, 0.80, 0.52) * 2.6, saturate(Flash) * (0.45 + 0.55 * Edge));
+float Burn = Gone > 0.003 ? smoothstep(0.075, 0.0, Left) : 0;
+Out = lerp(Out, lerp(float3(1.0, 0.36, 0.04), float3(0.45, 0.75, 1.0), smoothstep(0.025, 0.0, Left)) * 1.3, Burn);
+Out = lerp(Out, float3(1.0, 0.72, 0.42) * 1.25, saturate(Flash) * (0.40 + 0.60 * Edge));
 return float4(Out, Keep);
 '''
 
@@ -126,7 +131,7 @@ def materials():
     flame = scalar(g, "Flame", 0.)
     rim = g.node("VectorParameter", parameter_name="RimColor", default_value=ue.LinearColor(1., .50, .20, 1))
     light = g.custom(LIGHT, Paint=paint, View=g.node("CameraVectorWS"), Normal=normal, TimeSec=clock, Local=local, World=world, Lit=lit, Seed=seed, Flame=flame,
-                     Mirage=mirage, Gone=gone, Flash=flash, Rim=scalar(g, "Rim", .5), RimColor=rim)
+                     Mirage=mirage, Gone=gone, Flash=flash, Rim=scalar(g, "Rim", .5), Fill=scalar(g, "Fill", .3), RimColor=rim)
     g.output(light, True, "EMISSIVE_COLOR")
     g.output(light, False, "OPACITY_MASK")
     body = g.custom(SOLID, Paint=paint, Local=local, Seed=seed, Flame=flame, Gone=gone, Mottle=scalar(g, "Mottle", 1.), Roughness=scalar(g, "Roughness", .75))
@@ -138,9 +143,9 @@ def materials():
     g.output(move, True, "WORLD_POSITION_OFFSET")
     g.finish()
     for name, values in {
-        "FoxFur": dict(Rim=.55, Roughness=.76, Mottle=1.),
-        "FoxMask": dict(Rim=.22, Roughness=.26, Mottle=.25, Specular=.5),
-        "FoxGold": dict(Rim=.30, Roughness=.30, Metallic=.85, Mottle=.3, Specular=.5),
+        "FoxFur": dict(Rim=.45, Fill=.34, Roughness=.76, Mottle=1.),
+        "FoxMask": dict(Rim=.20, Fill=.30, Roughness=.26, Mottle=.25, Specular=.5),
+        "FoxGold": dict(Rim=.30, Fill=.32, Roughness=.30, Metallic=.85, Mottle=.3, Specular=.5),
         "FoxFlame": dict(Flame=1.),
     }.items():
         base.instance(f"MI_{name}", g.mat, values)

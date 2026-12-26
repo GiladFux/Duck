@@ -686,6 +686,7 @@ for name, length, rings, stages, rows, count, long, wide in links:
     part.done()
 
 part = Part("Flame")
+part.blob((2, 0, 0), (17, 11, 11), (.95, 0, .5), "FoxFlame", 6, 8)
 for j in range(11):
     big = j < 5
     w = math.tau * j / (5 if big else 6) + (0 if big else .5)
