@@ -154,6 +154,7 @@ void ADuckWorldBuilder::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(ADuckWorldBuilder, StageSpawnCenter);
 	DOREPLIFETIME(ADuckWorldBuilder, StageLayoutSeed);
 	DOREPLIFETIME(ADuckWorldBuilder, Chapter);
+	DOREPLIFETIME(ADuckWorldBuilder, bWild);
 }
 
 void ADuckWorldBuilder::BeginPlay()
@@ -195,10 +196,11 @@ void ADuckWorldBuilder::BeginPlay()
 void ADuckWorldBuilder::OnRep_StageLayoutSeed()
 {
 	BuildWorldIfNeeded();
-	if (StageLayoutSeed != 0 && (AppliedSeed != StageLayoutSeed || AppliedChapter != Chapter))
+	if (StageLayoutSeed != 0 && (AppliedSeed != StageLayoutSeed || AppliedChapter != Chapter || bAppliedWild != bWild))
 	{
 		AppliedSeed = StageLayoutSeed;
 		AppliedChapter = Chapter;
+		bAppliedWild = bWild;
 		FVector2D DummySpawn, DummyPortal;
 		FRotator DummyPortalRot;
 		int32 DummySpawnIdx = 0, DummyPortalIdx = 0;
@@ -211,6 +213,14 @@ float ADuckWorldBuilder::SampleGroundZ(const FVector2D& XY, float FallbackZ) con
 {
 	FVector DummyNormal = FVector::UpVector;
 	return SampleGroundZWithNormal(XY, FallbackZ, DummyNormal);
+}
+
+float ADuckWorldBuilder::SampleFloorZ(const FVector& Place, float FallbackZ) const
+{
+	const FVector2D XY(Place);
+	const float Ground = SampleGroundZ(XY, FallbackZ);
+	double Deck;
+	return Region && !IsNearBossArena(Place) && Region->FindDeck(XY, Place.Z, 60., Deck) ? FMath::Max(Ground, float(Deck)) : Ground;
 }
 
 float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float FallbackZ, FVector& OutNormal) const
@@ -307,6 +317,9 @@ bool ADuckWorldBuilder::IsSafeStandingSpot(const FVector& FeetLoc) const
 
 bool ADuckWorldBuilder::IsClearOfFoliage(const FVector& GroundLoc, float Radius) const
 {
+	// Whoever stands on a bridge or an island is not in its way
+	double Floor;
+	const bool bOnDeck = Region && Region->FindDeck(FVector2D(GroundLoc), GroundLoc.Z, 60., Floor) && FMath::Abs(Floor - GroundLoc.Z) < 60.;
 	// Check both the solid hulls and the visible mesh, including protruding roots.
 	for (const bool bTraceComplex : { false, true })
 	{
@@ -332,7 +345,7 @@ bool ADuckWorldBuilder::IsClearOfFoliage(const FVector& GroundLoc, float Radius)
 				Comp == BraziersISM ||
 				Comp == MonumentsISM ||
 				Comp == GreatTreeMesh ||
-				(Comp->GetOwner() == this && Comp != StageFloor.Get() && Comp != LandscapeMesh.Get() && Comp != ArenaFloor.Get())))
+				(Comp->GetOwner() == this && Comp != StageFloor.Get() && Comp != LandscapeMesh.Get() && Comp != ArenaFloor.Get() && !(bOnDeck && Comp == DeckMesh.Get()))))
 			{
 				return false;
 			}

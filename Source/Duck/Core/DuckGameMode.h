@@ -51,7 +51,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void StartSinglePlayerRun(int32 ClassIndex);
 
-	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted = false);
+	/** bInWild: a test run whose first stage is a made-up map. It counts for nothing. */
+	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted = false, bool bInWild = false);
+	bool IsWildRun() const { return bWildRun; }
 	bool StartSandbox(int32 ClassIndex);
 	bool IsSandbox() const { return bSandbox; }
 	/** Debug keys were used: nothing counts for achievements until the next embark. */
@@ -112,6 +114,7 @@ protected:
 	/** The sandbox always plays on Normal. */
 	EDuckDifficulty DifficultyBeforeSandbox = EDuckDifficulty::Normal;
 	bool bAssistedRun = false;
+	bool bWildRun = false;
 	FGuid RunId = FGuid::NewGuid();
 
 	// --- Run summary (DuckRunSummary.cpp) ---

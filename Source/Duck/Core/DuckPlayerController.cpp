@@ -885,6 +885,11 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 			EmbarkSandbox();
 			return;
 		}
+		if (WasInputKeyJustPressed(EKeys::R))
+		{
+			EmbarkRandomMap();
+			return;
+		}
 		UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 		const int32 NumClasses = Reg ? FMath::Max(1, Reg->GetAllClasses().Num()) : 5;
 
@@ -1284,6 +1289,18 @@ void ADuckPlayerController::PreviewMenuClass(int32 ClassIndex)
 	{
 		UDuckMusicSubsystem::PlayScaledSfx2D(this, ClickSfx, 0.50f, 0.96f + SelectedMenuClassIndex * 0.04f);
 	}
+}
+
+void ADuckPlayerController::EmbarkRandomMap()
+{
+	if (ActiveMenuScreen != EDuckMenuScreen::CharacterSelect || (IsInParty() && !(IsPartyHost() && CanStartRun()))) return;
+	CancelRebind();
+	ClearSoloPause();
+	if (USoundBase* EmbarkSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_ShrineActivate.SFX_ShrineActivate")))
+	{
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, EmbarkSfx, 0.80f, 1.2f);
+	}
+	ServerStartSinglePlayerRun(SelectedMenuClassIndex, true);
 }
 
 void ADuckPlayerController::EmbarkSelectedClass()
@@ -1910,14 +1927,14 @@ void ADuckPlayerController::ServerSelectClassByIndex_Implementation(int32 ClassI
 	}
 }
 
-void ADuckPlayerController::ServerStartSinglePlayerRun_Implementation(int32 ClassIndex)
+void ADuckPlayerController::ServerStartSinglePlayerRun_Implementation(int32 ClassIndex, bool bWild)
 {
 	if (!MayCommandRun() || (IsInParty() && !CanStartRun())) return;
 	if (ADuckGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr)
 	{
 		if (ADuckPlayerState* Initiator = GetPlayerState<ADuckPlayerState>())
 		{
-			GM->StartPartyRun(ClassIndex, Initiator);
+			GM->StartPartyRun(ClassIndex, Initiator, false, bWild);
 		}
 	}
 }

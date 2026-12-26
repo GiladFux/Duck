@@ -310,7 +310,7 @@ void ADuckHazardZone::BeginPlay()
 
 		if (WB)
 		{
-			const float TerrainZ = WB->SampleGroundZ(FVector2D(CurLoc.X, CurLoc.Y), CurLoc.Z);
+			const float TerrainZ = WB->SampleFloorZ(CurLoc, CurLoc.Z);
 			SetActorLocation(FVector(CurLoc.X, CurLoc.Y, TerrainZ + 6.f));
 		}
 		else

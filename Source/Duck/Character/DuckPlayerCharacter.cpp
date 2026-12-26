@@ -1055,7 +1055,7 @@ void ADuckPlayerCharacter::UpdateFallRescue(float DeltaTime)
 		// A ledge or a cave roof that only a lucky jump reaches is no place to be sent back to.
 		auto* Paths = UDuckPathfinder::Get(GetWorld());
 		const FVector Feet = GetActorLocation() - FVector(0., 0., GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		if ((!Paths || !Paths->Covers(Feet) || (Paths->IsReachable(Feet) && Paths->IsConnected(FVector2D(Feet)))) &&
+		if ((!Paths || !Paths->Covers(Feet) || (Paths->IsReachable(Feet) && Paths->IsConnected(Feet))) &&
 			WorldBuilder->IsSafeStandingSpot(Feet))
 		{
 			LastSafeLocation = GetActorLocation();

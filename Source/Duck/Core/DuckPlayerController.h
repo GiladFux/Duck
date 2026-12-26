@@ -109,6 +109,8 @@ public:
 	FVector2D GetWheelAim() const { return WheelAim / WheelReach; }
 
 	void EmbarkSandbox();
+	/** Test run: the first stage is made up from scratch. Solo player or host. */
+	void EmbarkRandomMap();
 	void ToggleSandboxPanel();
 	void AdjustSandboxRelic(UDuckRelicData* Relic, int32 Delta);
 	void EquipSandboxItem(UDuckItemData* Item);
@@ -325,7 +327,7 @@ public:
 	void ServerSelectClassByIndex(int32 ClassIndex);
 
 	UFUNCTION(Server, Reliable)
-	void ServerStartSinglePlayerRun(int32 ClassIndex);
+	void ServerStartSinglePlayerRun(int32 ClassIndex, bool bWild = false);
 
 	UFUNCTION(Server, Reliable)
 	void ServerSetDifficulty(EDuckDifficulty NewDifficulty);

@@ -2,6 +2,24 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-27 Maps remade, random map test
+
+**Hypothesis.** The stages feel like one flat maze because high ground is only a wall beside the road. Hills that can be climbed, two ways up, a second floor and chests on top give jumps and dashes a use, and one clear idea per stage tells them apart ([MAPS.md](../../Docs/MAPS.md)).
+
+| Area | Before | After |
+|---|---|---|
+| Drawings | 4 per stage, same kind of road net | 3 per stage, each stage with its own big feature |
+| High places to climb | none by design | 6-28 per map, each with a road up and a fast side |
+| Second floor | none | islands, chain bridges, aqueduct, ramparts; enemies and spawns use it |
+| Jump pads | none | 4-11 per map |
+| Large chests | beside roads | 4 of 4 on high places on all 15 maps |
+| Random map | none | `[R] RANDOM MAP (TEST)`, first stage only |
+| Frame rate (editor, scripted) | st. 1 140-151, st. 4 179-188, st. 5 179-191 | st. 1 164-170, st. 4 183-211, st. 5 166-196 |
+
+**Found by tests on the way.** Hilltops cut off by one-point-wide passes, chains with no firm end, aqueduct piers on hill roads, a shop on a pad's landing, crags wider than their distance to the road.
+**Verified.** Duck.Terrain, HighGround, Scenery, Traversal, WayOut, StageEvents, WildMap and Campaign pass. Changed in the tests: Campaign samples SM_ChainLink at its middle (its pivot is not its foot), Scenery skips SM_JumpPad (made to be stepped on). **Not tested:** two real players online, the host's random map button on screen, play by hand.
+**Rollback.** Restore Source/Duck, Docs, AGENTS.md and HANDOFF.md from 135014b; delete the new files `DuckDecks.cpp`, `DuckRegionPlan.h`, `DuckRegionPlans.cpp`, `DuckRegionWild.cpp`, `DuckStageSurface.h`, the tests `DuckHighGroundTest.cpp` and `DuckWildMapTest.cpp`, and SM_{JumpPad,ChainLink,GreatRing}.
+
 ## 2026-12-26 Minibosses, difficulty, multi-run achievements, older failures
 
 | Area | Before | After |

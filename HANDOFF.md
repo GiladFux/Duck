@@ -9,6 +9,8 @@
 
 - **Step 4 Minibosses, difficulty, achievements:** 4 minibosses (Enemies/DuckMiniboss*, acts replicated; own director timer, `[Minibosses]` in Stages.ini; meshes from Tools/blender/build_minibosses.py); Easy/Normal/Hard (`[Difficulty.*]` in Progression.ini, host only, `DuckScaling::DifficultyRules`); 21 multi-run achievements with lifetime totals (Docs/SKINS.md); hero moves stepped at 1/60 s; steering probes see carts (Traversal fixed); Vex nerfed (FoxDuel ~60 s); RunSummary, HeroKits and moth-outrun tests repaired.
 
+- **Maps remade (read [Docs/MAPS.md](Docs/MAPS.md) before touching a map):** 5 stages x 3 drawn variants (`Stage/DuckRegionPlans.cpp`); hills with a long road and short ledges, a second floor (islands, bridges, ramparts), jump pads, chests on high places first (`PlaceHigh`); pathfinder and spawns know both floors. `[R] RANDOM MAP (TEST)` invents stage 1 only (`DuckRegionWild.cpp`), no achievements.
+
 ## Boss Balance & Verification (`Saved/DuckQA/<id>`, Linux scripted)
 `Config/Balance/Enemies.ini` & `DuckBossCharacter.cpp` (DuckEditor Dev 6.23s, 0 errors):
 
@@ -36,4 +38,4 @@
 
 ## Notes
 - `git fetch` first (Alon pushes main); ask user to close Unreal before building in main; commit/push only when asked; co-op needs matching builds.
-- Run Highlands.Opening & Highlands.Patrol separately; campaign tests: Duck.{FoxBoss,BossDuel,BossPressure,PortalVisuals,Terrain,Scenery,WayOut,Traversal,PartyScaling,Campaign,Enemies,Minibosses,Difficulty,Profile}.
+- Run Highlands.Opening & Highlands.Patrol separately; campaign tests: Duck.{FoxBoss,BossDuel,BossPressure,PortalVisuals,Terrain,HighGround,WildMap,Scenery,WayOut,Traversal,PartyScaling,Campaign,Enemies,Minibosses,Difficulty,Profile}.

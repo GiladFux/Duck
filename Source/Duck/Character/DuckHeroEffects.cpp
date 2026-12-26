@@ -120,7 +120,7 @@ void UDuckHeroEffects::UpdateTrail(const ADuckPlayerCharacter& Duck, EDuckMove M
 {
 	UWorld* World = GetWorld();
 	const FVector Body = Duck.GetActorLocation();
-	const bool bTrail = Move == EDuckMove::Punch || Move == EDuckMove::Dive || Move == EDuckMove::Burst || Move == EDuckMove::Hook;
+	const bool bTrail = Move == EDuckMove::Punch || Move == EDuckMove::Dive || Move == EDuckMove::Burst || Move == EDuckMove::Hook || Move == EDuckMove::Flight;
 	TrailTimer -= DeltaTime;
 	if (bTrail && TrailTimer <= 0.f)
 	{

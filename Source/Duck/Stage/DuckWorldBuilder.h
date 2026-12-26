@@ -134,7 +134,9 @@ public:
 	const FDuckRegion* GetRegion() const { return Region.Get(); }
 	FVector FollowDistricts(FVector Origin, FVector Target, FVector Desired) const;
 	void BuildWorldIfNeeded();
-	void GenerateCampaignLayout(int32 StageIndex, int32 NewSeed);
+	/** bInWild makes the map up instead of taking a drawn one. Gilded Highlands only. */
+	void GenerateCampaignLayout(int32 StageIndex, int32 NewSeed, bool bInWild = false);
+	bool IsWild() const { return bWild; }
 	void RefreshDawnCage();
 
 	/** Break 0..1 throws the bars of the cage apart, Freed 0..1 brings the Golden Egg down from the throne. */
@@ -150,6 +152,9 @@ public:
 
 	/** Traces vertically downward against WorldStatic terrain to snap props, interactables, and spawns onto rolling hills */
 	float SampleGroundZ(const FVector2D& XY, float FallbackZ = 0.f) const;
+
+	/** The floor under a place: an island, a bridge, or the ground if there is none */
+	float SampleFloorZ(const FVector& Place, float FallbackZ = 0.f) const;
 
 	/** Same as SampleGroundZ, also returning the terrain surface normal (ignoring all scattered foliage ISMs) */
 	float SampleGroundZWithNormal(const FVector2D& XY, float FallbackZ, FVector& OutNormal) const;
@@ -172,8 +177,12 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed)
 	uint8 Chapter = 1;
+	/** The map is made up from the seed: the random map test. */
+	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed)
+	bool bWild = false;
 	int32 AppliedSeed = 0;
 	uint8 AppliedChapter = 0;
+	bool bAppliedWild = false;
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> LandscapeMesh;
@@ -181,6 +190,10 @@ protected:
 	/** Cave roofs and rock arches. Kept apart so that ground samples always find the floor. */
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> CaveMesh;
+
+	/** Islands, bridges and whatever else can be walked above the ground */
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> DeckMesh;
 
 	/** Heights, walls and reach of the current campaign map. Null on the classic Highlands. */
 	TSharedPtr<FDuckRegion> Region;
@@ -190,6 +203,7 @@ protected:
 	TArray<FVector> Crossings;
 	TArray<FIntPoint> Spans;
 	void BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& End, FRotator& Exit);
+	void BuildDecks(int32 Seed);
 	void DressRegion(int32 Seed);
 	UDuckLandscapeMesh* AddLandscape(const FName& Name);
 	static int32 PickLayoutSeed(int32 Seed);

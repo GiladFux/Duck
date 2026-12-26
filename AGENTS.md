@@ -7,7 +7,7 @@ UE 5.9.0 co-op roguelike (GAS, Enhanced Input, AIModule, UMG, unreal-mcp, blende
 - Workflow: SELF_IMPROVMENT_PROMPT.md; log before/after + rollback in Tools/qa/IMPROVEMENTS.md.
 
 ## Context
-- Read on demand: HANDOFF.md, AI_WORKFLOW.md, Docs/{ARCHITECTURE_NOTES,RelicSynergies,MULTIPLAYER,SKINS,RUN_FEATURES}.md.
+- Read on demand: HANDOFF.md, AI_WORKFLOW.md, Docs/{ARCHITECTURE_NOTES,MAPS,RelicSynergies,MULTIPLAYER,SKINS,RUN_FEATURES}.md.
 - Bound reads: no whole Tools/blender/*.py (grep -n "def "+range); filter logs (tail -n 40, grep -iE "error|warning"); batch scripts.
 - Skip: AssetsStaging, Content, Saved, Intermediate, DerivedDataCache, Binaries, Build, Tools/archive, Tools/qa/IMPROVEMENTS_ARCHIVE.md.
 

@@ -651,7 +651,28 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 		}
 		return false;
 	}
-	if (Action(Left, SideW, TEXT("LEAVE"), FString(), false, true))
+	if (bLobby && PartyView.bHost)
+	{
+		// The host's test map shares the place of the leave button
+		auto Small = [&](float Y, const TCHAR* Label, bool bEnabled)
+		{
+			const bool bHover = bEnabled && U.Over(Left, Y, SideW, 24.f);
+			if (bHover) U.Down(AgedGold(0.03f), AgedGold(0.30f), Left, Y, SideW, 24.f);
+			U.Text(Label, Left + SideW * 0.5f, Y + 12.f, 14.f, SideW * 0.96f, !bEnabled ? WeatheredSlate() : bHover ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center);
+			return bHover && bClick;
+		};
+		if (Small(641.f, TEXT("LEAVE"), true))
+		{
+			RequestLeaveParty(PC);
+			return true;
+		}
+		if (Small(666.f, TEXT("[R] RANDOM MAP (TEST)"), PartyView.bCanStart))
+		{
+			PC->EmbarkRandomMap();
+			return true;
+		}
+	}
+	else if (Action(Left, SideW, TEXT("LEAVE"), FString(), false, true))
 	{
 		RequestLeaveParty(PC);
 		return true;

@@ -9,6 +9,7 @@ class ADuckWorldBuilder;
 /**
  * Walking distances over the generated stage. Server only.
  * There is no nav mesh: the ground is sampled once into a grid and distances spread over it like water.
+ * Islands and bridges above the ground are a second grid, joined to the first where a bridge ends.
  * The classic Highlands, the boss arena and Duck Haven are not covered, so every query there says "unknown".
  */
 UCLASS()
@@ -39,11 +40,11 @@ public:
 
 	/** Distances to and from Place, shared by everyone who asks about roughly the same place. Null where nothing is known. Use it at once. */
 	const FField* FindField(const FVector& Place);
-	/** Walk between the field's source and XY, or a negative number if there is none within FieldRange */
-	double GetWalk(const FField& Field, const FVector2D& XY);
+	/** Walk between the field's source and Place, or a negative number if there is none within FieldRange */
+	double GetWalk(const FField& Field, const FVector& Place);
 
-	/** A walker can go straight from one to the other */
-	bool IsLineOpen(const FVector2D& From, const FVector2D& To);
+	/** A walker can go straight from one to the other. Only the height of From matters. */
+	bool IsLineOpen(const FVector& From, const FVector& To);
 
 	/**
 	 * Direction to walk. Zero means Desired is fine: the way is clear and does not lead over an edge.
@@ -55,8 +56,10 @@ public:
 	/** The closest level, open, reachable ground to XY. Feet height. */
 	bool FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet, double MinDistance = 0.);
 
-	/** A body fits all the way from the spawn to here, past cliffs and scenery. True where nothing is known. */
+	/** A body fits all the way from the spawn to the ground here, past cliffs and scenery. True where nothing is known. */
 	bool IsConnected(const FVector2D& XY);
+	/** The same for whichever floor is closer to these feet */
+	bool IsConnected(const FVector& Feet);
 
 	/** Whether Location is on the generated island rather than in the arena, in the haven or on the classic map */
 	bool Covers(const FVector& Location);
@@ -78,6 +81,9 @@ private:
 	static constexpr double Cell = 200.;
 	static constexpr int32 Half = 135;
 	static constexpr int32 Side = Half * 2;
+	static constexpr int32 Layer = Side * Side;	// from the ground to the floor above it
+	static constexpr double DeckInset = 30.;
+	static constexpr double Flush = 45.;	// anyone steps this high
 	enum class ECell : uint8 { Unknown, Open, Closed };
 
 	TWeakObjectPtr<const ADuckWorldBuilder> Land;
@@ -87,12 +93,17 @@ private:
 	FField Fields[8];
 	int32 Warmed = 0;
 	TBitArray<> Connected;	// Empty until somebody asks
+	TMultiMap<int32, int32> Gates;	// between the ground and a bridge that ends there
+	TBitArray<> HasGate;
 
 	bool Sync();
 	bool IsOpen(int32 Index);
 	bool CanStep(int32 From, int32 To);
-	/** With a height, ground on the same level wins over closer ground up or down a cliff */
+	/** With a height, ground on the same level wins over closer ground up or down a cliff. Without one it is the ground. */
 	int32 FindOpenCell(const FVector2D& XY, const double* Feet = nullptr);
+	/** The cell under these feet, on whichever floor. Need not be open. */
+	int32 Under(const FVector2D& XY, double Feet);
+	void SetGates();
 	static int32 ToIndex(const FVector2D& XY);
 	static FVector2D ToWorld(int32 Index);
 	template <typename TVisit> void VisitNeighbors(int32 Index, TVisit Visit);

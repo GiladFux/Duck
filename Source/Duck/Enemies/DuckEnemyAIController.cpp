@@ -210,7 +210,7 @@ bool ADuckEnemyAIController::CanStroll(const ADuckEnemyCharacter& Enemy, const F
 	const FVector Here = Enemy.GetActorLocation();
 	const FVector2D From(Here), To(Spot);
 	auto* Paths = UDuckPathfinder::Get(GetWorld());
-	if (!Enemy.IsFlyer() && Paths && Paths->Covers(Here)) return Paths->IsLineOpen(From, To);
+	if (!Enemy.IsFlyer() && Paths && Paths->Covers(Here)) return Paths->IsLineOpen(Here, Spot);
 
 	// Follow the ground all the way: no cliffs, no gaps and nothing in between.
 	const double Start = Land->SampleGroundZ(From, Here.Z);

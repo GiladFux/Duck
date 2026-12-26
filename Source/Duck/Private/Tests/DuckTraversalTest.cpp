@@ -131,7 +131,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 				const double Reach = Random.FRandRange(2200.f, 7500.f);
 				const FVector2D XY = FVector2D(Feet) + FVector2D(Reach, 0.).GetRotated(Turn);
 				if (!Land->IsReachable(XY)) continue;
-				const double Walk = Paths->GetWalk(*Field, XY);
+				const double Walk = Paths->GetWalk(*Field, FVector(XY, Land->SampleGroundZ(XY, -500.f)));
 				const FVector Ground(XY, Land->SampleGroundZ(XY, -500.f));
 				// The way around has to be clearly longer than the flight, except when the stage offers too few such places.
 				if (Walk < 3000. || Walk > 9500. || Walk < Reach * (Try < 3000 ? 1.3 : 1.)) continue;
@@ -198,7 +198,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 					FVector Way;
 					const bool bWay = Paths->Steer(At, Hero()->GetActorLocation(), (Hero()->GetActorLocation() - At).GetSafeNormal2D(), false, Way);
 					AddInfo(FString::Printf(TEXT("Stage %d: lost %.0f on foot, way %d %s, speed %.0f, input %s, reachable %d"), Stage,
-						Field ? Paths->GetWalk(*Field, FVector2D(At)) : -2., bWay, *Way.ToCompactString(), Foe->GetVelocity().Size(),
+						Field ? Paths->GetWalk(*Field, At) : -2., bWay, *Way.ToCompactString(), Foe->GetVelocity().Size(),
 						*Foe->GetLastMovementInputVector().ToCompactString(), Land->IsReachable(FVector2D(At))));
 				}
 				TestTrue(FString::Printf(TEXT("Stage %d: %s from %s found its way over %.0f (closest %.0f, now %s)"), Stage,
@@ -245,7 +245,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 					continue;
 				}
 				const auto* Field = Paths->FindField(Hero()->GetActorLocation());
-				const double Walk = Field ? Paths->GetWalk(*Field, FVector2D(At)) : -1.;
+				const double Walk = Field ? Paths->GetWalk(*Field, At) : -1.;
 				TestTrue(FString::Printf(TEXT("Stage %d: %s enters on the hero's side (%.0f on foot)"), Stage, *It->EnemyData->EnemyId.ToString(), Walk),
 					Land->IsReachable(FVector2D(At)) && Walk >= 0. && Walk < 7600.);
 			}
@@ -376,7 +376,7 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 	auto IsHome = [=](const ADuckPlayerCharacter* Pawn)
 	{
 		const FVector Feet = Pawn->GetActorLocation() - FVector(0., 0., 92.);
-		return Paths->IsReachable(Feet) && Paths->IsConnected(FVector2D(Feet));
+		return Paths->IsReachable(Feet) && Paths->IsConnected(Feet);
 	};
 
 	Mode->StartSinglePlayerRun(0);

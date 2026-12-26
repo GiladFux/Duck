@@ -3882,9 +3882,23 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 			PC->OpenMainMenu();
 			return;
 		}
-		if (Action(Left + InnerW * 0.22f, InnerW * 0.39f, TEXT("[B] SANDBOX"), false))
+		// Two ways to test share the place of one button
+		auto Small = [&](float Y, const TCHAR* Label)
+		{
+			const float X = Left + InnerW * 0.22f, Width = InnerW * 0.39f;
+			const bool bHover = Hover(X, Y, Width, 24.f);
+			if (bHover) DrawGradientRect(X * S, Y * S, Width * S, 24.f * S, AgedGold(0.02f), AgedGold(0.23f));
+			Lettering(Label, X + Width * 0.5f, Y + 12.f, Width * 0.94f, 14.f, bHover ? Gold : Ivory);
+			return bClick && bHover;
+		};
+		if (Small(641.f, TEXT("[B] SANDBOX")))
 		{
 			PC->EmbarkSandbox();
+			return;
+		}
+		if (Small(666.f, TEXT("[R] RANDOM MAP (TEST)")))
+		{
+			PC->EmbarkRandomMap();
 			return;
 		}
 		const float EmbarkW = InnerW * 0.38f;

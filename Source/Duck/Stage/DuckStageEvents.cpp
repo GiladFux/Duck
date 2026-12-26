@@ -588,7 +588,7 @@ bool UDuckStageEventComponent::SpawnRival(const FVector& Near)
 		if (const auto* Field = Paths ? Paths->FindField(Near) : nullptr)
 		{
 			// On this side of the cliff
-			const double Walk = Paths->GetWalk(*Field, XY);
+			const double Walk = Paths->GetWalk(*Field, Ground);
 			if (Walk < 0. || Walk > 2600.) continue;
 		}
 		FActorSpawnParameters Params;

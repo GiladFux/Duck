@@ -12,8 +12,9 @@
 #include "NiagaraComponent.h"
 #include "UObject/Package.h"
 
-void ADuckWorldBuilder::GenerateCampaignLayout(int32 StageIndex, int32 NewSeed)
+void ADuckWorldBuilder::GenerateCampaignLayout(int32 StageIndex, int32 NewSeed, bool bInWild)
 {
+	bWild = bInWild;
 	AssembleLayout(StageIndex, NewSeed, DuckCampaign::Stage(StageIndex));
 }
 
@@ -56,6 +57,11 @@ void ADuckWorldBuilder::SetChapterGeometry()
 	{
 		DestroyAndVacate(CaveMesh.Get());
 		CaveMesh = nullptr;
+	}
+	if (DeckMesh)
+	{
+		DestroyAndVacate(DeckMesh.Get());
+		DeckMesh = nullptr;
 	}
 	Region.Reset();
 

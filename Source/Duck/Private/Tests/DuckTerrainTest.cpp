@@ -129,27 +129,41 @@ namespace DuckTerrainQA
 		return Traps;
 	}
 
-	/** Shaded relief of the whole map with roads, reach, caves, spawn and rift, for a quick look */
+	/** Shaded relief of the whole map with roads, reach, bridges, pads, caves, spawn and rift, for a quick look */
 	void DrawPlan(const FDuckRegion& Land, const FString& Path)
 	{
-		constexpr int32 Grid = FDuckRegion::Grid;
+		constexpr int32 Fine = 3, Size = (FDuckRegion::Grid - 1) * Fine;
 		TArray<FColor> Pixels;
-		Pixels.SetNumUninitialized(Grid * Grid);
+		Pixels.SetNumUninitialized(Size * Size);
 		for (int32 I = 0; I < Pixels.Num(); ++I)
 		{
-			const FVector2D XY = FDuckRegion::PointXY(I % Grid, I / Grid);
-			const float Z = Land.Height[I];
-			const float Light = FMath::Clamp(.35f + .75f * (Land.Normal[I] | FVector3f(-.55f, -.45f, .7f)), .08f, 1.2f);
-			FLinearColor C = FMath::Lerp(FLinearColor(.16f, .20f, .12f), FLinearColor(.85f, .82f, .78f), FMath::Clamp(Z / 8000.f, 0.f, 1.f));
-			if (Land.IsReachable(XY)) C = FMath::Lerp(C, FLinearColor(.2f, .75f, .25f), .35f);
-			if (Land.Lane[I] > 0.f && Land.Margin[I] > 0.f) C = FLinearColor(.75f, .55f, .3f);
+			const FVector2D XY = FVector2D(I % Size, I / Size) * (FDuckRegion::Pitch / Fine) - FVector2D(FDuckRegion::Edge) + FVector2D(1.);
+			float Z = Land.Sample(Land.Height, XY);
+			FVector N = FVector::UpVector;
+			float Ground = 0.f;
+			Land.SampleGround(XY, Ground, N);
+			const float Light = FMath::Clamp(.35f + .75f * float(N | FVector(-.55, -.45, .7)), .08f, 1.2f);
+			FLinearColor C = FMath::Lerp(FLinearColor(.10f, .16f, .08f), FLinearColor(.95f, .92f, .85f), FMath::Clamp(Z / 5000.f, 0.f, 1.f));
+			C = Land.IsReachable(XY) ? FMath::Lerp(C, FLinearColor(.2f, .75f, .25f), .35f) : FMath::Lerp(C, FLinearColor(.45f, .2f, .15f), .35f);
+			if (Land.Sample(Land.Lane, XY) > 0.f && Land.Sample(Land.Margin, XY) > 0.f) C = FMath::Lerp(C, FLinearColor(.75f, .55f, .3f), .6f);
 			if (Z < Land.Sea) C = FLinearColor(.03f, .1f, .25f);
 			else C *= Light;
+			for (const FDuckRegion::FDeck& Deck : Land.Decks)
+			{
+				double Floor;
+				if (Deck.Covers(XY, 0., Floor)) C = Deck.Kind == FDuckRegion::EDeck::Stone ? FLinearColor(1.f, .9f, .4f) : Deck.bOnFoot ? FLinearColor(.95f, .6f, .1f) : FLinearColor(1.f, .1f, .1f);
+			}
+			for (const FDuckJumpPad& Pad : Land.Pads)
+			{
+				if (FVector2D::Distance(XY, FMath::ClosestPointOnSegment2D(XY, FVector2D(Pad.From), FVector2D(Pad.To))) < 60.) C = FLinearColor(.1f, 1.f, 1.f);
+				if (FVector2D::Distance(XY, FVector2D(Pad.From)) < 280.) C = FLinearColor(.1f, 1.f, 1.f);
+			}
+			for (const FDuckRegion::FPerch& Perch : Land.Perches) if (FVector2D::Distance(XY, FVector2D(Perch.At)) < 220.) C = FLinearColor(1.f, 0.f, 1.f);
 			for (const FDuckRegion::FCave& Cave : Land.Caves)
 			{
 				FVector2D Way;
 				const FVector2D A = Land.AlongLink(Cave.Link, Cave.From, Way), B = Land.AlongLink(Cave.Link, Cave.To, Way);
-				if (FVector2D::Distance(XY, FMath::ClosestPointOnSegment2D(XY, A, B)) < 700.) C = Cave.bArch ? FLinearColor(.1f, .7f, .9f) : FLinearColor(.6f, .1f, .8f);
+				if (FVector2D::Distance(XY, FMath::ClosestPointOnSegment2D(XY, A, B)) < 500.) C = Cave.bArch ? FLinearColor(.1f, .7f, .9f) : FLinearColor(.6f, .1f, .8f);
 			}
 			if (FVector2D::Distance(XY, FVector2D(Land.Hubs[0])) < 700.) C = FLinearColor::White;
 			if (FVector2D::Distance(XY, FVector2D(Land.Hubs.Last())) < 700.) C = FLinearColor::Red;
@@ -158,7 +172,7 @@ namespace DuckTerrainQA
 			Pixels[I].A = 255;
 		}
 		TArray64<uint8> Png;
-		FImageUtils::PNGCompressImageArray(Grid, Grid, Pixels, Png);
+		FImageUtils::PNGCompressImageArray(Size, Size, Pixels, Png);
 		FFileHelper::SaveArrayToFile(Png, *Path);
 	}
 }
@@ -244,16 +258,16 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 		for (int32 N = 0; N < 12; ++N)
 		{
 			FDuckRegion Land;
-			const int32 Seed = SeedFor(N % 4, N / 4);
+			const int32 Seed = SeedFor(N % FDuckRegion::NumVariants, N / FDuckRegion::NumVariants);
 			const double Began = FPlatformTime::Seconds();
 			Land.Build(Chapter, Seed);
 			Slowest = FMath::Max(Slowest, FPlatformTime::Seconds() - Began);
 			const FString Name = FString::Printf(TEXT("Chapter %d seed %d variant %d: "), Chapter, Seed, Land.Variant);
-			if (N < 4)
+			if (N < FDuckRegion::NumVariants)
 			{
 				FDuckRegion Repeat;
 				Repeat.Build(Chapter, Seed);
-				TestTrue(Name + TEXT("same terrain after basin fill"), Land.Height == Repeat.Height && Land.Road == Repeat.Road);
+				TestTrue(Name + TEXT("same terrain after basin fill"), Land.Height == Repeat.Height && Land.Road == Repeat.Road && Land.Decks.Num() == Repeat.Decks.Num() && Land.Pads.Num() == Repeat.Pads.Num());
 				AddInfo(Name + FString::Printf(TEXT("height CRC %08x"), FCrc::MemCrc32(Land.Height.GetData(), Land.Height.Num() * sizeof(float))));
 			}
 			double Low = 1.e9, High = -1.e9, Top = -1.e9;
@@ -285,15 +299,28 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 			}
 			int32 Tunnels = 0;
 			for (const auto& Cave : Land.Caves) Tunnels += !Cave.bArch;
-			TestTrue(Name + FString::Printf(TEXT("tunnels %d"), Tunnels), Tunnels >= 2);
+			int32 Climbs = 0, Isles = 0, Bridges = 0, Loose = 0;
+			for (const auto& Hill : Land.Hills) Climbs += Hill.Radius > 0. && Land.IsReachable(Hill.At);
+			for (const auto& Deck : Land.Decks)
+			{
+				Isles += Deck.Kind == FDuckRegion::EDeck::Isle && Deck.bOnFoot;
+				Bridges += !Deck.IsRound() && Deck.bOnFoot;
+				Loose += Deck.Kind != FDuckRegion::EDeck::Stone && !Deck.bOnFoot;
+			}
+			// What Docs/MAPS.md asks of every map: high places to climb, a cave, and room to choose a way
+			const double Least[] = {.5, .45, .14, .45, .4};
+			TestTrue(Name + FString::Printf(TEXT("tunnels %d"), Tunnels), Tunnels >= 1);
 			TestTrue(Name + FString::Printf(TEXT("relief on foot %.0f"), High - Low), High - Low >= 1500.);
-			TestTrue(Name + FString::Printf(TEXT("mountains above the roads %.0f"), Top - High), Top - High >= 700.);
-			TestTrue(Name + FString::Printf(TEXT("wall share %.2f"), double(Wall) / Cells), Wall >= Cells * .16);
-			TestTrue(Name + FString::Printf(TEXT("walkable share %.2f"), double(Open) / Cells), Open >= Cells * .15 && Open <= Cells * .6);
-			AddInfo(Name + FString::Printf(TEXT("relief %.0f, top %.0f, walls %.2f, walkable %.2f, tunnels %d of %d"), High - Low, Top, double(Wall) / Cells, double(Open) / Cells, Tunnels, Land.Caves.Num()));
-			if (N < 4) DrawPlan(Land, Output / FString::Printf(TEXT("plan-%d-%d.png"), Chapter, Land.Variant));
+			TestTrue(Name + FString::Printf(TEXT("high places %d"), Land.Perches.Num()), Land.Perches.Num() >= 6);
+			if (Land.Chapter == 3 || Land.Chapter == 4) TestEqual(Name + TEXT("islands and bridges nobody can walk to"), Loose, 0);
+			TestTrue(Name + FString::Printf(TEXT("pads %d"), Land.Pads.Num()), Land.Pads.Num() >= 2);
+			TestTrue(Name + FString::Printf(TEXT("walkable share %.2f"), double(Open) / Cells), Open >= Cells * Least[Chapter - 1]);
+			AddInfo(Name + FString::Printf(TEXT("relief %.0f, top %.0f, walls %.2f, walkable %.2f, tunnels %d of %d, hills %d of %d, isles %d, bridges %d, loose %d, decks %d, pads %d, perches %d"), High - Low, Top, double(Wall) / Cells, double(Open) / Cells,
+				Tunnels, Land.Caves.Num(), Climbs, Land.Hills.Num(), Isles, Bridges, Loose, Land.Decks.Num(), Land.Pads.Num(), Land.Perches.Num()));
+			if (N < FDuckRegion::NumVariants) DrawPlan(Land, Output / FString::Printf(TEXT("plan-%d-%d.png"), Chapter, Land.Variant));
 		}
 	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("DuckSketch"))) return true;
 	// --- Many more seeds: every clearing and every step of every road can be reached ---
 	for (int32 Chapter = 1; Chapter <= 5; ++Chapter)
 	{
@@ -486,7 +513,7 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 						}
 					}
 				}
-				TestTrue(Tag + TEXT(" tunnels built"), Tunnels >= 2);
+				TestTrue(Tag + TEXT(" tunnels built"), Tunnels >= 1);
 				int32 Pieces = 0, Crowding = 0;
 				for (UActorComponent* Part : Layout->GetComponents())
 				{
@@ -552,12 +579,12 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 			}));
 
 			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]() { FrameCount = GFrameCounter; FrameStart = FPlatformTime::Seconds(); return true; }));
-			enum { Overview, Start, Mouth, Inside, Middle, Vista, Views };
-			static const TCHAR* Names[] = {TEXT("over"), TEXT("start"), TEXT("mouth"), TEXT("cave"), TEXT("mid"), TEXT("vista")};
+			enum { Overview, Start, Mouth, Inside, Middle, Vista, Climb, High, Views };
+			static const TCHAR* Names[] = {TEXT("over"), TEXT("start"), TEXT("mouth"), TEXT("cave"), TEXT("mid"), TEXT("vista"), TEXT("climb"), TEXT("high")};
 			for (int32 View = 0; View < Views; ++View)
 			{
-				// Three views of each map unless asked for all: every kind still shows up in every chapter
-				if (!bAllShots && View != Overview && View != 1 + Variant && View != (Variant ? int32(Start) : int32(Vista))) continue;
+				// Four views of each map unless asked for all: every kind still shows up in every chapter
+				if (!bAllShots && View != Overview && View != Climb && View != 1 + Variant && View != (Variant ? int32(Start) : int32(Vista))) continue;
 				const FString Shot = Output / FString::Printf(TEXT("%s-%s.png"), Names[View], *Tag);
 				ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=]()
 				{
@@ -588,6 +615,30 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 					{
 						Eye = Stand(Land->AlongLink(Cave->Link, Cave->From + 250., Way), 260.);
 						At = Stand(Land->AlongLink(Cave->Link, Cave->From + 1300., Way), 270.);
+					}
+					else if (View == Climb && Land->Hills.ContainsByPredicate([](const auto& Hill) { return Hill.Radius > 0.; }))
+					{
+						// Up at the side with the ledges
+						const auto* Hill = Land->Hills.FindByPredicate([](const auto& H) { return H.Radius > 0. && H.bPad; });
+						if (!Hill) Hill = Land->Hills.FindByPredicate([](const auto& H) { return H.Radius > 0.; });
+						const FVector2D Out = FVector2D(1., 0.).GetRotated(Hill->Face + 24.);
+						Eye = Stand(Hill->At + Out * (Hill->Radius + 2900.), 420.);
+						At = FVector(Hill->At, Hill->Top - 150.);
+					}
+					else if (View == Climb && Land->Decks.Num())
+					{
+						const auto* Isle = Land->Decks.FindByPredicate([](const auto& Deck) { return Deck.Kind == FDuckRegion::EDeck::Isle; });
+						if (!Isle) Isle = &Land->Decks[0];
+						const FVector2D Back = (FVector2D(Points[Points.Num() / 2]) - FVector2D(Isle->A)).GetSafeNormal();
+						Eye = Isle->A + FVector(Back * (Isle->Half + 2300.), 900.);
+						At = Isle->A;
+					}
+					else if (View == High && Land->Perches.Num())
+					{
+						const FVector Perch = Land->Perches.Last().At;
+						const FVector2D Look = -FVector2D(Perch).GetSafeNormal();
+						Eye = Perch + FVector(-Look * 380., 330.);
+						At = Eye + FVector(Look, -.14) * 1000.;
 					}
 					else
 					{
@@ -675,7 +726,8 @@ bool FDuckSceneryTest::RunTest(const FString& Parameters)
 						// Ground cover, falling leaves and light are nothing to bump into
 						if (Part == Layout->GrassISM || Part == Layout->WildflowersISM || Mesh->GetName() == TEXT("SM_LeafDrift") || Mesh->GetPathName().StartsWith(TEXT("/Engine/"))) continue;
 						const FString Name = Mesh->GetName();
-						if (Name == TEXT("SM_PortalRuneRing") || (Actor->IsA<ADuckShop>() && Part->GetName() != TEXT("Stall"))) continue;
+						// A jump pad is there to be stepped on
+						if (Name == TEXT("SM_PortalRuneRing") || Name == TEXT("SM_JumpPad") || (Actor->IsA<ADuckShop>() && Part->GetName() != TEXT("Stall"))) continue;
 						const bool bTree = Name.Contains(TEXT("Pine")) || Name.Contains(TEXT("Maple"));
 						const auto& Points = Mesh->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
 						const auto* Many = Cast<UInstancedStaticMeshComponent>(Part);

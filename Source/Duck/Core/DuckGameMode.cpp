@@ -368,13 +368,14 @@ void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
 	StartPartyRun(ClassIndex, nullptr);
 }
 
-void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted)
+void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted, bool bInWild)
 {
 	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
-	bAssistedRun = bAssisted;
+	bAssistedRun = bAssisted || bInWild;
+	bWildRun = bInWild;
 
 	// Nobody starts a run as a bare camera.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -459,9 +460,9 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 		Theme ? Theme->Description.ToString() : TEXT("Find the hidden rift among the sunlit ruins"),
 		5.2f);
 
-	if (WorldBuilder && !bHasFreshMenuWorld)
+	if (WorldBuilder && (!bHasFreshMenuWorld || bWildRun))
 	{
-		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed());
+		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed(), bWildRun);
 	}
 	bHasFreshMenuWorld = false;
 
@@ -628,7 +629,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 
 	if (WorldBuilder)
 	{
-		WorldBuilder->GenerateCampaignLayout(GS->StageIndex, DuckLayout::PickSeed());
+		WorldBuilder->GenerateCampaignLayout(GS->StageIndex, DuckLayout::PickSeed(), bWildRun && GS->StageIndex == 1);
 	}
 	bHasFreshMenuWorld = false;
 	if (ThreatDirector)

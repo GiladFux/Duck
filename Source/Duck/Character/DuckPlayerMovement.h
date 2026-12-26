@@ -13,7 +13,8 @@ enum class EDuckMove : uint8
 	Burst,			// A dash in the air, on top of the speed the duck already had
 	Dive,			// Flip up, then fall fast
 	PunchCharge,	// Winding up the punch
-	Punch			// Flying with the punch
+	Punch,			// Flying with the punch
+	Flight			// Thrown by a jump pad
 };
 
 /** Buttons the server has to know are held. They travel with every move, so no extra messages are needed. */
@@ -69,6 +70,8 @@ public:
 	const FVector& GetHookPoint() const { return HookPoint; }
 	void StartBurst(const FVector& Direction, float Speed, float Duration);
 	void StartPunchCharge();
+	/** Follows the arc of a jump pad exactly, until something else moves the duck. */
+	void StartFlight(const struct FDuckJumpPad& Pad);
 	/** The current move stops. The duck keeps the speed it has. */
 	void StopMove();
 
@@ -106,6 +109,9 @@ private:
 	void TickMove(float DeltaTime);
 	void TickHook(float DeltaTime);
 	void TickPunch(float DeltaTime);
+	void TickFlight(float DeltaTime);
+	/** The jump pad under the feet, if any */
+	const struct FDuckJumpPad* FindPad();
 	void StartDive();
 	void CutPhaseDash();
 	void StartPunch();
@@ -129,6 +135,10 @@ private:
 	FVector BurstVelocity = FVector::ZeroVector;
 	FVector BurstExit = FVector::ZeroVector;
 	float BurstSeconds = 0.f;
+
+	FVector FlightLaunch = FVector::ZeroVector;
+	float PadRest = 0.f;	// Just thrown or landed
+	TWeakObjectPtr<const class ADuckWorldBuilder> Land;
 
 	FVector PunchDirection = FVector::ForwardVector;
 	float PunchScore = 0.f;

@@ -136,7 +136,7 @@ namespace DuckEncounters
 				}
 				if (const auto* Field = Paths->FindField(FocusPoint))
 				{
-					const double Walk = Paths->GetWalk(*Field, FVector2D(Candidate));
+					const double Walk = Paths->GetWalk(*Field, Candidate);
 					if (Walk < 0. || Walk > MaxWalk) return false;
 				}
 			}
@@ -279,7 +279,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 			if (bNear && Gap > 4000. && !Enemy->IsFlyer())
 			{
 				const auto* Field = Paths ? Paths->FindField(Player->GetActorLocation()) : nullptr;
-				bNear = !Field || Paths->GetWalk(*Field, FVector2D(Enemy->GetActorLocation())) >= 0.;
+				bNear = !Field || Paths->GetWalk(*Field, Enemy->GetActorLocation()) >= 0.;
 			}
 			if (bNear || IsInSight(*Player, Enemy->GetActorLocation(), 180.f)) return false;
 		}

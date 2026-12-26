@@ -336,7 +336,7 @@ void ADuckRivalController::PickChest(const FVector& From)
 		double Dist = FVector::Dist(From, It->GetActorLocation());
 		if (Field)
 		{
-			const double Walk = Paths->GetWalk(*Field, FVector2D(It->GetActorLocation()));
+			const double Walk = Paths->GetWalk(*Field, It->GetActorLocation());
 			Dist = Walk >= 0. ? Walk : UDuckPathfinder::FieldRange + Dist;
 		}
 		if (Dist < Best)

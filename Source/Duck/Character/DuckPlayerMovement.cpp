@@ -1,6 +1,9 @@
 #include "Character/DuckPlayerMovement.h"
 #include "Character/DuckCharacterBase.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "Stage/DuckRegion.h"
+#include "Stage/DuckWorldBuilder.h"
 
 namespace DuckAir
 {
@@ -245,6 +248,61 @@ void UDuckPlayerMovement::StartPunch()
 	Velocity = PunchDirection * PunchSpeed;
 }
 
+const FDuckJumpPad* UDuckPlayerMovement::FindPad()
+{
+	if (!Land.IsValid())
+	{
+		if (TActorIterator<ADuckWorldBuilder> It(GetWorld()); It) Land = *It;
+	}
+	const FDuckRegion* Region = Land.IsValid() ? Land->GetRegion() : nullptr;
+	if (!Region) return nullptr;
+	const FVector Feet = GetActorFeetLocation();
+	// The server is generous: it hears of the same step from slightly elsewhere
+	const bool bRemote = CharacterOwner->HasAuthority() && !CharacterOwner->IsLocallyControlled();
+	const double Reach = FDuckJumpPad::Radius + (bRemote ? 45. : 0.);
+	return Region->Pads.FindByPredicate([&](const FDuckJumpPad& Pad)
+	{
+		return FVector::DistSquared2D(Pad.From, Feet) < FMath::Square(Reach) && FMath::Abs(Pad.From.Z - Feet.Z) < 90.;
+	});
+}
+
+void UDuckPlayerMovement::StartFlight(const FDuckJumpPad& Pad)
+{
+	CutPhaseDash();
+	SetMove(EDuckMove::Flight);
+	// From where the feet are, so that every flight ends on the same spot
+	FDuckJumpPad Arc = Pad;
+	Arc.From = GetActorFeetLocation();
+	FlightLaunch = Velocity = Arc.GetLaunch();
+	SetMovementMode(MOVE_Falling);
+	if (auto* Duck = Cast<ADuckCharacterBase>(CharacterOwner); Duck && Duck->HasAuthority())
+	{
+		Duck->MulticastSpawnVfx(Pad.From + FVector(0., 0., 30.), FLinearColor(.35f, 1.f, .9f), 60.f, 330.f, .4f, EDuckVfxShape::ShockwaveRing);
+		Duck->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"), Pad.From, .8f, 1.3f);
+	}
+}
+
+void UDuckPlayerMovement::TickFlight(float DeltaTime)
+{
+	const FVector Expected = FlightLaunch - FVector(0., 0., FDuckJumpPad::Gravity * (MoveTime - DeltaTime));
+	if (!IsFalling() && MoveTime > .05f)
+	{
+		// Feet on the ground grip at once
+		Velocity = Velocity.GetClampedToMaxSize2D(GetMaxSpeed());
+		PadRest = .35f;
+		StopMove();
+	}
+	else if (HasRootMotionSources() || FVector::DistSquared(Velocity, Expected) > FMath::Square(150.))
+	{
+		// A jump, a dash, a blow or a wall. A little of the speed stays.
+		const double Fall = Velocity.Z;
+		Velocity = Velocity.GetClampedToMaxSize2D(1800.);
+		Velocity.Z = Fall;
+		PadRest = .35f;
+		StopMove();
+	}
+}
+
 void UDuckPlayerMovement::TickPunch(float DeltaTime)
 {
 	// The flight bends a little towards the camera, which cannot turn far.
@@ -305,6 +363,12 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 		StopMove();
 	}
 
+	PadRest = FMath::Max(0.f, PadRest - DeltaTime);
+	if (Move == EDuckMove::None && PadRest <= 0.f && IsMovingOnGround())
+	{
+		if (const FDuckJumpPad* Pad = FindPad()) StartFlight(*Pad);
+	}
+
 	DiveWindow = FMath::Max(0.f, DiveWindow - DeltaTime);
 	MoveTime += DeltaTime;
 	switch (Move)
@@ -325,6 +389,9 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 		break;
 	case EDuckMove::Punch:
 		TickPunch(DeltaTime);
+		break;
+	case EDuckMove::Flight:
+		TickFlight(DeltaTime);
 		break;
 	default:
 		break;
@@ -374,6 +441,8 @@ FVector UDuckPlayerMovement::NewFallVelocity(const FVector& InitialVelocity, con
 	case EDuckMove::Burst:
 	case EDuckMove::Punch:
 		return InitialVelocity;
+	case EDuckMove::Flight:
+		return InitialVelocity - FVector(0., 0., FDuckJumpPad::Gravity * DeltaTime);
 	case EDuckMove::PunchCharge:
 		// Hangs in the air while winding up
 		return Super::NewFallVelocity(InitialVelocity, Gravity * 0.3f, DeltaTime);
@@ -410,7 +479,7 @@ void UDuckPlayerMovement::CalcVelocity(float DeltaTime, float Friction, bool bFl
 		Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
 		return;
 	}
-	if (Move == EDuckMove::Hook || Move == EDuckMove::Burst || Move == EDuckMove::Punch) return;
+	if (Move == EDuckMove::Hook || Move == EDuckMove::Burst || Move == EDuckMove::Punch || Move == EDuckMove::Flight) return;
 
 	FVector Flat(Velocity.X, Velocity.Y, 0.f);
 	const FVector Wish = Acceleration.GetSafeNormal2D();

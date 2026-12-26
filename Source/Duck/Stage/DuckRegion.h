@@ -2,15 +2,29 @@
 
 #include "CoreMinimal.h"
 
+/** Throws a hero from here to there */
+struct FDuckJumpPad
+{
+	static constexpr double Radius = 135.;
+	static constexpr double Gravity = 1700.;
+	FVector From, To;
+	double Apex = 0.;	// highest point of the flight
+
+	FVector GetLaunch() const;
+	FVector Along(double Seconds) const { return From + GetLaunch() * Seconds - FVector(0., 0., .5 * Gravity * Seconds * Seconds); }
+	double GetSeconds() const;
+};
+
 /**
- * The land of one campaign stage: clearings, links, heights, caves and what can be walked.
+ * The land of one campaign stage: clearings, links, heights, hills, caves, the floors above it and what can be walked.
  * A pure function of chapter and seed, so every machine builds the same ground without a world.
+ * What the stages should feel like is written down in Docs/MAPS.md.
  */
 struct FDuckRegion
 {
 	static constexpr int32 Grid = 275;
 	static constexpr double Pitch = 200.;
-	static constexpr int32 NumVariants = 4;
+	static constexpr int32 NumVariants = 3;
 	static constexpr double Edge = Grid / 2 * Pitch;
 
 	/** A roofed stretch of a link, or a short rock arch over it */
@@ -23,9 +37,79 @@ struct FDuckRegion
 		bool bArch = false;
 	};
 
+	/** A stretch of land unlike the open country around it. All within Radius of the line from A to B. */
+	enum class EZone : uint8
+	{
+		Rock,	// a ridge nobody climbs
+		Deep,	// sea, lava or a drop
+		Flat	// level and bare, like a frozen lake
+	};
+	struct FZone
+	{
+		FVector2D A, B;
+		double Radius = 0.;
+		EZone Kind = EZone::Rock;
+		double Level = 0.;	// of a flat one
+		double Widen = 1.;	// radius at B in shares of the one at A
+
+		/** Below zero inside */
+		double Distance(const FVector2D& XY) const;
+	};
+
+	/**
+	 * A place worth the climb: a level top, a road that winds up the back, ledges for whoever can jump twice on the side
+	 * that faces the traveller, and cliff all round the rest. Angles in degrees.
+	 */
+	struct FHill
+	{
+		FVector2D At;
+		double Radius = 0.;
+		double Rise = 0.;		// above the ground, or above the hill it stands on
+		double Top = 0.;
+		double Face = 0.;		// middle of the ledges
+		double Road = 0.;		// where the road arrives at the top
+		double Wind = 0.;		// how far around the hill it runs down from there
+		int32 On = INDEX_NONE;	// the hill below this one
+		bool bPad = false;		// a jump pad stands at its foot
+		bool bTree = false;		// the great tree grows here
+		bool bSummit = false;	// carries another hill
+	};
+	enum class EHillPart : uint8 { None, Top, Road, Ledge, Cliff };
+	static constexpr double HillRoad = 1000.;	// width of the road
+	/** Degrees the road stays level where it meets the top, so that a whole pack can step over */
+	static double Landing(double Radius) { return FMath::RadiansToDegrees(1100. / (Radius + .5 * HillRoad)); }
+	static constexpr double LedgeRise = 285.;	// out of reach of one jump, within reach of two
+	static constexpr double LedgeDepth = 560.;
+	static constexpr double LedgeHalf = 34.;
+
+	/** A floor above the ground. A bridge runs from A to B, an island has both in one place. */
+	enum class EDeck : uint8 { Arch, Aqueduct, Chain, Rampart, Isle, Stone };
+	struct FDeck
+	{
+		EDeck Kind = EDeck::Arch;
+		FVector A, B;
+		double Half = 0.;	// half the width, or the radius
+		double Bow = 0.;	// how far the middle rises or sags
+		double Foot = 0.;	// radius of the pillar an island stands on, or zero if it floats
+		bool bOnFoot = false;	// a walker gets here
+
+		bool IsRound() const { return Kind == EDeck::Isle || Kind == EDeck::Stone; }
+		/** Height of the floor over XY if it is there, at least Inset from its edge */
+		bool Covers(const FVector2D& XY, double Inset, double& OutZ) const;
+		double HeightAt(double T) const { return FMath::Lerp(A.Z, B.Z, T) + Bow * 4. * T * (1. - T); }
+	};
+
+	/** A high place that deserves a reward */
+	struct FPerch
+	{
+		FVector At;
+		int32 Hill = INDEX_NONE, Deck = INDEX_NONE;
+	};
+
 	int32 Chapter = 1;
 	int32 Seed = 1;
 	int32 Variant = 0;
+	bool bWild = false;	// made up for this seed instead of drawn by hand. Variant is then its big feature.
 
 	/** Spawn first, rift last */
 	TArray<FVector> Hubs;
@@ -33,6 +117,12 @@ struct FDuckRegion
 	TArray<FIntPoint> Links;
 	TArray<double> LinkWidth;
 	TArray<FCave> Caves;
+	TArray<FZone> Zones;
+	TArray<FHill> Hills;
+	// Known once the ground is built
+	TArray<FDeck> Decks;
+	TArray<FDuckJumpPad> Pads;
+	TArray<FPerch> Perches;
 
 	/** Link the party looks along at the start. Says nothing about the rift. */
 	int32 FirstLink = 0;
@@ -48,8 +138,8 @@ struct FDuckRegion
 
 	static int32 VariantOf(int32 Seed);
 	/** The layout alone is cheap enough to survey many seeds */
-	void BuildLayout(int32 InChapter, int32 InSeed);
-	void Build(int32 InChapter, int32 InSeed);
+	void BuildLayout(int32 InChapter, int32 InSeed, bool bInWild = false, int32 Draw = 0);
+	void Build(int32 InChapter, int32 InSeed, bool bInWild = false, int32 Draw = 0);
 
 	static FVector2D PointXY(int32 X, int32 Y) { return FVector2D(X - Grid / 2, Y - Grid / 2) * Pitch; }
 	static FIntPoint CellOf(const FVector2D& XY) { return FIntPoint(FMath::FloorToInt32(XY.X / Pitch) + Grid / 2, FMath::FloorToInt32(XY.Y / Pitch) + Grid / 2); }
@@ -68,19 +158,35 @@ struct FDuckRegion
 	 * The way to a goal is flooded once and shared by everyone who hunts it, until it has moved on.
 	 */
 	bool StepToward(const FVector2D& From, const FVector2D& Goal, FVector2D& OutXY) const;
+	/** Each square of the grid is cut along the diagonal that is closer to level, so ledges and rims run smoothly.
+	 *  True where that is the one from its right to its upper corner. */
+	bool IsFlipped(int32 I) const { return FMath::Abs(Height[I + 1] - Height[I + Grid]) < FMath::Abs(Height[I] - Height[I + Grid + 1]); }
 	bool HasTriangle(float A, float B, float C) const { return FMath::Max3(A, B, C) > Sea - 700.; }
 
 	int32 ClosestLink(const FVector2D& XY) const;
 	double PathLength(int32 A, int32 B) const;
+	/** The part of a hill that lies here, and which hill that is */
+	EHillPart HillPart(const FVector2D& XY, int32* OutHill = nullptr) const;
+	/** The floor above the ground here that is closest to Z and not more than Above over it */
+	/** Somebody thrown by a pad comes low past here, or takes off or lands within Room */
+	bool IsUnderFlight(const FVector2D& XY, double Room) const;
+	bool FindDeck(const FVector2D& XY, double Z, double Above, double& OutZ, double Inset = 0., bool bOnFoot = false) const;
 	/** Position and direction of a distance along a link */
 	FVector2D AlongLink(int32 Link, double Distance, FVector2D& OutDirection) const;
 
 private:
 	struct FCorridor { double Margin, Road, Trail, Elevation, HubDistance, Force; int32 Hub; };
 	FCorridor Corridor(const FVector2D& XY) const;
+	/** Distance to the closest ridge, drop or rim of the world. Side is above zero where rock rises there. */
+	double Openness(const FVector2D& XY, double& OutSide, double& OutFlat, double& OutLevel) const;
+	EHillPart OnHill(const FHill& Hill, const FVector2D& XY, double Floor, double& OutZ) const;
+	void PlaceHills(struct FDuckPlan& Plan, FRandomStream& Rng);
+	void Shape();
+	void PlaceDecks(const struct FDuckPlan& Plan);
+	void PlacePads(const struct FDuckPlan& Plan);
+	void PlacePerches();
 	double GroundHeight(const FVector2D& XY, float& OutMargin, float& OutLane, float& OutRoad) const;
-	void PlaceCaves(FRandomStream& Rng);
-	void PlaceTree(FRandomStream& Rng);
+	void PlaceCaves(const struct FDuckPlan& Plan, FRandomStream& Rng);
 	void SetNormals();
 	void FindReachable();
 	/** Raises the floor of every hollow between the mountains until there is a way out of it on foot */
@@ -102,6 +208,7 @@ private:
 	/** Steepest rise anyone can walk between two grid points */
 	static constexpr float MaxStep = .88f;
 
+	TSharedPtr<struct FDuckPlan> Drawing;
 	FVector2D Shift[6];
 	TBitArray<> Reach;
 	TBitArray<> Exit;	// a walk or a drop leads from here to reachable ground
