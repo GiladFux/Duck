@@ -136,7 +136,6 @@ namespace DuckEnemyAttackTest
 				{
 					Home = Hero->GetActorLocation();
 					Forward = Hero->GetActorForwardVector().GetSafeNormal2D();
-					Stats->GetRelicComponent()->ClearRelics();
 					// A shot can hit in the frame it appears, so count the spawns. Nobody else shoots here.
 					SpawnListener = Game->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateLambda([this](AActor* Actor)
 					{
@@ -146,6 +145,8 @@ namespace DuckEnemyAttackTest
 				}
 				for (TActorIterator<ADuckEnemyCharacter> It(Game); It; ++It) It->Destroy();
 				for (TActorIterator<ADuckProjectile> It(Game); It; ++It) It->Destroy();
+				// A dead miniboss may drop one.
+				Stats->GetRelicComponent()->ClearRelics();
 				for (TActorIterator<ADuckHazardZone> It(Game); It; ++It) It->Destroy();
 				Stats->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 9000.f);
 				Stats->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 9000.f);
@@ -288,6 +289,24 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	TArray<FCase> Cases;
 	// The first attack loads its effects, which would upset the timing.
 	Cases.Add({TEXT("warm-up"), TEXT("EmberJackal"), 0, 560.f, 1.6f, nullptr, [](FAutomationTestBase&, FRun&) {}, {}});
+	Cases.Add({TEXT("miniboss-lasts"), TEXT("ThunderToad"), Idle, 250.f, 24.f, [](FRun& R)
+	{
+		// The first hero at level 1, who strikes without a pause. So this comes before any case that ends with a kill.
+		if (auto* PC = R.Hero->GetController()) PC->SetControlRotation(R.Forward.Rotation());
+		if (R.bDied) return;
+		R.SlashAngle = R.Age;
+		if (FMath::Fmod(R.Age, .12f) > .02f) return;
+		for (const FGameplayTag& Input : {DuckTags::Ability_Primary.GetTag(), DuckTags::Ability_Secondary.GetTag(), DuckTags::Ability_Special.GetTag()})
+		{
+			R.Hero->GetDuckASC()->AbilityInputTagPressed(Input);
+			R.Hero->GetDuckASC()->AbilityInputTagReleased(Input);
+		}
+	}, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.AddInfo(FString::Printf(TEXT("It took %.1f s, dead %d, health left %.0f"), R.SlashAngle, R.bDied, R.bDied ? 0.f : HealthOf(R.Enemy)));
+		T.TestTrue(TEXT("It lasts for more than 10 s of steady blows"), R.SlashAngle > 10.f);
+		T.TestTrue(TEXT("It falls in the end"), R.bDied);
+	}, {4.f}, nullptr, true});
 	Cases.Add({TEXT("jackal-pounce"), TEXT("EmberJackal"), 0, 560.f, 1.6f, nullptr, [=](FAutomationTestBase& T, FRun& R)
 	{
 		OneHit(T, R, TEXT("The pounce hits once"));
@@ -798,24 +817,6 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 		T.TestTrue(TEXT("A launch is half as strong"), R.Paces.Num() && R.Paces[0] > 330.f && R.Paces[0] < 410.f);
 		T.TestTrue(TEXT("It is a miniboss and no boss"), R.Enemy->IsMiniboss() && !R.Enemy->IsBoss());
 	}, {.4f}});
-	Cases.Add({TEXT("miniboss-lasts"), TEXT("ThunderToad"), Idle, 250.f, 24.f, [](FRun& R)
-	{
-		// The first hero at the start of a run, who strikes without a pause.
-		if (auto* PC = R.Hero->GetController()) PC->SetControlRotation(R.Forward.Rotation());
-		if (R.bDied) return;
-		R.SlashAngle = R.Age;
-		if (FMath::Fmod(R.Age, .12f) > .02f) return;
-		for (const FGameplayTag& Input : {DuckTags::Ability_Primary.GetTag(), DuckTags::Ability_Secondary.GetTag(), DuckTags::Ability_Special.GetTag()})
-		{
-			R.Hero->GetDuckASC()->AbilityInputTagPressed(Input);
-			R.Hero->GetDuckASC()->AbilityInputTagReleased(Input);
-		}
-	}, [](FAutomationTestBase& T, FRun& R)
-	{
-		T.AddInfo(FString::Printf(TEXT("It took %.1f s, dead %d, health left %.0f"), R.SlashAngle, R.bDied, R.bDied ? 0.f : HealthOf(R.Enemy)));
-		T.TestTrue(TEXT("It lasts for more than 10 s of steady blows"), R.SlashAngle > 10.f);
-		T.TestTrue(TEXT("It falls in the end"), R.bDied);
-	}, {4.f}, nullptr, true});
 	Cases.Add({TEXT("miniboss-dies"), TEXT("ThunderToad"), Idle, 600.f, 2.2f, [=](FRun& R) { ShedSkin(R); }, [](FAutomationTestBase& T, FRun& R)
 	{
 		T.TestTrue(TEXT("It dies"), R.bDied);
