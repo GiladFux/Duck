@@ -135,7 +135,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	// Weather and leftover hazards are self-applied, so the source can be the victim.
 	if (Cast<ADuckPlayerState>(TargetASC->GetOwnerActor()) && (!bSourceIsPlayer || SourceASC == TargetASC))
 	{
-		RawDamage *= DuckScaling::Get().DamageToPlayersMultiplier;
+		RawDamage *= DuckScaling::Get().DamageToPlayersMultiplier * DuckScaling::DifficultyRules(TargetASC->GetWorld()).DamageTaken;
 	}
 
 	FGameplayEffectSpec* MutableSpec = ExecutionParams.GetOwningSpecForPreExecuteMod();

@@ -7,6 +7,7 @@
 #include "Core/DuckGameMode.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlaytestSettings.h"
+#include "Core/DuckProgression.h"
 #include "Haven/DuckHavenComponent.h"
 #include "TimerManager.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -222,7 +223,8 @@ static bool IsRunActive(const ADuckGameState* State)
 
 float ADuckPlayerState::GetHealthRegenPerSecond() const
 {
-	return AttributeSet->GetMaxHealth() * RegenPercentPerSecond * 0.01f * RelicComponent->GetRegenScale() * RelicComponent->GetHealingScale();
+	return AttributeSet->GetMaxHealth() * RegenPercentPerSecond * 0.01f * RelicComponent->GetRegenScale() * RelicComponent->GetHealingScale() *
+		DuckScaling::DifficultyRules(GetWorld()).Regen;
 }
 
 bool ADuckPlayerState::CountsFeats() const

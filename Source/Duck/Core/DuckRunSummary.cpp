@@ -73,6 +73,7 @@ void ADuckGameMode::FinishRun(bool bVictory)
 	Run.Serial = GS->LastRun.Serial + 1;
 	Run.bVictory = bVictory;
 	Run.Stage = GS->StageIndex;
+	Run.Difficulty = GS->Difficulty;
 	Run.Seconds = GS->RunElapsedSeconds;
 	if (!bVictory) Run.EndedBy = LastBlow;
 

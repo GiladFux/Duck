@@ -1,4 +1,6 @@
 #include "Core/DuckProgression.h"
+#include "Core/DuckGameState.h"
+#include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -72,6 +74,22 @@ namespace
 		PartyInt(TEXT("ShrinesPerPlayer"), Party.ShrinesPerPlayer, 1);
 		PartyInt(TEXT("ShrineGuardsPerPlayer"), Party.ShrineGuardsPerPlayer, 4);
 		PartyInt(TEXT("RewardRelicsPerPlayer"), Party.RewardRelicsPerPlayer, 4);
+
+		static_assert(int32(EDuckDifficulty::Hard) + 1 == UE_ARRAY_COUNT(FDuckScalingConfig::Difficulties));
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Out.Difficulties); ++I)
+		{
+			const FString Section = FString(TEXT("Difficulty.")) + DuckScaling::DifficultyName(EDuckDifficulty(I));
+			auto Rule = [&](const TCHAR* Key, float& Value, float MinVal, float MaxVal)
+			{
+				float Number = 0.f;
+				if (Config.GetFloat(*Section, Key, Number) && FMath::IsFinite(Number) && Number >= MinVal && Number <= MaxVal) Value = Number;
+			};
+			FDuckDifficultyRules& Rules = Out.Difficulties[I];
+			Rule(TEXT("TimeScale"), Rules.TimeScale, 0.f, 5.f);
+			Rule(TEXT("DamageTaken"), Rules.DamageTaken, 0.f, 10.f);
+			Rule(TEXT("Regen"), Rules.Regen, 0.f, 10.f);
+			Rule(TEXT("MinibossRate"), Rules.MinibossRate, 0.05f, 10.f);
+		}
 	}
 }
 
@@ -137,14 +155,36 @@ namespace DuckScaling
 		Temp.Load();
 	}
 
-	float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds, int32 Players)
+	float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds, int32 Players, EDuckDifficulty Difficulty)
 	{
 		const FDuckScalingConfig& C = Get();
 		const float StageSteps = static_cast<float>(FMath::Max(0, StageIndex - 1));
 		const float Minutes = FMath::Max(0.f, RunElapsedSeconds) / 60.f;
-		const float PerMinute = C.ThreatPerMinute * FMath::Pow(float(FMath::Clamp(Players, 1, DuckParty::MaxPlayers)), C.TimePlayerExponent);
+		const float PerMinute = C.ThreatPerMinute * FMath::Pow(float(FMath::Clamp(Players, 1, DuckParty::MaxPlayers)), C.TimePlayerExponent) * DifficultyRules(Difficulty).TimeScale;
 		const float Raw = (StartThreat(Players) + Minutes * PerMinute) * FMath::Pow(C.StageThreatBase, StageSteps);
 		return FMath::Clamp(FMath::IsFinite(Raw) ? Raw : 1.f, 1.f, 5000.f);
+	}
+
+	const FDuckDifficultyRules& DifficultyRules(EDuckDifficulty Difficulty)
+	{
+		const auto& All = Get().Difficulties;
+		return All[int32(Difficulty) < UE_ARRAY_COUNT(All) ? int32(Difficulty) : int32(EDuckDifficulty::Normal)];
+	}
+
+	const FDuckDifficultyRules& DifficultyRules(const UWorld* World)
+	{
+		const auto* GS = World ? World->GetGameState<ADuckGameState>() : nullptr;
+		return DifficultyRules(GS ? GS->Difficulty : EDuckDifficulty::Normal);
+	}
+
+	const TCHAR* DifficultyName(EDuckDifficulty Difficulty)
+	{
+		switch (Difficulty)
+		{
+		case EDuckDifficulty::Easy: return TEXT("Easy");
+		case EDuckDifficulty::Hard: return TEXT("Hard");
+		default: return TEXT("Normal");
+		}
 	}
 
 	float StartThreat(int32 Players)

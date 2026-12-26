@@ -4,6 +4,7 @@
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckProgression.h"
 #include "Core/DuckSkins.h"
 #include "Items/DuckRelicData.h"
 #include "Stage/DuckStageThemeData.h"
@@ -128,6 +129,7 @@ void ADuckHUD::DrawRunSummary(ADuckPlayerController* PC)
 	};
 	Fact(TEXT("TIME"), Clock(Run.Seconds), ParchmentIvory());
 	Fact(TEXT("STAGE"), Theme ? FString::Printf(TEXT("%d  ·  %s"), Run.Stage, *Theme->DisplayName.ToString()) : FString::FromInt(Run.Stage), ParchmentIvory());
+	Fact(TEXT("DIFFICULTY"), DuckScaling::DifficultyName(Run.Difficulty), DifficultyInk(Run.Difficulty));
 	U.Divider(Left, 106.f, Right - Left);
 
 	const auto* Self = PC->GetPlayerState<ADuckPlayerState>();

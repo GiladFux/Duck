@@ -180,6 +180,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
 	bool OptionInvertLook = false;
 
+	/** The last difficulty this player chose for their own runs. ADuckGameState::Difficulty is the one in force. */
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	EDuckDifficulty OptionDifficulty = EDuckDifficulty::Normal;
+
 	// --- Multiplayer. The HUD draws from these and calls them; the controller owns every rule. ---
 	/** Host/join screen, reached from CO-OP on the title screen. Starts a LAN search. */
 	void OpenMultiplayer();
@@ -198,6 +202,10 @@ public:
 	bool IsChoosingChampion() const;
 	bool IsLocalReady() const;
 	void ToggleReady();
+	/** Solo player or host, before a run. The server asks the same. */
+	bool MayChooseDifficulty() const;
+	/** Sets it for the coming run and remembers it. Does nothing when this player may not choose. */
+	void ChooseDifficulty(EDuckDifficulty NewDifficulty);
 	/** Host only: everyone else is ready. */
 	bool CanStartRun() const;
 	/** What the main lobby button does now: host starts, guest toggles ready, late joiner enters the run, solo embarks. */
@@ -316,6 +324,9 @@ public:
 	void ServerStartSinglePlayerRun(int32 ClassIndex);
 
 	UFUNCTION(Server, Reliable)
+	void ServerSetDifficulty(EDuckDifficulty NewDifficulty);
+
+	UFUNCTION(Server, Reliable)
 	void ServerReturnToMainMenu();
 
 	UFUNCTION(Server, Reliable)
@@ -366,6 +377,8 @@ public:
 protected:
 	/** Server check: solo player or party host. */
 	bool MayCommandRun() const;
+	/** Puts the remembered difficulty in force when this player hosts or plays alone. */
+	void ApplySavedDifficulty();
 	void HandleMultiplayerNavigation();
 	void HandleCollectionNavigation();
 	bool HandleTextFieldKey(const FInputKeyEventArgs& Params);

@@ -21,13 +21,6 @@ namespace
 	constexpr uint32 FileMark = 0x4B435544;	// "DUCK"
 	constexpr int32 ProfileHeaderSize = 2 * sizeof(uint32);
 
-	bool IsAutomatedRun()
-	{
-		const TCHAR* Args = FCommandLine::Get();
-		return FApp::IsUnattended() || GIsAutomationTesting || FParse::Param(Args, TEXT("DuckCoopQA")) ||
-			FCString::Stristr(Args, TEXT("-DuckQA=")) || FCString::Stristr(Args, TEXT("Automation RunTest"));
-	}
-
 	// The engine's reader trusts its input, so a checksum keeps a half-written file away from it.
 	UDuckProfileSave* Decode(const TArray<uint8>& File)
 	{
@@ -38,6 +31,13 @@ namespace
 		if (Header[0] != FileMark || Header[1] != FCrc::MemCrc32(Body.GetData(), Body.Num())) return nullptr;
 		return Cast<UDuckProfileSave>(UGameplayStatics::LoadGameFromMemory(Body));
 	}
+}
+
+bool UDuckProfileSubsystem::IsAutomatedRun()
+{
+	const TCHAR* Args = FCommandLine::Get();
+	return FApp::IsUnattended() || GIsAutomationTesting || FParse::Param(Args, TEXT("DuckCoopQA")) ||
+		FCString::Stristr(Args, TEXT("-DuckQA=")) || FCString::Stristr(Args, TEXT("Automation RunTest"));
 }
 
 UDuckProfileSubsystem* UDuckProfileSubsystem::Get(const UObject* Context)

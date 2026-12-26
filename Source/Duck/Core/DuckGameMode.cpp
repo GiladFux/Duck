@@ -487,6 +487,8 @@ bool ADuckGameMode::StartSandbox(int32 ClassIndex)
 	if (GetNetMode() != NM_Standalone || !GS || GS->PlayerArray.Num() != 1 ||
 		GS->StagePhase != EDuckStagePhase::MainMenu || !Registry || !Registry->GetClassByIndex(ClassIndex)) return false;
 
+	DifficultyBeforeSandbox = GS->Difficulty;
+	GS->Difficulty = EDuckDifficulty::Normal;
 	StartPartyRun(ClassIndex, nullptr, true);
 	bSandbox = true;
 	StageEvents->EndStage();
@@ -517,6 +519,7 @@ void ADuckGameMode::ReturnToMainMenu()
 			}
 		}
 		bSandbox = false;
+		if (auto* GS = GetGameState<ADuckGameState>()) GS->Difficulty = DifficultyBeforeSandbox;
 		ThreatDirector->SetComponentTickEnabled(true);
 		StageThemeComponent->SetComponentTickEnabled(true);
 	}
@@ -565,7 +568,7 @@ void ADuckGameMode::Tick(float DeltaTime)
 	{
 		GS->RunElapsedSeconds += DeltaTime;
 		// Risk of Rain 2 difficulty: steady over time, multiplied by each stage
-		GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize);
+		GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize, GS->Difficulty);
 		if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
 		{
 			GS->ThreatLevel = Playtest->Difficulty;
@@ -596,7 +599,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	GS->StagePhase = EDuckStagePhase::Exploring;
 	GS->EndingServerTime = 0.f;
 	// Refresh ThreatLevel immediately so newly spawned chests & anvils use this stage's prices
-	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize);
+	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize, GS->Difficulty);
 	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
 	{
 		GS->ThreatLevel = Playtest->Difficulty;

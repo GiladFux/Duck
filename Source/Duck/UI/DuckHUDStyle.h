@@ -46,6 +46,11 @@ namespace DuckHudHelpers
 	inline FLinearColor MoltenCritGold(float A = 1.f)    { return SRGB(255, 208, 90, A); }    // #FFD05A
 	inline FLinearColor IronRim(float A = 1.f)           { return SRGB(46, 52, 66, A); }
 
+	inline FLinearColor DifficultyInk(EDuckDifficulty Difficulty)
+	{
+		return Difficulty == EDuckDifficulty::Easy ? SRGB(128, 232, 164) : Difficulty == EDuckDifficulty::Hard ? SRGB(255, 132, 100) : BurnishedGold();
+	}
+
 	inline FLinearColor GetRichRarityColor(EDuckRarity Rarity, float A = 1.f)
 	{
 		switch (Rarity)
