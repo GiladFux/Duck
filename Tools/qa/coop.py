@@ -7,6 +7,7 @@ import json
 import math
 import re
 import socket
+import sys
 import subprocess
 import time
 import uuid
@@ -26,6 +27,9 @@ def launch(directory, port, host, scenario="run"):
             f"-Abslog={directory / (role + '.log')}"]
     if scenario == "late":
         args.append("-DuckCoopLate")
+    if scenario == "visuals":
+        args[args.index("-nullrhi")] = "-RenderOffscreen"
+        args.extend(["-DuckCoopVisuals", "-windowed", "-ResX=1280", "-ResY=720"])
     if scenario == "haven":
         args[args.index("-nullrhi")] = "-RenderOffscreen"
         args.extend(["-DuckCoopHaven", "-windowed", "-ResX=1280", "-ResY=720"])
@@ -77,7 +81,7 @@ def validate(report, scenario):
 def run(scenario):
     directory = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     directory.mkdir(parents=True)
-    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven"}[scenario]
+    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven", "visuals": "guest portals and fox"}[scenario]
     print(f"Evidence for {name} in {directory}", flush=True)
     report = {"status": "FAIL", "scenario": name, "exit_codes": {}}
     processes = {}
@@ -118,6 +122,14 @@ def run(scenario):
                 if path.exists():
                     report[role] = inspect(path)
         validate(report, scenario)
+        if scenario == "visuals":
+            def gates(role):
+                return re.findall(r"DuckVisual gate (\d+) seed (\d+)", (directory / f"{role}.log").read_text(errors="replace"))
+            if gates("host") != gates("client") or [stage for stage, _ in gates("client")] != list("12345"):
+                raise ValueError("Host and guest did not see the same five stages")
+            for shot in [f"{view}{i}" for i in range(1, 6) for view in ("start", "gate")] + ["crouch", "dash", "trick2", "trick3"]:
+                if not (directory / f"guest-{shot}.png").stat().st_size:
+                    raise ValueError(f"Missing guest screenshot {shot}")
         report["status"] = "PASS"
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report["error"] = str(error)
@@ -129,6 +141,8 @@ def run(scenario):
 
 
 def main():
+    if "--visuals" in sys.argv:
+        return 0 if run("visuals") else 1
     # Separate ports and evidence folders, so the pairs can run together.
     with ThreadPoolExecutor(3) as pool:
         return 0 if all(list(pool.map(run, ("run", "late", "menu", "haven")))) else 1

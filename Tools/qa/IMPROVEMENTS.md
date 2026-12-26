@@ -42,3 +42,7 @@ Older entries (2026-12-14 to 2026-12-17) live in [IMPROVEMENTS_ARCHIVE.md](IMPRO
 **Verification.** `python3 -B Tools/qa/test_workflow.py` passed `4/4` (`OK`); `Tools/duck_hooks.py` SessionStart returned `154` chars (`< 250` limit); 55 remaining active `.py` files under `Tools/` parsed with 0 syntax errors and 0 references to archived scripts; zero files under `Source/Duck/`, `Content/Duck/`, or `Config/` were modified by this token pass.
 
 **Decision and rollback.** Keep all changes. To roll back tracked files: `git checkout -- AGENTS.md GEMINI.md AI_WORKFLOW.md SELF_IMPROVMENT_PROMPT.md Docs/ARCHITECTURE_NOTES.md Tools/qa/IMPROVEMENTS.md .agents/skills .codex/config.toml.before-duck Tools/blender Tools/textures` and remove `Tools/qa/IMPROVEMENTS_ARCHIVE.md` and `Tools/archive/` (note: `Docs/RelicSynergies.md` was untracked prior to this pass; regenerate its pair table from `Config/Balance/Relics.ini` if ever needed).
+
+## 2026-12-26 Guest portal and fox visuals
+
+The four default co-op scenarios did not capture the guest's view. The opt-in `python3 -B Tools/qa/coop.py --visuals` checks five stages and both illusion waves with a rendered guest. Run 693c375 caught unsupported references to locally built fox components. To roll back the extra scenario, restore Tools/qa/coop.py and Source/Duck/Private/Tests/DuckCoopTest.cpp from bebb5d4.

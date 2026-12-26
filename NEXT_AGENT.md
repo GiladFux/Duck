@@ -10,7 +10,7 @@ Earlier wishes that still apply: big, varied, mountainous maps like Risk of Rain
 ## Where the work is
 - Real project: `/home/gilad/Projects/Duck` (branch `main`). Leave it alone. Ask the player to close Unreal before building there.
 - Branch `wip/fox-portal-world` (local, not pushed): the combined, committed work before the valley fix (8303596).
-- `Saved/worktrees/maps*`: the player authorized work only in `maps`. Its local branch is `wip/valley-fix`, checkpoint `a632856`. The uncommitted working tree includes the changes from `maps-terrain` commit `80ff967` and further repairs. Preserve the working tree. Do not install, push or start step 2 without the player’s reply.
+- `Saved/worktrees/maps*`: the player authorized work only in `maps`. Its local branch is `wip/valley-fix`, step 1 checkpoint `bebb5d4`, original rollback `a632856`. The step 1 commit includes the changes from `maps-terrain` commit `80ff967` and further repairs. Preserve the working tree. Do not install, push or start step 3 without the player’s reply.
 
 ## Current state
 | Part | State |
@@ -34,9 +34,9 @@ Bosses 2-5 have 2685-4095 base health, far less than the fox. Suggested start: a
 - `Duck.WayOut` used to count long movement frames as teleports. With time dilation 3, rebuilding the stage produced a 0.87 s frame and ordinary runs of 511 and 505 cm without any rescue. Stage setup now finishes before the timed scenario. The 500 cm assertion stays and a second assertion counts actual rescues. `Duck.FoxBoss` additionally runs a dash down each aisle and toward each brazier. `Duck.Terrain` repeats height and road generation and logs height CRCs for comparison on Windows.
 - QA evidence is under this copy's `Saved/DuckQA/`. Use the directory prefixes below. All runs were scripted on Linux. Windows and packaged play remain unverified.
 
-### Final Linux build and test evidence
+### Step 1 Linux build and test evidence
 
-DuckEditor Linux Development built successfully. The changes are local and uncommitted. No step 2 work was started.
+DuckEditor Linux Development built successfully. The following results predate step 2.
 
 | Check | Evidence in Saved/DuckQA |
 |---|---|
@@ -54,14 +54,21 @@ DuckEditor Linux Development built successfully. The changes are local and uncom
 - In `Duck.Campaign` (`cbd8969`) the eight failed sweeps were all inverted cave teeth in `HighCrag`. Replayed in PIE with stages 2/3/4 and seeds 326550021/129708563/48888090. Instance IDs 0,9,18,28 / 0,22 / 0,19 had roll ±180°. A 20 cm sphere swept horizontally from +450 cm on X missed at pivot Z + 90 and hit the exact instance at Z − 90 in all eight cases. See `Saved/DuckQA/valley-PIE.txt`. The Campaign test was left unchanged for the player's review. Keep the existing ground-level checks and require the correct instance on any future ceiling check.
 - First fox run `c71a8ab` passed all nine new dash checks but the phase 3 dodge took 7 damage once. One held-up dash at arena offset (365,-2952) was away from the braziers. Next run `7d0e54f` passed without that warning. No fox gameplay changes.
 
-Wait for the player. On approval, read both guides again and handle the Campaign and PartyScaling failures before step 2. PartyScaling was outside this pass. Keep the three-attempt rule and report each step separately.
+## Step 2 in maps
 
-## What to do next, in order
+- Built DuckEditor Linux Development. Campaign now sweeps inverted cave teeth below the pivot, retains ground checks, and requires exact instance hits even in clusters. PASS `67ac84c` and `dac654b`. PortalVisuals PASS `f07c9fb`.
+- The fox now retries in the arena centre whenever its first formation is incomplete. All four illusion counts passed. PartyScaling `65298b7` exposed a separate problem on stage 1 seed 33 for all party sizes. PIE identified a shop at (-2285,8395) blocking the chest at (-2394,7656). Shop placement now checks reachability with the real stall present and tries another location if necessary. PartyScaling PASS `4d9b868`.
+- Run the two-player visual scenario from maps with `python3 -B Tools/qa/coop.py --visuals`. The server moves the guest near each portal and triggers attacks. The guest checks its own replicated state and saves screenshots. The default four scenarios are unchanged.
+
+
+- First visual run 693c375 failed on unsupported references to locally built meshes and lights. Fox bodies now replicate the look and omit the local attachment list. Linux scripted rerun 97bebb379e734a669f30b205c6d1b29e PASS, both exits 0. Inspected 14 guest screenshots, including all five portals, crouch, dash and waves of five then six illusions. Movement base warnings during scripted stage changes and a shadow queue warning remain. Default co-op scenarios were last run in step 1.
+
+## Progress and next steps (wait for permission before step 3)
 1. **Solid scenery and valleys.** Keep the changes in `Saved/worktrees/maps` only. Wait for the player before further work. Goals:
    - Everything a player can reach and expects to be solid blocks them. Cause of the bug: `DuckRegionDressing.cpp` built `HighTree`, `HighMaple`, `HighCrag`, `HighAccent` and `Root` with `bSolid=false`.
    - No closed valleys: every land cell needs a way out on foot (`FDuckRegion`, after the reachable flood). The rescue in `ADuckPlayerCharacter::UpdateFallRescue` is only the fallback. It must also work when wedged and still in falling mode, and never move a player who is fine.
    - Map generation must give the same result on Windows and Linux: never two random stream calls in one argument list.
-2. **Co-op look at the fox and portals:** the co-op tests pass, but nobody has yet checked that a guest sees the fox's poses, illusions and the per-stage portals.
+2. **Guest fox and portal visuals.** Completed above.
 3. **Play the fox fight** and tune `[Boss.Sorrel]` in `Config/Balance/Enemies.ini`. Then compare bosses 2-5: they may now be easier than the first boss.
 4. **Polish:** a paw slides at a trot (`Duck.FoxLooks` fails: 6.6 cm, limit 3); the Moonlit Cliffs portal is still very purple; nobody has listened to `SFX_FoxHowl`, `SFX_FoxFire`, `SFX_FoxVanish`.
 5. **Late stages** may feel harder since the maps grew, because threat rises with time (`ThreatPerMinute`). Not tuned.

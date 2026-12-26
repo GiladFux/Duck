@@ -124,7 +124,10 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 					const int32 InstIdx = (S * Total) / Samples;
 					FTransform Tx;
 					if (!ISM->GetInstanceTransform(InstIdx, Tx, true)) continue;
-					const FVector Target = Tx.GetLocation() + FVector(0.f, 0.f, 90.f);
+					// Crags hang from cave ceilings as well as standing on the ground.
+					// Sample 90 cm into the rock on the exposed side of its pivot.
+					const bool bHanging = ISM->GetStaticMesh()->GetName() == TEXT("SM_CragPeak") && Tx.GetUnitAxis(EAxis::Z).Z < -.99;
+					const FVector Target = Tx.GetLocation() + FVector(0., 0., bHanging ? -90. : 90.);
 					const FVector ScaledSize = LocalBounds.GetSize() * Tx.GetScale3D().GetAbs();
 					const float OuterR = bIsTree
 						? FMath::Clamp(180.f * Tx.GetScale3D().GetAbsMax() + 120.f, 220.f, 440.f)
@@ -134,23 +137,16 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 					{
 						const FVector Dir = FVector(1.f, 0.f, 0.f).RotateAngleAxis(DirIdx * 45.f, FVector::UpVector);
 						const FVector TraceStart = Target + Dir * OuterR;
-						FHitResult Hit;
-						if (World->SweepSingleByObjectType(
-							Hit,
-							TraceStart,
-							Target,
-							FQuat::Identity,
-							FCollisionObjectQueryParams(ECC_WorldStatic),
-							FCollisionShape::MakeSphere(20.f),
-							OnlyThisISM))
+						// A neighbouring instance in the same cluster cannot satisfy this check.
+						TArray<FHitResult> Hits;
+						World->SweepMultiByObjectType(Hits, TraceStart, Target, FQuat::Identity,
+							FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(20.f), OnlyThisISM);
+						bBlockedBeforeCenter = Hits.ContainsByPredicate([&](const FHitResult& Hit)
 						{
-							if (Hit.GetComponent() == ISM && Hit.bBlockingHit && !Hit.bStartPenetrating &&
-								Hit.Distance < OuterR - 4.f)
-							{
-								bBlockedBeforeCenter = true;
-								break;
-							}
-						}
+							return Hit.GetComponent() == ISM && Hit.Item == InstIdx && Hit.bBlockingHit &&
+								!Hit.bStartPenetrating && Hit.Distance < OuterR - 4.f;
+						});
+						if (bBlockedBeforeCenter) break;
 					}
 					if (bBlockedBeforeCenter)
 					{

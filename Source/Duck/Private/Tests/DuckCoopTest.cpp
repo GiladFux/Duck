@@ -1,5 +1,11 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Boss/DuckBossPortal.h"
+#include "Boss/DuckFoxBoss.h"
+#include "Boss/DuckFoxMirage.h"
+#include "Boss/DuckFoxBody.h"
+#include "Camera/CameraActor.h"
+#include "UI/DuckHUD.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckBalance.h"
@@ -81,6 +87,155 @@ namespace DuckCoopQA
 			StepTime = Now();
 		}
 
+		// Only the server drives the fight. The guest records its own rendered
+		// state. Screenshot completion synchronizes the two local test processes.
+		int32 Chapter = 1;
+		int32 Beat = 0;
+		double Since = 0.;
+		bool bDash = false, bHidden = false;
+		uint8 Serial = 0;
+		double PoseStart = 0.;
+		TWeakObjectPtr<ACameraActor> Overview;
+		struct FDirector : ADuckFoxBoss
+		{
+			static void Dash(ADuckFoxBoss& Fox)
+			{
+				(Fox.*(&FDirector::ResetMove))(1.f);
+				(Fox.*(&FDirector::StartAttack))(EDuckFoxAttack::EmberDash);
+			}
+		};
+		bool Visuals(UWorld* World, ADuckGameState* GS, ADuckGameMode* Mode, ADuckPlayerController* Guest, int32 Seed)
+		{
+			const FString Dir = FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
+			auto Path = [&](FString Name) { return Dir / (TEXT("guest-") + Name + TEXT(".png")); };
+			auto Done = [&](FString Name) { return IFileManager::Get().FileSize(*Path(Name)) > 0; };
+			auto Shot = [&](FString Name)
+			{
+				if (!Done(Name) && !FScreenshotRequest::IsScreenshotRequested()) FScreenshotRequest::RequestScreenshot(Path(Name), true, false);
+			};
+			auto Next = [&]() { ++Beat; Since = Now(); };
+			if (Chapter <= 5)
+			{
+				if (GS->StageIndex != Chapter || GS->StagePhase != EDuckStagePhase::Exploring) return true;
+				const FString Far = FString::Printf(TEXT("start%d"), Chapter);
+				const FString Near = FString::Printf(TEXT("gate%d"), Chapter);
+				if (bHost)
+				{
+					Mode->ThreatDirector->SetDirectorPaused(true);
+					Mode->ThreatDirector->ClearAllNonBossEnemies();
+				}
+				if (!Done(Far))
+				{
+					if (!bHost && Now() - Since > 1.5 && !ADuckHUD::FindCompassTarget(World)) Shot(Far);
+					return true;
+				}
+				for (TActorIterator<ADuckBossPortal> It(World); It; ++It)
+				{
+					if (It->PortalMode != EDuckPortalMode::EnterBossArena || !It->bPortalActive || int32(It->Look) != Chapter - 1) continue;
+					if (!Beat)
+					{
+						if (bHost)
+						{
+							const FVector Spot = It->GetActorTransform().TransformPosition(FVector(570., 0., 135.));
+							Guest->GetPawn()->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+							Guest->ClientSetRotation(FRotator(1., (It->GetActorLocation() - Spot).Rotation().Yaw, 0.), true);
+						}
+						if (FVector::Dist2D(Guest->GetPawn()->GetActorLocation(), It->GetActorLocation()) > 1100.) return true;
+						Next();
+					}
+					if (Now() - Since < 1.4 || It->GetOpenAmount() < .99f) return true;
+					if (!bHost && !Done(Near))
+					{
+						const TCHAR* Names[] = {TEXT("Highlands"),TEXT("Mire"),TEXT("Cliffs"),TEXT("Caldera"),TEXT("Spire")};
+						const FString Name = Names[Chapter - 1];
+						auto* Mat = Cast<UMaterialInstanceDynamic>(It->SurfaceMesh->GetMaterial(0));
+						FLinearColor Color, Accent;
+						ADuckBossPortal::GetRiftColors(It->PortalMode, It->Look, Color, Accent);
+						Check(It->GateMesh->IsVisible() && GetNameSafe(It->GateMesh->GetStaticMesh()) == TEXT("SM_RiftGate_") + Name &&
+							GetNameSafe(It->DressMesh->GetStaticMesh()) == TEXT("SM_RiftDress_") + Name &&
+							GetNameSafe(It->ShardsMesh->GetStaticMesh()) == TEXT("SM_RiftShards_") + Name, TEXT("guest stage meshes"));
+						Check(Mat && Mat->K2_GetVectorParameterValue(TEXT("PortalColor")).Equals(Color, .01f) &&
+							Mat->K2_GetScalarParameterValue(TEXT("HideFar")) > .99f && It->SurfaceMesh->IsVisible() &&
+							!It->BeamMesh->IsVisible() && !ADuckHUD::FindCompassTarget(World), TEXT("guest portal color and concealment"));
+						Shot(Near);
+					}
+					if (!Done(Near)) return true;
+					UE_LOG(LogTemp, Display, TEXT("DuckVisual gate %d seed %d %s"), Chapter, Seed, *It->GetActorLocation().ToCompactString());
+					++Chapter;
+					Beat = 0;
+					Since = Now();
+					if (bHost)
+					{
+						Mode->StartStage(Chapter <= 5 ? Chapter : 1);
+						if (Chapter == 6) Mode->ActivateBossPortal();
+					}
+					return true;
+				}
+				return true;
+			}
+
+			TActorIterator<ADuckFoxBoss> Fox(World);
+			if (!Fox || GS->StagePhase != EDuckStagePhase::BossFight) return true;
+			auto* Body = Fox->GetBody();
+			const auto& Look = Body->GetLook();
+			const double Age = Now() - Since;
+			if (bHost)
+			{
+				if (!Beat)
+				{
+					for (TActorIterator<ADuckPlayerCharacter> Hero(World); Hero; ++Hero)
+						Hero->GetDuckASC()->AddLooseGameplayTag(DuckTags::State_Invulnerable);
+					Next();
+				}
+				else if (Beat == 1 && Age > .85) { FDirector::Dash(**Fox); Next(); }
+				else if ((Beat == 2 && Age > 2.6) || (Beat == 3 && Age > 5.))
+				{
+					Fox->AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Fox->AttributeSet->GetMaxHealth() * (Beat == 2 ? .5f : .1f));
+					Fox->AttributeSet->OnDamageTaken.Broadcast(Guest->GetPawn(), 1.f, false, Fox->GetActorLocation());
+					Next();
+				}
+				if (!Done(TEXT("trick3"))) return true;
+			}
+			else
+			{
+				if (Look.Pose != Body->GetPose()) return true;
+				if (Serial != Look.Serial) { Serial = Look.Serial; PoseStart = Now(); }
+				if (Body->IsGone() && !Overview.IsValid())
+				{
+					// Frame the whole ring of illusions on the guest.
+					const FVector Center = Guest->GetPawn()->GetActorLocation();
+					const FVector Eye = Center + FVector(-1800., 0., 2450.);
+					Overview = World->SpawnActor<ACameraActor>(Eye, (Center - Eye).Rotation());
+					Guest->SetViewTarget(Overview.Get());
+				}
+				if (Look.LitTails == 3 && Look.Pose == EDuckFoxPose::Crouch && Now() - PoseStart > .3) Shot(TEXT("crouch"));
+				if (Look.LitTails == 3 && Look.Pose == EDuckFoxPose::Dash && Now() - PoseStart > .1) { bDash = true; Shot(TEXT("dash")); }
+				if (Body->IsGone()) bHidden = true;
+				int32 Count = 0;
+				for (TActorIterator<ADuckFoxMirage> It(World); It; ++It)
+				{
+					const auto* Mirage = It->GetBody();
+					if (!Mirage->IsGone() && Mirage->GetLook().bMirage && Mirage->GetLook().LitTails == Look.LitTails &&
+						Mirage->GetPose() == Mirage->GetLook().Pose && Mirage->IsVisible()) ++Count;
+				}
+				const int32 Phase = Look.LitTails / 3;
+				if (Phase >= 2 && !Body->IsGone() && Now() - PoseStart > .38 && Count == ADuckFoxBoss::MirageCount(Phase, 2))
+				{
+					const FString Name = FString::Printf(TEXT("trick%d"), Phase);
+					if (!Done(Name))
+					{
+						UE_LOG(LogTemp, Display, TEXT("DuckVisual phase %d guest illusions %d"), Phase, Count);
+						Shot(Name);
+					}
+				}
+				if (!Done(TEXT("trick3"))) return true;
+				Check(bDash && bHidden && Done(TEXT("crouch")) && Done(TEXT("dash")) && Done(TEXT("trick2")), TEXT("guest fox attack and both illusions"));
+			}
+			UE_LOG(LogTemp, Display, TEXT("DuckCoop PASS"));
+			Step = EStep::Done;
+			return true;
+		}
+
 		bool Tick()
 		{
 			if (Step == EStep::Done || FPlatformTime::Seconds() > Deadline)
@@ -120,6 +275,11 @@ namespace DuckCoopQA
 			ADuckPlayerState* PS = PC ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
 			TActorIterator<ADuckWorldBuilder> Layout(World);
 			if (!PS || !PC->GetPawn() || !PS->GetSelectedClass() || !Layout || !Layout->StageLayoutSeed) return true;
+			if (Step == EStep::Embark && FParse::Param(FCommandLine::Get(), TEXT("DuckCoopVisuals")))
+			{
+				if (!Since) Since = Now();
+				return Visuals(World, GS, Mode, PC, Layout->StageLayoutSeed);
+			}
 			const UDuckCharacterClassData* Class = PS->GetSelectedClass();
 			const FName ClassId = Class->ClassId;
 			const UDuckItemData* Weapon = PS->GetInventoryComponent()->EquippedWeapon;

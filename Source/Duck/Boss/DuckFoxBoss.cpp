@@ -946,9 +946,10 @@ void ADuckFoxBoss::TakeTheStage()
 		}
 	};
 	Collect();
-	if (Spots.Num() < 3)
+	if (Spots.Num() < Wanted)
 	{
-		// Too many ruins around here. The middle of the arena is always open.
+		// A blocked spoke near a ruin must not cost the party an illusion.
+		// Re-form the full ring in the open centre, keeping all clearance checks.
 		Center = ArenaCenter - FVector(0., 0., 140.);
 		Collect();
 	}

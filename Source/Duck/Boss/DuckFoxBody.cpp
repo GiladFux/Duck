@@ -24,6 +24,9 @@ UDuckFoxBody* UDuckFoxBody::AddTo(ACharacter& Character)
 void UDuckFoxBody::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	// Each machine builds its own transient meshes and light in BuildParts.
+	// Only the pose state is shared. The local children have no network IDs.
+	DISABLE_REPLICATED_PRIVATE_PROPERTY(USceneComponent, AttachChildren);
 	DOREPLIFETIME(UDuckFoxBody, Look);
 }
 

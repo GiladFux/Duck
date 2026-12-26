@@ -568,6 +568,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		Stations.Add(XY);
 		return true;
 	};
+	TArray<FVector2D> ForgeSites;
 	auto TryPlaceShop = [&](const FVector2D& XY, const FVector2D& FaceTowards) -> bool
 	{
 		FVector Ground;
@@ -579,6 +580,20 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		ADuckShop* Shop = ADuckShop::Open(World, FTransform(FVector(FaceTowards - XY, 0.).Rotation(), Ground), Roll->Rarity,
 			Registry->RollShopRelics(Roll->Rarity, ADuckShop::Slots));
 		if (!Shop) return false;
+		if (bDistrictMap && Paths)
+		{
+			// A cart can fit on level ground and still seal the only approach
+			// to a chest. Check the actual stall footprint before accepting it.
+			Paths->InvalidateObstacles();
+			auto CutOff = [Paths](const FVector2D& Stop) { return !Paths->IsConnected(Stop); };
+			if (Chests.ContainsByPredicate(CutOff) || Shrines.ContainsByPredicate(CutOff) ||
+				ForgeSites.ContainsByPredicate(CutOff) || CutOff(Portal))
+			{
+				Shop->Destroy(); // also removes its offers
+				Paths->InvalidateObstacles();
+				return false;
+			}
+		}
 		DynamicStageActors.Add(Shop);
 		Stations.Add(XY);
 		return true;
@@ -615,6 +630,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		PlaceStation(0.25, [&](const FVector2D& XY, const FVector2D& Face) { return TryPlaceForge(EDuckStationAction::UpgradeWeapon, XY, Face); });
 		PlaceStation(0.8, [&](const FVector2D& XY, const FVector2D& Face) { return TryPlaceForge(EDuckStationAction::ForgeRandomRelic, XY, Face); });
 		ensureMsgf(Stations.Num() == 2, TEXT("District forge placement incomplete in stage %d"), StageIndex);
+		ForgeSites = Stations;
 		for (int32 Shop = 0; Shop < ShopTarget; ++Shop)
 		{
 			if (!PlaceStation(0.35 + 0.5 * Shop / FMath::Max(1, ShopTarget - 1), TryPlaceShop))
