@@ -25,6 +25,8 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "UnrealClient.h"
 
+#include "DuckTestLane.h"
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckEnemyAttackTest, "Duck.Enemies",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
 
@@ -92,6 +94,7 @@ namespace DuckEnemyAttackTest
 		TArray<float> Pictures;
 		TFunction<void(FRun&)> Before;	// While the enemy settles
 		bool bDies = false;		// The case ends with a dead enemy
+		double Runway = 0.;		// Level ground needed behind the hero. The spawn has a wall 8 m behind it.
 	};
 
 	// Runs the cases one after another on the same open ground.
@@ -143,26 +146,32 @@ namespace DuckEnemyAttackTest
 				Stats->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 9000.f);
 				Stats->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 9000.f);
 				Hero->GetCharacterMovement()->StopMovementImmediately();
-				Hero->SetActorLocationAndRotation(Home, Forward.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
-
 				const FCase& Case = Cases[Index];
+				FVector Stand = Home, Facing = Forward;
+				if (Case.Runway > 0.)
+				{
+					const double Uneven = DuckTestLane::Find(**TActorIterator<ADuckWorldBuilder>(Game), Stand, Facing, Case.Runway, Case.Distance + 800.);
+					Test->TestTrue(FString::Printf(TEXT("%s has a free lane from %s (uneven %.0f)"), Case.Name, *Stand.ToCompactString(), Uneven), Uneven < 150.);
+				}
+				Hero->SetActorLocationAndRotation(Stand, Facing.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+
 				Run = FRun();
 				Run.Hero = Hero;
-				Run.Home = Home;
-				Run.Forward = Forward;
-				Run.Right = FVector::CrossProduct(FVector::UpVector, Forward);
+				Run.Home = Stand;
+				Run.Forward = Facing;
+				Run.Right = FVector::CrossProduct(FVector::UpVector, Facing);
 				UDuckEnemyData* Data = nullptr;
 				for (auto* Candidate : UDuckContentRegistry::Get(Game)->GetAllEnemies()) if (Candidate->EnemyId == Case.Enemy) Data = Candidate;
 				if (!Test->TestNotNull(Case.Enemy, Data)) return true;
-				FVector Spot = Home + Forward * Case.Distance;
+				FVector Spot = Stand + Facing * Case.Distance;
 				FHitResult Ground;
 				if (Game->LineTraceSingleByObjectType(Ground, Spot + FVector(0, 0, 500), Spot - FVector(0, 0, 900), FCollisionObjectQueryParams(ECC_WorldStatic))) Spot.Z = Ground.ImpactPoint.Z + 130.;
-				Run.Enemy = Game->SpawnActor<ADuckEnemyCharacter>(Spot, (-Forward).Rotation());
+				Run.Enemy = Game->SpawnActor<ADuckEnemyCharacter>(Spot, (-Facing).Rotation());
 				if (!Test->TestNotNull(TEXT("Enemy"), Run.Enemy)) return true;
 				Run.Enemy->InitializeEnemy(Data, 1.f);
 				if (auto* AI = Run.Enemy->GetController(); AI && Case.Attack != Thinking) AI->SetActorTickEnabled(false);
-				const FVector Focus = Home + Forward * Case.Distance * .5f;
-				const FVector Eye = Focus + Run.Right * FMath::Max(720.f, Case.Distance * .85f) - Forward * 130.f + FVector(0, 0, 330);
+				const FVector Focus = Stand + Facing * Case.Distance * .5f;
+				const FVector Eye = Focus + Run.Right * FMath::Max(720.f, Case.Distance * .85f) - Facing * 130.f + FVector(0, 0, 330);
 				PC->SetViewTarget(Game->SpawnActor<ACameraActor>(Eye, (Focus - Eye).Rotation()));
 				Phase = 1;
 				Settled = Now + 1.1;
@@ -188,6 +197,14 @@ namespace DuckEnemyAttackTest
 			}
 
 			Run.Age = Now - Began;
+			if (bTrace && Now >= NextTrace)
+			{
+				NextTrace = Now + .5;
+				FString Chasers;
+				for (TActorIterator<ADuckProjectile> It(Game); It; ++It) Chasers += FString::Printf(TEXT(" %.0f at %.0f/s"), FVector::Dist(It->GetActorLocation(), Hero->GetActorLocation()), It->GetVelocity().Size());
+				UE_LOG(LogTemp, Display, TEXT("ENEMYCASE %s %.1f hero %s speed %.0f, %.0f from home, shots%s"), Case.Name, Run.Age, *Hero->GetActorLocation().ToCompactString(),
+					Hero->GetVelocity().Size2D(), FVector::Dist2D(Hero->GetActorLocation(), Run.Home), *Chasers);
+			}
 			for (TActorIterator<ADuckProjectile> It(Game); It; ++It)
 			{
 				if (It->GetOwner() == Run.Enemy) Run.ShotSpeed = FMath::Max(Run.ShotSpeed, float(It->GetVelocity().Size()));
@@ -237,6 +254,8 @@ namespace DuckEnemyAttackTest
 		double NextTime;
 		double Settled = 0., Began = 0.;
 		int32 Index = 0, Phase = 0, Picture = 0;
+		const bool bTrace = FParse::Param(FCommandLine::Get(), TEXT("DuckEnemyTrace"));
+		double NextTrace = 0.;
 	};
 }
 
@@ -317,7 +336,8 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	Cases.Add({TEXT("moth-outrun"), TEXT("MoonMoth"), 0, 900.f, 7.f, [](FRun& R) { R.Hero->AddMovementInput(-R.Forward, 1.f); }, [](FAutomationTestBase& T, FRun& R)
 	{
 		T.TestEqual(TEXT("A running player escapes the mothlings"), R.Hits.Num(), 0);
-	}, {2.f}});
+		T.TestTrue(TEXT("Nothing stopped the runner"), FVector::Dist2D(R.Hero->GetActorLocation(), R.Home) > 4000.);
+	}, {2.f}, nullptr, false, 4600.});
 	Cases.Add({TEXT("charger-rush"), TEXT("ObsidianCharger"), 0, 800.f, 2.4f, nullptr, [=](FAutomationTestBase& T, FRun& R)
 	{
 		OneHit(T, R, TEXT("The charge hits once"));
@@ -518,6 +538,12 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 		}, {.4f, .85f, 1.2f, 1.4f, 1.52f}});
 	}
 
+	// -DuckEnemyCase=moth plays only the cases that start with this, -DuckEnemyTrace writes down where the hero runs.
+	FString Only;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DuckEnemyCase="), Only))
+	{
+		Cases.RemoveAll([&Only](const FCase& Case) { return !FString(Case.Name).StartsWith(Only) && FString(Case.Name) != TEXT("warm-up"); });
+	}
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FPlay(this, World, Output, MoveTemp(Cases))));
 	return true;
 }

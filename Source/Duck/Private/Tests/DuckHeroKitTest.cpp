@@ -26,6 +26,8 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "UnrealClient.h"
 
+#include "DuckTestLane.h"
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckHeroKitTest, "Duck.HeroKits",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
 
@@ -110,40 +112,6 @@ namespace DuckHeroKitTest
 		float Fps = 60.f;
 	};
 
-	/** The kits are measured on level ground. The spawn may lie on a slope, so look for the flattest open lane. */
-	void FindLevelLane(const ADuckWorldBuilder& Land, FVector& Home, FVector& Forward)
-	{
-		double Best = MAX_dbl;
-		for (const FVector& Hub : Land.GetDistricts())
-		{
-			for (int32 Spot = 0; Spot < 13; ++Spot)
-			{
-				const FVector2D From = FVector2D(Hub) + (Spot ? FVector2D(Spot <= 6 ? 700. : 1400., 0.).GetRotated(Spot * 60.) : FVector2D::ZeroVector);
-				const double Level = Land.SampleGroundZ(From, -1000.f);
-				if (!Land.IsReachable(From) || !Land.IsClearOfFoliage(FVector(From, Level), 150.f)) continue;
-				for (int32 Turn = 0; Turn < 24; ++Turn)
-				{
-					const FVector2D Way = FVector2D(1., 0.).GetRotated(Turn * 15.);
-					double Uneven = 0.;
-					for (double Ahead = -300.; Ahead <= 3300. && Uneven < Best; Ahead += 200.)
-					{
-						for (const double Side : {0., 350., -350., 700., -700.})
-						{
-							const FVector2D XY = From + Way * Ahead + Way.GetRotated(90.) * Side;
-							Uneven = FMath::Max(Uneven, (Land.IsReachable(XY) ? 0. : 200.) + FMath::Abs(Land.SampleGroundZ(XY, -1000.f) - Level));
-						}
-					}
-					if (Uneven >= Best) continue;
-					const FVector Eye(From, Level + 130.);
-					if (Land.GetWorld()->SweepTestByObjectType(Eye, Eye + FVector(Way * 2600., 40.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(60.f))) continue;
-					Best = Uneven;
-					Home = FVector(From, Level + 100.);
-					Forward = FVector(Way, 0.);
-				}
-			}
-		}
-	}
-
 	class FPlay : public IAutomationLatentCommand
 	{
 	public:
@@ -188,7 +156,7 @@ namespace DuckHeroKitTest
 					bNewClass = false;
 					Home = Hero->GetActorLocation();
 					Forward = Hero->GetActorForwardVector().GetSafeNormal2D();
-					FindLevelLane(*Mode->GetWorldBuilder(), Home, Forward);
+					DuckTestLane::Find(*Mode->GetWorldBuilder(), Home, Forward);
 					Test->AddInfo(FString::Printf(TEXT("Lane from %s towards %s"), *Home.ToCompactString(), *Forward.ToCompactString()));
 					Stats->GetRelicComponent()->ClearRelics();
 				}
