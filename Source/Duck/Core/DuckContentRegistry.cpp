@@ -1271,7 +1271,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Toad->MinThreatLevel = 1.f;
 		Toad->DirectorCreditCost = 200.f;
 		Toad->SpawnWeight = 1.f;
-		Toad->BaseHealth = 2300.f;
+		Toad->BaseHealth = 2500.f;
 		Toad->BaseAttackPower = 36.f;
 		Toad->MoveSpeed = 430.f;
 		Toad->AttackRange = 1250.f;
