@@ -683,6 +683,16 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		MenuLens->SetPostProcessBlendWeight(bShowcase ? 1.f : 0.f);
 	}
 
+	// Hills and walls can stand close to the spawn. Keep the lens on the near side of them.
+	auto KeepOutside = [this](const FVector& From, const FVector& To)
+	{
+		FHitResult Wall;
+		const FCollisionQueryParams Query(SCENE_QUERY_STAT(DuckMenuCamera), false);
+		if (!GetWorld()->SweepSingleByObjectType(Wall, From, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic),
+			FCollisionShape::MakeSphere(26.f), Query) || Wall.bStartPenetrating) return To;
+		return FVector(Wall.Location);
+	};
+
 	if (bShowcase)
 	{
 		ADuckPlayerCharacter* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
@@ -717,12 +727,15 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		TargetCamLoc = Torso - Axes.GetUnitAxis(EAxis::X) * Distance
 			+ Axes.GetUnitAxis(EAxis::Y) * ((IsInParty() ? 0.11f : 0.15f) * Width)
 			- Axes.GetUnitAxis(EAxis::Z) * ((0.09f - 0.25f * (Tall - 1.f)) * Height);
-		TargetFov = FMath::RadiansToDegrees(2.f * FMath::Atan(Width / (2.f * Distance)));
+		// Closer up, a wider lens still shows the whole champion.
+		TargetCamLoc = KeepOutside(Torso, TargetCamLoc);
+		const float Depth = FMath::Clamp(float((Torso - TargetCamLoc) | Axes.GetUnitAxis(EAxis::X)), 200.f, Distance);
+		TargetFov = FMath::RadiansToDegrees(2.f * FMath::Atan(Width / (2.f * Depth)));
 		if (MenuLens)
 		{
 			FPostProcessSettings& Focus = MenuLens->PostProcessSettings;
 			Focus.bOverride_DepthOfFieldFocalDistance = true;
-			Focus.DepthOfFieldFocalDistance = Distance - 24.f * Scale;
+			Focus.DepthOfFieldFocalDistance = Depth - 24.f * Scale;
 			Focus.bOverride_DepthOfFieldFstop = true;
 			Focus.DepthOfFieldFstop = 1.4f;
 			Focus.bOverride_DepthOfFieldSensorWidth = true;
@@ -759,6 +772,7 @@ void ADuckPlayerController::UpdateMenuCamera(float DeltaTime)
 		const float DriftLat = FMath::Sin(MenuCamElapsed * 0.24f) * 34.f;
 		const float DriftVert = FMath::Sin(MenuCamElapsed * 0.17f) * 14.f;
 		TargetCamLoc = SpawnLoc + SightDir * 150.f + SightRight * (-55.f + DriftLat) + FVector(0.f, 0.f, 185.f + DriftVert);
+		TargetCamLoc = KeepOutside(SpawnLoc + FVector(0.f, 0.f, 60.f), TargetCamLoc);
 		const FVector VistaFocus = FMath::Lerp(ArchLoc + FVector(0.f, 0.f, 260.f), TreeLoc + FVector(0.f, 0.f, 1450.f), 0.32f);
 		// Shift focus slightly left so the sunlit Archway & Golden Great-Tree shine across center-right while left vignette holds title!
 		const FVector LookTarget = VistaFocus - SightRight * 180.f;

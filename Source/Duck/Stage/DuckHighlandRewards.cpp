@@ -5,6 +5,7 @@
 #include "Core/DuckParty.h"
 #include "Core/DuckProgression.h"
 #include "Stage/DuckHighlandPaths.h"
+#include "Stage/DuckPathfinder.h"
 #include "Boss/DuckBossPortal.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
@@ -28,9 +29,11 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	constexpr int32 VaultBaseCost = 90;
 	const int32 BaseCost = DuckScaling::ComputeChestCost(RegularBaseCost, FloorThreat);
 	const int32 VaultCost = DuckScaling::ComputeChestCost(VaultBaseCost, FloorThreat);
-	const int32 ChestTarget = Stream.RandRange(16, 20);
-	const int32 ShrineTarget = Stream.RandRange(5, 6);
-	constexpr int32 VaultTarget = 4;
+	const auto& Rules = DuckBalance::RewardRules();
+	const int32 VaultTarget = bDistrictMap ? Rules.Vaults : 4;
+	const int32 ChestTarget = bDistrictMap ? FMath::Max(VaultTarget, Stream.RandRange(Rules.MinChests, FMath::Max(Rules.MinChests, Rules.MaxChests))) : Stream.RandRange(16, 20);
+	const int32 ShrineTarget = bDistrictMap ? Stream.RandRange(Rules.MinShrines, FMath::Max(Rules.MinShrines, Rules.MaxShrines)) : Stream.RandRange(5, 6);
+	const int32 ShopTarget = bDistrictMap ? Rules.ShopsPerStage : 2;
 	// A party gets the whole solo layout first. The extra stops then fill around
 	// it without drawing from the stream.
 	const int32 PartyChests = DuckParty::ChestCount(ChestTarget, RewardPartySize);
@@ -100,11 +103,13 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	auto HasGuardSpace = [&](const FVector2D& Center)
 	{
 		int32 Open = 0;
+		const float Level = bDistrictMap ? SampleGroundZ(Center, -500.f) : 0.f;
 		for (int32 Step = 0; Step < 8; ++Step)
 		{
 			const FVector2D XY = Center + FVector2D(1000., 0.).GetRotated(Step * 45.);
 			FVector Normal;
 			const float Z = SampleGroundZWithNormal(XY, -500.f, Normal);
+			if (bDistrictMap && (!IsReachable(XY) || FMath::Abs(Z - Level) > 420.f)) continue;
 			if (Z >= -180.f && Normal.Z >= 0.78f && IsClearOfFoliage(FVector(XY, Z), 140.f))
 			{
 				if (++Open >= 4) return true;
@@ -119,8 +124,31 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	TArray<FVector2D> Shrines;
 	int32 Vaults = 0;
 	// Solo spacing. Only the last party passes tighten it, never below 1050 between chests.
-	double ChestSpacing = bDistrictMap ? 1050. : 1800.;
-	double ShrineSpacing = 2600.;
+	double ChestSpacing = bDistrictMap ? 1700. : 1800.;
+	double ShrineSpacing = bDistrictMap ? 3400. : 2600.;
+	auto* Paths = UDuckPathfinder::Get(World);
+	auto LaneDistance = [this](const FVector2D& XY)
+	{
+		double Best = MAX_dbl;
+		for (const FIntPoint& Span : Spans)
+		{
+			const FVector2D A(Districts[Span.X]), B(Districts[Span.Y]);
+			const double T = FMath::Clamp(((XY - A) | (B - A)) / FMath::Max(1., (B - A).SizeSquared()), 0., 1.);
+			Best = FMath::Min(Best, FVector2D::Distance(XY, FMath::Lerp(A, B, T)));
+		}
+		return Best;
+	};
+	// The middle of every hub stays free, not only the one with the rift. A gap there tells nobody where it is.
+	auto IsOpenPlace = [&](const FVector2D& XY, double HubGapWanted)
+	{
+		if (XY.Size() > GetPlayableStageRadius() || !IsReachable(XY) || (Paths && !Paths->IsConnected(XY)) || LaneDistance(XY) < 330.) return false;
+		for (int32 I = 1; I < Districts.Num(); ++I)
+		{
+			if (FVector2D::Distance(FVector2D(Districts[I]), XY) < HubGapWanted) return false;
+		}
+		return FVector2D::Distance(Portal, XY) >= HubGapWanted &&
+			!(IsValid(LoopPortal) && FVector2D::Distance(FVector2D(LoopPortal->GetActorLocation()), XY) < 700.);
+	};
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	auto TryPlace = [&](EReward Kind, const FVector2D& XY, const FVector2D& FaceTowards)
@@ -128,20 +156,24 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		const bool bShrine = Kind == EReward::Shrine;
 		const double SpawnBuffer = bShrine ? 2000. : (Kind == EReward::Starter ? 850. : 1300.);
 		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16500.) || FVector2D::Distance(Spawn, XY) < SpawnBuffer ||
-			FVector2D::Distance(Portal, XY) < (bShrine ? 1400. : 1200.)) return false;
+			(bDistrictMap ? Kind != EReward::Starter && !IsOpenPlace(XY, bShrine ? 1150. : 1000.) :
+				FVector2D::Distance(Portal, XY) < (bShrine ? 1400. : 1200.))) return false;
+		if (bDistrictMap && (!IsReachable(XY) || (Paths && !Paths->IsConnected(XY)))) return false;
+		// Guards of a shrine must not stand on top of a chest.
+		const double MixedSpacing = FMath::Min(ChestSpacing, 1400.);
 		for (const FVector2D& Chest : Chests)
 		{
-			if (FVector2D::Distance(Chest, XY) < (bShrine ? (bDistrictMap ? 1050. : ShrineSpacing) : ChestSpacing)) return false;
+			if (FVector2D::Distance(Chest, XY) < (bShrine ? (bDistrictMap ? MixedSpacing : ShrineSpacing) : ChestSpacing)) return false;
 		}
 		for (const FVector2D& Shrine : Shrines)
 		{
-			if (FVector2D::Distance(Shrine, XY) < (bDistrictMap && !bShrine ? 1050. : ShrineSpacing)) return false;
+			if (FVector2D::Distance(Shrine, XY) < (bDistrictMap && !bShrine ? MixedSpacing : ShrineSpacing)) return false;
 		}
 
 		FVector Normal;
 		const float Z = SampleGroundZWithNormal(XY, -500.f, Normal);
 		const FVector Ground(XY, Z);
-		if (Z < -180.f || Normal.Z < (bShrine ? 0.9f : 0.78f) ||
+		if (Z < -180.f || Normal.Z < (bShrine ? 0.9f : bDistrictMap ? 0.86f : 0.78f) ||
 			!IsClearOfFoliage(Ground, bShrine ? 260.f : 140.f) || !IsSafeStandingSpot(Ground)) return false;
 		const FRotator Facing = FVector(FaceTowards - XY, 0.).Rotation();
 		if (bShrine)
@@ -175,6 +207,16 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		return true;
 	};
 
+	struct FCandidate
+	{
+		FVector2D XY;
+		float Bias;
+		float Luck;
+		bool bFlat;
+	};
+	TArray<FCandidate> Pool;
+	TArray<FVector2D> VaultSpots;
+
 	// Just beyond the welcome arch, facing the party. Leave the relic lane open.
 	const FVector2D Forward(SpawnFacingRotation.Vector());
 	for (double Distance : {1350., 1550., 1150., 1650.})
@@ -198,73 +240,91 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 
 	if (bDistrictMap)
 	{
-		// Keep every interaction on a broad, flat landing. Sloped spans remain
-		// open for patrols. A shrine's 10 m guard ring fits inside its district.
-		const int32 Stops = Districts.Num() - 2;
-		const double Phase = Stream.FRandRange(0.f, 360.f);
-		auto PlaceInDistrict = [&](int32 Index, EReward Kind, double Radius, double Twist = 0.)
+		// Candidates cover everything a hero can walk to: hubs, side pockets, terraces, link verges and caves.
+		// Each reward then takes the best one left, which is far from the others and rather off the straight way.
+		for (int32 Draw = 0; Draw < 9000 && Pool.Num() < 1100; ++Draw)
 		{
-			const FVector2D Center(Districts[Index]);
-			const FVector2D Offset(Radius, 0.);
-			for (int32 Turn = 0; Turn < 16; ++Turn)
+			const double Angle = Stream.FRandRange(0.f, 360.f);
+			const double Reach = GetPlayableStageRadius() * FMath::Sqrt(Stream.FRand());
+			const FVector2D XY = FVector2D(Reach, 0.).GetRotated(Angle);
+			if (FVector2D::Distance(XY, Spawn) < 1300. || !IsOpenPlace(XY, 1000.)) continue;
+			FVector Normal;
+			const FVector Ground(XY, SampleGroundZWithNormal(XY, -500.f, Normal));
+			if (Ground.Z < -180.f || Normal.Z < 0.86f || !IsSafeStandingSpot(Ground) || !IsClearOfFoliage(Ground, 140.f)) continue;
+			// A roof overhead: whoever explores a cave should find something in it.
+			FHitResult Roof;
+			const bool bCave = World->LineTraceSingleByObjectType(Roof, Ground + FVector(0., 0., 150.), Ground + FVector(0., 0., 2200.),
+				FCollisionObjectQueryParams(ECC_WorldStatic)) && Roof.GetActor() == this;
+			const float Bias = 0.35f * FMath::Clamp((LaneDistance(XY) - 330.) / 1700., 0., 1.) + (bCave ? 0.3f : 0.f);
+			Pool.Add({XY, Bias, Stream.FRand(), Normal.Z >= 0.9f});
+		}
+		double Farthest = 0.;
+		for (const FCandidate& Place : Pool) Farthest = FMath::Max(Farthest, FVector2D::Distance(Place.XY, Spawn));
+
+		auto PlaceBest = [&](EReward Kind)
+		{
+			const bool bShrine = Kind == EReward::Shrine;
+			TArray<TPair<double, int32>> Ranked;
+			for (int32 I = 0; I < Pool.Num(); ++I)
 			{
-				const double Angle = Phase + Index * 137.508 + Turn * 22.5 + Twist;
-				if (TryPlace(Kind, Center + Offset.GetRotated(Angle), Center)) return true;
+				const FCandidate& Place = Pool[I];
+				if (bShrine && !Place.bFlat) continue;
+				const double Away = FVector2D::Distance(Place.XY, Spawn);
+				double Nearest = 5200., SameKind = 9000.;
+				for (const FVector2D& Chest : Chests) Nearest = FMath::Min(Nearest, FVector2D::Distance(Chest, Place.XY));
+				for (const FVector2D& Shrine : Shrines)
+				{
+					const double Gap = FVector2D::Distance(Shrine, Place.XY);
+					Nearest = FMath::Min(Nearest, Gap);
+					if (bShrine) SameKind = FMath::Min(SameKind, Gap);
+				}
+				if (Nearest < 1050.) continue;
+				double Score = Nearest / 5200. + Place.Bias + 0.35 * Place.Luck;
+				if (bShrine) Score += SameKind / 9000.;
+				if (Kind == EReward::Vault)
+				{
+					for (const FVector2D& Vault : VaultSpots) SameKind = FMath::Min(SameKind, FVector2D::Distance(Vault, Place.XY));
+					Score += 1.4 * SameKind / 9000. + 1.2 * FMath::Min(1., Away / FMath::Max(1., 0.55 * Farthest));
+				}
+				Ranked.Emplace(Score, I);
+			}
+			Ranked.Sort([](const auto& A, const auto& B) { return A.Key == B.Key ? A.Value < B.Value : A.Key > B.Key; });
+			for (const auto& Next : Ranked)
+			{
+				const FVector2D XY = Pool[Next.Value].XY;
+				// Turn towards the closest hub, where most heroes come from.
+				FVector2D Face = Spawn;
+				for (const FVector& Hub : Districts) if (FVector2D::Distance(FVector2D(Hub), XY) < FVector2D::Distance(Face, XY)) Face = FVector2D(Hub);
+				if (!TryPlace(Kind, XY, Face)) continue;
+				if (Kind == EReward::Vault) VaultSpots.Add(XY);
+				Pool.RemoveAtSwap(Next.Value);
+				return true;
 			}
 			return false;
 		};
-		for (double Radius : {690., 460., 870.})
+		// The spacing gives way only when a stage has no room left at all.
+		constexpr double Tighter[][2] = {{1700., 3400.}, {1400., 2600.}, {1200., 1900.}, {1050., 1900.}};
+		auto PlaceUpTo = [&](int32 ShrineCount, int32 VaultCount, int32 ChestCount)
 		{
-			for (int32 I = 1; I <= Stops && Shrines.Num() < ShrineTarget; ++I)
+			for (const auto& Spacing : Tighter)
 			{
-				PlaceInDistrict(I, EReward::Shrine, Radius);
+				ChestSpacing = Spacing[0];
+				ShrineSpacing = Spacing[1];
+				// The pickiest first: shrines need a ring for their guards, vaults the far end of the stage.
+				while (Shrines.Num() < ShrineCount && PlaceBest(EReward::Shrine)) {}
+				while (Vaults < VaultCount && PlaceBest(EReward::Vault)) {}
+				while (Chests.Num() < ChestCount - (VaultCount - Vaults) && PlaceBest(EReward::Chest)) {}
 			}
-		}
-
-		// Distribute one stop per district before doubling back. Choose the
-		// vaults at evenly spaced intervals, filling any misses on later passes.
-		int32 Visited = 0;
-		for (double Radius : {1290., 1370., 1190., 1440., 980., 1230.})
+		};
+		if (Chests.IsEmpty())
 		{
-			for (int32 I = 1; I <= Stops && Chests.Num() < ChestTarget; ++I)
-			{
-				const bool bVault = Vaults < VaultTarget && Visited * VaultTarget >= Vaults * Stops;
-				PlaceInDistrict(I, bVault ? EReward::Vault : EReward::Chest, Radius);
-				++Visited;
-			}
+			// No room by the arch. The closest place that has some.
+			TArray<FCandidate> Close = Pool;
+			Close.StableSort([&](const FCandidate& A, const FCandidate& B) { return FVector2D::DistSquared(A.XY, Spawn) < FVector2D::DistSquared(B.XY, Spawn); });
+			for (const FCandidate& Place : Close) if (TryPlace(EReward::Starter, Place.XY, Spawn)) break;
 		}
-
-		if (RewardPartySize > 1)
-		{
-			// Shrines claim their guard rings first. The smallest stages have fewer
-			// districts than shrines, so the last one shares the widest landing.
-			for (double Spacing : {2600., 1900.})
-			{
-				ShrineSpacing = Spacing;
-				for (double Radius : {690., 460., 870., 1100., 1350., 1600., 1850.})
-				{
-					for (int32 I = 1; I <= Stops && Shrines.Num() < PartyShrines; ++I)
-					{
-						PlaceInDistrict(I, EReward::Shrine, Radius);
-					}
-				}
-			}
-
-			// One more stop per district each pass, working out to the rim. Repeat
-			// passes find the gaps the first ones left.
-			SoloChests = Chests.Num();
-			SoloVaults = Vaults;
-			for (int32 Pass = 0; Pass < 6; ++Pass)
-			{
-				for (double Radius : {1290., 1750., 1500., 1950., 980., 2150., 700., 2400.})
-				{
-					for (int32 I = 1; I <= Stops && Chests.Num() < PartyChests; ++I)
-					{
-						PlaceInDistrict(I, ExtraKind(), Radius, Pass * 7.5);
-					}
-				}
-			}
-		}
+		PlaceUpTo(ShrineTarget, VaultTarget, ChestTarget);
+		if (RewardPartySize > 1) PlaceUpTo(PartyShrines, PartyVaults, PartyChests);
 		ensureMsgf(Chests.Num() == PartyChests && Vaults == PartyVaults && Shrines.Num() == PartyShrines,
 			TEXT("District reward placement incomplete in stage %d (%d/%d chests, %d/%d shrines, %d vaults)"), StageIndex, Chests.Num(), PartyChests, Shrines.Num(), PartyShrines, Vaults);
 	}
@@ -377,7 +437,6 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	// Randomly round the fractional chest, then sample ordinary sites without replacement.
 	// A separate stream keeps the layout and shrine rolls independent of the reward split.
 	FRandomStream Rewards(Stream.GetCurrentSeed() ^ 0x45717569);
-	const auto& Rules = DuckBalance::RewardRules();
 	auto Portion = [&](float Fraction) { return FMath::FloorToInt(Chests.Num() * Fraction + Rewards.FRand()); };
 	const int32 EquipmentCount = FMath::Min(RegularChests.Num(), Portion(Rules.EquipmentChestFraction));
 	const int32 TwinEnd = EquipmentCount + Portion(Rules.TwinChestFraction);
@@ -467,7 +526,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	TArray<FVector2D> Stations;
 	auto FindStationGround = [&](const FVector2D& XY, float Clearance, FVector& Ground) -> bool
 	{
-		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || FVector2D::Distance(Portal, XY) < 1400.)
+		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || (bDistrictMap ? !IsOpenPlace(XY, 1000.) : FVector2D::Distance(Portal, XY) < 1400.))
 		{
 			return false;
 		}
@@ -527,45 +586,42 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 
 	if (bDistrictMap)
 	{
-		// Weapon upgrades near the start, relic forging on the far approach.
-		auto PlaceDistrictForge = [&](EDuckStationAction Action, bool bReverse)
+		// Weapon upgrades near the start, relic forging far out, shops in between. By distance alone: never by the way to the rift.
+		double Farthest = 0.;
+		for (const FCandidate& Place : Pool) Farthest = FMath::Max(Farthest, FVector2D::Distance(Place.XY, Spawn));
+		auto PlaceStation = [&](double Share, TFunctionRef<bool(const FVector2D&, const FVector2D&)> Place)
 		{
-			for (int32 I = 1; I < Districts.Num() - 1; ++I)
+			TArray<TPair<double, int32>> Ranked;
+			for (int32 I = 0; I < Pool.Num(); ++I)
 			{
-				const FVector2D Center(Districts[bReverse ? Districts.Num() - 1 - I : I]);
-				for (double Radius : {850., 1250., 480., 1420.})
-				{
-					for (int32 Step = 0; Step < 24; ++Step)
-					{
-						const FVector2D Offset = FVector2D(Radius, 0.).GetRotated(Step * 15.);
-						if (TryPlaceForge(Action, Center + Offset, Center)) return;
-					}
-				}
+				if (!Pool[I].bFlat) continue;
+				double Hub = MAX_dbl, Other = 9000.;
+				for (const FVector& District : Districts) Hub = FMath::Min(Hub, FVector2D::Distance(FVector2D(District), Pool[I].XY));
+				for (const FVector2D& Station : Stations) Other = FMath::Min(Other, FVector2D::Distance(Station, Pool[I].XY));
+				// Close to a hub, where the party passes, and away from the other stations.
+				Ranked.Emplace(FMath::Abs(FVector2D::Distance(Pool[I].XY, Spawn) / FMath::Max(1., Farthest) - Share)
+					+ FMath::Max(0., Hub - 1900.) / 9000. - 0.5 * Other / 9000. + 0.1 * Pool[I].Luck, I);
 			}
+			Ranked.Sort([](const auto& A, const auto& B) { return A.Key == B.Key ? A.Value < B.Value : A.Key < B.Key; });
+			for (const auto& Next : Ranked)
+			{
+				const FVector2D XY = Pool[Next.Value].XY;
+				FVector2D Face = Spawn;
+				for (const FVector& Hub : Districts) if (FVector2D::Distance(FVector2D(Hub), XY) < FVector2D::Distance(Face, XY)) Face = FVector2D(Hub);
+				if (Place(XY, Face)) return true;
+			}
+			return false;
 		};
-		PlaceDistrictForge(EDuckStationAction::UpgradeWeapon, false);
-		PlaceDistrictForge(EDuckStationAction::ForgeRandomRelic, true);
+		PlaceStation(0.25, [&](const FVector2D& XY, const FVector2D& Face) { return TryPlaceForge(EDuckStationAction::UpgradeWeapon, XY, Face); });
+		PlaceStation(0.8, [&](const FVector2D& XY, const FVector2D& Face) { return TryPlaceForge(EDuckStationAction::ForgeRandomRelic, XY, Face); });
 		ensureMsgf(Stations.Num() == 2, TEXT("District forge placement incomplete in stage %d"), StageIndex);
-
-		auto PlaceDistrictShop = [&](int32 Shop)
+		for (int32 Shop = 0; Shop < ShopTarget; ++Shop)
 		{
-			// Spread the shops along the route, then take any district that still has room.
-			const int32 Stops = Districts.Num() - 2;
-			const int32 First = Stops * (2 * Shop + 1) / (2 * Rules.ShopsPerStage);
-			for (int32 I = 0; I < Stops; ++I)
+			if (!PlaceStation(0.35 + 0.5 * Shop / FMath::Max(1, ShopTarget - 1), TryPlaceShop))
 			{
-				const FVector2D Center(Districts[1 + (First + I) % Stops]);
-				for (double Radius : {1100., 760., 1350., 520.})
-				{
-					for (int32 Step = 0; Step < 24; ++Step)
-					{
-						if (TryPlaceShop(Center + FVector2D(Radius, 0.).GetRotated(Step * 15.), Center)) return;
-					}
-				}
+				UE_LOG(LogTemp, Warning, TEXT("No room for shop %d in stage %d"), Shop + 1, StageIndex);
 			}
-			UE_LOG(LogTemp, Warning, TEXT("No room for shop %d in stage %d"), Shop + 1, StageIndex);
-		};
-		for (int32 Shop = 0; Shop < Rules.ShopsPerStage; ++Shop) PlaceDistrictShop(Shop);
+		}
 		return;
 	}
 
@@ -674,7 +730,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	{
 		for (int32 I = 0; I < Plazas.Num(); ++I)
 		{
-			const FPlazaCandidate& Plaza = Plazas[(I + Plazas.Num() * Shop / Rules.ShopsPerStage) % Plazas.Num()];
+			const FPlazaCandidate& Plaza = Plazas[(I + Plazas.Num() * Shop / ShopTarget) % Plazas.Num()];
 			for (double Radius : {900., 1150., 1400., 1700.})
 			{
 				for (double Angle : {65., -65., 100., -100., 40., -40., 140., -140.})
@@ -689,5 +745,5 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		}
 		UE_LOG(LogTemp, Warning, TEXT("No room for shop %d in stage %d"), Shop + 1, StageIndex);
 	};
-	for (int32 Shop = 0; Shop < Rules.ShopsPerStage; ++Shop) PlaceShop(Shop);
+	for (int32 Shop = 0; Shop < ShopTarget; ++Shop) PlaceShop(Shop);
 }

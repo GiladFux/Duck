@@ -958,8 +958,22 @@ void ADuckEnemyCharacter::TickHover(float DeltaTime)
 		FHitResult Below, Ahead;
 		const bool bBelow = GetWorld()->LineTraceSingleByObjectType(Below, Here, Here - FVector(0.f, 0.f, 1600.f), Scenery);
 		// Start climbing before a slope arrives.
-		const FVector Next = Here + GetVelocity().GetClampedToMaxSize2D(600.f) * FVector(.35f, .35f, 0.f);
-		const bool bAhead = GetWorld()->LineTraceSingleByObjectType(Ahead, Next, Next - FVector(0.f, 0.f, 1600.f), Scenery);
+		FVector Next = Here + GetVelocity().GetClampedToMaxSize2D(600.f) * FVector(.35f, .35f, 0.f);
+		// Below a cliff with a player on top: look over its edge, unless there is a roof above.
+		float Highest = 0.f;
+		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() && FVector::Dist2D(It->GetActorLocation(), Here) < 3500.) Highest = FMath::Max(Highest, float(It->GetActorLocation().Z - Here.Z));
+		}
+		float Look = 0.f;
+		if (Highest > 150.f)
+		{
+			if (FVector::DistSquared2D(Next, Here) < FMath::Square(150.)) Next = Here + GetLastMovementInputVector().GetSafeNormal2D() * 150.f;
+			Look = FMath::Min(Highest + 200.f, 900.f);
+			FHitResult Roof;
+			if (GetWorld()->LineTraceSingleByObjectType(Roof, Here, Here + FVector(0.f, 0.f, Look + 100.f), Scenery)) Look = 0.f;
+		}
+		const bool bAhead = GetWorld()->LineTraceSingleByObjectType(Ahead, Next + FVector(0.f, 0.f, Look), Next - FVector(0.f, 0.f, 1600.f), Scenery);
 		// The island's underside slopes far down past its rim. Never follow that.
 		const bool bLandBelow = bBelow && Below.ImpactPoint.Z >= ADuckWorldBuilder::MinLandZ;
 		bOverVoid = !bLandBelow;
@@ -1924,6 +1938,7 @@ bool ADuckEnemyCharacter::TryWraithMistyBlink(AActor* ThreatTarget)
 	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, AwayDir).GetSafeNormal2D();
 	const float SideSign = FMath::RandBool() ? 1.f : -1.f;
 	const FVector BlinkDir = (AwayDir * 0.65f + RightDir * (0.76f * SideSign)).GetSafeNormal2D();
+	const FVector OtherDir = (AwayDir * 0.65f - RightDir * (0.76f * SideSign)).GetSafeNormal2D();
 	FVector DestLoc = OldLoc + BlinkDir * 650.f;
 
 	// Snap destination onto valid terrain so wraith never blinks below the island or into a tree trunk
@@ -1934,19 +1949,18 @@ bool ADuckEnemyCharacter::TryWraithMistyBlink(AActor* ThreatTarget)
 	}
 	if (WorldBuilder)
 	{
-		const float MaxRad = WorldBuilder->GetPlayableStageRadius() - 250.f;
-		const float Radial = FVector2D(DestLoc.X, DestLoc.Y).Size();
-		if (Radial > MaxRad)
+		// Stay on ground that belongs to the walkable stage, never up on a mountain or past a chasm.
+		bool bFound = false;
+		for (const FVector& Try : {BlinkDir * 650.f, OtherDir * 650.f, BlinkDir * 420.f, OtherDir * 420.f, RightDir * 500.f, RightDir * -500.f})
 		{
-			DestLoc.X *= (MaxRad / Radial);
-			DestLoc.Y *= (MaxRad / Radial);
+			const FVector2D XY(OldLoc + Try);
+			const float TerrainZ = WorldBuilder->SampleGroundZ(XY, OldLoc.Z - 95.f);
+			if (TerrainZ < ADuckWorldBuilder::MinLandZ || FMath::Abs(TerrainZ + 98.f - OldLoc.Z) > 700.f || !(WorldBuilder->IsNearBossArena(OldLoc) || WorldBuilder->IsReachable(XY))) continue;
+			DestLoc = FVector(XY, TerrainZ + 98.f);
+			bFound = true;
+			break;
 		}
-		const float TerrainZ = WorldBuilder->SampleGroundZ(FVector2D(DestLoc.X, DestLoc.Y), OldLoc.Z - 95.f);
-		if (TerrainZ < ADuckWorldBuilder::MinLandZ)
-		{
-			return false;
-		}
-		DestLoc.Z = TerrainZ + 98.f;
+		if (!bFound) return false;
 	}
 
 	MulticastSpawnNiagara(OldLoc, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_DashBurst.NS_DashBurst")), 1.1f);

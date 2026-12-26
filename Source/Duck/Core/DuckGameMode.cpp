@@ -458,7 +458,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 
 	GS->SetStageBanner(
 		TEXT("THE GILDED HIGHLANDS — STAGE I"),
-		Theme ? Theme->Description.ToString() : TEXT("Seek the Boss Rift across the sunlit ruins"),
+		Theme ? Theme->Description.ToString() : TEXT("Find the hidden rift among the sunlit ruins"),
 		5.2f);
 
 	if (WorldBuilder && !bHasFreshMenuWorld)
@@ -619,7 +619,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 		StageThemeComponent->SetActiveTheme(Theme);
 		GS->ActiveThemeName = Theme->DisplayName.ToString();
 		GS->ActiveThemeDesc = DuckCampaign::Stage(GS->StageIndex) == 1
-			? TEXT("A new Rift opens at the Abbey Gate. Your relics endure and the patrols grow stronger.")
+			? TEXT("Find the hidden rift once more. Your relics endure and the patrols grow stronger.")
 			: Theme->Description.ToString();
 		GS->ActiveThemeColor = Theme->AccentColor;
 		GS->SetStageBanner(

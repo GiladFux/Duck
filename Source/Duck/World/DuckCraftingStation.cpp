@@ -15,6 +15,7 @@
 ADuckCraftingStation::ADuckCraftingStation()
 {
 	bReplicates = true;
+	SetNetCullDistanceSquared(FMath::Square(30000.f));	// In view across a wide valley
 
 	InteractSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractSphere"));
 	InteractSphere->InitSphereRadius(170.f);

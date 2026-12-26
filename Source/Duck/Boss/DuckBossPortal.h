@@ -8,6 +8,7 @@
 class USphereComponent;
 class UNiagaraComponent;
 class UMaterialInstanceDynamic;
+class UPointLightComponent;
 
 UENUM(BlueprintType)
 enum class EDuckPortalMode : uint8
@@ -34,26 +35,40 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<USphereComponent> InteractSphere;
 
+	/** Everything visible hangs on this. The side rift and the one in Duck Haven are smaller than the boss rift. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
-	TObjectPtr<UStaticMeshComponent> PortalArchMesh;
+	TObjectPtr<USceneComponent> Gate;
+
+	/** Stone ring on its dais. The only part with collision. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UStaticMeshComponent> GateMesh;
+
+	/** Loose blocks and rocks beside the ring. Their material makes them drift. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UStaticMeshComponent> ShardsMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
-	TObjectPtr<UStaticMeshComponent> ArchLeftMesh;
+	TObjectPtr<UStaticMeshComponent> OuterRing;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
-	TObjectPtr<UStaticMeshComponent> ArchRightMesh;
+	TObjectPtr<UStaticMeshComponent> InnerRing;
+
+	/** The rift itself: one round, slightly domed sheet that is lit from both sides */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UStaticMeshComponent> SurfaceMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
-	TObjectPtr<UStaticMeshComponent> PortalCoreMesh;
+	TObjectPtr<UStaticMeshComponent> CoronaFront;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
-	TObjectPtr<UStaticMeshComponent> PortalCoreBackMesh;
+	TObjectPtr<UStaticMeshComponent> CoronaBack;
+
+	/** Only the way out after a boss has one */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UStaticMeshComponent> BeamMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
-	TObjectPtr<UStaticMeshComponent> SkyBeaconMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
-	TObjectPtr<UStaticMeshComponent> FloatingRingMesh;
+	TObjectPtr<UPointLightComponent> RiftLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<UNiagaraComponent> AmbientVfxComp;
@@ -66,17 +81,41 @@ public:
 
 	void SetPortalActive(bool bActive);
 
+	/** The rifts of a stage have to be found: no marker, no beacon, and hardly any glow from afar. */
+	bool IsHiddenRift() const { return PortalMode == EDuckPortalMode::EnterBossArena || PortalMode == EDuckPortalMode::LoopWithoutBoss; }
+
+	/** Middle of the stone ring */
+	FVector GetRiftCenter() const;
+
+	/** Top of the stone ring */
+	FVector GetRiftTop() const;
+
+	/** Nothing solid stands between the eye and the rift. */
+	bool IsInSight(const FVector& Eye, const AActor* Viewer) const;
+
+	/** The flash and roar of a rift that is being used. Only looks, on this machine. */
+	void PlayActivationSurge();
+
+	/** 0 when the rift is dormant, 1 when it is wide open */
+	float GetOpenAmount() const { return Open; }
+
+	/** Color of the rift, and of the sparks and edges in it */
+	static void GetRiftColors(EDuckPortalMode Mode, FLinearColor& OutColor, FLinearColor& OutAccent);
+
 	virtual bool CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const override;
 	virtual FText GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const override;
 	virtual int32 GetInteractCost_Implementation() const override { return 0; }
 	virtual void Interact_Implementation(ADuckPlayerCharacter* Interactor) override;
 
 protected:
-	float PulseTime = 0.f;
+	static constexpr float SurgeSeconds = 2.6f;
 	float ActivationSurgeTimer = 0.f;
+	float Open = 0.f;
+	float SpinPhase = 0.f;
+	bool bArtLoaded = false;
 
 	UPROPERTY()
-	TObjectPtr<UMaterialInstanceDynamic> VortexMID;
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> RiftMaterials;
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayActivationSurge();
@@ -85,4 +124,7 @@ protected:
 	void OnRep_PortalState();
 
 	void RefreshVisuals();
+	void LoadArt();
+	void ApplyLook(float Surge);
+	float GetScale() const { return PortalMode == EDuckPortalMode::LoopWithoutBoss || PortalMode == EDuckPortalMode::LeaveHaven ? 0.8f : 1.f; }
 };

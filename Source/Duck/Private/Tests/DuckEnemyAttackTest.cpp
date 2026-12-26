@@ -1,5 +1,6 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Camera/CameraActor.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -98,7 +99,13 @@ namespace DuckEnemyAttackTest
 	{
 	public:
 		FPlay(FAutomationTestBase* InTest, UWorld* InWorld, FString InOutput, TArray<FCase> InCases)
-			: Test(InTest), World(InWorld), Output(MoveTemp(InOutput)), Cases(MoveTemp(InCases)), NextTime(InWorld->GetTimeSeconds() + 4.) {}
+			: Test(InTest), World(InWorld), Output(MoveTemp(InOutput)), Cases(MoveTemp(InCases)), NextTime(InWorld->GetTimeSeconds() + 4.)
+		{
+			// Every frame counts the same: a slow screenshot must not swallow a wind-up.
+			FApp::SetUseFixedTimeStep(true);
+			FApp::SetFixedDeltaTime(1. / 60.);
+		}
+		virtual ~FPlay() override { FApp::SetUseFixedTimeStep(false); }
 
 		virtual bool Update() override
 		{

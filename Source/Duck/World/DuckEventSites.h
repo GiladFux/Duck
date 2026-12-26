@@ -130,8 +130,8 @@ public:
 
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Front;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Back;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Surface;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Corona;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Rim;
 	UPROPERTY(ReplicatedUsing = OnRep_Closing) bool bClosing = false;
 	float Size = 0.f;

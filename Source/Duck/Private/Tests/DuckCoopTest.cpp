@@ -2,6 +2,7 @@
 #include "Boss/DuckBossPortal.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "Core/DuckBalance.h"
 #include "Core/DuckCommsComponent.h"
 #include "Core/DuckContentRegistry.h"
 #include "Items/DuckRelicComponent.h"
@@ -196,7 +197,8 @@ namespace DuckCoopQA
 					}
 					int32 Chests = 0;
 					for (TActorIterator<ADuckLootChest> It(World); It; ++It) ++Chests;
-					Check(Chests >= DuckParty::ChestCount(16, 2) && Chests <= DuckParty::ChestCount(20, 2), TEXT("stage one chests match a party of two"));
+					const auto& Rules = DuckBalance::RewardRules();
+					Check(Chests >= DuckParty::ChestCount(Rules.MinChests, 2) && Chests <= DuckParty::ChestCount(Rules.MaxChests, 2), TEXT("stage one chests match a party of two"));
 					Check(FVector::Dist2D(Local->GetPawn()->GetActorLocation(), PC->GetPawn()->GetActorLocation()) > 80.f, TEXT("party spawns side by side"));
 				}
 				InitialSeed = Seed;

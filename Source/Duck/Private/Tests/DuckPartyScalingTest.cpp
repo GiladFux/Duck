@@ -24,8 +24,10 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "World/DuckCraftingStation.h"
 #include "World/DuckShop.h"
 #include "Haven/DuckHaven.h"
 #include "Core/DuckBalance.h"
@@ -37,8 +39,12 @@
 
 namespace
 {
-	// Documented in DuckHighlandRewards.cpp. Solo Highlands layouts keep 1800.
+	// Documented in DuckHighlandRewards.cpp. Only a full party on a small stage may use the tight value.
+	constexpr double SoloChestSpacing = 1700.;
+	constexpr double SoloMixedSpacing = 1400.;
+	constexpr double SoloShrineSpacing = 3400.;
 	constexpr double MinChestSpacing = 1050.;
+	constexpr double HubClearance = 1000.;
 
 	/** Reaches the boss's turn taking without widening its interface. Never instantiated. */
 	struct FBossFocus : ADuckBossCharacter
@@ -54,12 +60,12 @@ namespace
 		return Found;
 	}
 
-	/** Everywhere a hero can walk from the spawn, on a 300 cm grid. Scenery is ignored. */
+	/** Everywhere a hero can walk from the spawn, on a 100 cm grid, fine enough for a steep narrow ramp. Scenery is ignored. */
 	struct FWalkable
 	{
-		static constexpr int32 Half = 60;
+		static constexpr int32 Half = 276;	// 276 m, just past the 265 m stage radius
 		static constexpr int32 Side = Half * 2 + 1;
-		static constexpr double Cell = 300.;
+		static constexpr double Cell = 100.;
 		TBitArray<> Reached;
 
 		explicit FWalkable(const ADuckWorldBuilder& Land)
@@ -85,7 +91,7 @@ namespace
 					const int32 X = I % Side + Step.X, Y = I / Side + Step.Y;
 					if (X < 0 || Y < 0 || X >= Side || Y >= Side) continue;
 					const int32 Next = Y * Side + X;
-					if (Height[Next] > -BIG_NUMBER && FMath::Abs(Height[Next] - Height[I]) < 290.f) Open.Add(Next);
+					if (Height[Next] > -BIG_NUMBER && FMath::Abs(Height[Next] - Height[I]) < 100.f) Open.Add(Next);
 				}
 			}
 		}
@@ -141,7 +147,7 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 			RewardRelics(2, P) > RewardRelics(2, P - 1) && ExtraRoamingEnemies(P) > ExtraRoamingEnemies(P - 1));
 		TestTrue(TEXT("Gold is split evenly"), GoldPerMember(120, P) * P == 120);
 	}
-	TestEqual(TEXT("Most chests in a stage"), ChestCount(20, 4), 50);
+	TestEqual(TEXT("Most chests in a stage"), ChestCount(DuckBalance::RewardRules().MaxChests, 4), 65);
 	TestTrue(TEXT("Out of range sizes clamp"), BossHealthMult(0) == 1.f && BossHealthMult(9) == BossHealthMult(4));
 
 	// 3. The live game.
@@ -164,6 +170,11 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 	int32 ExtraSeeds = 0;
 	FParse::Value(FCommandLine::Get(), TEXT("DuckPartySeeds="), ExtraSeeds);
 	for (int32 I = 0; I < ExtraSeeds; ++I) Seeds.Add(7919 * (I + 1) + I);
+	const auto& Rules = DuckBalance::RewardRules();
+	TestTrue(TEXT("Longer stages hold more"), Rules.MinChests >= 22 && Rules.MaxChests <= 26 && Rules.Vaults == 4 && Rules.MinShrines == 6 && Rules.MaxShrines == 8 && Rules.ShopsPerStage == 3);
+	// How far the closest reward is from the rift and from the middle of the other hubs.
+	double RiftGap = 0., HubGap = 0.;
+	int32 Rifts = 0, Hubs = 0;
 	for (int32 Stage = 1; Stage <= DuckCampaign::Length; ++Stage)
 	{
 		for (const int32 Seed : Seeds)
@@ -174,7 +185,7 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 			// Guards the check itself: open sea and cliffs must stay out of reach.
 			const int32 WalkableCells = Walkable.Reached.CountSetBits();
 			TestTrue(FString::Printf(TEXT("Stage %d walkable area is plausible (%d cells)"), Stage, WalkableCells),
-				WalkableCells > 1200 && WalkableCells < Walkable.Side * Walkable.Side * 9 / 10);
+				WalkableCells > 25000 && WalkableCells < Walkable.Side * Walkable.Side * 9 / 10);
 			AddInfo(FString::Printf(TEXT("Stage %d walkable %d of %d"), Stage, WalkableCells, Walkable.Side * Walkable.Side));
 			TArray<FVector2D> SoloChests;
 			int32 SoloVaults = 0, SoloShrines = 0;
@@ -197,7 +208,32 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 					SoloChests = Chests;
 					SoloVaults = Vaults;
 					SoloShrines = Shrines.Num();
-					TestTrue(Label + TEXT(" solo ranges"), Chests.Num() >= 16 && Chests.Num() <= 20 && Vaults == 4 && Shrines.Num() >= 5 && Shrines.Num() <= 6);
+					TestTrue(Label + TEXT(" solo ranges"), Chests.Num() >= Rules.MinChests && Chests.Num() <= Rules.MaxChests &&
+						Vaults == Rules.Vaults && Shrines.Num() >= Rules.MinShrines && Shrines.Num() <= Rules.MaxShrines);
+
+					// Exploring pays everywhere: hardly any ground is far from the next chest or shrine.
+					int32 Barren = 0;
+					for (int32 I = 0; I < Walkable.Side * Walkable.Side; ++I)
+					{
+						if (!Walkable.Reached[I]) continue;
+						const FVector2D Cell = FVector2D(I % Walkable.Side - Walkable.Half, I / Walkable.Side - Walkable.Half) * Walkable.Cell;
+						auto IsNear = [&](const FVector2D& XY) { return FVector2D::Distance(XY, Cell) < 6000.; };
+						Barren += !Chests.ContainsByPredicate(IsNear) && !Shrines.ContainsByPredicate(IsNear);
+					}
+					TestTrue(FString::Printf(TEXT("%s barren ground %d of %d"), *Label, Barren, WalkableCells), Barren < WalkableCells / 12);
+					for (int32 I = 1; I < Land->GetDistricts().Num(); ++I)
+					{
+						double Gap = UE_BIG_NUMBER;
+						for (const FVector2D& XY : Chests) Gap = FMath::Min(Gap, FVector2D::Distance(XY, FVector2D(Land->GetDistricts()[I])));
+						for (const FVector2D& XY : Shrines) Gap = FMath::Min(Gap, FVector2D::Distance(XY, FVector2D(Land->GetDistricts()[I])));
+						const bool bRift = I == Land->GetDistricts().Num() - 1;
+						(bRift ? RiftGap : HubGap) += Gap;
+						++(bRift ? Rifts : Hubs);
+					}
+					for (const ADuckLootChest* Chest : Live<ADuckLootChest>(World))
+					{
+						if (Chest->bGuaranteedRareOrBetter) TestTrue(Label + TEXT(" large chest is a journey away"), FVector::Dist2D(Chest->GetActorLocation(), Land->StageSpawnCenter) > 5000.);
+					}
 				}
 				TestEqual(Label + TEXT(" chests"), Chests.Num(), ChestCount(SoloChests.Num(), P));
 				TestEqual(Label + TEXT(" vaults"), Vaults, VaultCount(SoloVaults, P));
@@ -207,18 +243,53 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 					TestTrue(Label + TEXT(" keeps the solo layout"), Chests.ContainsByPredicate([&](const FVector2D& XY) { return XY.Equals(Stop, 1.); }));
 				}
 
-				double Closest = UE_BIG_NUMBER;
+				double Closest = UE_BIG_NUMBER, ClosestChests = UE_BIG_NUMBER, ClosestShrines = UE_BIG_NUMBER, Middle = UE_BIG_NUMBER;
 				int32 Unreachable = 0;
 				for (int32 I = 0; I < Chests.Num(); ++I)
 				{
-					for (int32 J = 0; J < I; ++J) Closest = FMath::Min(Closest, FVector2D::Distance(Chests[I], Chests[J]));
+					for (int32 J = 0; J < I; ++J) ClosestChests = FMath::Min(ClosestChests, FVector2D::Distance(Chests[I], Chests[J]));
 					for (const FVector2D& Shrine : Shrines) Closest = FMath::Min(Closest, FVector2D::Distance(Chests[I], Shrine));
-					if (!Walkable.Contains(Chests[I])) ++Unreachable;
 				}
-				for (const FVector2D& Shrine : Shrines) if (!Walkable.Contains(Shrine)) ++Unreachable;
-				TestTrue(FString::Printf(TEXT("%s spacing %.0f"), *Label, Closest), Closest >= MinChestSpacing - 1.);
+				for (int32 I = 0; I < Shrines.Num(); ++I)
+				{
+					for (int32 J = 0; J < I; ++J) ClosestShrines = FMath::Min(ClosestShrines, FVector2D::Distance(Shrines[I], Shrines[J]));
+				}
+				TArray<FVector> Stops;
+				for (const ADuckLootChest* Stop : Live<ADuckLootChest>(World)) Stops.Add(Stop->GetActorLocation());
+				for (const ADuckRiskShrine* Stop : Live<ADuckRiskShrine>(World)) Stops.Add(Stop->GetActorLocation());
+				const int32 Rewards = Stops.Num();
+				for (const ADuckShop* Stop : Live<ADuckShop>(World)) if (!ADuckHaven::IsNear(Stop->GetActorLocation())) Stops.Add(Stop->GetActorLocation());
+				int32 Forges = 0;
+				for (const ADuckCraftingStation* Stop : Live<ADuckCraftingStation>(World))
+				{
+					if (Land->IsNearBossArena(Stop->GetActorLocation()) || ADuckHaven::IsNear(Stop->GetActorLocation())) continue;
+					Stops.Add(Stop->GetActorLocation());
+					++Forges;
+				}
+				TestEqual(Label + TEXT(" forges"), Forges, 2);
+				for (int32 I = 0; I < Stops.Num(); ++I)
+				{
+					const FVector& Stop = Stops[I];
+					TestTrue(Label + TEXT(" stop is on the ground"), FMath::Abs(Land->SampleGroundZ(FVector2D(Stop), -500.f) - Stop.Z) < 60.);
+					// The starter chest may sit close to the first hub.
+					for (int32 Hub = 1; Hub < Land->GetDistricts().Num(); ++Hub) Middle = FMath::Min(Middle, FVector::Dist2D(Stop, Land->GetDistricts()[Hub]));
+					// The world's own answer and this test's independent walk have to agree.
+					const bool bWalk = Walkable.Contains(FVector2D(Stop)), bReach = Land->IsReachable(FVector2D(Stop)), bSafe = Land->IsSafeStandingSpot(Stop);
+					// Enemies and the rival must be able to get there as well.
+					auto* Paths = UDuckPathfinder::Get(World);
+					const auto* Field = Paths ? Paths->FindField(Stop) : nullptr;
+					const int32 Around = Field ? Field->Reached.Num() : 0;
+					TestTrue(FString::Printf(TEXT("%s: %s is cut off (%d cells)"), *Label, *Stop.ToCompactString(), Around), Around > 400);
+					if (bWalk && bReach && bSafe) continue;
+					++Unreachable;
+					AddInfo(FString::Printf(TEXT("%s: bad stop %s walk %d reach %d safe %d"), *Label, *Stop.ToCompactString(), bWalk, bReach, bSafe));
+				}
+				TestTrue(FString::Printf(TEXT("%s hub centres free (%.0f, %d rewards)"), *Label, Middle, Rewards), Middle >= HubClearance - 1.);
+				TestTrue(FString::Printf(TEXT("%s spacing %.0f chests, %.0f mixed, %.0f shrines"), *Label, ClosestChests, Closest, ClosestShrines),
+					P == 1 ? ClosestChests >= SoloChestSpacing - 1. && Closest >= SoloMixedSpacing - 1. && ClosestShrines >= SoloShrineSpacing - 1.
+						: FMath::Min(Closest, ClosestChests) >= MinChestSpacing - 1. && ClosestShrines >= 1899.);
 				TestEqual(Label + TEXT(" unreachable stops"), Unreachable, 0);
-				AddInfo(FString::Printf(TEXT("%s: %d chests, %d vaults, %d shrines, closest %.0f"), *Label, Chests.Num(), Vaults, Shrines.Num(), Closest));
+				AddInfo(FString::Printf(TEXT("%s: %d chests, %d vaults, %d shrines, closest %.0f"), *Label, Chests.Num(), Vaults, Shrines.Num(), FMath::Min(Closest, ClosestChests)));
 
 				// Shops move aside for the extra chests and restock without leaving the old goods behind.
 				int32 Shops = 0, Offers = 0;
@@ -237,6 +308,12 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
+
+	RiftGap /= FMath::Max(1, Rifts);
+	HubGap /= FMath::Max(1, Hubs);
+	TestTrue(FString::Printf(TEXT("Rewards say nothing about the rift: %.0f around it, %.0f around other hubs"), RiftGap, HubGap),
+		RiftGap < HubGap * 1.5 && HubGap < RiftGap * 1.5);
+	AddInfo(FString::Printf(TEXT("Closest reward: %.0f from a rift, %.0f from other hubs"), RiftGap, HubGap));
 
 	// Enemies and bosses at party size 1 and 4.
 	FActorSpawnParameters Params;

@@ -1222,19 +1222,19 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	};
 	using EWeather = EDuckStageThemeMechanic;
 	AddChapter(TEXT("GildedHighlands"), TEXT("Gilded Highlands"),
-		TEXT("Malcor stole the Golden Egg of Dawn. Cross the Abbey Gate and break the Prism Warden’s shield."),
+		TEXT("Malcor stole the Golden Egg of Dawn. Find the hidden rift and break the Prism Warden’s shield."),
 		EWeather::MeteorStorm, {1.f,.55f,.11f}, {1.f,.80f,.56f}, {.35f,.16f,.08f}, 7.5f, 36.f);
 	AddChapter(TEXT("FrostboundMire"), TEXT("Frostbound Mire"),
-		TEXT("The rivers froze when the Egg went dark. Break the Glacier Rook’s hold on the northern pass."),
+		TEXT("The rivers froze when the Egg went dark. Find the hidden rift and break the Glacier Rook’s hold."),
 		EWeather::FrostStorm, {.27f,.89f,1.f}, {.40f,.78f,1.f}, {.47f,.81f,.98f}, 8.f, 32.f);
 	AddChapter(TEXT("MoonlitCliffs"), TEXT("Moonlit Cliffs"),
-		TEXT("Follow the broken bridges under the blood moon. Hunt the Veil of the Eclipse."),
+		TEXT("Search the cliffs under the blood moon for the hidden rift. The Veil of the Eclipse waits behind it."),
 		EWeather::BloodMoon, {.78f,.55f,1.f}, {.52f,.42f,1.f}, {.24f,.17f,.46f}, 8.5f, 36.f);
 	AddChapter(TEXT("AshenCaldera"), TEXT("Ashen Caldera"),
-		TEXT("Dodge falling embers and silence the Caldera King’s hammer to open the final Rift."),
+		TEXT("Find the hidden rift through the falling embers and silence the Caldera King’s hammer."),
 		EWeather::MeteorStorm, {1.f,.31f,.08f}, {1.f,.36f,.14f}, {.53f,.12f,.05f}, 6.f, 44.f);
 	AddChapter(TEXT("ObsidianSpire"), TEXT("Malcor’s Obsidian Spire"),
-		TEXT("Storm the throne room. Defeat Malcor and free the Golden Egg of Dawn."),
+		TEXT("Find the hidden rift to the throne room. Defeat Malcor and free the Golden Egg of Dawn."),
 		EWeather::ArcaneTempest, {.84f,.48f,1.f}, {.48f,.37f,.98f}, {.15f,.08f,.28f}, 6.8f, 40.f);
 	check(StageThemes.Num() == DuckCampaign::Length);
 }

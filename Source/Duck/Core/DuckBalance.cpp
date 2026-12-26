@@ -242,6 +242,11 @@ void LoadRewardRules(const FConfigFile& Stages, const FConfigFile& Haven)
 	Row.Number(TEXT("GambleDoublePercent"), Rewards.GambleDoublePercent, 0.f, 100.f);
 	Row.Number(TEXT("CursedHealthPercent"), Rewards.CursedHealthPercent, 0.f, 99.f);
 	Row.Number(TEXT("SacrificeChancePercent"), Rewards.SacrificeChancePercent, 0.f, 100.f);
+	Row.Integer(TEXT("MinChests"), Rewards.MinChests);
+	Row.Integer(TEXT("MaxChests"), Rewards.MaxChests);
+	Row.Integer(TEXT("Vaults"), Rewards.Vaults);
+	Row.Integer(TEXT("MinShrines"), Rewards.MinShrines);
+	Row.Integer(TEXT("MaxShrines"), Rewards.MaxShrines);
 	Row.Integer(TEXT("ShopsPerStage"), Rewards.ShopsPerStage);
 	const TCHAR* Costs[] = {TEXT("ShopCostCommon"), TEXT("ShopCostRare"), TEXT("ShopCostEpic"), TEXT("ShopCostLegendary")};
 	static_assert(UE_ARRAY_COUNT(Costs) == UE_ARRAY_COUNT(FRewardRules::ShopCosts));

@@ -1297,7 +1297,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 			}
 			TestEqual(TEXT("Shop offers differ"), Sold.Num(), ADuckShop::Slots);
 		}
-		TestEqual(*(Label + TEXT(" shops")), Shops, Rules.ShopsPerStage);
+		TestEqual(*(Label + TEXT(" shops")), Shops, 2);	// The classic map keeps its old counts
 		for (TActorIterator<ADuckRiskShrine> It(World); It; ++It) ++Shrines;
 		AddInfo(FString::Printf(TEXT("%s encoded %d route %d->%d chests %d vaults %d shrines %d"),
 			*Label, Builder->StageLayoutSeed, Journey.Start, Journey.Rift, Chests, Vaults, Shrines));

@@ -1,0 +1,90 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "DuckPathfinder.generated.h"
+
+class ADuckWorldBuilder;
+
+/**
+ * Walking distances over the generated stage. Server only.
+ * There is no nav mesh: the ground is sampled once into a grid and distances spread over it like water.
+ * The classic Highlands, the boss arena and Duck Haven are not covered, so every query there says "unknown".
+ */
+UCLASS()
+class DUCK_API UDuckPathfinder : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	/** Distance on foot from one place to every cell within reach of it */
+	struct FField
+	{
+		FVector Source = FVector::ZeroVector;
+		TArray<float> Cost;	// Ranks the ways. MAX_flt where the walk is longer than FieldRange or there is none
+		TArray<float> Length;	// Of that way in cm
+		TArray<int32> Reached;
+		uint64 LastUse = 0;
+		bool bUsed = false;
+	};
+	static constexpr float FieldRange = 12000.f;
+
+	static UDuckPathfinder* Get(const UWorld* World) { return World ? World->GetSubsystem<UDuckPathfinder>() : nullptr; }
+
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	/** Distances to and from Place, shared by everyone who asks about roughly the same place. Null where nothing is known. Use it at once. */
+	const FField* FindField(const FVector& Place);
+	/** Walk between the field's source and XY, or a negative number if there is none within FieldRange */
+	double GetWalk(const FField& Field, const FVector2D& XY);
+
+	/** A walker can go straight from one to the other */
+	bool IsLineOpen(const FVector2D& From, const FVector2D& To);
+
+	/**
+	 * Direction to walk. Zero means Desired is fine: the way is clear and does not lead over an edge.
+	 * bInCombat keeps the caller's own footwork while its target is close and in sight.
+	 * False if this place is not covered or there is no way.
+	 */
+	bool Steer(const FVector& From, const FVector& Target, const FVector& Desired, bool bInCombat, FVector& OutHeading);
+
+	/** The closest level, open, reachable ground to XY. Feet height. */
+	bool FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet);
+
+	/** A body fits all the way from the spawn to here, past cliffs and scenery. True where nothing is known. */
+	bool IsConnected(const FVector2D& XY);
+
+	/** Whether Location is on the generated island rather than in the arena, in the haven or on the classic map */
+	bool Covers(const FVector& Location);
+
+	/** Location is over walkable ground and no more than a jump above it. Only for places that are covered. */
+	bool IsReachable(const FVector& Location);
+
+protected:
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+
+private:
+	// The same squares as FDuckRegion, sampled in their middle, so both agree on what connects.
+	static constexpr double Cell = 200.;
+	static constexpr int32 Half = 135;
+	static constexpr int32 Side = Half * 2;
+	enum class ECell : uint8 { Unknown, Open, Closed };
+
+	TWeakObjectPtr<const ADuckWorldBuilder> Land;
+	uint32 LayoutKey = 0;
+	TArray<ECell> Cells;
+	TArray<float> Heights;
+	FField Fields[8];
+	int32 Warmed = 0;
+	TBitArray<> Connected;	// Empty until somebody asks
+
+	bool Sync();
+	bool IsOpen(int32 Index);
+	bool CanStep(int32 From, int32 To);
+	/** With a height, ground on the same level wins over closer ground up or down a cliff */
+	int32 FindOpenCell(const FVector2D& XY, const double* Feet = nullptr);
+	static int32 ToIndex(const FVector2D& XY);
+	static FVector2D ToWorld(int32 Index);
+	template <typename TVisit> void VisitNeighbors(int32 Index, TVisit Visit);
+};

@@ -14,6 +14,7 @@ ADuckRiskShrine::ADuckRiskShrine()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
+	SetNetCullDistanceSquared(FMath::Square(30000.f));	// In view across a wide valley
 
 	InteractSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractSphere"));
 	InteractSphere->InitSphereRadius(180.f);

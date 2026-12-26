@@ -28,6 +28,12 @@ protected:
 	float AvoidanceYaw = 0.f;
 	bool bHasClearSight = false;
 
+	// Caught on a corner of the way: step aside for a moment, each time to the other side.
+	FVector LastProbe = FVector::ZeroVector;
+	int32 StillProbes = 0;
+	float SidestepLeft = 0.f;
+	float SidestepYaw = 100.f;
+
 	void ProbeRoute(const FVector& Origin, const FVector& Target, const FVector& Direction, const FCollisionShape& Clearance);
 	AActor* FindNearestLivingPlayer(const FVector& Origin) const;
 };

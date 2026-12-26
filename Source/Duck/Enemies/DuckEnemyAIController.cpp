@@ -6,6 +6,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "EngineUtils.h"
 #include "Core/DuckGameMode.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -42,6 +43,7 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 
 	const FVector Origin = Enemy->GetActorLocation();
 	ProbeIn -= DeltaTime;
+	SidestepLeft -= DeltaTime;
 	if (ProbeIn <= 0.f)
 	{
 		ProbeIn = FMath::FRandRange(.105f, .155f);
@@ -52,16 +54,31 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 			? FCollisionShape::MakeCapsule(Radius, Body->GetScaledCapsuleHalfHeight() - 45.f)
 			: FCollisionShape::MakeSphere(Radius);
 		CrossingHeading = FVector::ZeroVector;
-		if (!Enemy->IsBoss() && !Enemy->IsFlyer())
+		// Wings go straight at whatever they can see. Around a mountain they take the valleys like everyone else.
+		if (!Enemy->IsBoss() && !(Enemy->IsFlyer() && bHasClearSight))
 		{
-			const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>();
-			if (const auto* Land = Mode ? Mode->GetWorldBuilder() : nullptr)
-				CrossingHeading = Land->FollowDistricts(Origin, TargetLocation, DesiredDirection);
+			const bool bClose = bHasClearSight && FVector::Dist2D(Origin, TargetLocation) < 1500. && FMath::Abs(Origin.Z - TargetLocation.Z) < 300.;
+			auto* Paths = UDuckPathfinder::Get(GetWorld());
+			if (!Paths || !Paths->Steer(Origin, TargetLocation, DesiredDirection, bClose, CrossingHeading))
+			{
+				const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>();
+				if (const auto* Land = Mode ? Mode->GetWorldBuilder() : nullptr; Land && !Enemy->IsFlyer())
+					CrossingHeading = Land->FollowDistricts(Origin, TargetLocation, DesiredDirection);
+			}
 		}
 		ProbeRoute(Origin, TargetLocation, CrossingHeading.IsNearlyZero() ? DesiredDirection : CrossingHeading, Clearance);
+		StillProbes = !CrossingHeading.IsNearlyZero() && FVector::DistSquared(Origin, LastProbe) < FMath::Square(12.) ? StillProbes + 1 : 0;
+		LastProbe = Origin;
+		if (StillProbes >= 5)
+		{
+			StillProbes = 0;
+			SidestepYaw = -SidestepYaw;
+			SidestepLeft = FMath::FRandRange(.5f, 1.1f);
+		}
 	}
 	if (!CrossingHeading.IsNearlyZero()) DesiredDirection = CrossingHeading;
 	else if (!bHasClearSight) DesiredDirection = (TargetLocation - Origin).GetSafeNormal2D();
+	if (SidestepLeft > 0.f && !CrossingHeading.IsNearlyZero()) return CrossingHeading.RotateAngleAxis(SidestepYaw, FVector::UpVector);
 	return AvoidanceYaw != 0.f ? DesiredDirection.RotateAngleAxis(AvoidanceYaw, FVector::UpVector) : DesiredDirection;
 }
 
@@ -72,14 +89,19 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 	bHasClearSight = !GetWorld()->LineTraceTestByObjectType(Origin, Target, Scenery);
 	const UCharacterMovementComponent* Body = CastChecked<ACharacter>(GetPawn())->GetCharacterMovement();
 	const FVector Approach = (bHasClearSight || !CrossingHeading.IsNearlyZero()) ? Direction : (Target - Origin).GetSafeNormal2D();
+	const auto* Self = CastChecked<ADuckEnemyCharacter>(GetPawn());
+	const bool bOnPath = !CrossingHeading.IsNearlyZero();
+	const bool bClimbs = Self->IsFlyer() && !bOnPath && Target.Z > Origin.Z + 150.;
 	auto Blocked = [&](float Yaw)
 	{
 		const FVector End = Origin + Approach.RotateAngleAxis(Yaw, FVector::UpVector) * 180.f;
 		FHitResult Hit;
 		if (!GetWorld()->SweepSingleByObjectType(Hit, Origin, End, FQuat::Identity, Scenery, Clearance)) return false;
+		// Wings rise along a cliff to reach whoever stands on top of it.
+		if (bClimbs && !GetWorld()->SweepTestByObjectType(Origin, Origin + FVector(0.f, 0.f, 400.f), FQuat::Identity, Scenery, Clearance)) return false;
 		// A slope that can be walked up is not a wall. Follow it and check only for what stands on it.
 		const float WalkableZ = Body->GetWalkableFloorZ();
-		for (int32 Pass = 0; Pass < 2 && !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= WalkableZ; ++Pass)
+		for (int32 Pass = 0; Pass < (bOnPath ? 4 : 2) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= WalkableZ; ++Pass)
 		{
 			const FVector Along = FVector::VectorPlaneProject(End - Origin, Hit.ImpactNormal);
 			const FVector From = Hit.Location + Hit.ImpactNormal * 3.f;
@@ -104,7 +126,8 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 			return;
 		}
 	}
-	AvoidanceYaw = PreferredSide * 152.f;
+	// The route itself is known to be open, so squeeze through rather than turn back.
+	AvoidanceYaw = bOnPath ? 0.f : PreferredSide * 152.f;
 }
 
 void ADuckEnemyAIController::Tick(float DeltaTime)

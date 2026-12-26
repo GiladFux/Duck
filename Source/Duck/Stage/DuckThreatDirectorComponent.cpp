@@ -1,4 +1,5 @@
 #include "Stage/DuckThreatDirectorComponent.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckCampaign.h"
@@ -101,9 +102,11 @@ namespace DuckEncounters
 		return false;
 	}
 
+	/** MaxWalk limits the way on foot to FocusPoint, so nobody enters behind a mountain or across a chasm from it. */
 	bool CanEnter(const ADuckWorldBuilder& Land, const TArray<ADuckPlayerCharacter*>& Party, FVector Candidate,
-		const UDuckEnemyData& Data, EDuckEliteAffix Affix, bool bShrine, FVector& OutLocation)
+		const UDuckEnemyData& Data, EDuckEliteAffix Affix, bool bShrine, const FVector& FocusPoint, double MaxWalk, FVector& OutLocation)
 	{
+		const bool bWings = Data.BehaviorType == EDuckEnemyBehavior::Spitter || Data.BehaviorType == EDuckEnemyBehavior::StormTengu;
 		const float MinDistance = bShrine ? 520.f : FMath::Clamp(Data.AttackRange + 550.f, 1850.f, 2400.f);
 		if (Candidate.Size2D() > Land.GetPlayableStageRadius()) return false;
 		for (const ADuckPlayerCharacter* Player : Party)
@@ -113,7 +116,28 @@ namespace DuckEncounters
 
 		FVector Normal;
 		Candidate.Z = Land.SampleGroundZWithNormal(FVector2D(Candidate), -1000.f, Normal);
-		if (Candidate.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.78f) return false;
+		if (Candidate.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < (bWings ? 0.6f : 0.78f)) return false;
+		if (auto* Paths = UDuckPathfinder::Get(Land.GetWorld()); Paths && Paths->Covers(FocusPoint))
+		{
+			if (bWings)
+			{
+				// Any land will do for them, but not a summit far above the fight.
+				if (FMath::Abs(Candidate.Z - FocusPoint.Z) > 1800.) return false;
+			}
+			else
+			{
+				// All of the body, not only its middle
+				for (const FVector2D& Side : {FVector2D(140., 0.), FVector2D(-140., 0.), FVector2D(0., 140.), FVector2D(0., -140.), FVector2D(0., 0.)})
+				{
+					if (!Land.IsReachable(FVector2D(Candidate) + Side)) return false;
+				}
+				if (const auto* Field = Paths->FindField(FocusPoint))
+				{
+					const double Walk = Paths->GetWalk(*Field, FVector2D(Candidate));
+					if (Walk < 0. || Walk > MaxWalk) return false;
+				}
+			}
+		}
 
 		const float Scale = Data.Scale * (Affix == EDuckEliteAffix::None ? 1.f : 1.28f);
 		if (!bShrine)
@@ -232,14 +256,22 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 
 	// A distant patrol left behind by a sprinting party shouldn't fill the cap
 	// forever. Shrine guardians belong to the shrine and are never retired here.
-	RoamingEnemies.RemoveAllSwap([&Party](const TWeakObjectPtr<ADuckEnemyCharacter>& Weak)
+	// So does one that has to walk all the way around a mountain.
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
+	RoamingEnemies.RemoveAllSwap([&Party, Paths](const TWeakObjectPtr<ADuckEnemyCharacter>& Weak)
 	{
 		ADuckEnemyCharacter* Enemy = Weak.Get();
 		if (!Enemy || Enemy->IsDead()) return true;
 		for (const ADuckPlayerCharacter* Player : Party)
 		{
-			if (FVector::Dist2D(Player->GetActorLocation(), Enemy->GetActorLocation()) < 9000.f ||
-				IsInSight(*Player, Enemy->GetActorLocation(), 180.f)) return false;
+			const double Gap = FVector::Dist2D(Player->GetActorLocation(), Enemy->GetActorLocation());
+			bool bNear = Gap < 9000.;
+			if (bNear && Gap > 4000. && !Enemy->IsFlyer())
+			{
+				const auto* Field = Paths ? Paths->FindField(Player->GetActorLocation()) : nullptr;
+				bNear = !Field || Paths->GetWalk(*Field, FVector2D(Enemy->GetActorLocation())) >= 0.;
+			}
+			if (bNear || IsInSight(*Player, Enemy->GetActorLocation(), 180.f)) return false;
 		}
 		Enemy->Destroy();
 		return true;
@@ -343,7 +375,9 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	const float Side = FMath::RandBool() ? 1.f : -1.f;
 	const FVector Outward = (PackOrigin - Focus).GetSafeNormal2D();
 	const FVector Across(-Outward.Y, Outward.X, 0.f);
-	for (int32 Attempt = 0; Attempt < 20; ++Attempt)
+	// Valleys leave fewer places out of sight, so look a little longer.
+	const int32 Attempts = Paths && Paths->Covers(Focus) ? 32 : 20;
+	for (int32 Attempt = 0; Attempt < Attempts; ++Attempt)
 	{
 		FVector Candidate;
 		if (MembersSpawned == 0)
@@ -363,7 +397,7 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 		}
 
 		FVector Entry;
-		if (!CanEnter(**Land, Party, Candidate, *Pick, Affix, false, Entry)) continue;
+		if (!CanEnter(**Land, Party, Candidate, *Pick, Affix, false, Focus, 6800., Entry)) continue;
 		ADuckEnemyCharacter* Enemy = SpawnSingleEnemy(Pick, Entry, Focus, ThreatLevel, Affix);
 		if (!Enemy) continue;
 		RoamingEnemies.Add(Enemy);
@@ -440,7 +474,7 @@ TArray<TWeakObjectPtr<ADuckEnemyCharacter>> UDuckThreatDirectorComponent::SpawnA
 			const float Yaw = BaseYaw + i * 360.f / Guards + FMath::FRandRange(-Arc, Arc);
 			const FVector Candidate = AroundLocation + FRotator(0.f, Yaw, 0.f).Vector() * FMath::FRandRange(750.f, 1250.f);
 			FVector Entry;
-			if (!CanEnter(**Land, Party, Candidate, *Pick, Affix, true, Entry)) continue;
+			if (!CanEnter(**Land, Party, Candidate, *Pick, Affix, true, AroundLocation, 2200., Entry)) continue;
 			if (ADuckEnemyCharacter* Enemy = SpawnSingleEnemy(Pick, Entry, AroundLocation, ThreatLevel + 0.6f, Affix))
 			{
 				const FLinearColor Color = Affix == EDuckEliteAffix::None ? Pick->AccentColor : DuckColors::GetEliteColor(Affix);

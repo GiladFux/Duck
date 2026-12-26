@@ -6,7 +6,7 @@
   the way to his throne to bring the Golden Egg of Dawn home. Along the way, every fight fuels their journey: enemies drop glowing Gold flakes spilled from the stolen Egg, which the heroes hammer into their weapons at Forges or trade at Chests and Vaults. Scattered Relics—blessed
   charms left behind by fallen guardians—weave their magic directly into the heroes' attacks, combining into flying energy waves, orbiting prisms, splitting shards, and Fire, Ice, and Lightning reactions. Risk Shrines are Malcor's cursed ambush altars that brave heroes can
   trigger to crush his guards for extra loot, fallen teammates crystallize into Revive Totems in co-op so a friend can pull them back into battle, and the longer you linger in any stage, the higher Threat rises as Malcor sends deadlier patrols to stop you before you reach the
-  giant Boss Rift gate at the end of the road.
+  hidden Boss Rift, an old stone gate that opens somewhere new every time.
 
   To reach Malcor, the heroes must fight their way across five escalating stages, each guarded by one of his commanders. The journey begins in the Gilded Highlands, where Malcor's pests, crystal spitters, fire hounds, and tunneling rock beasts swarm the autumn roads leading to
   the Prism Warden, a radiant General who hides behind crystal shield towers until you shatter them. Beyond the Highlands lies the Frostbound Mire, a once-peaceful riverland frozen solid by Malcor's curse, stalked by icy beasts and frozen wraiths under the Glacier Rook, a massive

@@ -78,7 +78,7 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Exit closed"), Layout->NextStagePortal && !Layout->NextStagePortal->bPortalActive);
 			const auto Points = Layout->GetDistricts();
 			const auto Links = Layout->GetSpans();
-			TestTrue(TEXT("Region terrain loaded"), Index == 1 ? Points.IsEmpty() : Points.Num() >= 9 && !Links.IsEmpty());
+			TestTrue(TEXT("Region terrain loaded"), Points.Num() >= 12 && !Links.IsEmpty() && Layout->GetPlayableStageRadius() > 26000.f);
 			for (auto Link : Links)
 			{
 				const FVector A = Points[Link.X], B = Points[Link.Y];

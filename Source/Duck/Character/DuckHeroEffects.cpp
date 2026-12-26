@@ -8,7 +8,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-namespace
+namespace DuckHeroParts
 {
 	const TCHAR* ShieldMaterial = TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield");
 	const TCHAR* EmissiveMaterial = TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive");
@@ -78,8 +78,8 @@ void UDuckHeroEffects::UpdateHook(const ADuckPlayerCharacter& Duck, bool bShow)
 {
 	if (bShow && !Cable)
 	{
-		Cable = MakePart(Cylinder, EmissiveMaterial, Plasma, 1.f);
-		Claw = MakePart(Cone, EmissiveMaterial, Furnace, 1.f);
+		Cable = MakePart(DuckHeroParts::Cylinder, DuckHeroParts::EmissiveMaterial, DuckHeroParts::Plasma, 1.f);
+		Claw = MakePart(DuckHeroParts::Cone, DuckHeroParts::EmissiveMaterial, DuckHeroParts::Furnace, 1.f);
 	}
 	SetPart(Cable, bShow);
 	SetPart(Claw, bShow);
@@ -102,7 +102,7 @@ void UDuckHeroEffects::UpdateHook(const ADuckPlayerCharacter& Duck, bool bShow)
 void UDuckHeroEffects::UpdateGlow(const ADuckPlayerCharacter& Duck, EDuckMove Move)
 {
 	const bool bShow = Move == EDuckMove::PunchCharge || Move == EDuckMove::Punch;
-	if (bShow && !Glow) Glow = MakePart(Sphere, ShieldMaterial, Furnace, 1.1f);
+	if (bShow && !Glow) Glow = MakePart(DuckHeroParts::Sphere, DuckHeroParts::ShieldMaterial, DuckHeroParts::Furnace, 1.1f);
 	SetPart(Glow, bShow);
 	if (!bShow) return;
 
@@ -128,7 +128,7 @@ void UDuckHeroEffects::UpdateTrail(const ADuckPlayerCharacter& Duck, EDuckMove M
 		const FVector Back = Body - Duck.GetVelocity() * 0.045f;
 		TrailTimer = 0.035f;
 		const bool bHot = Move == EDuckMove::Punch || Move == EDuckMove::Dive;
-		ADuckVfxBurst::SpawnBeam(World, Back, Body, bHot ? Furnace : Plasma, bHot ? 42.f : 20.f, bHot ? 0.24f : 0.16f);
+		ADuckVfxBurst::SpawnBeam(World, Back, Body, bHot ? DuckHeroParts::Furnace : DuckHeroParts::Plasma, bHot ? 42.f : 20.f, bHot ? 0.24f : 0.16f);
 	}
 
 	const bool bHover = Duck.IsShownHovering();
@@ -151,7 +151,7 @@ void UDuckHeroEffects::UpdateBubble(const ADuckPlayerCharacter& Duck, float Delt
 	const bool bSafe = ASC && !Duck.IsDead() && !Duck.IsHidden() && ASC->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
 	BubbleAlpha = FMath::FInterpTo(BubbleAlpha, bSafe ? 1.f : 0.f, DeltaTime, bSafe ? 26.f : 9.f);
 	const bool bShow = BubbleAlpha > 0.02f;
-	if (bShow && !Bubble) Bubble = MakePart(Sphere, ShieldMaterial, Aegis, 1.f);
+	if (bShow && !Bubble) Bubble = MakePart(DuckHeroParts::Sphere, DuckHeroParts::ShieldMaterial, DuckHeroParts::Aegis, 1.f);
 	SetPart(Bubble, bShow);
 	if (!bShow) return;
 

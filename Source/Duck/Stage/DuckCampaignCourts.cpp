@@ -5,7 +5,7 @@
 
 void ADuckWorldBuilder::BuildCampaignCourt()
 {
-	const bool bAbbey = Chapter == 1;
+	const bool bAbbey = Chapter <= 1;
 	for (const TWeakObjectPtr<UStaticMeshComponent>& Ref : OriginalCourt)
 	{
 		if (UStaticMeshComponent* Prop = Ref.Get())

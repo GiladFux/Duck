@@ -99,8 +99,8 @@ bool FDuckPatrolTest::RunTest(const FString& Parameters)
 				if (Seed > 32) GM->ReturnToMainMenu();
 				Layout->GenerateStageLayout(1, Seed);
 				GM->StartSinglePlayerRun(0);
-				// The walk checks the road. Enemies must not end the run.
-				if (auto* PS = PC->GetPlayerState<ADuckPlayerState>()) PS->GetDuckASC()->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 1);
+				// The walk checks the road. Enemies must not end the run. Added, not set: the end of the arrival shield takes a set count away.
+				if (auto* PS = PC->GetPlayerState<ADuckPlayerState>()) PS->GetDuckASC()->AddLooseGameplayTag(DuckTags::State_Invulnerable);
 				Sample->bStarted = true;
 				return false;
 			}
@@ -153,9 +153,10 @@ bool FDuckPatrolTest::RunTest(const FString& Parameters)
 			AddInfo(FString::Printf(TEXT("Patrol %d travel %.0f entries %d sight %.2f approach %.2f attack %.2f"),
 				Seed, Travel, Sample->Entries.Num(), Sample->FirstSight, Sample->FirstApproach, Sample->FirstAttack));
 			return true;
-		}, [this]()
+		}, [this, Layout]()
 		{
-			AddError(TEXT("Timed out at the gate"));
+			const auto* GS = Layout.IsValid() ? Layout->GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+			AddError(FString::Printf(TEXT("Timed out at the gate after %.1f s in phase %d"), GS ? GS->RunElapsedSeconds : -1.f, GS ? int32(GS->StagePhase) : -1));
 			return true;
 		}, 35.f));
 	}

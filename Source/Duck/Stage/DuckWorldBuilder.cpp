@@ -30,6 +30,7 @@
 #endif
 
 #include "Stage/DuckHighlandPaths.h"
+#include "Stage/DuckRegion.h"
 
 namespace
 {
@@ -220,18 +221,18 @@ float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float Fall
 		return FallbackZ;
 	}
 
+	if (Region && XY.X < BossArenaCenter.X * .5)
+	{
+		// The height field is the mesh, triangle for triangle, and never sees a cave roof
+		float Z = FallbackZ;
+		return Region->SampleGround(XY, Z, OutNormal) ? Z : FallbackZ;
+	}
+
 	const FVector TraceStart(XY.X, XY.Y, FallbackZ + 5000.f);
 	const FVector TraceEnd(XY.X, XY.Y, FallbackZ - 2400.f);
 
 	// Only the terrain this actor built counts as ground: never scattered trees, rocks, pillars, ruins, or grass
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DuckSampleGroundZ), true);
-	if (Chapter != 1 && XY.X < BossArenaCenter.X * .5)
-	{
-		FHitResult Floor;
-		if (!LandscapeMesh || !LandscapeMesh->LineTraceComponent(Floor,TraceStart,TraceEnd,QueryParams)) return FallbackZ;
-		OutNormal = Floor.ImpactNormal;
-		return Floor.ImpactPoint.Z;
-	}
 	QueryParams.AddIgnoredComponent(TreesISM.Get());
 	QueryParams.AddIgnoredComponent(GoldenTreesISM.Get());
 	QueryParams.AddIgnoredComponent(RocksISM.Get());
@@ -262,6 +263,12 @@ float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float Fall
 		}
 	}
 	return FallbackZ;
+}
+
+bool ADuckWorldBuilder::IsReachable(const FVector2D& XY) const
+{
+	if (Region) return Region->IsReachable(XY);
+	return XY.Size() <= GetPlayableStageRadius() && SampleGroundZ(XY, -1000.f) >= MinLandZ;
 }
 
 FVector ADuckWorldBuilder::GetIslandEntryPoint(const FVector& Loc) const
@@ -1026,8 +1033,9 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 	if (WildflowersISM) WildflowersISM->ClearInstances();
 	SetChapterGeometry();
 
-	if (Chapter != 1)
+	if (!IsClassicHighlands())
 	{
+		RiftHalo->SetVisibility(false);
 		BuildDistricts(Seed, OutSpawnXY, OutPortalXY, OutPortalRot);
 		DressChapter(0, 0);
 		BuildCampaignCourt();
@@ -1038,6 +1046,10 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 	const FVector2D GreatTreeXY(1440.f, -15400.f);
 	const float GreatTreeGroundZ = SampleGroundZ(GreatTreeXY, 0.f);
 	GreatTreeLocation = FVector(GreatTreeXY.X, GreatTreeXY.Y, GreatTreeGroundZ - 120.f);
+	GreatTreeMesh->SetWorldLocation(GreatTreeLocation);
+	GreatTreeLight->SetWorldLocation(GreatTreeLocation + FVector(0.f, 0.f, 1550.f));
+	GreatTreeMotes->SetWorldLocation(GreatTreeLocation + FVector(0.f, 0.f, 1650.f));
+	RiftHalo->SetVisibility(true);
 
 	using namespace DuckStageLandmarks;
 	const FJourney Journey = Journeys[Seed % UE_ARRAY_COUNT(Journeys)];
@@ -1319,7 +1331,7 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			FRotator(OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)),
 			FVector(TreeXY.X, TreeXY.Y, GroundZ - 16.f),
 			FVector(Scale, Scale, Scale * OutRng.FRandRange(0.92f, 1.14f))), true);
-		if (Chapter == 1 && TargetISM == GoldenTreesISM && GetNetMode() != NM_DedicatedServer)
+		if (TargetISM == GoldenTreesISM && GetNetMode() != NM_DedicatedServer)
 		{
 			FallingLeaves->AddInstance(FTransform(FRotator::ZeroRotator, FVector(TreeXY, GroundZ), FVector(Scale)), true);
 		}
@@ -1339,7 +1351,7 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		const float ArchZ = SampleGroundZ(ArchXY, SpawnGroundZ);
 		SpawnArchLocation = FVector(ArchXY.X, ArchXY.Y, ArchZ);
 
-		if (Chapter == 1) PlaceArch(ArchXY, SpawnFacingRotation.Yaw, 1.05f, 18.f);
+		PlaceArch(ArchXY, SpawnFacingRotation.Yaw, 1.05f, 18.f);
 
 		// Light pools on the carved jambs, following the new gate on each run.
 		for (int32 I = 0; I < GateLights.Num(); ++I)
@@ -1905,11 +1917,11 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 
 void ADuckWorldBuilder::GenerateStageLayout(int32 StageIndex, int32 NewSeed)
 {
-	// Replay any authored Highlands journey independently of the campaign.
-	AssembleLayout(StageIndex, NewSeed, 1);
+	// Replay any authored journey of the original Highlands independently of the campaign.
+	AssembleLayout(StageIndex, NewSeed, 0);
 }
 
-void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Region)
+void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 InChapter)
 {
 	BuildWorldIfNeeded();
 
@@ -1917,14 +1929,15 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Re
 	// ordering guarantee between stage index and layout replication.
 	using namespace DuckStageLandmarks;
 	int32 CleanSeed = FMath::Max(NewSeed & MAX_int32, 1);
-	if (StageIndex == 1)
+	if (InChapter != 0) CleanSeed = PickLayoutSeed(CleanSeed);
+	else if (StageIndex == 1)
 	{
 		const int32 Slot = CleanSeed % UE_ARRAY_COUNT(Journeys);
 		CleanSeed += Slot % OpeningCount - Slot;
 		if (CleanSeed == 0) CleanSeed = UE_ARRAY_COUNT(Journeys);
 	}
 	StageLayoutSeed = CleanSeed;
-	Chapter = Region;
+	Chapter = InChapter;
 
 	FVector2D SpawnXY = FVector2D::ZeroVector;
 	FVector2D PortalXY = FVector2D(2450.f, 0.f);
@@ -2000,6 +2013,12 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 Re
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
+	// Its movement is not replicated: a client who still knows the old rift would keep seeing it there
+	if (IsValid(StageBossPortal) && FVector::DistSquared(StageBossPortal->GetActorLocation(), PortalPos) > 1.)
+	{
+		StageBossPortal->Destroy();
+		StageBossPortal = nullptr;
+	}
 	if (!StageBossPortal || !IsValid(StageBossPortal))
 	{
 		StageBossPortal = GetWorld()->SpawnActor<ADuckBossPortal>(PortalPos, PortalRot, Params);
@@ -2040,15 +2059,15 @@ void ADuckWorldBuilder::PlaceLoopPortal(const FVector& PortalPos, const FRotator
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(DuckLoopPortal), false, StageBossPortal);
 	Query.AddIgnoredActor(LoopPortal);
-	FVector Best = PortalPos + Right * 640.;
+	FVector Best = PortalPos + Right * 760.;
 	double BestScore = MAX_dbl;
-	for (const double Side : {640., -640., 780., -780., 900., -900.})
+	for (const double Side : {760., -760., 860., -860., 960., -960.})
 	{
 		for (const double Ahead : {180., 0., 420.})
 		{
 			FVector Spot = PortalPos + Right * Side + Forward * Ahead;
 			Spot.Z = SampleGroundZ(FVector2D(Spot), PortalPos.Z - 4000.f);
-			double Score = 4. * FMath::Abs(Spot.Z - PortalPos.Z) + 0.1 * (FMath::Abs(Side) - 640.) + 0.05 * FMath::Abs(Ahead - 180.);
+			double Score = 4. * FMath::Abs(Spot.Z - PortalPos.Z) + 0.1 * (FMath::Abs(Side) - 760.) + 0.05 * FMath::Abs(Ahead - 180.);
 			for (const FVector& Edge : {Right * 190., Right * -190., Forward * 260.})
 			{
 				Score += 3. * FMath::Abs(SampleGroundZ(FVector2D(Spot + Edge), PortalPos.Z - 4000.f) - Spot.Z);
@@ -2063,6 +2082,11 @@ void ADuckWorldBuilder::PlaceLoopPortal(const FVector& PortalPos, const FRotator
 		}
 	}
 
+	if (IsValid(LoopPortal) && FVector::DistSquared(LoopPortal->GetActorLocation(), Best) > 1.)
+	{
+		LoopPortal->Destroy();
+		LoopPortal = nullptr;
+	}
 	if (!IsValid(LoopPortal))
 	{
 		FActorSpawnParameters Params;

@@ -16,6 +16,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Items/DuckItemData.h"
 #include "Net/UnrealNetwork.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckLootChest.h"
 
@@ -136,8 +137,16 @@ void ADuckRivalDuck::HandleDamageTaken(AActor* InstigatorActor, float Damage, bo
 	const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>();
 	const auto* Land = Mode ? Mode->GetWorldBuilder() : nullptr;
 	const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
-	if (Land && !Land->IsSafeStandingSpot(Feet + Side * 450.f)) Side = -Side;
-	if (Land && !Land->IsSafeStandingSpot(Feet + Side * 450.f)) return;
+	auto IsSafe = [&](const FVector& Way)
+	{
+		const FVector2D XY(Feet + Way * 450.f);
+		if (!Land) return true;
+		// Its feet follow the slope.
+		const FVector Spot(XY, Land->SampleGroundZ(XY, Feet.Z));
+		return FMath::Abs(Spot.Z - Feet.Z) < 350. && Land->IsReachable(XY) && Land->IsSafeStandingSpot(Spot);
+	};
+	if (!IsSafe(Side)) Side = -Side;
+	if (!IsSafe(Side)) return;
 	LastDodge = Now;
 	LaunchCharacter(Side * 1250.f + FVector(0.f, 0.f, 150.f), true, true);
 	AbilitySystemComponent->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 0.3f);
@@ -207,7 +216,7 @@ void ADuckRivalController::Tick(float DeltaTime)
 	const auto* Move = Duck->GetCharacterMovement();
 	const FVector Here = Duck->GetActorLocation();
 	SafeCheckIn -= DeltaTime;
-	if (SafeCheckIn <= 0.f && Move->IsMovingOnGround() && Land && Land->IsSafeStandingSpot(Move->GetActorFeetLocation()))
+	if (SafeCheckIn <= 0.f && Move->IsMovingOnGround() && Land && Land->IsReachable(FVector2D(Here)) && Land->IsSafeStandingSpot(Move->GetActorFeetLocation()))
 	{
 		SafeCheckIn = 0.5f;
 		LastSafe = Here;
@@ -280,7 +289,7 @@ void ADuckRivalController::Travel(ADuckRivalDuck* Duck, const FVector& To, float
 			const FVector2D XY = FVector2D(To) + Near.GetRotated((I % 2 ? -1. : 1.) * (I % 12) * 15.) * (I < 12 ? 300. : 420.);
 			FVector Normal;
 			const FVector Ground(XY, Land->SampleGroundZWithNormal(XY, -500.f, Normal));
-			if (Normal.Z < 0.75f || !Land->IsSafeStandingSpot(Ground) || !Land->IsClearOfFoliage(Ground, 90.f)) continue;
+			if (Normal.Z < 0.75f || !Land->IsReachable(XY) || FMath::Abs(Ground.Z - To.Z) > 400. || !Land->IsSafeStandingSpot(Ground) || !Land->IsClearOfFoliage(Ground, 90.f)) continue;
 			Duck->Blink(Ground + FVector(0.f, 0.f, Duck->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 6.f));
 			return;
 		}
@@ -317,11 +326,19 @@ void ADuckRivalController::Fight(ADuckRivalDuck* Duck, AActor* Foe, float DeltaT
 void ADuckRivalController::PickChest(const FVector& From)
 {
 	double Best = MAX_dbl;
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
+	const auto* Field = Paths ? Paths->FindField(From) : nullptr;
 	for (TActorIterator<ADuckLootChest> It(GetWorld()); It; ++It)
 	{
 		// Large chests are too well locked.
 		if (It->bIsOpened || It->bGuaranteedRareOrBetter || Skipped.Contains(*It)) continue;
-		const double Dist = FVector::Dist(From, It->GetActorLocation());
+		// The next one along the valley beats one behind the mountain.
+		double Dist = FVector::Dist(From, It->GetActorLocation());
+		if (Field)
+		{
+			const double Walk = Paths->GetWalk(*Field, FVector2D(It->GetActorLocation()));
+			Dist = Walk >= 0. ? Walk : UDuckPathfinder::FieldRange + Dist;
+		}
 		if (Dist < Best)
 		{
 			Best = Dist;

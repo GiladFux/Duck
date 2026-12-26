@@ -229,9 +229,14 @@ namespace
 
 		FVector OutLoc = DesiredLoc;
 		FHitResult GroundHit;
+		// Inside a cave the ground is below the roof, not on top of it.
+		FHitResult Roof;
+		const FVector Eye = Char->GetActorLocation();
+		const float Above = World->LineTraceSingleByObjectType(Roof, Eye, Eye + FVector(0.f, 0.f, 750.f), FCollisionObjectQueryParams(ECC_WorldStatic), Params)
+			? FMath::Max(60.f, Roof.Distance - 100.f) : 650.f;
 		if (World->LineTraceSingleByObjectType(
 			GroundHit,
-			DesiredLoc + FVector(0.f, 0.f, 650.f),
+			DesiredLoc + FVector(0.f, 0.f, Above),
 			DesiredLoc - FVector(0.f, 0.f, 900.f),
 			FCollisionObjectQueryParams(ECC_WorldStatic),
 			Params))

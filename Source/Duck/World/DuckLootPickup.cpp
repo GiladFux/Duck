@@ -17,12 +17,15 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
+#include "Stage/DuckPathfinder.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "GameFramework/GameStateBase.h"
 
 ADuckLootPickup::ADuckLootPickup()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
+	SetNetCullDistanceSquared(FMath::Square(30000.f));	// In view across a wide valley
 	SetReplicateMovement(true);
 
 	InteractSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractSphere"));
@@ -298,6 +301,8 @@ void ADuckLootPickup::Tick(float DeltaTime)
 	// Pop-out bounce physics settling flush onto rolling terrain
 	if (!bSettled)
 	{
+		auto* Paths = UDuckPathfinder::Get(GetWorld());
+		if (Paths && !Paths->Covers(GetActorLocation())) Paths = nullptr;
 		LaunchVelocity.Z -= 980.f * DeltaTime;
 		FVector NextLoc = GetActorLocation() + LaunchVelocity * DeltaTime;
 
@@ -311,8 +316,16 @@ void ADuckLootPickup::Tick(float DeltaTime)
 			NextLoc = Hit.ImpactPoint + FVector(0.f, 0.f, GroundOffset);
 			bSettled = true;
 		}
-		else if (BobTime > 1.8f)
+		else if (BobTime > (Paths ? 4.f : 1.8f))
 		{
+			bSettled = true;
+		}
+		// Loot that went over a cliff comes back to the closest ground a hero can walk to.
+		FVector Feet;
+		if (Paths && PickupKind != EDuckPickupKind::Gold && (bSettled || NextLoc.Z < ADuckWorldBuilder::MinLandZ) &&
+			!Paths->IsReachable(NextLoc) && Paths->FindStandingSpot(FVector2D(NextLoc), 6000., Feet))
+		{
+			NextLoc = Feet;
 			bSettled = true;
 		}
 		SetActorLocation(NextLoc);

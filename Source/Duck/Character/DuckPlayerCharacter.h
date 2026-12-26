@@ -226,6 +226,8 @@ protected:
 
 	/** Server: last place on firm ground away from any edge, where a fall off the island ends */
 	TOptional<FVector> LastSafeLocation;
+	/** Time spent at the bottom of a pit with no way out on foot */
+	float TrappedTime = 0.f;
 	float SafeGroundTimer = 0.f;
 
 	UFUNCTION()

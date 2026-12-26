@@ -259,7 +259,8 @@ bool FDuckRunSummaryStep::Update()
 		GS->RunElapsedSeconds = 3912.f;
 		GS->StageIndex = 5;
 		GS->StagePhase = EDuckStagePhase::StageCleared;
-		return Press(EKeys::Home, 1.0);
+		// A new map is built behind the title first
+		return Press(EKeys::Home, 3.0);
 	case 15:
 		Test->TestTrue(TEXT("Home after the finale is a victory"), GS->LastRun.bVictory && GS->LastRun.Stage == 5 && GS->LastRun.Rows.Num() == 1);
 		IsOn(TEXT("The victory shows on the title"), EDuckMenuScreen::RunSummary);

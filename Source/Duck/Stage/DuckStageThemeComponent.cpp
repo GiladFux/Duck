@@ -65,7 +65,19 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 	float ExposureBias = 0.12f;
 
 	const int32 Chapter = StageIndex <= HavenSky ? StageIndex : DuckCampaign::Stage(StageIndex);
-	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->RefreshDawnCage();
+	bool bClassic = false;
+	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It)
+	{
+		It->RefreshDawnCage();
+		bClassic |= It->IsClassicHighlands();
+	}
+	if (Chapter == 1 && !bBossArena && !bClassic)
+	{
+		// A higher sun and more sky reach down between the mountain walls
+		SunRot = FRotator(-37.f, -42.f, 0.f);
+		SkyLightIntensity = 2.7f;
+		FogStart = 3200.f;
+	}
 	if (Chapter != 1)
 	{
 		if (!bBossArena)
@@ -115,13 +127,13 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 
 			case 2:
 				// Frostbound Mire: crisp pale winter sun against deep glacier-blue sky shadows and alpine mist
-				SunRot = FRotator(-22.f, -56.f, 0.f);
+				SunRot = FRotator(-36.f, -56.f, 0.f);
 				SunIntensity = 9.2f;
 				SunColor = FLinearColor(1.0f, 0.93f, 0.84f);
 				Rayleigh = FLinearColor(0.08f, 0.28f, 0.72f, 1.f);
 				MieScale = 0.012f;
 				SkyLum = FLinearColor(0.46f, 0.68f, 0.92f, 1.f);
-				SkyLightIntensity = 1.25f;
+				SkyLightIntensity = 3.0f;
 				SkyLightColor = FLinearColor(0.48f, 0.72f, 0.96f);
 				FogDensity = 0.0078f;
 				FogFalloff = 0.11f;
@@ -136,13 +148,13 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 
 			case 3:
 				// Moonlit Cliffs: silver-blue moonlight grazing dark cliffs with luminous violet moon-mist
-				SunRot = FRotator(-18.f, -126.f, 0.f);
-				SunIntensity = 6.8f;
+				SunRot = FRotator(-38.f, -126.f, 0.f);
+				SunIntensity = 8.6f;
 				SunColor = FLinearColor(0.76f, 0.84f, 1.0f);
 				Rayleigh = FLinearColor(0.10f, 0.06f, 0.30f, 1.f);
 				MieScale = 0.024f;
 				SkyLum = FLinearColor(0.22f, 0.16f, 0.40f, 1.f);
-				SkyLightIntensity = 1.15f;
+				SkyLightIntensity = 4.2f;
 				SkyLightColor = FLinearColor(0.36f, 0.26f, 0.62f);
 				FogDensity = 0.0090f;
 				FogFalloff = 0.09f;
@@ -152,18 +164,18 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 				FogDirColor = FLinearColor(0.74f, 0.48f, 1.0f);
 				BloomIntensity = 0.74f;
 				VignetteIntensity = 0.34f;
-				ExposureBias = 0.18f;
+				ExposureBias = 0.75f;
 				break;
 
 			case 4:
 				// Ashen Caldera: searing ember-orange key light over warm ember-rose fill and crimson crater haze
-				SunRot = FRotator(-16.f, -68.f, 0.f);
+				SunRot = FRotator(-33.f, -68.f, 0.f);
 				SunIntensity = 8.4f;
 				SunColor = FLinearColor(1.0f, 0.62f, 0.30f);
 				Rayleigh = FLinearColor(0.28f, 0.08f, 0.04f, 1.f);
 				MieScale = 0.030f;
 				SkyLum = FLinearColor(0.30f, 0.12f, 0.07f, 1.f);
-				SkyLightIntensity = 1.95f;
+				SkyLightIntensity = 4.4f;
 				SkyLightColor = FLinearColor(0.76f, 0.46f, 0.34f);
 				FogDensity = 0.0098f;
 				FogFalloff = 0.085f;
@@ -173,18 +185,18 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 				FogDirColor = FLinearColor(1.0f, 0.46f, 0.14f);
 				BloomIntensity = 0.80f;
 				VignetteIntensity = 0.36f;
-				ExposureBias = 0.55f;
+				ExposureBias = 0.8f;
 				break;
 
 			default:
 				// Malcor's Obsidian Spire: storm-lit royal gold sunbreak against crisp moon-violet stone fill
-				SunRot = FRotator(-15.f, -134.f, 0.f);
+				SunRot = FRotator(-32.f, -134.f, 0.f);
 				SunIntensity = 7.6f;
 				SunColor = FLinearColor(1.0f, 0.74f, 0.40f);
 				Rayleigh = FLinearColor(0.12f, 0.07f, 0.28f, 1.f);
 				MieScale = 0.028f;
 				SkyLum = FLinearColor(0.22f, 0.16f, 0.36f, 1.f);
-				SkyLightIntensity = 1.95f;
+				SkyLightIntensity = 3.0f;
 				SkyLightColor = FLinearColor(0.56f, 0.50f, 0.84f);
 				FogDensity = 0.0094f;
 				FogFalloff = 0.08f;

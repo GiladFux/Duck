@@ -52,17 +52,34 @@ void ADuckWorldBuilder::SetChapterGeometry()
 		DestroyAndVacate(LandscapeMesh.Get());
 		LandscapeMesh = nullptr;
 	}
+	if (CaveMesh)
+	{
+		DestroyAndVacate(CaveMesh.Get());
+		CaveMesh = nullptr;
+	}
+	Region.Reset();
 
 	ApplyChapterBiomeMeshes();
 
-	const bool bHighlands = Chapter == 1;
+	const bool bClassic = IsClassicHighlands();
+	const bool bHighlands = Chapter <= 1;
 	if (StageFloor.IsValid())
 	{
-		StageFloor->SetVisibility(bHighlands);
-		StageFloor->SetCollisionEnabled(bHighlands ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+		StageFloor->SetVisibility(bClassic);
+		StageFloor->SetCollisionEnabled(bClassic ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	}
-	if (HighlandsHorizon.IsValid()) HighlandsHorizon->SetVisibility(Chapter <= 2);
-	if (Ocean.IsValid()) Ocean->SetVisibility(bHighlands);
+	if (HighlandsHorizon.IsValid())
+	{
+		HighlandsHorizon->SetVisibility(Chapter <= 2);
+		HighlandsHorizon->SetWorldScale3D(bClassic ? FVector::OneVector : FVector(1.5, 1.5, 1.35));
+	}
+	if (Ocean.IsValid())
+	{
+		Ocean->SetVisibility(bHighlands);
+		// The mountains look down on the swell from far above, where strong crests turn into a pattern
+		if (auto* Swell = Cast<UMaterialInstanceDynamic>(Ocean->GetMaterial(0)))
+			Swell->SetVectorParameterValue(TEXT("ShallowColor"), Chapter == 1 ? FLinearColor(.036f, .25f, .40f) : FLinearColor(.08f, .58f, .68f));
+	}
 	GreatTreeMesh->SetVisibility(bHighlands);
 	GreatTreeMesh->SetCollisionEnabled(bHighlands ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	GreatTreeLight->SetVisibility(bHighlands);
@@ -82,7 +99,7 @@ void ADuckWorldBuilder::SetChapterGeometry()
 
 	for (auto& Vista : SanctumVista)
 	{
-		if (Vista.Key.IsValid()) Vista.Key->SetVisibility((Vista.Value & (1 << (Chapter - 1))) != 0);
+		if (Vista.Key.IsValid()) Vista.Key->SetVisibility((Vista.Value & (1 << (FMath::Max<int32>(Chapter, 1) - 1))) != 0);
 	}
 
 	if (GetNetMode() != NM_DedicatedServer)
@@ -235,10 +252,12 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 
 	const FVector Court = BossArenaCenter - FVector(0.f, 0.f, 140.f);
 
-	if (Chapter == 1)
+	if (Chapter <= 1)
 	{
 		// Shattered, empty Dawn Egg shrine behind the Abbey Gate (sculpted stone + halo, zero BasicShapes).
-		const FVector Shrine = FVector(Clearings[Start], SampleGroundZ(Clearings[Start])) - SpawnFacingRotation.Vector() * 1110.0;
+		const FVector2D Entry = IsClassicHighlands() ? Clearings[Start] : FVector2D(Districts[0]);
+		const FVector2D ShrineXY = Entry - FVector2D(SpawnFacingRotation.Vector()) * 1110.0;
+		const FVector Shrine(ShrineXY, SampleGroundZ(IsClassicHighlands() ? Entry : ShrineXY));
 		PlaceVistaProp(Pier, Pillar, Shrine - FVector(0, 0, 12), FVector(1.15f, 1.15f, 0.92f), SpawnFacingRotation);
 		for (int32 I = 0; I < 6; ++I)
 		{

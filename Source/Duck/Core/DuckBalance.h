@@ -89,7 +89,13 @@ namespace DuckBalance
 		float GambleDoublePercent = 20.f;
 		float CursedHealthPercent = 40.f;	// Of maximum health
 		float SacrificeChancePercent = 2.f;	// A relic from a chest becomes the Sacrifice of its rarity
-		int32 ShopsPerStage = 2;
+		// Solo counts on the campaign maps. A bigger party gets more, see [Party] in Progression.ini.
+		int32 MinChests = 22;	// Vaults included
+		int32 MaxChests = 26;
+		int32 Vaults = 4;
+		int32 MinShrines = 6;
+		int32 MaxShrines = 8;
+		int32 ShopsPerStage = 3;
 		int32 ShopCosts[4] = {55, 120, 240, 500};	// Gold by rarity, before the threat raises prices
 
 		float StatPercent = 2.f;	// Of the base stat at the current level, for one Duck Power

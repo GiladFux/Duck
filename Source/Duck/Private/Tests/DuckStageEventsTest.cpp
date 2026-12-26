@@ -60,6 +60,8 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 		UDuckCharacterClassData* SwapBack = nullptr;
 		int32 Won = 0;
 		int32 Pickups = 0;
+		int32 Routes = 0;
+		double FarthestSite = 0.;
 		TWeakObjectPtr<ADuckEventSite> Site;
 		TWeakObjectPtr<ADuckEnemyCharacter> Foe;
 		TWeakObjectPtr<ADuckPlayerState> Guest;
@@ -162,6 +164,29 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 					Types.Add(Site->Type);
 					const FVector At = Site->GetActorLocation();
 					TestTrue(TEXT("Away from the start"), FVector::Dist2D(At, Land->StageSpawnCenter) >= 2999.);
+					TestTrue(FString::Printf(TEXT("Stage %d: site can be reached"), Stage), Land->IsReachable(FVector2D(At)) && Land->IsSafeStandingSpot(At));
+					TestTrue(TEXT("Site is on the ground"), FMath::Abs(Land->SampleGroundZ(FVector2D(At), -500.f) - At.Z) < 60.);
+					if (const auto* Bell = Cast<ADuckTrialBell>(*Site); Bell && Bell->RingRadius == 0.f)
+					{
+						// Walk the route in small steps: no chasm, no wall and no cliff on the way.
+						FVector From = At;
+						for (const FVector& Feather : Bell->Feathers)
+						{
+							const int32 Steps = FMath::CeilToInt(FVector::Dist2D(From, Feather) / 100.);
+							double Last = Land->SampleGroundZ(FVector2D(From), -500.f);
+							bool bOpen = true;
+							for (int32 I = 1; I <= Steps; ++I)
+							{
+								const FVector2D XY = FMath::Lerp(FVector2D(From), FVector2D(Feather), double(I) / Steps);
+								const double Z = Land->SampleGroundZ(XY, -500.f);
+								bOpen &= Land->IsReachable(XY) && FMath::Abs(Z - Last) < 105.;
+								Last = Z;
+							}
+							TestTrue(FString::Printf(TEXT("Stage %d: feathers can be followed on foot"), Stage), bOpen);
+							From = Feather;
+						}
+						++Data->Routes;
+					}
 					TestTrue(TEXT("Away from the portal"), FVector::Dist2D(At, Land->StageBossPortal->GetActorLocation()) >= 1999.);
 					for (TActorIterator<AActor> Other(World); Other; ++Other)
 					{
@@ -170,6 +195,7 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 							TestTrue(FString::Printf(TEXT("Stage %d: site clear of %s"), Stage, *Other->GetName()), FVector::Dist2D(At, Other->GetActorLocation()) >= 649.);
 						}
 					}
+					Data->FarthestSite = FMath::Max(Data->FarthestSite, At.Size2D());
 					if (Stage == 1) Data->Spot = At;
 				}
 				TestTrue(FString::Printf(TEXT("Stage %d has an event"), Stage), !Types.IsEmpty());
@@ -183,6 +209,8 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 
 	Step(0.2f, [=, this]()
 	{
+		AddInfo(FString::Printf(TEXT("%d feather routes walked, farthest site %.0f from the middle"), Data->Routes, Data->FarthestSite));
+		TestTrue(TEXT("Feather routes were planned"), Data->Routes > 0);
 		Mode->StartStage(1);
 		Events->EndStage();
 		// The layout is new, so ask for a spot in it.

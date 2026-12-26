@@ -22,6 +22,7 @@ ADuckShopOffer::ADuckShopOffer()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
+	SetNetCullDistanceSquared(FMath::Square(30000.f));	// In view across a wide valley
 
 	InteractSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractSphere"));
 	InteractSphere->InitSphereRadius(60.f);
@@ -169,6 +170,7 @@ void ADuckShopOffer::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 ADuckShop::ADuckShop()
 {
 	bReplicates = true;
+	SetNetCullDistanceSquared(FMath::Square(30000.f));	// In view across a wide valley
 
 	Stall = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Stall"));
 	SetRootComponent(Stall);

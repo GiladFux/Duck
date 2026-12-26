@@ -1418,7 +1418,7 @@ void ADuckHUD::DrawHUD()
 	DrawBottomRightRelics();
 	DrawBossBarAndBanner();
 	DrawPylonWaypoints();
-	DrawPortalCompassIndicator();
+	DrawObjectiveCompass();
 	DrawHavenStatus(PS);
 	DrawTeammateMarkers();
 	DrawPartyFrames();
@@ -2142,10 +2142,30 @@ void ADuckHUD::DrawPylonWaypoints()
 }
 
 // ============================================================================
-// RANDOMIZED DISTANT TELEPORTER COMPASS INDICATOR
+// COMPASS TO THE BOSS, THE WAY OUT AND THE NEXT RACE GATE (never to a rift that has to be found)
 // ============================================================================
 
-void ADuckHUD::DrawPortalCompassIndicator()
+AActor* ADuckHUD::FindCompassTarget(const UWorld* World)
+{
+	const ADuckGameState* GS = World ? World->GetGameState<ADuckGameState>() : nullptr;
+	if (!GS) return nullptr;
+	if (GS->StagePhase == EDuckStagePhase::BossFight)
+	{
+		if (!GS->bBossActive || GS->bBossBarrierActive) return nullptr;
+		for (TActorIterator<ADuckBossCharacter> It(World); It; ++It)
+		{
+			if (!It->IsDead()) return *It;
+		}
+		return nullptr;
+	}
+	for (TActorIterator<ADuckBossPortal> It(World); It; ++It)
+	{
+		if (It->bPortalActive && !It->IsHiddenRift()) return *It;
+	}
+	return nullptr;
+}
+
+void ADuckHUD::DrawObjectiveCompass()
 {
 	APlayerController* PC = GetOwningPlayerController();
 	APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
@@ -2156,30 +2176,10 @@ void ADuckHUD::DrawPortalCompassIndicator()
 
 	// Use the same compass area when the boss blinks behind the player.
 	// Hide the marker as soon as the boss re-enters the camera view.
-	AActor* Target = nullptr;
-	bool bExit = false;
+	const AActor* Target = FindCompassTarget(GetWorld());
 	const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
 	const auto* Visit = PS && GS && GS->StagePhase == EDuckStagePhase::Haven ? PS->GetHaven() : nullptr;
 	const bool bRacing = Visit && Visit->IsRacing();
-	if (bInBossFight)
-	{
-		if (!GS->bBossActive || GS->bBossBarrierActive) return;
-		for (TActorIterator<ADuckBossCharacter> It(GetWorld()); It; ++It)
-		{
-			if (!It->IsDead()) { Target = *It; break; }
-		}
-	}
-	else
-	{
-		for (TActorIterator<ADuckBossPortal> It(GetWorld()); It; ++It)
-		{
-			if (!It->bPortalActive) continue;
-			// The last stage has two rifts. The boss is the main goal.
-			if (Target && It->PortalMode != EDuckPortalMode::EnterBossArena) continue;
-			Target = *It;
-			bExit = It->PortalMode != EDuckPortalMode::EnterBossArena;
-		}
-	}
 	if (!Target && !bRacing) return;
 	const FVector TargetBase = bRacing ? ADuckHaven::GetGate(Visit->NextGate).GetLocation() : Target->GetActorLocation();
 	const FVector TargetPoint = TargetBase + FVector::UpVector * (bInBossFight ? 0.f : 340.f);
@@ -2187,9 +2187,9 @@ void ADuckHUD::DrawPortalCompassIndicator()
 	const int32 DistMeters = FMath::Max(1, FMath::RoundToInt(DistUU / 100.f));
 	const TCHAR* Marker = bInBossFight ? TEXT("BOSS") :
 		bRacing ? (Visit->NextGate == 0 ? TEXT("START") : Visit->NextGate == ADuckHaven::NumSections ? TEXT("FINISH") : TEXT("NEXT GATE")) :
-		Visit ? TEXT("NEXT STAGE") : bExit ? TEXT("DUCK HAVEN") : TEXT("BOSS RIFT");
+		Visit ? TEXT("NEXT STAGE") : TEXT("DUCK HAVEN");
 	const FString Label = FString::Printf(TEXT("%s · %dm"), Marker, DistMeters);
-	const FLinearColor Accent = bExit && !bRacing ? JadeVital(.96f) : BurnishedGold(.96f);
+	const FLinearColor Accent = !bInBossFight && !bRacing ? JadeVital(.96f) : BurnishedGold(.96f);
 
 	FVector CamLoc;
 	FRotator CamRot;
@@ -2207,7 +2207,8 @@ void ADuckHUD::DrawPortalCompassIndicator()
 	}
 
 	// A rift that is close has its own name tag.
-	const bool bTagged = !bInBossFight && !bRacing && DistUU <= 1400.f;
+	const auto* Rift = bRacing ? nullptr : Cast<ADuckBossPortal>(Target);
+	const bool bTagged = Rift && DistUU <= 1400.f && Rift->IsInSight(CamLoc, PlayerPawn);
 	if (bTagged && ForwardDot > 0.05f && Proj.X >= 0.f && Proj.X <= Canvas->ClipX && Proj.Y >= 0.f && Proj.Y <= Canvas->ClipY) return;
 
 	const float MarginX = 112.f;
@@ -2699,19 +2700,19 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 		DrawProgressBar(Proj.X - 62.f, Proj.Y - 1.f, 124.f, 11.f, Pylon->GetHealthPercent(), CelestialAzure(1.f), InkRecessed(0.96f), TEXT(""), 0);
 	}
 
-	// Only draw subtle 3D portal tag when close (<= 1400uu); distant guidance is handled by DrawPortalCompassIndicator
+	// A rift shows its name only to a player who stands near it and sees it.
 	for (TActorIterator<ADuckBossPortal> It(GetWorld()); It; ++It)
 	{
-		ADuckBossPortal* Portal = *It;
-		if (!Portal || !Portal->bPortalActive) continue;
+		const ADuckBossPortal* Portal = *It;
+		if (!Portal->bPortalActive || !PlayerPawn || FVector::Dist(PlayerLoc, Portal->GetActorLocation()) > 1400.f) continue;
 
-		if (PlayerPawn && FVector::Dist(PlayerLoc, Portal->GetActorLocation()) > 1400.f)
-		{
-			continue;
-		}
-
-		const FVector Proj = Project(Portal->GetActorLocation() + FVector(0.f, 0.f, 390.f));
-		if (Proj.Z <= 0.f) continue;
+		// Above the ring. Right in front of it the prompt says what it is.
+		const FVector Proj = Project(Portal->GetRiftTop() + FVector(0.f, 0.f, 40.f));
+		if (Proj.Z <= 0.f || Proj.X < 0.f || Proj.X > Canvas->ClipX || Proj.Y < Canvas->ClipY * 0.13f) continue;
+		FVector ViewSpot;
+		FRotator ViewTurn;
+		GetOwningPlayerController()->GetPlayerViewPoint(ViewSpot, ViewTurn);
+		if (!Portal->IsInSight(ViewSpot, PlayerPawn)) continue;
 
 		const auto* Stage = GetWorld()->GetGameState<ADuckGameState>();
 		const bool bFinale = Stage && DuckCampaign::IsFinale(Stage->StageIndex);

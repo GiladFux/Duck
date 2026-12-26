@@ -69,7 +69,7 @@ public:
 	UDuckCommsComponent();
 
 	static constexpr float PingSeconds = 6.f;
-	static constexpr float PingRange = 15000.f;
+	static constexpr float PingRange = 30000.f;
 	static constexpr float EmoteSeconds = 2.6f;
 	static constexpr int32 NumEmotes = static_cast<int32>(EDuckEmote::MAX);
 

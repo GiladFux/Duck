@@ -10,6 +10,9 @@
 #include "Core/DuckGameMode.h"
 #include "Boss/DuckBossPylon.h"
 #include "Enemies/DuckEnemyCharacter.h"
+#include "Stage/DuckPathfinder.h"
+#include "Stage/DuckRegion.h"
+#include "Haven/DuckHaven.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
@@ -1019,8 +1022,11 @@ void ADuckPlayerCharacter::UpdateFallRescue(float DeltaTime)
 	const ADuckWorldBuilder* WorldBuilder = GM ? GM->GetWorldBuilder() : nullptr;
 	if (!WorldBuilder) return;
 
-	if (GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
+	// Long enough to climb out with a skill, for the heroes who have one
+	const bool bTrapped = TrappedTime >= 6.f;
+	if (bTrapped || GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
 	{
+		TrappedTime = 0.f;
 		const FVector Dest = GetFallRescueLocation();
 		GetCharacterMovement()->StopMovementImmediately();
 		if (!TeleportTo(Dest, GetActorRotation()))
@@ -1035,7 +1041,12 @@ void ADuckPlayerCharacter::UpdateFallRescue(float DeltaTime)
 	if (SafeGroundTimer <= 0.f && GetCharacterMovement()->IsMovingOnGround())
 	{
 		SafeGroundTimer = 0.4f;
-		if (WorldBuilder->IsSafeStandingSpot(GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())))
+		const FDuckRegion* Region = WorldBuilder->IsNearBossArena(GetActorLocation()) || ADuckHaven::IsNear(GetActorLocation()) ? nullptr : WorldBuilder->GetRegion();
+		TrappedTime = Region && !Region->CanLeave(FVector2D(GetActorLocation())) ? TrappedTime + 0.4f : 0.f;
+		// A ledge that only a lucky jump reaches is no place to be sent back to.
+		auto* Paths = UDuckPathfinder::Get(GetWorld());
+		if ((!Paths || !Paths->Covers(GetActorLocation()) || WorldBuilder->IsReachable(FVector2D(GetActorLocation()))) &&
+			WorldBuilder->IsSafeStandingSpot(GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())))
 		{
 			LastSafeLocation = GetActorLocation();
 		}
@@ -1050,7 +1061,15 @@ FVector ADuckPlayerCharacter::GetFallRescueLocation() const
 
 	// A spot remembered from the other island is no use after the party has been teleported
 	const FVector Loc = GetActorLocation();
-	if (LastSafeLocation.IsSet() && WorldBuilder->GetIslandEntryPoint(*LastSafeLocation) == WorldBuilder->GetIslandEntryPoint(Loc))
+	const bool bRemembered = LastSafeLocation.IsSet() && WorldBuilder->GetIslandEntryPoint(*LastSafeLocation) == WorldBuilder->GetIslandEntryPoint(Loc);
+	// A long flight can end far from there. Then the closest ground to the fall saves the walk back.
+	FVector Feet;
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
+	if (Paths && (!bRemembered || FVector::Dist2D(*LastSafeLocation, Loc) > 3500.) && Paths->FindStandingSpot(FVector2D(Loc), 6000., Feet))
+	{
+		return Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.f);
+	}
+	if (bRemembered)
 	{
 		return *LastSafeLocation + FVector(0.f, 0.f, 10.f);
 	}
@@ -1335,6 +1354,14 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 		|| LandHit.ImpactPoint.Z < ADuckWorldBuilder::MinLandZ)
 	{
 		TotemLoc = GetFallRescueLocation();
+	}
+	else if (auto* Paths = UDuckPathfinder::Get(GetWorld()); Paths && Paths->Covers(TotemLoc) &&
+		!Paths->IsReachable(LandHit.ImpactPoint))
+	{
+		// Nor can they climb a cliff or the roof of a cave for it.
+		FVector Feet;
+		TotemLoc = Paths->FindStandingSpot(FVector2D(LandHit.ImpactPoint), 6000., Feet)
+			? Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : GetFallRescueLocation();
 	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

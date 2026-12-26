@@ -142,6 +142,10 @@ public:
 	/** A remote player's name made safe to draw: one line, at most 16 characters, never empty. */
 	static FString CleanPlayerName(const FString& Raw);
 
+	/** What the edge-of-screen marker points at: the boss in a fight, else an open way out of the arena or of Duck Haven.
+	 *  Never the rifts of a stage, which the players have to find. */
+	static AActor* FindCompassTarget(const UWorld* World);
+
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Stand-in connection state for screenshots. Members still come from the game state. */
 	TOptional<FDuckPartyView> PartyPreview;
@@ -317,7 +321,7 @@ protected:
 	void DrawBottomRightRelics();
 	void DrawBossBarAndBanner();
 	void DrawPylonWaypoints();
-	void DrawPortalCompassIndicator();
+	void DrawObjectiveCompass();
 	void DrawInteractPrompt();
 	void DrawLootRevealBanner(float DeltaTime);
 	void DrawWorldSpaceHealthBars();

@@ -13,6 +13,8 @@ class UMaterialInterface;
 class UPointLightComponent;
 class UNiagaraComponent;
 class UProceduralMeshComponent;
+class UDuckLandscapeMesh;
+struct FDuckRegion;
 
 /**
  * Generates or locates the Stage Island + Dedicated Boss Arena layout.
@@ -105,7 +107,13 @@ public:
 	TObjectPtr<UNiagaraComponent> GreatTreeMotes;
 
 	UFUNCTION(BlueprintCallable, Category = "Stage")
-	float GetPlayableStageRadius() const { return 17500.f; }
+	float GetPlayableStageRadius() const { return IsClassicHighlands() ? 17500.f : 26500.f; }
+
+	/** Region 0 is the original hand-made Highlands. Only GenerateStageLayout (older tests) still builds it. */
+	bool IsClassicHighlands() const { return Chapter == 0; }
+
+	/** Ground a hero can walk to from the spawn, not mountain tops, ledges or anything beyond a chasm */
+	bool IsReachable(const FVector2D& XY) const;
 
 	/** Anything below this has fallen off an island. Well under the ocean surface (Z -520). */
 	static constexpr float FallRescueZ = -800.f;
@@ -126,6 +134,7 @@ public:
 	// Patrols use these same crossings as the geometry and reward system.
 	TConstArrayView<FIntPoint> GetSpans() const { return Spans; }
 	TConstArrayView<FVector> GetDistricts() const { return Districts; }
+	const FDuckRegion* GetRegion() const { return Region.Get(); }
 	FVector FollowDistricts(FVector Origin, FVector Target, FVector Desired) const;
 	void BuildWorldIfNeeded();
 	void GenerateCampaignLayout(int32 StageIndex, int32 NewSeed);
@@ -171,14 +180,24 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> LandscapeMesh;
+
+	/** Cave roofs and rock arches. Kept apart so that ground samples always find the floor. */
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> CaveMesh;
+
+	/** Heights, walls and reach of the current campaign map. Null on the classic Highlands. */
+	TSharedPtr<FDuckRegion> Region;
 	TWeakObjectPtr<UStaticMeshComponent> HighlandsHorizon;
 	TWeakObjectPtr<UStaticMeshComponent> Ocean;
 	TArray<FVector> Districts;
 	TArray<FVector> Crossings;
 	TArray<FIntPoint> Spans;
 	void BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& End, FRotator& Exit);
+	void DressRegion(int32 Seed);
+	UDuckLandscapeMesh* AddLandscape(const FName& Name);
+	static int32 PickLayoutSeed(int32 Seed);
 	void BuildCampaignCourt();
-	void AssembleLayout(int32 StageIndex, int32 Seed, uint8 Region);
+	void AssembleLayout(int32 StageIndex, int32 Seed, uint8 InChapter);
 
 	// Chapter membership for non-colliding perimeter ornaments.
 	TArray<TPair<TWeakObjectPtr<UStaticMeshComponent>, uint8>> SanctumVista;

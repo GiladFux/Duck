@@ -10,13 +10,13 @@ Read [lore.md](lore.md) and inspect the [latest gameplay captures](Saved/DuckQA/
 
 | Stage | Traversal | Commander |
 |---|---|---|
-| Gilded Highlands | Original autumn terrain and Abbey Gate | Prism Warden |
+| Gilded Highlands | Autumn mountains and valleys around a great tree | Prism Warden |
 | Frostbound Mire | Forked frozen river and wooded banks | Glacier Rook |
 | Moonlit Cliffs | Ascending switchbacks and hanging bridges | Veil of the Eclipse |
 | Ashen Caldera | Split paths around a lava crater | Caldera King |
 | Malcor’s Obsidian Spire | Raised fortress courts and parallel galleries | Malcor, the Crow King |
 
-All run in `L_DuckArena`. Under `Source/Duck`, start with `Stage/DuckDistricts.cpp` for terrain, patrol routes and scenery, `DuckCampaignCourts.cpp` for boss cover, `DuckCampaignMaps.cpp` for the cage and skyline, and `DuckWorldBuilder.cpp` for replication and lifecycle. Use `GenerateCampaignLayout` for campaign play. Direct `GenerateStageLayout` replays Highlands routes for existing QA. Keep `DuckLandscapeMesh.h` and the ProceduralMeshComponent dependency. UE 5.9 reused Mire collision in later stages until the physics cache ID included actual vertices and indices.
+All run in `L_DuckArena`. Under `Source/Duck`, start with `Stage/DuckRegion.cpp` for terrain and caves, `DuckRegionDressing.cpp` for scenery, `DuckPathfinder.cpp` for enemy routes (see Campaign Maps in the architecture notes), `DuckCampaignCourts.cpp` for boss cover, `DuckCampaignMaps.cpp` for the cage and skyline, and `DuckWorldBuilder.cpp` for replication and lifecycle. Use `GenerateCampaignLayout` for campaign play. Direct `GenerateStageLayout` replays Highlands routes for existing QA. Keep `DuckLandscapeMesh.h` and the ProceduralMeshComponent dependency. UE 5.9 reused Mire collision in later stages until the physics cache ID included actual vertices and indices.
 
 `Core/DuckCampaign.h` wraps chapter selection every five stages. Threat and rewards continue scaling. After Malcor, Home returns to the menu and the Rift continues into stage six with the build intact. Rosters live in `Config/Balance/Stages.ini`, boss stats in `Config/Balance/Enemies.ini` and attacks in `Boss/DuckBossCharacter.cpp`. A 395 cm proximity trigger starts a jumpable 435 cm sweep. Follow-ups include rays, blink, quake and rush impacts.
 

@@ -320,13 +320,17 @@ ADuckRivalRift::ADuckRivalRift()
 	bAlwaysRelevant = true;
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
-	Front = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Front"));
-	Back = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Back"));
+	Surface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Surface"));
+	Corona = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Corona"));
 	Rim = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rim"));
-	for (UStaticMeshComponent* Part : {Front.Get(), Back.Get(), Rim.Get()}) SetupDecoration(Part, Root);
-	Front->SetRelativeLocationAndRotation(FVector(2.f, 0.f, 150.f), FRotator(-90.f, 0.f, 0.f));
-	Back->SetRelativeLocationAndRotation(FVector(-2.f, 0.f, 150.f), FRotator(90.f, 0.f, 0.f));
-	Rim->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+	for (UStaticMeshComponent* Part : {Surface.Get(), Corona.Get(), Rim.Get()})
+	{
+		SetupDecoration(Part, Root);
+		Part->SetRelativeScale3D(FVector(0.8f));
+	}
+	// The parts of the boss rift have their middle at 330 cm, the rune ring has it in its origin.
+	for (UStaticMeshComponent* Part : {Surface.Get(), Corona.Get()}) Part->SetRelativeLocation(FVector(0.f, 0.f, 165.f - 330.f * 0.8f));
+	Rim->SetRelativeLocation(FVector(0.f, 0.f, 165.f));
 }
 
 void ADuckRivalRift::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -339,23 +343,18 @@ void ADuckRivalRift::BeginPlay()
 {
 	Super::BeginPlay();
 	const FLinearColor Color(1.f, 0.3f, 0.12f);
-	auto* Vortex = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckPortalVortex.M_DuckPortalVortex"));
-	UMaterialInterface* Look = nullptr;
-	if (auto* Swirl = Vortex ? UMaterialInstanceDynamic::Create(Vortex, this) : nullptr)
+	Surface->SetStaticMesh(LoadGameMesh(TEXT("SM_RiftSurface")));
+	Corona->SetStaticMesh(LoadGameMesh(TEXT("SM_RiftCorona")));
+	Rim->SetStaticMesh(LoadGameMesh(TEXT("SM_RiftRingOuter")));
+	for (UStaticMeshComponent* Part : {Surface.Get(), Corona.Get()})
 	{
-		Swirl->SetVectorParameterValue(TEXT("PortalColor"), Color);
+		if (!Part->GetStaticMesh()) continue;
+		auto* Swirl = Part->CreateDynamicMaterialInstance(0, Part->GetMaterial(0));
+		Swirl->SetVectorParameterValue(TEXT("PortalColor"), FLinearColor(1.f, 0.13f, 0.03f));
+		Swirl->SetVectorParameterValue(TEXT("AccentColor"), FLinearColor(1.f, 0.62f, 0.16f));
 		Swirl->SetScalarParameterValue(TEXT("SpinSpeed"), 2.6f);
-		Swirl->SetScalarParameterValue(TEXT("Intensity"), 1.4f);
-		Look = Swirl;
 	}
-	else Look = GlowMaterial(this, Color, 2.5f);
-	for (UStaticMeshComponent* Face : {Front.Get(), Back.Get()})
-	{
-		Face->SetStaticMesh(BasicShape(TEXT("Plane")));
-		Face->SetMaterial(0, Look);
-		Face->SetRelativeScale3D(FVector(4.3f, 4.3f, 1.f));
-	}
-	if (auto* RingMesh = LoadGameMesh(TEXT("SM_PortalRuneRing"))) Rim->SetStaticMesh(RingMesh);
+	Rim->SetCustomPrimitiveDataVector4(0, FVector4(1., 0.2, 0.05, 1.2));
 	SetActorScale3D(FVector(0.01f));
 	if (bClosing) return;
 	ADuckVfxBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 20.f), Color, 30.f, 360.f, 0.6f, EDuckVfxShape::ShockwaveRing);
@@ -367,7 +366,7 @@ void ADuckRivalRift::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	Size = FMath::FInterpTo(Size, bClosing ? 0.f : 1.f, DeltaTime, bClosing ? 9.f : 4.f);
 	SetActorScale3D(FVector(FMath::Max(0.01f, Size)));
-	Rim->AddRelativeRotation(FRotator(0.f, 60.f * DeltaTime, 0.f));
+	Rim->AddRelativeRotation(FRotator(0.f, 0.f, 60.f * DeltaTime));
 }
 
 void ADuckRivalRift::Close()

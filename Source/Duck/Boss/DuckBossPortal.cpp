@@ -7,12 +7,24 @@
 #include "Core/DuckPlayerState.h"
 #include "Haven/DuckHavenComponent.h"
 #include "Combat/DuckVfxBurst.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "GameFramework/PlayerController.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Net/UnrealNetwork.h"
+
+namespace DuckRiftArt
+{
+	/** Height of the ring's middle and of its top. Tools/blender/build_rift.py uses the same numbers. */
+	constexpr float Middle = 330.f;
+	constexpr float Top = 645.f;
+	/** Glow, light and motes of the boss rift end here. It is found by exploring, not from across the map. */
+	constexpr float GlowRange = 4500.f;
+	constexpr float LightIntensity = 2600.f;
+}
 
 ADuckBossPortal::ADuckBossPortal()
 {
@@ -26,81 +38,54 @@ ADuckBossPortal::ADuckBossPortal()
 	InteractSphere->SetCollisionResponseToAllChannels(ECR_Overlap);
 	SetRootComponent(InteractSphere);
 
-	// Sculpted stone portal gateway (min_z = 0.0, preserves imported materials)
-	PortalArchMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PortalArchMesh"));
-	PortalArchMesh->SetupAttachment(InteractSphere);
-	PortalArchMesh->SetRelativeLocation(FVector::ZeroVector);
-	PortalArchMesh->SetRelativeScale3D(FVector::OneVector);
-	PortalArchMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	PortalArchMesh->SetCollisionResponseToAllChannels(ECR_Block);
-	PortalArchMesh->SetVisibility(false);
+	Gate = CreateDefaultSubobject<USceneComponent>(TEXT("Gate"));
+	Gate->SetupAttachment(InteractSphere);
 
-	// Legacy fallback pillar meshes (hidden automatically when SM_BossPortalArch loads)
-	ArchLeftMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ArchLeftMesh"));
-	ArchLeftMesh->SetupAttachment(InteractSphere);
-	ArchLeftMesh->SetRelativeLocation(FVector(0.f, -155.f, 180.f));
-	ArchLeftMesh->SetRelativeScale3D(FVector(0.65f, 0.65f, 3.6f));
+	auto AddPart = [this](const TCHAR* Name, const FVector& Spot, float DrawDistance)
+	{
+		auto* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Gate);
+		Part->SetRelativeLocation(Spot);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCastShadow(false);
+		Part->SetCullDistance(DrawDistance);
+		return Part;
+	};
+	const FVector Middle(0.f, 0.f, DuckRiftArt::Middle);
+	GateMesh = AddPart(TEXT("GateMesh"), FVector::ZeroVector, 0.f);
+	GateMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	GateMesh->SetCollisionResponseToAllChannels(ECR_Block);
+	GateMesh->SetCastShadow(true);
+	ShardsMesh = AddPart(TEXT("ShardsMesh"), FVector::ZeroVector, 14000.f);
+	ShardsMesh->SetCastShadow(true);
+	ShardsMesh->SetBoundsScale(1.25f);
+	ShardsMesh->SetWorldPositionOffsetDisableDistance(5000);
+	OuterRing = AddPart(TEXT("OuterRing"), Middle + FVector(30.f, 0.f, 0.f), 9000.f);
+	InnerRing = AddPart(TEXT("InnerRing"), Middle + FVector(40.f, 0.f, 0.f), 9000.f);
+	SurfaceMesh = AddPart(TEXT("SurfaceMesh"), FVector::ZeroVector, 0.f);
+	CoronaFront = AddPart(TEXT("CoronaFront"), FVector::ZeroVector, DuckRiftArt::GlowRange);
+	CoronaBack = AddPart(TEXT("CoronaBack"), FVector::ZeroVector, DuckRiftArt::GlowRange);
+	CoronaBack->SetRelativeRotation(FRotator(0.f, 180.f, 0.f));
+	BeamMesh = AddPart(TEXT("BeamMesh"), Middle, 0.f);
 
-	ArchRightMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ArchRightMesh"));
-	ArchRightMesh->SetupAttachment(InteractSphere);
-	ArchRightMesh->SetRelativeLocation(FVector(0.f, 155.f, 180.f));
-	ArchRightMesh->SetRelativeScale3D(FVector(0.65f, 0.65f, 3.6f));
-
-	// Vertical centered swirling vortex disc inside the arch (front & back facing for clean double-sided visibility)
-	PortalCoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PortalCoreMesh"));
-	PortalCoreMesh->SetupAttachment(InteractSphere);
-	PortalCoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PortalCoreMesh->SetCastShadow(false);
-	PortalCoreMesh->SetRelativeLocation(FVector(2.f, 0.f, 195.f));
-	PortalCoreMesh->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	PortalCoreMesh->SetRelativeScale3D(FVector(2.8f, 2.3f, 1.f));
-
-	PortalCoreBackMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PortalCoreBackMesh"));
-	PortalCoreBackMesh->SetupAttachment(InteractSphere);
-	PortalCoreBackMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PortalCoreBackMesh->SetCastShadow(false);
-	PortalCoreBackMesh->SetRelativeLocation(FVector(-2.f, 0.f, 195.f));
-	PortalCoreBackMesh->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
-	PortalCoreBackMesh->SetRelativeScale3D(FVector(2.8f, 2.3f, 1.f));
-
-	// Subtle slender translucent sky beacon
-	SkyBeaconMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SkyBeaconMesh"));
-	SkyBeaconMesh->SetupAttachment(InteractSphere);
-	SkyBeaconMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SkyBeaconMesh->SetCastShadow(false);
-	SkyBeaconMesh->SetRelativeLocation(FVector(0.f, 0.f, 1150.f));
-	SkyBeaconMesh->SetRelativeScale3D(FVector(0.14f, 0.14f, 18.f));
-
-	FloatingRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FloatingRingMesh"));
-	FloatingRingMesh->SetupAttachment(InteractSphere);
-	FloatingRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FloatingRingMesh->SetCastShadow(false);
-	FloatingRingMesh->SetRelativeLocation(FVector(0.f, 0.f, 305.f));
-	FloatingRingMesh->SetRelativeScale3D(FVector::OneVector);
-	FloatingRingMesh->SetVisibility(false);
+	RiftLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("RiftLight"));
+	RiftLight->SetupAttachment(Gate);
+	RiftLight->SetRelativeLocation(Middle + FVector(120.f, 0.f, -60.f));
+	RiftLight->SetMobility(EComponentMobility::Movable);
+	RiftLight->SetCastShadows(false);
+	RiftLight->SetAttenuationRadius(950.f);
+	RiftLight->SetSourceRadius(120.f);
+	RiftLight->SetIntensity(0.f);
+	RiftLight->SetVisibility(false);
+	RiftLight->MaxDrawDistance = DuckRiftArt::GlowRange;
+	RiftLight->MaxDistanceFadeRange = 900.f;
 
 	AmbientVfxComp = CreateDefaultSubobject<UNiagaraComponent>(TEXT("AmbientVfxComp"));
-	AmbientVfxComp->SetupAttachment(InteractSphere);
-	AmbientVfxComp->SetRelativeLocation(FVector(0.f, 0.f, 210.f));
+	AmbientVfxComp->SetupAttachment(Gate);
+	AmbientVfxComp->SetRelativeLocation(Middle);
+	AmbientVfxComp->SetCullDistance(DuckRiftArt::GlowRange * 0.8f);
 	AmbientVfxComp->bAutoActivate = false;
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeMesh.Succeeded())
-	{
-		ArchLeftMesh->SetStaticMesh(CubeMesh.Object);
-		ArchRightMesh->SetStaticMesh(CubeMesh.Object);
-	}
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMesh(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	if (PlaneMesh.Succeeded())
-	{
-		PortalCoreMesh->SetStaticMesh(PlaneMesh.Object);
-		PortalCoreBackMesh->SetStaticMesh(PlaneMesh.Object);
-	}
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (CylMesh.Succeeded())
-	{
-		SkyBeaconMesh->SetStaticMesh(CylMesh.Object);
-	}
 }
 
 void ADuckBossPortal::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -127,174 +112,173 @@ void ADuckBossPortal::OnRep_PortalState()
 	RefreshVisuals();
 }
 
+FVector ADuckBossPortal::GetRiftCenter() const
+{
+	return GetActorLocation() + FVector(0.f, 0.f, DuckRiftArt::Middle * GetScale());
+}
+
+FVector ADuckBossPortal::GetRiftTop() const
+{
+	return GetActorLocation() + FVector(0.f, 0.f, DuckRiftArt::Top * GetScale());
+}
+
+bool ADuckBossPortal::IsInSight(const FVector& Eye, const AActor* Viewer) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DuckRiftSight), false, this);
+	if (Viewer) Params.AddIgnoredActor(Viewer);
+	FHitResult Hit;
+	return !GetWorld()->LineTraceSingleByChannel(Hit, Eye, GetRiftCenter(), ECC_Visibility, Params)
+		|| !GetWorld()->LineTraceSingleByChannel(Hit, Eye, GetRiftTop(), ECC_Visibility, Params);
+}
+
+void ADuckBossPortal::GetRiftColors(EDuckPortalMode Mode, FLinearColor& OutColor, FLinearColor& OutAccent)
+{
+	const bool bBoss = Mode == EDuckPortalMode::EnterBossArena;
+	OutColor = bBoss ? FLinearColor(0.42f, 0.12f, 1.f) : FLinearColor(0.03f, 0.74f, 0.36f);
+	OutAccent = bBoss ? FLinearColor(1.f, 0.40f, 0.055f) : FLinearColor(0.62f, 1.f, 0.42f);
+}
+
+void ADuckBossPortal::LoadArt()
+{
+	if (bArtLoaded) return;
+	bArtLoaded = true;
+	auto SetMesh = [](UStaticMeshComponent* Part, const TCHAR* Name)
+	{
+		auto* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Duck/Meshes/%s.%s"), Name, Name));
+		if (!Mesh) UE_LOG(LogTemp, Error, TEXT("Rift gate is missing %s"), Name);
+		Part->SetStaticMesh(Mesh);
+	};
+	// A dedicated server only needs the solid part.
+	SetMesh(GateMesh, TEXT("SM_RiftGate"));
+	if (GetNetMode() == NM_DedicatedServer) return;
+	SetMesh(ShardsMesh, TEXT("SM_RiftShards"));
+	SetMesh(OuterRing, TEXT("SM_RiftRingOuter"));
+	SetMesh(InnerRing, TEXT("SM_RiftRingInner"));
+	SetMesh(SurfaceMesh, TEXT("SM_RiftSurface"));
+	SetMesh(CoronaFront, TEXT("SM_RiftCorona"));
+	SetMesh(CoronaBack, TEXT("SM_RiftCorona"));
+	SetMesh(BeamMesh, TEXT("SM_RiftBeam"));
+	for (UStaticMeshComponent* Part : { SurfaceMesh.Get(), CoronaFront.Get(), BeamMesh.Get() })
+	{
+		if (UMaterialInterface* Material = Part->GetMaterial(0)) RiftMaterials.Add(Part->CreateDynamicMaterialInstance(0, Material));
+	}
+	if (CoronaFront->GetStaticMesh()) CoronaBack->SetMaterial(0, CoronaFront->GetMaterial(0));
+	AmbientVfxComp->SetAsset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_PortalAmbient.NS_PortalAmbient")));
+	// Two rifts side by side should not turn in step.
+	SpinPhase = FMath::Frac(GetActorLocation().X * 0.0137f + GetActorLocation().Y * 0.0071f) * UE_TWO_PI;
+}
+
 void ADuckBossPortal::RefreshVisuals()
 {
-	const FLinearColor CoreColor = (PortalMode == EDuckPortalMode::EnterBossArena)
-		? FLinearColor(0.76f, 0.22f, 1.0f, 1.f)
-		: FLinearColor(0.18f, 1.0f, 0.62f, 1.f);
-
-	// Prefer sculpted SM_BossPortalArch preserving its imported materials
-	bool bUsingCustomArch = false;
-	if (PortalArchMesh)
+	if (!HasActorBegunPlay() && !IsActorBeginningPlay()) return;
+	LoadArt();
+	Gate->SetRelativeScale3D(FVector(GetScale()));
+	if (GetNetMode() == NM_DedicatedServer)
 	{
-		if (UStaticMesh* ArchMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_BossPortalArch.SM_BossPortalArch")))
-		{
-			PortalArchMesh->SetStaticMesh(ArchMesh);
-			PortalArchMesh->SetVisibility(true);
-			PortalArchMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-			bUsingCustomArch = true;
-		}
+		SetActorTickEnabled(false);
+		return;
 	}
 
-	if (ArchLeftMesh)
+	FLinearColor Color, Accent;
+	GetRiftColors(PortalMode, Color, Accent);
+	for (UMaterialInstanceDynamic* Material : RiftMaterials)
 	{
-		ArchLeftMesh->SetVisibility(!bUsingCustomArch);
-		ArchLeftMesh->SetCollisionEnabled(bUsingCustomArch ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+		if (!Material) continue;
+		Material->SetVectorParameterValue(TEXT("PortalColor"), Color);
+		Material->SetVectorParameterValue(TEXT("AccentColor"), Accent);
+		Material->SetScalarParameterValue(TEXT("HideFar"), IsHiddenRift() ? 1.f : 0.f);
 	}
-	if (ArchRightMesh)
+	RiftLight->SetLightColor(FLinearColor::LerpUsingHSV(Color, FLinearColor::White, 0.15f));
+	if (bPortalActive) AmbientVfxComp->Activate();
+	else AmbientVfxComp->Deactivate();
+
+	SetActorTickInterval(0.f);
+	SetActorTickEnabled(true);
+	ApplyLook(0.f);
+}
+
+void ADuckBossPortal::ApplyLook(float Surge)
+{
+	FLinearColor Color, Accent;
+	GetRiftColors(PortalMode, Color, Accent);
+	const bool bOpen = Open > 0.01f;
+	const float Eased = FMath::InterpEaseInOut(0.f, 1.f, Open, 2.f);
+	SurfaceMesh->SetVisibility(bOpen);
+	CoronaFront->SetVisibility(bOpen);
+	CoronaBack->SetVisibility(bOpen);
+	BeamMesh->SetVisibility(bOpen && PortalMode == EDuckPortalMode::AdvanceNextStage);
+	RiftLight->SetVisibility(bOpen);
+	RiftLight->SetIntensity(DuckRiftArt::LightIntensity * Eased * (1.f + 0.07f * FMath::Sin(SpinPhase * 5.f) + 2.4f * Surge));
+	for (UMaterialInstanceDynamic* Material : RiftMaterials)
 	{
-		ArchRightMesh->SetVisibility(!bUsingCustomArch);
-		ArchRightMesh->SetCollisionEnabled(bUsingCustomArch ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+		if (!Material) continue;
+		Material->SetScalarParameterValue(TEXT("Open"), Eased);
+		Material->SetScalarParameterValue(TEXT("Activation"), Surge);
+		Material->SetScalarParameterValue(TEXT("SpinPhase"), SpinPhase);
 	}
-
-	if (PortalCoreMesh) PortalCoreMesh->SetVisibility(bPortalActive);
-	if (PortalCoreBackMesh) PortalCoreBackMesh->SetVisibility(bPortalActive);
-	if (SkyBeaconMesh) SkyBeaconMesh->SetVisibility(bPortalActive);
-
-	// Floating sculpted rune ring inside the portal arch
-	if (FloatingRingMesh)
+	// Dormant runes keep a last trace of light.
+	const float Power = FMath::Lerp(0.045f, PortalMode == EDuckPortalMode::LeaveHaven ? 2.f : 1.f, Eased);
+	for (UStaticMeshComponent* Part : { GateMesh.Get(), ShardsMesh.Get(), OuterRing.Get(), InnerRing.Get() })
 	{
-		if (UStaticMesh* RingMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_PortalRuneRing.SM_PortalRuneRing")))
-		{
-			FloatingRingMesh->SetStaticMesh(RingMesh);
-			FloatingRingMesh->SetVisibility(bPortalActive);
-		}
-		else
-		{
-			FloatingRingMesh->SetVisibility(false);
-		}
-	}
-
-	// Ambient Niagara rift particles
-	if (AmbientVfxComp)
-	{
-		if (UNiagaraSystem* AmbientSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Duck/VFX/NS_PortalAmbient.NS_PortalAmbient")))
-		{
-			if (AmbientVfxComp->GetAsset() != AmbientSys)
-			{
-				AmbientVfxComp->SetAsset(AmbientSys);
-			}
-			if (bPortalActive)
-			{
-				AmbientVfxComp->Activate(true);
-			}
-			else
-			{
-				AmbientVfxComp->Deactivate();
-			}
-		}
-	}
-
-	// Swirling translucent portal vortex material
-	UMaterialInterface* VortexMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckPortalVortex.M_DuckPortalVortex"));
-	if (!VortexMat) VortexMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
-	if (!VortexMat) VortexMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-	if (VortexMat)
-	{
-		VortexMID = UMaterialInstanceDynamic::Create(VortexMat, this);
-		if (VortexMID)
-		{
-			VortexMID->SetVectorParameterValue(TEXT("PortalColor"), CoreColor);
-			VortexMID->SetScalarParameterValue(TEXT("SpinSpeed"), 1.85f);
-			VortexMID->SetScalarParameterValue(TEXT("Intensity"), 1.25f);
-			// Fallback params
-			VortexMID->SetVectorParameterValue(TEXT("ShieldColor"), CoreColor);
-			VortexMID->SetVectorParameterValue(TEXT("Color"), CoreColor * 2.4f);
-			VortexMID->SetVectorParameterValue(TEXT("EmissiveColor"), CoreColor * 4.0f);
-			if (PortalCoreMesh) PortalCoreMesh->SetMaterial(0, VortexMID);
-			if (PortalCoreBackMesh) PortalCoreBackMesh->SetMaterial(0, VortexMID);
-		}
-	}
-
-	// Translucent sky shimmer beacon
-	UMaterialInterface* BeaconMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield"));
-	if (!BeaconMat) BeaconMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive"));
-	if (BeaconMat && SkyBeaconMesh)
-	{
-		if (UMaterialInstanceDynamic* BeaconMID = UMaterialInstanceDynamic::Create(BeaconMat, this))
-		{
-			BeaconMID->SetVectorParameterValue(TEXT("ShieldColor"), CoreColor);
-			BeaconMID->SetScalarParameterValue(TEXT("OpacityScale"), 0.28f);
-			BeaconMID->SetScalarParameterValue(TEXT("PulseSpeed"), 1.6f);
-			BeaconMID->SetScalarParameterValue(TEXT("RimPower"), 1.8f);
-			BeaconMID->SetVectorParameterValue(TEXT("Color"), CoreColor * 1.5f);
-			BeaconMID->SetVectorParameterValue(TEXT("EmissiveColor"), CoreColor * 2.5f);
-			SkyBeaconMesh->SetMaterial(0, BeaconMID);
-		}
-	}
-
-	// Fallback stone material only if custom arch is missing
-	if (!bUsingCustomArch)
-	{
-		UMaterialInterface* StoneMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
-		if (!StoneMat) StoneMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-		if (StoneMat)
-		{
-			if (UMaterialInstanceDynamic* StoneMID = UMaterialInstanceDynamic::Create(StoneMat, this))
-			{
-				StoneMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.18f, 0.18f, 0.25f, 1.f));
-				StoneMID->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.18f, 0.18f, 0.25f, 1.f));
-				if (ArchLeftMesh) ArchLeftMesh->SetMaterial(0, StoneMID);
-				if (ArchRightMesh) ArchRightMesh->SetMaterial(0, StoneMID);
-			}
-		}
+		Part->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Power));
+		Part->SetCustomPrimitiveDataFloat(4, Surge);
 	}
 }
 
 void ADuckBossPortal::MulticastPlayActivationSurge_Implementation()
 {
-	ActivationSurgeTimer = 2.2f;
-	ADuckVfxBurst::SpawnNiagaraEffect(
-		GetWorld(),
-		TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"),
-		GetActorLocation() + FVector(0.f, 0.f, 180.f),
-		GetActorRotation(),
-		FVector(1.45f));
+	PlayActivationSurge();
+}
+
+void ADuckBossPortal::PlayActivationSurge()
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	ActivationSurgeTimer = SurgeSeconds;
+	SetActorTickInterval(0.f);
+	SetActorTickEnabled(true);
+	FLinearColor Color, Accent;
+	GetRiftColors(PortalMode, Color, Accent);
+	ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ShockwaveBurst.NS_ShockwaveBurst"),
+		GetActorLocation() + FVector(0.f, 0.f, 70.f * GetScale()), GetActorRotation(), FVector(1.45f * GetScale()), Color);
 }
 
 void ADuckBossPortal::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	const bool bSurging = (ActivationSurgeTimer > 0.f);
-	if (bSurging)
+	ActivationSurgeTimer = FMath::Max(0.f, ActivationSurgeTimer - DeltaTime);
+	// A hard flash that calms down slowly
+	const float Age = SurgeSeconds - ActivationSurgeTimer;
+	const float Surge = ActivationSurgeTimer > 0.f ? FMath::Min(1.f, Age / 0.18f) * FMath::Square(ActivationSurgeTimer / SurgeSeconds) : 0.f;
+
+	// Even a rift that closes behind the party roars before it collapses.
+	const bool bHoldOpen = bPortalActive || ActivationSurgeTimer > 0.9f;
+	Open = FMath::FInterpConstantTo(Open, bHoldOpen ? 1.f : 0.f, DeltaTime, bHoldOpen ? 0.9f : 1.5f);
+
+	const FVector* Eye = nullptr;
+	FVector Spot;
+	FRotator Look;
+	if (const auto* PC = GetWorld()->GetFirstPlayerController())
 	{
-		ActivationSurgeTimer = FMath::Max(0.f, ActivationSurgeTimer - DeltaTime);
+		PC->GetPlayerViewPoint(Spot, Look);
+		Eye = &Spot;
 	}
-
-	if (!bPortalActive && !bSurging) return;
-
-	PulseTime += DeltaTime;
-	const float SurgeAlpha = bSurging ? FMath::Clamp(ActivationSurgeTimer / 2.2f, 0.f, 1.f) : 0.f;
-	const float SpinMult = 1.0f + 3.0f * SurgeAlpha;
-
-	const float Pulse = 1.0f + FMath::Sin(PulseTime * (3.0f * SpinMult)) * (0.04f + 0.08f * SurgeAlpha);
-	const FVector CoreScale(2.8f * Pulse, 2.3f * Pulse, 1.f);
-	if (PortalCoreMesh) PortalCoreMesh->SetRelativeScale3D(CoreScale);
-	if (PortalCoreBackMesh) PortalCoreBackMesh->SetRelativeScale3D(CoreScale);
-
-	if (FloatingRingMesh && FloatingRingMesh->IsVisible())
+	const bool bFar = Eye && FVector::DistSquared(*Eye, GetActorLocation()) > FMath::Square(12000.f);
+	const float Step = FMath::Min(DeltaTime, 0.1f) * FMath::Max(Open, Surge);
+	SpinPhase = FMath::Fmod(SpinPhase + Step * (0.06f + 4.2f * Surge), UE_TWO_PI * 1000.f);
+	if (!bFar)
 	{
-		FloatingRingMesh->AddLocalRotation(FRotator(0.f, -55.f * SpinMult * DeltaTime, 22.f * SpinMult * DeltaTime));
-		const float RingZ = 305.f + FMath::Sin(PulseTime * 2.2f) * 14.f;
-		FloatingRingMesh->SetRelativeLocation(FVector(0.f, 0.f, RingZ));
+		OuterRing->AddRelativeRotation(FRotator(0.f, 0.f, Step * (9.f + 260.f * Surge)));
+		InnerRing->AddRelativeRotation(FRotator(0.f, 0.f, -Step * (15.f + 380.f * Surge)));
+		const float Lift = 22.f * Surge;
+		OuterRing->SetRelativeLocation(FVector(30.f + Lift, 0.f, DuckRiftArt::Middle));
+		InnerRing->SetRelativeLocation(FVector(40.f + Lift * 2.f, 0.f, DuckRiftArt::Middle));
 	}
+	ApplyLook(Surge);
 
-	if (VortexMID)
-	{
-		VortexMID->SetScalarParameterValue(TEXT("SpinSpeed"), FMath::Lerp(1.85f, 7.4f, SurgeAlpha));
-		VortexMID->SetScalarParameterValue(TEXT("Intensity"), FMath::Lerp(1.25f, 4.2f, SurgeAlpha));
-	}
+	const bool bChanging = ActivationSurgeTimer > 0.f || Open != (bPortalActive ? 1.f : 0.f);
+	SetActorTickInterval(bChanging || !bFar ? 0.f : 0.5f);
+	if (!bChanging && !bPortalActive) SetActorTickEnabled(false);
 }
 
 bool ADuckBossPortal::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const

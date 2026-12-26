@@ -177,6 +177,8 @@ FBox UDuckCommsComponent::GetPingBox(const AActor* Actor)
 			Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 		return FBox(Spot - Half, Spot + Half);
 	}
+	// The gate's foundation goes deep into the ground.
+	if (const auto* Rift = Cast<ADuckBossPortal>(Actor)) return FBox(Spot - FVector(200., 200., 0.), FVector(Spot.X + 200., Spot.Y + 200., Rift->GetRiftTop().Z));
 	// Solid meshes only: loot beams reach the sky.
 	FBox Box(ForceInit);
 	Actor->ForEachComponent<UStaticMeshComponent>(false, [&Box](const UStaticMeshComponent* Mesh)

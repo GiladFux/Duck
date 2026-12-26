@@ -17,6 +17,7 @@
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckRelicData.h"
 #include "Stage/DuckHighlandPaths.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckEventSites.h"
@@ -196,21 +197,24 @@ void UDuckStageEventComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		if (RivalIn >= 0.f && (RivalIn -= DeltaTime) < 0.f)
 		{
 			// It comes for a chest nobody is standing next to.
-			TArray<FVector> Far;
+			TArray<TPair<double, FVector>> Far;
 			bool bChestLeft = false;
 			for (TActorIterator<ADuckLootChest> It(GetWorld()); It; ++It)
 			{
 				if (It->bIsOpened || It->bGuaranteedRareOrBetter) continue;
 				bChestLeft = true;
-				bool bAlone = true;
+				double Alone = MAX_dbl;
 				for (TActorIterator<ADuckPlayerCharacter> Hero(GetWorld()); Hero; ++Hero)
 				{
-					bAlone &= FVector::Dist2D(Hero->GetActorLocation(), It->GetActorLocation()) > 2600.;
+					Alone = FMath::Min(Alone, FVector::Dist2D(Hero->GetActorLocation(), It->GetActorLocation()));
 				}
-				if (bAlone) Far.Add(It->GetActorLocation());
+				if (Alone > 2600.) Far.Emplace(Alone, It->GetActorLocation());
 			}
+			// Somewhere the party has a chance to reach in time, not at the other end of the stage.
+			Far.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
+			Far.SetNum(FMath::Min(Far.Num(), 6));
 			// Try again shortly when heroes stand by every chest, it finds no landing or a won card still shows.
-			if (CardLeft > 0.f || (Far.IsEmpty() ? bChestLeft : !SpawnRival(Far[FMath::RandRange(0, Far.Num() - 1)]))) RivalIn = 3.f;
+			if (CardLeft > 0.f || (Far.IsEmpty() ? bChestLeft : !SpawnRival(Far[FMath::RandRange(0, Far.Num() - 1)].Value))) RivalIn = 3.f;
 		}
 	}
 
@@ -278,13 +282,22 @@ bool UDuckStageEventComponent::FindSpot(FVector& OutGround) const
 	{
 		if (It->Implements<UDuckInteractableInterface>() && !It->IsA<ADuckLootPickup>()) Taken.Emplace(It->GetActorLocation());
 	}
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
 	const FVector2D Start(World->StageSpawnCenter);
 	const FVector2D Portal(IsValid(World->StageBossPortal) ? World->StageBossPortal->GetActorLocation() : World->StageSpawnCenter);
 	const auto Districts = World->GetDistricts();
-	for (int32 Try = 0; Try < 900; ++Try)
+	const bool bHubs = Districts.Num() > 2;
+	const int32 Tries = bHubs ? 2600 : 900, Strict = bHubs ? 1700 : 500;
+	for (int32 Try = 0; Try < Tries; ++Try)
 	{
 		FVector2D XY;
-		if (Districts.Num() > 2)
+		if (bHubs && Try % 3 > 0)
+		{
+			// Anywhere on the stage: side valleys, terraces and caves as well as the hubs.
+			const double Reach = World->GetPlayableStageRadius() * FMath::Sqrt(FMath::FRand());
+			XY = FVector2D(Reach, 0.).GetRotated(FMath::FRandRange(0.f, 360.f));
+		}
+		else if (bHubs)
 		{
 			const FVector& Center = Districts[FMath::RandRange(1, Districts.Num() - 2)];
 			XY = FVector2D(Center) + FVector2D(FMath::FRandRange(0.f, 1900.f), 0.f).GetRotated(FMath::FRandRange(0.f, 360.f));
@@ -297,12 +310,13 @@ bool UDuckStageEventComponent::FindSpot(FVector& OutGround) const
 			XY = Road.At(Along) + Road.Direction(Along).GetRotated(90.) * FMath::FRandRange(-1900.f, 1900.f);
 		}
 		// Crowded maps have to give a little.
-		const double Space = Try < 500 ? 950. : 650.;
+		const double Space = Try < Strict ? 950. : 650.;
 		if (XY.Size() > World->GetPlayableStageRadius() - 1000. || FVector2D::Distance(XY, Start) < 3000. || FVector2D::Distance(XY, Portal) < 2000.) continue;
 		if (Taken.ContainsByPredicate([&](const FVector2D& Other) { return FVector2D::Distance(XY, Other) < Space; })) continue;
+		if (bHubs && (!World->IsReachable(XY) || (Paths && !Paths->IsConnected(XY)))) continue;
 		FVector Normal;
 		const FVector Ground(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
-		if (Ground.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < (Try < 500 ? 0.94f : 0.88f)) continue;
+		if (Ground.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < (Try < Strict ? 0.94f : 0.88f)) continue;
 		if (!World->IsClearOfFoliage(Ground, 300.f)) continue;
 		if (!World->IsSafeStandingSpot(Ground)) continue;
 		// Waves enter 7.5 to 12.5 m away.
@@ -311,9 +325,9 @@ bool UDuckStageEventComponent::FindSpot(FVector& OutGround) const
 		{
 			const FVector2D Edge = XY + FVector2D(1000., 0.).GetRotated(Side * 45.);
 			const float Z = World->SampleGroundZWithNormal(Edge, -500.f, Normal);
-			Open += FMath::Abs(Z - Ground.Z) < 420. && Normal.Z >= 0.78f && World->IsClearOfFoliage(FVector(Edge, Z), 120.f);
+			Open += FMath::Abs(Z - Ground.Z) < 420. && Normal.Z >= 0.78f && (!bHubs || World->IsReachable(Edge)) && World->IsClearOfFoliage(FVector(Edge, Z), 120.f);
 		}
-		if (Open < (Try < 500 ? 6 : 4)) continue;
+		if (Open < (Try < Strict ? 6 : 4)) continue;
 		OutGround = Ground;
 		return true;
 	}
@@ -323,7 +337,9 @@ bool UDuckStageEventComponent::FindSpot(FVector& OutGround) const
 bool UDuckStageEventComponent::CanWalk(const FVector& From, const FVector& To) const
 {
 	const ADuckWorldBuilder* World = Land();
-	const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(From, To) / 90.));
+	const bool bHubs = !World->GetDistricts().IsEmpty();
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(From, To) / 45.));
+	const FVector2D Side = FVector2D(To - From).GetSafeNormal().GetRotated(90.) * 70.;
 	FVector Last = From;
 	for (int32 I = 1; I <= Steps; ++I)
 	{
@@ -331,7 +347,7 @@ bool UDuckStageEventComponent::CanWalk(const FVector& From, const FVector& To) c
 		FVector Normal;
 		const FVector Next(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
 		FHitResult Hit;
-		if (Next.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.78f || FMath::Abs(Next.Z - Last.Z) > 75. ||
+		if (Next.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.78f || FMath::Abs(Next.Z - Last.Z) > 42. || (bHubs && !(World->IsReachable(XY) && World->IsReachable(XY + Side) && World->IsReachable(XY - Side))) ||
 			GetWorld()->SweepSingleByObjectType(Hit, Last + FVector(0., 0., 120.), Next + FVector(0., 0., 120.), FQuat::Identity,
 				FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(45.f))) return false;
 		Last = Next;
@@ -345,7 +361,7 @@ bool UDuckStageEventComponent::PlanFeathers(const FVector& From, TArray<FVector>
 	const int32 Count = DuckBalance::EventRules().Trial.FeatherCount;
 	Out.Reset();
 	// Start beside the bell, not inside it.
-	for (int32 Attempt = 0; World && Attempt < 6 && Out.Num() < Count; ++Attempt)
+	for (int32 Attempt = 0; World && Attempt < 12 && Out.Num() < Count; ++Attempt)
 	{
 		TArray<FVector> Route;
 		double Heading = FMath::FRandRange(0.f, 360.f);
@@ -359,6 +375,10 @@ bool UDuckStageEventComponent::PlanFeathers(const FVector& From, TArray<FVector>
 			FVector Normal;
 			const FVector Ground(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
 			if (!World->IsClearOfFoliage(Ground, 130.f) || !World->IsSafeStandingSpot(Ground)) continue;
+			// The first steps leave the bell itself behind, which would block the sweep
+			bool bLeaves = true;
+			for (double Away = 40.; Route.IsEmpty() && !World->GetDistricts().IsEmpty() && Away < 260.; Away += 40.) bLeaves &= World->IsReachable(FVector2D(From) + Way * Away);
+			if (!bLeaves) continue;
 			if (!CanWalk(Route.IsEmpty() ? From + FVector(Way * 260., 0.) : Last, Ground)) continue;
 			Route.Add(Ground);
 			Last = Ground;
@@ -556,6 +576,7 @@ bool UDuckStageEventComponent::SpawnRival(const FVector& Near)
 		if (!Skin.IsDefault() && Skin.ClassId != TEXT("PyreSeer")) Looks.Add(&Skin);
 	}
 	if (Looks.IsEmpty()) return false;
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
 	const FDuckSkinDef* Look = Looks[FMath::RandRange(0, Looks.Num() - 1)];
 
 	for (int32 Try = 0; Try < 200; ++Try)
@@ -563,7 +584,13 @@ bool UDuckStageEventComponent::SpawnRival(const FVector& Near)
 		const FVector2D XY = FVector2D(Near) + FVector2D(FMath::FRandRange(450.f, 700.f + Try * 8.f), 0.f).GetRotated(FMath::FRandRange(0.f, 360.f));
 		FVector Normal;
 		const FVector Ground(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
-		if (Ground.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.8f || !World->IsSafeStandingSpot(Ground) || !World->IsClearOfFoliage(Ground, 100.f)) continue;
+		if (Ground.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.8f || !World->IsReachable(XY) || !World->IsSafeStandingSpot(Ground) || !World->IsClearOfFoliage(Ground, 100.f)) continue;
+		if (const auto* Field = Paths ? Paths->FindField(Near) : nullptr)
+		{
+			// On this side of the cliff
+			const double Walk = Paths->GetWalk(*Field, XY);
+			if (Walk < 0. || Walk > 2600.) continue;
+		}
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
 		auto* Duck = GetWorld()->SpawnActor<ADuckRivalDuck>(Ground + FVector(0.f, 0.f, 112.f), FRotator(0.f, (Near - Ground).Rotation().Yaw, 0.f), Params);
@@ -614,6 +641,7 @@ void UDuckStageEventComponent::TickRival()
 		const ADuckWorldBuilder* World = Land();
 		const FVector Here = Duck->GetActorLocation();
 		FVector Exit = Here - FVector(0.f, 0.f, 92.f);
+		if (auto* Paths = UDuckPathfinder::Get(GetWorld())) Paths->FindStandingSpot(FVector2D(Here), 2000., Exit);
 		for (int32 Try = 0; Try < 60; ++Try)
 		{
 			const FVector2D XY = FVector2D(Here) + FVector2D(FMath::FRandRange(700.f, 1300.f), 0.f).GetRotated(FMath::FRandRange(0.f, 360.f));
@@ -740,10 +768,9 @@ void UDuckStageEventComponent::DropRelics(const FVector& From, const TArray<UDuc
 	if (Relics.ContainsByPredicate([](const UDuckRelicData* Relic) { return Relic && Relic->IsSacrifice(); }))
 	{
 		// Any hero can carry the sound to everyone.
-		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		if (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It)
 		{
 			It->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_SacrificeRise.SFX_SacrificeRise"), From, 1.f, 1.f);
-			break;
 		}
 	}
 	const float Turn = FMath::FRandRange(0.f, 360.f);
