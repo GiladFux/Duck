@@ -163,6 +163,7 @@ protected:
 	bool bTongueAlongX = false;
 	float LeapFlight = .7f;
 	float SparkIn = 0.f;
+	bool bLeapBroken = false;	// Stunned in the air. The warning is gone, so the landing must not hurt.
 	bool bPulledSomeone = false;	// The storm follows at once
 	TSet<TWeakObjectPtr<AActor>> RingHits;
 

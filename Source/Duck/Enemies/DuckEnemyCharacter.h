@@ -262,6 +262,8 @@ protected:
 	virtual void MountBody(FString& AuraPath) {}
 	/** On top of the archetype and elite scale */
 	virtual float GetBodyScale() const { return 1.f; }
+	/** Fell off the island. False when it is lost. */
+	virtual bool ReturnFromFall() { return false; }
 	virtual void HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation);
 	virtual void HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage);
 };

@@ -205,7 +205,7 @@ void ADuckEmberscaleElder::TickAct(float DeltaTime)
 	if (Act.Kind == EAct::TailSwing && Embers == 0 && ActAge() >= .12f)
 	{
 		Embers = 1;	// Once a swing. The tail is low enough to jump over.
-		Blast(Feet(), TailRadius * GetActorScale3D().X, 1.25f, DuckTags::Damage_Physical, 760.f, 300.f, true);
+		Blast(Act.Place, TailRadius * GetActorScale3D().X, 1.25f, DuckTags::Damage_Physical, 760.f, 300.f, true);
 	}
 	if (Act.Kind != EAct::Breath) return;
 
@@ -269,12 +269,12 @@ bool ADuckEmberscaleElder::CanInterrupt() const
 void ADuckEmberscaleElder::HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation)
 {
 	Super::HandleDamageTaken(InstigatorActor, Damage, bWasCrit, HitLocation);
-	if (!HasAuthority() || IsDead() || bShed || bShedDue) return;
+	if (!HasAuthority() || IsDead() || bShed) return;
 	const float Floor = FMath::Max(1.f, AttributeSet->GetMaxHealth() * ShedAt);
 	if (AttributeSet->GetHealth() > Floor) return;
-	// A huge hit stops here, so the skin is never skipped. It leaves on the next frame.
+	// Its health stays here until it has shed, whatever else hits it in the same frame. The skin leaves on the next one.
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Floor);
-	bShedDue = true;
+	bShedDue = Act.Kind != EAct::Gone;	// Already out of its skin then
 }
 
 void ADuckEmberscaleElder::Shed()
@@ -1096,6 +1096,7 @@ float ADuckThunderToad::TongueOut() const
 
 void ADuckThunderToad::TickAct(float DeltaTime)
 {
+	if (Act.Kind == EAct::Leap && AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned)) bLeapBroken = true;
 	// The thunder in the sound comes with the blast.
 	if (Act.Kind == EAct::StormCharge && Reaches(.95f, DeltaTime)) Sound(TEXT("Special"), TEXT("SFX_LightningArc"), .8f, 1.4f);
 	if (Act.Kind == EAct::Tongue && ActAge() <= TongueShoot + .05f && RushHits.IsEmpty())
@@ -1154,6 +1155,7 @@ void ADuckThunderToad::ActEnded(EAct Ended)
 	case EAct::LeapAim:
 	{
 		const FVector Landing = Act.Place;
+		bLeapBroken = false;
 		SetAct(EAct::Leap, LeapFlight + 1.6f, Landing);
 		Leap(GetLeapVelocity(Landing, LeapFlight, 320.f, 1500.f));
 		Sound(TEXT("Leap"), TEXT("SFX_SentinelLeap"), 1.f, .8f);
@@ -1178,6 +1180,11 @@ void ADuckThunderToad::Landed(const FHitResult& Hit)
 	bPouncing = false;
 	if (IsDead()) return;
 	GetCharacterMovement()->StopMovementImmediately();
+	if (bLeapBroken || AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned))
+	{
+		SetAct(EAct::None);
+		return;
+	}
 	const FVector Center = Feet();
 	RingHits.Reset();
 	Blast(Center, FlopRadius, 1.35f, DuckTags::Damage_Physical, 480.f, 320.f, false, &RingHits);
@@ -1188,7 +1195,7 @@ void ADuckThunderToad::Landed(const FHitResult& Hit)
 void ADuckThunderToad::Discharge()
 {
 	Sound(TEXT("Thunder"), TEXT("SFX_LightningArc"), 1.f, .7f);
-	const FVector Center = Feet();
+	const FVector Center = Act.Place;	// Where the warning is
 	TSet<TWeakObjectPtr<AActor>> Struck;
 	Blast(Center, StormRadius, 1.45f, DuckTags::Damage_Lightning, 620.f, 330.f, false, &Struck);
 	// Whoever kept away gets a bolt at their feet, with time to walk off.
