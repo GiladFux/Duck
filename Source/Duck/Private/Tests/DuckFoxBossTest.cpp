@@ -38,6 +38,13 @@ namespace
 		FOX_PEEK(Timer) FOX_PEEK(Beat) FOX_PEEK(Attack) FOX_PEEK(Wisps) FOX_PEEK(Waves) FOX_PEEK(Ring) FOX_PEEK(SlamEnds)
 		FOX_PEEK(bChained) FOX_PEEK(bResting) FOX_PEEK(ClawSpot) FOX_PEEK(ClawWindup) FOX_PEEK(PounceSpot) FOX_PEEK(Troupe) FOX_PEEK(TricksDone) FOX_PEEK(Performance)
 #undef FOX_PEEK
+		static double DashDistance(ADuckFoxBoss& Fox, const FVector& From, const FVector& To)
+		{
+			(Fox.*(&FFox::PutOnFloor))(Fox, From);
+			if (!(Fox.*(&FFox::StartDash))(Fox, To, .1f, 0., 0.f, false)) return 0.;
+			for (int32 Frame = 0; Frame < 72; ++Frame) (Fox.*(&FFox::TickDashes))(1.f / 60.f);
+			return FVector::Dist2D(From, Fox.GetActorLocation());
+		}
 		static bool Start(ADuckFoxBoss& Fox, E Next) { return (Fox.*(&FFox::StartAttack))(Next); }
 		static void Reset(ADuckFoxBoss& Fox, float Delay) { (Fox.*(&FFox::ResetMove))(Delay); }
 		static void Tick(ADuckFoxBoss& Fox, float Seconds) { (Fox.*(&FFox::TickFight))(Seconds); }
@@ -319,6 +326,23 @@ bool FDuckFoxBossTest::RunTest(const FString& Parameters)
 		ADuckFoxBoss* Fox = FindFox(World);
 		if (!Fox) return;
 		TestTrue(TEXT("Stage one is the fox"), Fox->Form == EDuckBossForm::NineTailedFox && State->BossTitle.Contains(TEXT("SORREL")));
+		// Test actual dashes between the two rows, then directly towards
+		// each brazier. The warning and the dash must stop before the tower.
+		const FVector Middle = World->GetAuthGameMode<ADuckGameMode>()->GetWorldBuilder()->BossArenaCenter - FVector(0., 0., 140.);
+		const FTransform Before = Fox->GetActorTransform();
+		for (const double X : {-2450., -3550., 4450.})
+		{
+			const double Direction = X == -3550. ? 1. : FMath::Sign(X);
+			for (const double Side : {-1., 0., 1.})
+			{
+				const FVector Tower = Middle + FVector(X, Side * (X > 0. ? 1050. : 860.), 0.);
+				const double Travel = FFox::DashDistance(*Fox, Tower - FVector(900. * Direction, 0., 0.), Tower + FVector(450. * Direction, 0., 0.));
+				const FString Label = FString::Printf(TEXT("Brazier row %.0f side %.0f dash %.0f cm"), X, Side, Travel);
+				AddInfo(Label);
+				TestTrue(Label, Side == 0. ? Travel > 1330. : Travel > 380. && Travel < 800.);
+			}
+		}
+		Fox->SetActorTransform(Before, false, nullptr, ETeleportType::TeleportPhysics);
 		UE_LOG(LogTemp, Display, TEXT("FOXCASE stats: health %.0f attack %.1f speed %.0f"), Fox->AttributeSet->GetMaxHealth(), Fox->AttributeSet->GetAttackPower(), Fox->AttributeSet->GetMoveSpeed());
 	}, .1f));
 

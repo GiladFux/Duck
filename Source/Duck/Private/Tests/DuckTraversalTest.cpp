@@ -9,11 +9,15 @@
 #include "Enemies/DuckEnemyData.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 #include "Items/DuckRelicData.h"
 #include "Stage/DuckPathfinder.h"
 #include "Stage/DuckRegion.h"
@@ -279,6 +283,218 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 				Data->Loot->Destroy();
 			}
 		});
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckWayOutTest, "Duck.WayOut",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+
+/**
+ * Off the roads of every chapter: a hero penned in by walls and one wedged between two slabs are brought back,
+ * while those who rest or fight on a ledge are left alone.
+ */
+bool FDuckWayOutTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode<ADuckGameMode>() : nullptr;
+	auto* PC = World ? World->GetFirstPlayerController() : nullptr;
+	auto* Paths = UDuckPathfinder::Get(World);
+	if (GIsEditor || !Mode || !PC || !Paths || !Mode->GetWorldBuilder() || World->GetNetMode() != NM_Standalone)
+	{
+		AddError(TEXT("Run in a fresh standalone arena game"));
+		return false;
+	}
+	constexpr int32 Grid = FDuckRegion::Grid;
+	constexpr float Fast = 3.f;
+	enum class ERole : uint8 { Idle, Fighter, Penned, Wedged };
+	struct FHero
+	{
+		TWeakObjectPtr<ADuckPlayerCharacter> Pawn;
+		ERole Role = ERole::Idle;
+		FVector From, Last, Held;
+		double Limit = 0., HeldSince = 0., TurnUntil = 0., Home = -1.;
+		float Turn = 0.f;
+		int32 Rescues = 0;
+	};
+	struct FShared
+	{
+		TArray<FHero> Heroes;
+		TArray<TWeakObjectPtr<AActor>> Walls;
+		TArray<int32> Steps;	// to the reachable ground, by the lie of the land
+		TArray<int32> Next;
+		FRandomStream Random{77};
+		double Began = 0.;
+	};
+	const TSharedRef<FShared> Data = MakeShared<FShared>();
+	auto IsHome = [=](const ADuckPlayerCharacter* Pawn)
+	{
+		const FVector Feet = Pawn->GetActorLocation() - FVector(0., 0., 92.);
+		return Paths->IsReachable(Feet) && Paths->IsConnected(FVector2D(Feet));
+	};
+
+	Mode->StartSinglePlayerRun(0);
+	for (int32 Round = 0; Round < 5; ++Round)
+	{
+		const int32 Chapter = 1 + Round % 5;
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([=, this]()
+		{
+			auto* Land = const_cast<ADuckWorldBuilder*>(Mode->GetWorldBuilder());
+			Mode->ThreatDirector->SetDirectorPaused(true);
+			Mode->ThreatDirector->ClearAllNonBossEnemies();
+			Land->GenerateCampaignLayout(Chapter, 5200 + Round);
+			PC->GetPawn()->SetActorLocation(Land->StageSpawnCenter, false, nullptr, ETeleportType::TeleportPhysics);
+		}, .1f));
+
+		// Finish the map load before starting the accelerated movement clock.
+		// Otherwise a single slow generation frame can move a runner over 500 cm.
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([=, this]()
+		{
+			const auto* Land = Mode->GetWorldBuilder();
+			const FDuckRegion& Region = *Land->GetRegion();
+
+			// What a player sees: which way the slopes lead down and home
+			Data->Steps.Init(MAX_int32, Grid * Grid);
+			Data->Next.Init(INDEX_NONE, Grid * Grid);
+			TArray<int32> Open;
+			for (int32 I = 0; I < Grid * Grid; ++I)
+			{
+				if (!Region.IsReachable(FDuckRegion::PointXY(I % Grid, I / Grid) + FVector2D(1., 1.))) continue;
+				Data->Steps[I] = 0;
+				Open.Add(I);
+			}
+			for (int32 Head = 0; Head < Open.Num(); ++Head)
+			{
+				const int32 I = Open[Head];
+				for (const int32 From : {I - 1, I + 1, I - Grid, I + Grid})
+				{
+					if (From % Grid < 1 || From / Grid < 1 || From % Grid > Grid - 2 || From / Grid > Grid - 2 || Data->Next[From] != INDEX_NONE || !Data->Steps[From]) continue;
+					if (Region.Height[I] - Region.Height[From] > 170.f || Region.Height[From] < FMath::Max(float(Region.Sea), ADuckWorldBuilder::FallRescueZ)) continue;
+					Data->Next[From] = I;
+					Data->Steps[From] = Data->Steps[I] + 1;
+					Open.Add(From);
+				}
+			}
+
+			auto Put = [&](const FVector& Feet, ERole Role)
+			{
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				auto* Pawn = World->SpawnActor<ADuckPlayerCharacter>(PC->GetPawn()->GetClass(), Feet + FVector(0., 0., 100.), FRotator::ZeroRotator, Params);
+				Pawn->GetCharacterMovement()->bRunPhysicsWithNoController = true;
+				Pawn->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+				Pawn->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+				FHero& Hero = Data->Heroes.AddDefaulted_GetRef();
+				Hero.Pawn = Pawn;
+				Hero.Role = Role;
+				Hero.From = Hero.Last = Hero.Held = Pawn->GetActorLocation();
+				Hero.HeldSince = World->GetTimeSeconds();
+				return Pawn;
+			};
+			auto Block = [&](const FVector& At, const FRotator& Turn, const FVector& Scale)
+			{
+				auto* Wall = World->SpawnActor<AStaticMeshActor>(At, Turn);
+				Wall->SetMobility(EComponentMobility::Movable);
+				Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+				Wall->SetActorScale3D(Scale);
+				Wall->GetStaticMeshComponent()->SetCollisionObjectType(ECC_WorldStatic);
+				Wall->GetStaticMeshComponent()->SetCollisionResponseToAllChannels(ECR_Block);
+				Data->Walls.Add(Wall);
+			};
+			Data->Heroes.Reset();
+			// Level places off the roads that a hero could leave if he wanted to
+			int32 Level = 0;
+			for (int32 Try = 0; Try < 60000 && Level < 6; ++Try)
+			{
+				const int32 I = Data->Random.RandRange(0, Grid * Grid - 1);
+				const FVector2D XY = FDuckRegion::PointXY(I % Grid, I / Grid);
+				const FVector Feet(XY, Region.Height[I]);
+				if (XY.Size() > 23000. || Region.IsReachable(XY) || Data->Steps[I] == MAX_int32 || Data->Steps[I] < 2 || Region.Normal[I].Z < .93f || Feet.Z < ADuckWorldBuilder::MinLandZ || !Land->IsClearOfFoliage(Feet, 260.f)) continue;
+				const ERole Roles[] = {ERole::Idle, ERole::Fighter, ERole::Penned, ERole::Wedged, ERole::Idle, ERole::Fighter};
+				const ERole Role = Roles[Level++];
+				if (Role == ERole::Penned) for (int32 Turn = 0; Turn < 4; ++Turn)
+				{
+					Block(Feet + FRotator(0., Turn * 90., 0.).RotateVector(FVector(210., 0., 150.)), FRotator(0., Turn * 90., 0.), FVector(.6, 5., 9.));
+				}
+				if (Role == ERole::Wedged) for (const double Side : {-1., 1.})
+				{
+					Block(Feet + FVector(130. * Side, 0., 330.), FRotator(-22. * Side, 0., 0.), FVector(1., 6., 8.));
+				}
+				Put(Role == ERole::Wedged ? Feet + FVector(0., 0., 430.) : Feet, Role);
+				Data->Heroes.Last().Limit = 14.;
+			}
+			World->GetWorldSettings()->SetTimeDilation(Fast);
+			Data->Began = World->GetTimeSeconds();
+		}, .1f));
+
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=, this]()
+		{
+			const double Now = World->GetTimeSeconds(), Age = Now - Data->Began;
+			bool bBusy = false;
+			for (FHero& Hero : Data->Heroes)
+			{
+				auto* Pawn = Hero.Pawn.Get();
+				if (!Pawn || Hero.Home >= 0.) continue;
+				const FVector At = Pawn->GetActorLocation();
+				if (FVector::Dist(At, Hero.Last) > 500.) ++Hero.Rescues;
+				Hero.Last = At;
+				if (Hero.Role != ERole::Idle && Hero.Role != ERole::Fighter && IsHome(Pawn)) { Hero.Home = Age; Pawn->SetActorEnableCollision(false); Pawn->GetCharacterMovement()->DisableMovement(); continue; }
+				if (Age > Hero.Limit) continue;
+				bBusy = true;
+				if (Hero.Role == ERole::Fighter)
+				{
+					// Back and forth on the spot
+					Pawn->AddMovementInput(FVector(FMath::Fmod(Age, 1.2) < .6 ? 1. : -1., 0., 0.));
+				}
+				else if (Hero.Role == ERole::Penned)
+				{
+					const int32 X = FMath::Clamp(FMath::RoundToInt32(At.X / FDuckRegion::Pitch) + Grid / 2, 0, Grid - 1), Y = FMath::Clamp(FMath::RoundToInt32(At.Y / FDuckRegion::Pitch) + Grid / 2, 0, Grid - 1);
+					int32 Aim = Y * Grid + X;
+					for (int32 I = 0; I < 2 && Data->Next[Aim] != INDEX_NONE; ++I) Aim = Data->Next[Aim];
+					FVector Way = FVector(FDuckRegion::PointXY(Aim % Grid, Aim / Grid) - FVector2D(At), 0.).GetSafeNormal();
+					if (Way.IsNearlyZero() || Data->Steps[Aim] == MAX_int32) Way = -At.GetSafeNormal2D();
+					// Whoever gets nowhere tries another way and hops
+					if (FVector::Dist2D(At, Hero.Held) > 130.) { Hero.Held = At; Hero.HeldSince = Now; }
+					else if (Now - Hero.HeldSince > 1.)
+					{
+						Hero.HeldSince = Now;
+						Hero.Turn = Data->Random.FRandRange(50.f, 310.f);
+						Hero.TurnUntil = Now + 1.;
+						Pawn->Jump();
+					}
+					if (Now < Hero.TurnUntil) Way = Way.RotateAngleAxis(Hero.Turn, FVector::UpVector);
+					else Pawn->StopJumping();
+					Pawn->AddMovementInput(Way);
+				}
+			}
+			if (bBusy) return false;
+
+			World->GetWorldSettings()->SetTimeDilation(1.f);
+			for (FHero& Hero : Data->Heroes)
+			{
+				auto* Pawn = Hero.Pawn.Get();
+				if (!Pawn) { AddError(TEXT("A hero is gone")); continue; }
+				const FString Who = FString::Printf(TEXT("Chapter %d round %d, dropped at %s, now at %s"), Chapter, Round, *Hero.From.ToCompactString(), *Pawn->GetActorLocation().ToCompactString());
+				switch (Hero.Role)
+				{
+				case ERole::Idle:
+				case ERole::Fighter:
+					TestEqual(Who + TEXT(": left alone"), Hero.Rescues, 0);
+					TestEqual(Who + TEXT(": no rescue even over short distances"), Pawn->GetRescueCountForTesting(), 0);
+					break;
+				case ERole::Penned:
+				case ERole::Wedged:
+					AddInfo(Who + FString::Printf(TEXT(": %s, freed after %.2f s"), Hero.Role == ERole::Wedged ? TEXT("wedged") : TEXT("penned in"), Hero.Home));
+					TestTrue(Who + FString::Printf(TEXT(": %s, freed after %.1f s"), Hero.Role == ERole::Wedged ? TEXT("wedged") : TEXT("penned in"), Hero.Home), Hero.Home >= 0. && Hero.Home < (Hero.Role == ERole::Wedged ? 5. : 11.));
+					break;
+				}
+				Pawn->Destroy();
+			}
+			for (auto& Wall : Data->Walls) if (Wall.IsValid()) Wall->Destroy();
+			Data->Walls.Reset();
+			TestTrue(TEXT("Places off the roads"), Data->Heroes.Num() >= 4);
+			return true;
+		}));
 	}
 	return true;
 }

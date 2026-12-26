@@ -3,6 +3,8 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerController.h"
@@ -14,6 +16,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "ImageUtils.h"
@@ -21,7 +24,12 @@
 #include "Stage/DuckStageThemeComponent.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "StaticMeshResources.h"
 #include "UnrealClient.h"
+#include "World/DuckCraftingStation.h"
+#include "World/DuckLootChest.h"
+#include "World/DuckRiskShrine.h"
+#include "World/DuckShop.h"
 
 namespace DuckTerrainQA
 {
@@ -31,6 +39,94 @@ namespace DuckTerrainQA
 	int32 SeedFor(int32 Variant, int32 Skip)
 	{
 		for (int32 Seed = 1000 + Skip * 317;; ++Seed) if (FDuckRegion::VariantOf(Seed) == Variant) return Seed;
+	}
+
+	/**
+	 * Triangles of dry land that lead nowhere for a hero without skills: he stands and climbs up to 50 degrees, slides
+	 * down anything steeper and cannot climb the crease between two steep faces. Knows nothing of how the land is made.
+	 */
+	int32 FindTraps(const FDuckRegion& Land, int32& OutTriangles)
+	{
+		constexpr int32 Grid = FDuckRegion::Grid;
+		const float Dry = FMath::Max(float(Land.Sea), ADuckWorldBuilder::FallRescueZ);
+		// Triangle 2I is I, I+1, across. 2I+1 is I, across, I+Grid.
+		auto Corner = [](int32 T, int32 K)
+		{
+			const int32 I = T / 2, First[] = {I, I + 1, I + Grid + 1}, Second[] = {I, I + Grid + 1, I + Grid};
+			return T & 1 ? Second[K] : First[K];
+		};
+		auto Beside = [](int32 T, int32 Edge)	// the edge from corner K to the next one
+		{
+			const int32 First[] = {T - 2 * Grid + 1, T + 3, T + 1}, Second[] = {T - 1, T + 2 * Grid - 1, T - 3};
+			return T & 1 ? Second[Edge] : First[Edge];
+		};
+		const int32 Count = Grid * Grid * 2;
+		TArray<uint8> Kind;	// 0 none, 1 walkable, 2 steep
+		Kind.Init(0, Count);
+		TArray<FVector2D> Down;
+		Down.SetNumZeroed(Count);
+		TBitArray<> Free(false, Count);
+		TArray<TArray<int32, TInlineAllocator<4>>> From;	// who can get here
+		From.SetNum(Count);
+		TArray<int32> Open;
+		auto Inside = [](int32 I) { const int32 X = I % Grid, Y = I / Grid; return X > 1 && Y > 1 && X < Grid - 3 && Y < Grid - 3; };
+		for (int32 T = 0; T < Count; ++T)
+		{
+			if (!Inside(T / 2)) continue;
+			const float A = Land.Height[Corner(T, 0)], B = Land.Height[Corner(T, 1)], C = Land.Height[Corner(T, 2)];
+			const FVector2D Rise = T & 1 ? FVector2D(B - C, C - A) : FVector2D(B - A, C - B);
+			Down[T] = -Rise / FDuckRegion::Pitch;
+			Kind[T] = Down[T].Size() <= 1.19 ? 1 : 2;
+			// The deep takes a hero home, and reachable ground is home
+			bool bHome = FMath::Min3(A, B, C) < Dry;
+			if (!bHome && Kind[T] == 1)
+			{
+				FVector2D Middle = FVector2D::ZeroVector;
+				for (int32 K = 0; K < 3; ++K) Middle += FDuckRegion::PointXY(Corner(T, K) % Grid, Corner(T, K) / Grid) / 3.;
+				bHome = Land.IsReachable(Middle);
+			}
+			if (bHome) { Free[T] = true; Open.Add(T); }
+		}
+		for (int32 T = 0; T < Count; ++T)
+		{
+			if (!Kind[T]) continue;
+			for (int32 K = 0; K < 3; ++K)
+			{
+				const int32 Next = Beside(T, K), P = Corner(T, K), Q = Corner(T, (K + 1) % 3);
+				if (!Kind[Next]) continue;
+				const FVector2D Side = FDuckRegion::PointXY(Q % Grid, Q / Grid) - FDuckRegion::PointXY(P % Grid, P / Grid);
+				const FVector2D Out(Side.Y, -Side.X);
+				const bool bSlide = (Down[T] | Out) > 0.;
+				if (Kind[T] == 2 && !bSlide) continue;
+				const bool bInto = Kind[Next] == 1 || (Down[Next] | Out) > 0.;
+				if (bInto) From[Next].Add(T);
+				else if (Kind[T] == 2)
+				{
+					// Down along the crease and on from its lower end
+					const int32 V = Land.Height[P] < Land.Height[Q] ? P : Q;
+					for (const int32 Around : {2 * V, 2 * V + 1, 2 * (V - 1) + 1, 2 * (V - Grid), 2 * (V - Grid - 1), 2 * (V - Grid - 1) + 1})
+					{
+						bool bLowest = true;
+						for (int32 J = 0; J < 3; ++J) bLowest &= Land.Height[Corner(Around, J)] >= Land.Height[V];
+						if (Kind[Around] == 1 || (Kind[Around] == 2 && !bLowest)) From[Around].Add(T);
+					}
+				}
+			}
+		}
+		for (int32 Head = 0; Head < Open.Num(); ++Head)
+		{
+			for (const int32 T : From[Open[Head]]) if (!Free[T]) { Free[T] = true; Open.Add(T); }
+		}
+		int32 Traps = 0;
+		OutTriangles = 0;
+		for (int32 T = 0; T < Count; ++T)
+		{
+			const FVector2D XY = FDuckRegion::PointXY(T / 2 % Grid, T / 2 / Grid);
+			if (!Kind[T] || XY.Size() > 24000.) continue;
+			++OutTriangles;
+			Traps += !Free[T];
+		}
+		return Traps;
 	}
 
 	/** Shaded relief of the whole map with roads, reach, caves, spawn and rift, for a quick look */
@@ -153,6 +249,13 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 			Land.Build(Chapter, Seed);
 			Slowest = FMath::Max(Slowest, FPlatformTime::Seconds() - Began);
 			const FString Name = FString::Printf(TEXT("Chapter %d seed %d variant %d: "), Chapter, Seed, Land.Variant);
+			if (N < 4)
+			{
+				FDuckRegion Repeat;
+				Repeat.Build(Chapter, Seed);
+				TestTrue(Name + TEXT("same terrain after basin fill"), Land.Height == Repeat.Height && Land.Road == Repeat.Road);
+				AddInfo(Name + FString::Printf(TEXT("height CRC %08x"), FCrc::MemCrc32(Land.Height.GetData(), Land.Height.Num() * sizeof(float))));
+			}
 			double Low = 1.e9, High = -1.e9, Top = -1.e9;
 			int32 Open = 0, Wall = 0, Cells = 0;
 			for (int32 I = 0; I < Land.Height.Num(); ++I)
@@ -195,6 +298,8 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 	for (int32 Chapter = 1; Chapter <= 5; ++Chapter)
 	{
 		if (OnlyChapter && Chapter != OnlyChapter) continue;
+		constexpr int32 Grid = FDuckRegion::Grid;
+		int32 Trapped = 0, Area = 0;
 		for (int32 Seed = 7000; Seed < 7060; ++Seed)
 		{
 			FDuckRegion Land;
@@ -217,7 +322,38 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 				}
 			}
 			TestEqual(FString::Printf(TEXT("Chapter %d seed %d: places cut off"), Chapter, Seed), Cut, 0);
+
+			// Dry squares that hang together with the roads: from each of their corners a way leads out
+			TArray<int32> Open;
+			TBitArray<> Main(false, Grid * Grid);
+			auto IsDry = [&Land](int32 I) { return FMath::Min(FMath::Min(Land.Height[I], Land.Height[I + 1]), FMath::Min(Land.Height[I + Grid], Land.Height[I + Grid + 1])) >= FMath::Max(float(Land.Sea), ADuckWorldBuilder::FallRescueZ); };
+			for (int32 I = 0; I < Grid * Grid; ++I)
+			{
+				if (Land.IsReachable(FDuckRegion::PointXY(I % Grid, I / Grid) + FVector2D(1., 1.))) { Main[I] = true; Open.Add(I); }
+			}
+			int32 Closed = 0;
+			for (int32 Head = 0; Head < Open.Num(); ++Head)
+			{
+				const int32 I = Open[Head];
+				for (const int32 Next : {I - 1, I + 1, I - Grid, I + Grid})
+				{
+					if (Next % Grid < 1 || Next / Grid < 1 || Next % Grid > Grid - 3 || Next / Grid > Grid - 3 || Main[Next] || !IsDry(Next)) continue;
+					Main[Next] = true;
+					Open.Add(Next);
+					for (const int32 P : {Next, Next + 1, Next + Grid, Next + Grid + 1}) Closed += !Land.CanLeave(FDuckRegion::PointXY(P % Grid, P / Grid));
+				}
+			}
+			TestEqual(FString::Printf(TEXT("Chapter %d seed %d: ground without a way out"), Chapter, Seed), Closed, 0);
+			if (Seed % 3 == 0)
+			{
+				int32 All = 0;
+				Trapped += FindTraps(Land, All);
+				Area += All;
+			}
 		}
+		// A choke between two cliffs may remain here and there. The rescue takes care of those.
+		TestTrue(FString::Printf(TEXT("Chapter %d: %d of %d slopes and floors lead nowhere"), Chapter, Trapped, Area), Trapped <= Area / 500);
+		AddInfo(FString::Printf(TEXT("Chapter %d: %d of %d slopes and floors lead nowhere"), Chapter, Trapped, Area));
 	}
 	AddInfo(FString::Printf(TEXT("Slowest height field %.0f ms"), Slowest * 1000.));
 	if (FParse::Param(FCommandLine::Get(), TEXT("DuckPlans"))) return true;
@@ -475,6 +611,173 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Tag]()
 			{
 				AddInfo(FString::Printf(TEXT("%s ran at %.1f frames a second"), *Tag, (GFrameCounter - FrameCount) / (FPlatformTime::Seconds() - FrameStart)));
+				return true;
+			}));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckSceneryTest, "Duck.Scenery",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+
+/** Whatever stands higher than a knee within reach of the players stops them: swept on every map, walked into on some. */
+bool FDuckSceneryTest::RunTest(const FString& Parameters)
+{
+	using namespace DuckTerrainQA;
+	UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode<ADuckGameMode>() : nullptr;
+	if (GIsEditor || !Mode || !Mode->GetWorldBuilder() || World->GetNetMode() != NM_Standalone)
+	{
+		AddError(TEXT("Run in a fresh standalone arena game"));
+		return false;
+	}
+	auto* Layout = const_cast<ADuckWorldBuilder*>(Mode->GetWorldBuilder());
+	auto* PC = World->GetFirstPlayerController();
+	Mode->StartSinglePlayerRun(0);
+	Mode->ThreatDirector->SetDirectorPaused(true);
+
+	struct FWalk { FVector From, Trunk; FString Name; TWeakObjectPtr<ADuckPlayerCharacter> Hero; double Closest = MAX_dbl; double Way = 0.; bool bPassed = false; };
+	const TSharedRef<TArray<FWalk>> Walks = MakeShared<TArray<FWalk>>();
+	const TSharedRef<double> Until = MakeShared<double>(0.);
+	for (int32 Chapter = 1; Chapter <= 5; ++Chapter)
+	{
+		for (int32 Variant = 0; Variant < FDuckRegion::NumVariants; ++Variant)
+		{
+			const FString Tag = FString::Printf(TEXT("%d-%d"), Chapter, Variant);
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=, this]()
+			{
+				Mode->ThreatDirector->ClearAllNonBossEnemies();
+				Layout->GenerateCampaignLayout(Chapter, SeedFor(Variant, 0));
+				PC->GetPawn()->SetActorLocation(Layout->StageSpawnCenter, false, nullptr, ETeleportType::TeleportPhysics);
+				return true;
+			}));
+			ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([=, this]()
+			{
+				const FVector Arena = Layout->BossArenaCenter;
+				auto GroundAt = [&](const FVector& P)
+				{
+					if (!Layout->IsNearBossArena(P)) return P.Size2D() < Layout->GetPlayableStageRadius() ? double(Layout->SampleGroundZ(FVector2D(P), -1.e5f)) : -1.e5;
+					return FVector::Dist2D(P, Arena) < ADuckWorldBuilder::BossFloorRadius ? Arena.Z - 140. : -1.e5;
+				};
+				TMap<FString, FIntPoint> Kinds;	// tried and open
+				Walks->Reset();
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					AActor* Actor = *It;
+					if (Actor != Layout && !Actor->IsA<ADuckLootChest>() && !Actor->IsA<ADuckShop>() && !Actor->IsA<ADuckCraftingStation>() && !Actor->IsA<ADuckRiskShrine>()) continue;
+					if (Actor->IsHidden()) continue;
+					TInlineComponentArray<UStaticMeshComponent*> Parts(Actor);
+					for (UStaticMeshComponent* Part : Parts)
+					{
+						const UStaticMesh* Mesh = Part->GetStaticMesh();
+						if (!Mesh || !Part->IsVisible() || !Mesh->GetRenderData()) continue;
+						// Ground cover, falling leaves and light are nothing to bump into
+						if (Part == Layout->GrassISM || Part == Layout->WildflowersISM || Mesh->GetName() == TEXT("SM_LeafDrift") || Mesh->GetPathName().StartsWith(TEXT("/Engine/"))) continue;
+						const FString Name = Mesh->GetName();
+						if (Name == TEXT("SM_PortalRuneRing") || (Actor->IsA<ADuckShop>() && Part->GetName() != TEXT("Stall"))) continue;
+						const bool bTree = Name.Contains(TEXT("Pine")) || Name.Contains(TEXT("Maple"));
+						const auto& Points = Mesh->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+						const auto* Many = Cast<UInstancedStaticMeshComponent>(Part);
+						const int32 Num = Many ? Many->GetInstanceCount() : 1;
+						const FString Kind = Many ? Part->GetName() + TEXT(" ") + Name : Actor->GetClass()->GetName() + TEXT(" ") + Name;
+						for (int32 N = 0; N < Num; N += FMath::Max(1, Num / 30))
+						{
+							FTransform At = Part->GetComponentTransform();
+							if (Many) Many->GetInstanceTransform(N, At, true);
+							// Three visible places at the height of a hero's body, or the trunk of a tree
+							for (uint32 V = 0, Tested = 0; V < Points.GetNumVertices() && Tested < 3; V += FMath::Max<uint32>(1, Points.GetNumVertices() / 400))
+							{
+								FVector Spot = At.TransformPosition(FVector(Points.VertexPosition(V)));
+								if (bTree) { Spot = At.GetLocation(); Spot.Z = GroundAt(Spot) + 90.; }
+								const double Ground = GroundAt(Spot);
+								if (Ground < ADuckWorldBuilder::FallRescueZ || Spot.Z < Ground + 55. || Spot.Z > Ground + 150.) continue;
+								FVector Out = (Spot - At.GetLocation()).GetSafeNormal2D();
+								if (Out.IsNearlyZero()) Out = FVector::ForwardVector;
+								// Well outside, or the sweep would begin inside a big rock and miss its skin
+								const double Clear = 260. + Mesh->GetBounds().BoxExtent.Size2D() * At.GetScale3D().GetMax();
+								const FVector Body(0., 0., Ground + 25. + 92. - Spot.Z);
+								TArray<FHitResult> Hits;
+								World->SweepMultiByObjectType(Hits, Spot + Body + Out * Clear, Spot + Body, FQuat::Identity, FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects),
+									FCollisionShape::MakeCapsule(42.f, 92.f), FCollisionQueryParams(SCENE_QUERY_STAT(DuckScenery), false));
+								const bool bStops = Hits.ContainsByPredicate([&](const FHitResult& Hit)
+								{
+									const auto* Struck = Hit.GetComponent();
+									return Struck && (Many ? Struck == Part && Hit.Item == N : Hit.GetActor() == Actor) && Struck->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
+								});
+								FIntPoint& Count = Kinds.FindOrAdd(Kind);
+								++Count.X;
+								if (!bStops && ++Count.Y <= 2) AddInfo(FString::Printf(TEXT("%s: %s lets a body through at %s"), *Tag, *Kind, *Spot.ToCompactString()));
+								++Tested;
+								if (bTree) break;
+							}
+							// A real hero walks at one or two of each kind from level ground close by
+							if (Variant == 0 && Many && Walks->Num() < 40 && At.GetLocation().Z > ADuckWorldBuilder::MinLandZ && At.GetLocation().Z < GroundAt(At.GetLocation()) + 100.	// not the teeth of a cave
+								&& Walks->FilterByPredicate([&](const FWalk& W) { return W.Name == Kind; }).Num() < 2 && (bTree || Name.Contains(TEXT("Votive")) || Name.Contains(TEXT("Pillar")) || Name.Contains(TEXT("Obelisk")) || Name.Contains(TEXT("Spire")) || Name.Contains(TEXT("Crag")) || Name.Contains(TEXT("Basalt"))))
+							{
+								const FVector Trunk = At.GetLocation();
+								const double Wide = bTree ? 0. : Mesh->GetBounds().BoxExtent.Size2D() * At.GetScale3D().X;
+								for (int32 Turn = 0; Turn < 12; ++Turn)
+								{
+									const FVector Way = FRotator(0., Turn * 30., 0.).Vector();
+									FVector From = Trunk + Way * (230. + Wide);
+									From.Z = GroundAt(From);
+									bool bLevel = From.Z > ADuckWorldBuilder::MinLandZ && Wide < 700.;
+									for (double D = 0.; D < 230. + Wide && bLevel; D += 60.) bLevel &= FMath::Abs(GroundAt(Trunk + Way * D) - From.Z) < 50. + D * .5;
+									if (!bLevel || World->OverlapAnyTestByObjectType(From + FVector(0., 0., 130.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(44.f, 92.f))) continue;
+									FWalk& Walk = Walks->AddDefaulted_GetRef();
+									Walk.From = From;
+									Walk.Trunk = Trunk;
+									Walk.Name = Kind;
+									break;
+								}
+							}
+						}
+					}
+				}
+				int32 Tried = 0;
+				for (const auto& [Kind, Count] : Kinds)
+				{
+					Tried += Count.X;
+					TestEqual(FString::Printf(TEXT("%s: %s, open places of %d"), *Tag, *Kind, Count.X), Count.Y, 0);
+				}
+				TestTrue(Tag + FString::Printf(TEXT(" kinds %d, places %d"), Kinds.Num(), Tried), Kinds.Num() >= 6 && Tried >= 200);
+				AddInfo(Tag + FString::Printf(TEXT(" kinds %d, places %d, walks %d"), Kinds.Num(), Tried, Walks->Num()));
+				for (FWalk& Walk : *Walks)
+				{
+					FActorSpawnParameters Params;
+					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					auto* Hero = World->SpawnActor<ADuckPlayerCharacter>(PC->GetPawn()->GetClass(), Walk.From + FVector(0., 0., 100.), FRotator::ZeroRotator, Params);
+					Hero->GetCharacterMovement()->bRunPhysicsWithNoController = true;
+					Hero->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+					Hero->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+					Walk.Hero = Hero;
+				}
+				*Until = World->GetTimeSeconds() + 2.;
+			}, .1f));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=, this]()
+			{
+				if (Walks->IsEmpty()) return true;
+				for (FWalk& Walk : *Walks)
+				{
+					auto* Hero = Walk.Hero.Get();
+					if (!Hero) continue;
+					const FVector Way = (Walk.Trunk - Walk.From).GetSafeNormal2D();
+					const FVector Off = Hero->GetActorLocation() - Walk.Trunk;
+					Walk.Way = FMath::Max(Walk.Way, FVector::Dist2D(Hero->GetActorLocation(), Walk.From));
+					// Sliding past the side is fine, standing in the middle is not
+					Walk.Closest = FMath::Min(Walk.Closest, Off.Size2D());
+					Walk.bPassed |= Off.Size2D() < 30. && Off.Z < 260.;
+					Hero->AddMovementInput(Way);
+				}
+				if (World->GetTimeSeconds() < *Until) return false;
+				for (FWalk& Walk : *Walks)
+				{
+					TestFalse(FString::Printf(TEXT("%s: a hero walks into %s at %s (%.0f from its middle)"), *Tag, *Walk.Name, *Walk.Trunk.ToCompactString(), Walk.Closest), Walk.bPassed);
+					TestTrue(FString::Printf(TEXT("%s: the hero at %s walks (%.0f)"), *Tag, *Walk.Name, Walk.Way), Walk.Way > 40.);
+					if (auto* Hero = Walk.Hero.Get()) Hero->Destroy();
+				}
+				Walks->Reset();
 				return true;
 			}));
 		}

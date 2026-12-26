@@ -59,7 +59,7 @@ struct FDuckRegion
 	bool SampleGround(const FVector2D& XY, float& OutZ, FVector& OutNormal) const;
 	float Sample(const TArray<float>& Values, const FVector2D& XY) const;
 	bool IsReachable(const FVector2D& XY) const;
-	/** A hero who slid off somewhere can still get back on foot, by dropping down or climbing gentle ground */
+	/** A hero who slid off somewhere can still get back on foot, by dropping down or climbing gentle ground. Knows no scenery and no cave roofs. */
 	bool CanLeave(const FVector2D& XY) const;
 	/** No wall, drop or water on the straight way. Hopping down a low ledge is fine. */
 	bool CanWalk(const FVector2D& A, const FVector2D& B) const;
@@ -81,7 +81,11 @@ private:
 	double GroundHeight(const FVector2D& XY, float& OutMargin, float& OutLane, float& OutRoad) const;
 	void PlaceCaves(FRandomStream& Rng);
 	void PlaceTree(FRandomStream& Rng);
+	void SetNormals();
 	void FindReachable();
+	/** Raises the floor of every hollow between the mountains until there is a way out of it on foot */
+	void FillBasins();
+	void FindExits();
 	bool CanStep(int32 A, int32 B, int32 Way) const;
 	/** Closest reachable grid point, or none within a few steps */
 	int32 Footing(const FVector2D& XY, int32 Rings) const;
@@ -95,8 +99,12 @@ private:
 	static constexpr int32 MaxTrails = 8;
 	const FTrail* FindTrail(int32 Goal) const;
 
+	/** Steepest rise anyone can walk between two grid points */
+	static constexpr float MaxStep = .88f;
+
 	FVector2D Shift[6];
 	TBitArray<> Reach;
+	TBitArray<> Exit;	// a walk or a drop leads from here to reachable ground
 	TBitArray<> NearRim;	// reachable, but next to a wall or a drop
 	mutable TArray<FTrail> Trails;
 	mutable uint32 TrailClock = 0;

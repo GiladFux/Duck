@@ -1,4 +1,5 @@
 #include "Stage/DuckWorldBuilder.h"
+#include "Stage/DuckPathfinder.h"
 #include "Haven/DuckHaven.h"
 #include "Core/DuckParty.h"
 #include "Core/DuckCampaign.h"
@@ -306,7 +307,7 @@ bool ADuckWorldBuilder::IsSafeStandingSpot(const FVector& FeetLoc) const
 
 bool ADuckWorldBuilder::IsClearOfFoliage(const FVector& GroundLoc, float Radius) const
 {
-	// Simple shapes catch the inside of boulders; the visible meshes catch roots, which have no walking collision
+	// Check both the solid hulls and the visible mesh, including protruding roots.
 	for (const bool bTraceComplex : { false, true })
 	{
 		TArray<FOverlapResult> Overlaps;
@@ -2121,8 +2122,13 @@ void ADuckWorldBuilder::PlaceStageRewards()
 		It->Destroy();
 	}
 
+	// Placement queries connectivity on the empty map. Rebuild that cache
+	// once the new stalls are in place, including on party-size changes.
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
+	if (Paths) Paths->InvalidateObstacles();
 	FRandomStream Rng = RewardStream;
 	PlaceHighlandRewards(Rng, RewardStage);
+	if (Paths) Paths->InvalidateObstacles();
 }
 
 void ADuckWorldBuilder::PopulateStageInteractables(int32 StageIndex)

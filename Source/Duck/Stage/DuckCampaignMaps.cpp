@@ -99,7 +99,10 @@ void ADuckWorldBuilder::SetChapterGeometry()
 
 	for (auto& Vista : SanctumVista)
 	{
-		if (Vista.Key.IsValid()) Vista.Key->SetVisibility((Vista.Value & (1 << (FMath::Max<int32>(Chapter, 1) - 1))) != 0);
+		if (!Vista.Key.IsValid()) continue;
+		const bool bHere = (Vista.Value & (1 << (FMath::Max<int32>(Chapter, 1) - 1))) != 0;
+		Vista.Key->SetVisibility(bHere);
+		if (Vista.Key->ComponentHasTag(TEXT("Solid"))) Vista.Key->SetCollisionEnabled(bHere ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	}
 
 	if (GetNetMode() != NM_DedicatedServer)
@@ -134,7 +137,8 @@ void ADuckWorldBuilder::SetChapterGeometry()
 void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 {
 	using namespace DuckStageLandmarks;
-	if (GetNetMode() == NM_DedicatedServer) return;
+	// A server without a screen only needs what stands in the way
+	const bool bVisual = GetNetMode() != NM_DedicatedServer;
 
 	const FLinearColor Light[] = {
 		{1.f, 0.55f, 0.06f}, {0.26f, 0.86f, 1.f}, {0.62f, 0.42f, 1.f}, {1.f, 0.24f, 0.04f}, {0.96f, 0.48f, 0.10f}};
@@ -142,7 +146,7 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 	GreatTreeLight->SetLightColor(Glow);
 
 	// Boss Arena Floor: preserve Stage 1's engraved MI_Pavement; assign triplanar campaign PBR floors on Stages 2-5.
-	if (UStaticMeshComponent* Floor = ArenaFloor.Get())
+	if (UStaticMeshComponent* Floor = bVisual ? ArenaFloor.Get() : nullptr)
 	{
 		Floor->EmptyOverrideMaterials();
 		if (Chapter >= 2 && Chapter <= 5)
@@ -196,6 +200,9 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 	constexpr const TCHAR* CrowThrone = TEXT("/Game/Duck/Meshes/SM_CrowThrone.SM_CrowThrone");
 	constexpr const TCHAR* Orb = TEXT("/Engine/BasicShapes/Sphere.Sphere");
 
+	// Props within reach of the players are solid
+	int32 Serial = 0;
+	bool bSolid = false;
 	auto PlaceVistaProp = [&](
 		const TCHAR* PrimaryMesh,
 		const TCHAR* FallbackMesh,
@@ -205,14 +212,25 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 		const TCHAR* OverrideMatPath = nullptr,
 		const TCHAR* OverrideMatSlot1Path = nullptr) -> UStaticMeshComponent*
 	{
+		if (!bSolid && !bVisual) return nullptr;
 		UStaticMesh* Mesh = LoadOptionalMesh(PrimaryMesh);
 		if (!Mesh && FallbackMesh) Mesh = LoadOptionalMesh(FallbackMesh);
 		if (!Mesh) return nullptr;
 
-		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this, NAME_None);
+		// The same name on every machine, because players can stand on it
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this,
+			bSolid ? FName(*FString::Printf(TEXT("Landmark_%d_%d_%d"), Chapter, StageLayoutSeed, Serial++)) : NAME_None);
 		if (!Part) return nullptr;
 		Part->SetStaticMesh(Mesh);
-		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (bSolid)
+		{
+			Part->SetCollisionObjectType(ECC_WorldStatic);
+			Part->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Part->SetCollisionResponseToAllChannels(ECR_Block);
+			Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			Part->SetNetAddressable();
+		}
+		else Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCastShadow(false);
 		Part->RegisterComponent();
 		Part->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
@@ -258,6 +276,7 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 		const FVector2D Entry = IsClassicHighlands() ? Clearings[Start] : FVector2D(Districts[0]);
 		const FVector2D ShrineXY = Entry - FVector2D(SpawnFacingRotation.Vector()) * 1110.0;
 		const FVector Shrine(ShrineXY, SampleGroundZ(IsClassicHighlands() ? Entry : ShrineXY));
+		bSolid = true;
 		PlaceVistaProp(Pier, Pillar, Shrine - FVector(0, 0, 12), FVector(1.15f, 1.15f, 0.92f), SpawnFacingRotation);
 		for (int32 I = 0; I < 6; ++I)
 		{
@@ -265,6 +284,7 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 			PlaceVistaProp(Pillar, Pier, Shrine + Radial - FVector(0, 0, 10),
 				FVector(0.55f, 0.55f, (I % 2 == 0) ? 1.15f : 0.68f), FRotator(0.f, I * 60.f, 0.f));
 		}
+		bSolid = false;
 		PlaceEmissiveHalo(Shrine + FVector(0, 0, 510), FVector(1.45f), SpawnFacingRotation + FRotator(0.f, 0.f, 33.f), Glow);
 
 		// Subtle golden arcane halos around the outer Sanctum skyline.
@@ -377,6 +397,7 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 
 	// Monumental SM_CrowThrone (6.5 x 11 x 13.5 m) scaled to 2.05x so its open central gilded arch
 	// (Y in [-430, +430], Z in [370, 1763]) & Sovereign Halo (Z=1271) frame DawnEgg + CageBars dead-center!
+	bSolid = true;
 	if (LoadOptionalMesh(CrowThrone))
 	{
 		PlaceVistaProp(CrowThrone, nullptr, Court + FVector(4980.0, 0.0, -20.0), FVector(2.05f), FRotator(0.f, 180.f, 0.f));
@@ -390,6 +411,8 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 		PlaceVistaProp(SpireButtress, Colossus, Court + FVector(5450.0, Side * 1950.0, -30.0),
 			FVector(1.85f, 1.85f, 2.05f), FRotator(0.f, static_cast<float>(180.0 + Side * 18.0), 0.f));
 	}
+
+	bSolid = false;
 
 	// Golden Egg of Dawn suspended inside an ornate gilded cage framed by the Crow Throne's arch.
 	const FVector Center = BossArenaCenter + FVector(4710.0, 0.0, 1000.0);

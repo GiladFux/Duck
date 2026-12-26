@@ -675,9 +675,9 @@ double FDuckRegion::GroundHeight(const FVector2D& XY, float& OutMargin, float& O
 			const double Wall = Z + 1150.;
 			Up = FMath::Lerp(Z, FMath::Lerp(Wall, FMath::Max(Wall, Floor + 1300. + S.Peak * Tier * Smooth(700., 5200., -Middle.Margin)), Smooth(560., 700., T)), Smooth(0., 180., T));
 			Down = FMath::Lerp(Z, S.Sea - 900., Smooth(0., 380., T));
-			// Battlements along the lip of every wall, two grid steps wide
+			// Keep the silhouette of the battlements above the new escape ramps.
 			const int32 Merlon = FMath::FloorToInt32(XY.X / 400.) + FMath::FloorToInt32(XY.Y / 400.);
-			if (T > 190. && T < 400. && (Merlon & 1)) Up += 190. * (1. - C.Force);
+			if (T > 190. && T < 700. && (Merlon & 1)) Up += 580. * (1. - C.Force);
 		}
 	}
 	else
@@ -768,6 +768,15 @@ void FDuckRegion::Build(int32 InChapter, int32 InSeed)
 			Height[I] = float(FMath::RoundToDouble(GroundHeight(PointXY(X, Y), Margin[I], Lane[I], Road[I]) * 2.) * .5);
 		}
 	});
+	FindReachable();
+	FillBasins();
+	SetNormals();
+	FindReachable();
+	FindExits();
+}
+
+void FDuckRegion::SetNormals()
+{
 	ParallelFor(Grid, [this](int32 Y)
 	{
 		for (int32 X = 0; X < Grid; ++X)
@@ -778,13 +787,12 @@ void FDuckRegion::Build(int32 InChapter, int32 InSeed)
 			Normal[I] = FVector3f(-DX, -DY, 2.f * float(Pitch)).GetSafeNormal();
 		}
 	});
-	FindReachable();
 }
 
 bool FDuckRegion::CanStep(int32 A, int32 B, int32 Way) const
 {
 	const float Run = float(Pitch) * (Way < 4 ? 1.f : UE_SQRT_2);
-	return FMath::Abs(Height[A] - Height[B]) <= .88f * Run && Height[B] >= ADuckWorldBuilder::MinLandZ && Margin[B] > -800.f;
+	return FMath::Abs(Height[A] - Height[B]) <= MaxStep * Run && Height[B] >= ADuckWorldBuilder::MinLandZ && Margin[B] > -800.f;
 }
 
 void FDuckRegion::FindReachable()
@@ -839,30 +847,157 @@ void FDuckRegion::FindReachable()
 	}
 }
 
-bool FDuckRegion::CanLeave(const FVector2D& XY) const
+void FDuckRegion::FillBasins()
 {
 	using namespace DuckRegionGen;
-	const int32 X = FMath::RoundToInt32(XY.X / Pitch) + Grid / 2, Y = FMath::RoundToInt32(XY.Y / Pitch) + Grid / 2;
-	if (X < 1 || Y < 1 || X >= Grid - 1 || Y >= Grid - 1) return false;
-	TArray<int32> Open = {Y * Grid + X};
-	TSet<int32> Seen = {Open[0]};
-	for (int32 Head = 0; Head < Open.Num(); ++Head)
+	// Squares of ground are settled outward from the walkable land, lowest first, so a hollow is entered over its lowest
+	// pass. A ramp spreads from there until it meets ground that is already high enough. Whole squares, because nobody can
+	// climb the bottom of a crack.
+	// Two such steps can meet on one edge, which is still easy to walk
+	constexpr float Climb = .5f * float(Pitch);
+	const float Dry = FMath::Max(float(Sea), ADuckWorldBuilder::FallRescueZ);
+	typedef TPair<float, int32> FOpen;
+	auto Lower = [](const FOpen& A, const FOpen& B) { return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value); };
+	TArray<FOpen> Heap;
+	TArray<float> Floor;
+	Floor.Init(MAX_flt, Grid * Grid);
+	auto Top = [this](int32 I) { return FMath::Max(FMath::Max(Height[I], Height[I + 1]), FMath::Max(Height[I + Grid], Height[I + Grid + 1])); };
+	auto Bottom = [this](int32 I) { return FMath::Min(FMath::Min(Height[I], Height[I + 1]), FMath::Min(Height[I + Grid], Height[I + Grid + 1])); };
+	for (int32 Y = 1; Y < Grid - 2; ++Y)
 	{
-		const int32 At = Open[Head];
-		if (Reach[At]) return true;
-		// Ground this wide is no pit
-		if (Open.Num() > 6000) return true;
-		for (int32 Way = 0; Way < 8; ++Way)
+		for (int32 X = 1; X < Grid - 2; ++X)
 		{
-			const int32 NX = At % Grid + WayX[Way], NY = At / Grid + WayY[Way], To = NY * Grid + NX;
-			if (NX < 1 || NY < 1 || NX >= Grid - 1 || NY >= Grid - 1 || Seen.Contains(To)) continue;
-			// Down is always open, except into the sea. Up only as far as a slope can be walked.
-			const float Run = float(Pitch) * (Way < 4 ? 1.f : UE_SQRT_2);
-			if (Height[To] - Height[At] > 1.05f * Run || Height[To] < ADuckWorldBuilder::MinLandZ) continue;
-			Seen.Add(To);
-			Open.Add(To);
+			const int32 I = Y * Grid + X;
+			if (!Reach[I] || !Reach[I + 1] || !Reach[I + Grid] || !Reach[I + Grid + 1]) continue;
+			Floor[I] = Top(I);
+			Heap.HeapPush(FOpen(Floor[I], I), Lower);
 		}
 	}
+	TArray<int32> Ramp;
+	auto Spread = [&]()
+	{
+		while (!Heap.IsEmpty())
+		{
+			FOpen Next;
+			Heap.HeapPop(Next, Lower, EAllowShrinking::No);
+			Ramp.Reset();
+			Ramp.Add(Next.Value);
+			for (int32 Head = 0; Head < Ramp.Num(); ++Head)
+			{
+				const int32 At = Ramp[Head];
+				for (int32 Way = 0; Way < 8; ++Way)
+				{
+					const int32 X = At % Grid + WayX[Way], Y = At / Grid + WayY[Way], To = Y * Grid + X;
+					if (X < 1 || Y < 1 || X >= Grid - 2 || Y >= Grid - 2 || Floor[To] != MAX_flt || Bottom(To) < Dry) continue;
+					// Slantwise only where one of the squares between them is open too
+					if (Way >= 4 && FMath::Min(Floor[At + WayX[Way]], Floor[At + WayY[Way] * Grid]) > Floor[At]) continue;
+					Floor[To] = FMath::Max(Top(To), Floor[At] - Climb);
+					if (Floor[To] > Top(To)) Ramp.Add(To);
+					else Heap.HeapPush(FOpen(Floor[To], To), Lower);
+				}
+			}
+		}
+	};
+	Spread();
+	// Islands: from there the way home is a jump into the deep
+	for (int32 Y = 1; Y < Grid - 2; ++Y)
+	{
+		for (int32 X = 1; X < Grid - 2; ++X)
+		{
+			const int32 I = Y * Grid + X;
+			if (Floor[I] != MAX_flt || Top(I) < Dry || Bottom(I) >= Dry) continue;
+			Floor[I] = Top(I);
+			Heap.HeapPush(FOpen(Floor[I], I), Lower);
+		}
+	}
+	Spread();
+	// The water's edge counts for nothing beside dry ground, or a beach below a cliff would stay a trap
+	for (int32 I = 0; I < Grid * (Grid - 1) - 1; ++I) if (Bottom(I) < Dry) Floor[I] = MAX_flt;
+	const TArray<float> Old = Height;
+	for (int32 Y = 2; Y < Grid - 2; ++Y)
+	{
+		for (int32 X = 2; X < Grid - 2; ++X)
+		{
+			const int32 I = Y * Grid + X;
+			if (Reach[I] || Old[I] < Dry) continue;
+			float Level = FMath::Min(FMath::Min(Floor[I], Floor[I - 1]), FMath::Min(Floor[I - Grid], Floor[I - Grid - 1]));
+			if (Level == MAX_flt) continue;
+			// Never a new wall beside a road
+			for (int32 Way = 0; Way < 8; ++Way)
+			{
+				const int32 Near = I + WayY[Way] * Grid + WayX[Way];
+				if (Reach[Near]) Level = FMath::Min(Level, Old[Near] + Climb);
+			}
+			Height[I] = FMath::Max(Old[I], Level);
+		}
+	}
+
+	// A shore or a diagonal seam may have only one dry corner. The minimum of
+	// the adjacent square floors can leave that corner below every way out.
+	// Extend the lowest existing pass into each remaining pocket, one vertex
+	// at a time. Never change a vertex on an established escape route.
+	FindExits();
+	auto Offer = [&](int32 I)
+	{
+		for (int32 Way = 0; Way < 4; ++Way)
+		{
+			const int32 Near = I + WayY[Way] * Grid + WayX[Way];
+			if (!Exit[Near] || Height[Near] < Dry) continue;
+			Heap.HeapPush(FOpen(FMath::Max(Height[I], Height[Near] - Climb), I), Lower);
+		}
+	};
+	for (int32 I = Grid + 1; I < Grid * (Grid - 1) - 1; ++I)
+	{
+		if (!Exit[I] && Height[I] >= Dry && I % Grid > 0 && I % Grid < Grid - 1) Offer(I);
+	}
+	while (!Heap.IsEmpty())
+	{
+		FOpen Next;
+		Heap.HeapPop(Next, Lower, EAllowShrinking::No);
+		const int32 I = Next.Value;
+		if (Exit[I]) continue;
+		Height[I] = Next.Key;
+		Exit[I] = true;
+		for (int32 Way = 0; Way < 4; ++Way)
+		{
+			const int32 To = I + WayY[Way] * Grid + WayX[Way];
+			if (Exit[To] || Height[To] < Dry || To % Grid < 1 || To % Grid >= Grid - 1 || To / Grid < 1 || To / Grid >= Grid - 1) continue;
+			Heap.HeapPush(FOpen(FMath::Max(Height[To], Next.Key - Climb), To), Lower);
+		}
+	}
+}
+
+void FDuckRegion::FindExits()
+{
+	using namespace DuckRegionGen;
+	Exit = Reach;
+	TArray<int32> Open;
+	Open.Reserve(Grid * Grid);
+	for (TConstSetBitIterator<> It(Reach); It; ++It) Open.Add(It.GetIndex());
+	for (int32 Head = 0; Head < Open.Num(); ++Head)
+	{
+		const int32 At = Open[Head], X = At % Grid, Y = At / Grid;
+		for (int32 Way = 0; Way < 8; ++Way)
+		{
+			const int32 NX = X + WayX[Way], NY = Y + WayY[Way], From = NY * Grid + NX;
+			if (NX < 1 || NY < 1 || NX >= Grid - 1 || NY >= Grid - 1 || Exit[From] || Height[From] < ADuckWorldBuilder::FallRescueZ) continue;
+			// Down is always open. Up only as far as anyone can walk.
+			const float Run = float(Pitch) * (Way < 4 ? 1.f : UE_SQRT_2);
+			if (Height[At] - Height[From] > MaxStep * Run) continue;
+			Exit[From] = true;
+			Open.Add(From);
+		}
+	}
+}
+
+bool FDuckRegion::CanLeave(const FVector2D& XY) const
+{
+	const FIntPoint C = CellOf(XY);
+	if (!InGrid(C)) return false;
+	// The top of a wall beside the hero is no help
+	const int32 I = C.Y * Grid + C.X;
+	const float Level = Sample(Height, XY) + .5f * MaxStep * float(Pitch);
+	for (const int32 P : {I, I + 1, I + Grid, I + Grid + 1}) if (Exit[P] && Height[P] <= Level) return true;
 	return false;
 }
 

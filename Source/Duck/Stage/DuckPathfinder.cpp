@@ -3,6 +3,7 @@
 #include "EngineUtils.h"
 #include "Haven/DuckHaven.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "World/DuckShop.h"
 
 bool UDuckPathfinder::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -43,6 +44,26 @@ bool UDuckPathfinder::Sync()
 		for (FField& Field : Fields) Field = FField();
 		Warmed = 0;
 		Connected.Reset();
+
+		// A cart blocks pawns but is WorldDynamic. Reserve the footprint of
+		// the stall, including room for a pawn passing between grid centres.
+		// Its offers have overlap triggers and must not close more ground.
+		for (TActorIterator<ADuckShop> It(GetWorld()); It; ++It)
+		{
+			FVector Center, Extent;
+			It->GetActorBounds(true, Center, Extent);
+			const FVector2D Padding = FVector2D(Extent) + FVector2D(Cell * .5 + 45.);
+			const int32 First = ToIndex(FVector2D(Center) - Padding);
+			const int32 Last = ToIndex(FVector2D(Center) + Padding);
+			if (First == INDEX_NONE || Last == INDEX_NONE) continue;
+			for (int32 Y = First / Side; Y <= Last / Side; ++Y)
+			for (int32 X = First % Side; X <= Last % Side; ++X)
+			{
+				const int32 I = Y * Side + X;
+				const FVector2D Offset = (ToWorld(I) - FVector2D(Center)).GetAbs();
+				if (Offset.X <= Padding.X && Offset.Y <= Padding.Y) Cells[I] = ECell::Closed;
+			}
+		}
 	}
 	return true;
 }
@@ -56,6 +77,71 @@ bool UDuckPathfinder::IsReachable(const FVector& Location)
 {
 	const FVector2D XY(Location);
 	return Covers(Location) && Land->IsReachable(XY) && FMath::Abs(Land->SampleGroundZ(XY, Location.Z) - Location.Z) < 250.;
+}
+
+bool UDuckPathfinder::CanGetOut(const FVector& Feet, const AActor* Hero, bool bStranded)
+{
+	if (!Covers(Feet)) return true;
+	constexpr double Step = 100., Tall = 92., Skin = 3., Hop = 150.;
+	constexpr int32 Enough = 450;	// ground this wide is no trap
+	const FCollisionShape Body = FCollisionShape::MakeCapsule(40.f, Tall);
+	const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(DuckGetOut), false, Hero);
+	const UWorld* World = GetWorld();
+	struct FPlace { FVector Feet; bool bSteep; };
+	auto Lower = [](const FPlace& A, const FPlace& B) { return A.Feet.Z < B.Feet.Z; };
+	auto Key = [&Feet](const FVector& P) { return FIntVector(FMath::RoundToInt32((P.X - Feet.X) / Step), FMath::RoundToInt32((P.Y - Feet.Y) / Step), FMath::RoundToInt32(P.Z / 150.)); };
+	TArray<FPlace> Heap;
+	TSet<FIntVector> Seen;
+	Heap.HeapPush({Feet, false}, Lower);
+	Seen.Add(Key(Feet));
+	while (!Heap.IsEmpty())
+	{
+		FPlace At;
+		Heap.HeapPop(At, Lower);
+		const FVector Middle = At.Feet + FVector(0., 0., Tall + Skin);
+		FHitResult Hit;
+		// Room to hop, as far as there is headroom
+		double Lift = Hop;
+		if (World->SweepSingleByObjectType(Hit, Middle, Middle + FVector(0., 0., Hop), FQuat::Identity, Solid, Body, Query)) Lift = FMath::Max(0., Hit.Distance - Skin);
+		for (int32 Turn = 0; Turn < 8; ++Turn)
+		{
+			const FVector Aside = FVector(Step, 0., 0.).RotateAngleAxis(Turn * 45., FVector::UpVector) * (Turn % 2 ? UE_DOUBLE_SQRT_2 : 1.);
+			for (const double Up : {Lift, FMath::Min(Lift, 50.)})
+			{
+				const FVector From = Middle + FVector(0., 0., Up), To = From + Aside;
+				if (World->SweepTestByObjectType(From, To, FQuat::Identity, Solid, Body, Query)) continue;
+				// Falling into the void cannot reconnect an isolated patch to land.
+				if (!World->SweepSingleByObjectType(Hit, To, To - FVector(0., 0., 12000.), FQuat::Identity, Solid, Body, Query))
+				{
+					if (bStranded) continue;
+					return true;
+				}
+				const FVector Next(FVector2D(To), Hit.Location.Z - Tall);
+				if (Next.Z < ADuckWorldBuilder::FallRescueZ)
+				{
+					if (bStranded) continue;
+					return true;
+				}
+				const bool bSteep = Hit.ImpactNormal.Z < .62;
+				// Nobody climbs what he slides down
+				if ((bSteep || At.bSteep) && Next.Z > At.Feet.Z - 5.) continue;
+				bool bKnown = false;
+				Seen.Add(Key(Next), &bKnown);
+				if (bKnown) continue;
+				// A path cell can also be inside the enclosure. Require room to
+				// actually leave it, even when fighting away from the roads.
+				if (bStranded)
+				{
+					if (!bSteep && IsReachable(Next) && IsConnected(FVector2D(Next))) return true;
+				}
+				else if (FVector::DistSquared2D(Next, Feet) >= FMath::Square(400.)) return true;
+				if (Seen.Num() > Enough) return true;
+				Heap.HeapPush({Next, bSteep}, Lower);
+			}
+		}
+	}
+	return false;
 }
 
 bool UDuckPathfinder::IsConnected(const FVector2D& XY)
@@ -290,7 +376,7 @@ bool UDuckPathfinder::Steer(const FVector& From, const FVector& Target, const FV
 	return true;
 }
 
-bool UDuckPathfinder::FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet)
+bool UDuckPathfinder::FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet, double MinDistance)
 {
 	if (!Covers(FVector(XY, 0.))) return false;
 	for (double Radius = 0.; Radius <= MaxDistance; Radius += Cell)
@@ -301,6 +387,7 @@ bool UDuckPathfinder::FindStandingSpot(const FVector2D& XY, double MaxDistance, 
 			const int32 Index = ToIndex(XY + FVector2D(Radius, 0.).GetRotated(Turn * 360. / Turns));
 			if (!IsOpen(Index) || !IsConnected(ToWorld(Index))) continue;
 			const FVector Feet(ToWorld(Index), Heights[Index]);
+			if (FVector2D::Distance(XY, FVector2D(Feet)) < MinDistance) continue;
 			if (!Land->IsSafeStandingSpot(Feet) || !Land->IsClearOfFoliage(Feet, 90.f)) continue;
 			OutFeet = Feet;
 			return true;

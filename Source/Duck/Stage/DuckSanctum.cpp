@@ -31,10 +31,17 @@ void ADuckWorldBuilder::BuildSanctumPerimeter()
 	int32 PieceIndex = 0;
 	auto Place = [&](const TCHAR* Mesh, FVector Offset, FVector Scale, float Yaw, float Roll = 0.f, float Pitch = 0.f)
 	{
+		// The braziers stand on the floor. Everything else hangs above it or stands beyond the wall.
+		const bool bSolid = FStringView(Mesh) == BrazierTower;
 		if (UStaticMeshComponent* Piece = AddStylizedProp(
 			*FString::Printf(TEXT("SanctumVista_%d"), PieceIndex++), FloorCenter + Offset, Scale,
-			FRotator(Pitch, Yaw, Roll), Mesh, PillarFallback, FLinearColor(.12f, .11f, .16f), false))
+			FRotator(Pitch, Yaw, Roll), Mesh, PillarFallback, FLinearColor(.12f, .11f, .16f), bSolid))
 		{
+			if (bSolid)
+			{
+				Piece->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+				Piece->ComponentTags.Add(TEXT("Solid"));
+			}
 			Piece->SetCastShadow(false);
 			constexpr uint8 Abbey = 1, Mire = 2, Cliffs = 4, Caldera = 8, Spire = 16;
 			uint8 Chapters = Abbey;

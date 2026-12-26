@@ -1020,12 +1020,14 @@ void ADuckPlayerCharacter::UpdateFallRescue(float DeltaTime)
 	const ADuckWorldBuilder* WorldBuilder = GM ? GM->GetWorldBuilder() : nullptr;
 	if (!WorldBuilder) return;
 
-	// Long enough to climb out with a skill, for the heroes who have one
-	const bool bTrapped = TrappedTime >= 6.f;
+	const bool bTrapped = IsCaught(DeltaTime, WorldBuilder->GetRegion());
 	if (bTrapped || GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
 	{
-		TrappedTime = 0.f;
-		const FVector Dest = GetFallRescueLocation();
+		TrappedTime = WedgeTime = GroundTime = StrayTime = 0.f;
+#if WITH_DEV_AUTOMATION_TESTS
+		++RescueCount;
+#endif
+		const FVector Dest = GetFallRescueLocation(bTrapped);
 		GetCharacterMovement()->StopMovementImmediately();
 		if (!TeleportTo(Dest, GetActorRotation()))
 		{
@@ -1039,19 +1041,68 @@ void ADuckPlayerCharacter::UpdateFallRescue(float DeltaTime)
 	if (SafeGroundTimer <= 0.f && GetCharacterMovement()->IsMovingOnGround())
 	{
 		SafeGroundTimer = 0.4f;
-		const FDuckRegion* Region = WorldBuilder->IsNearBossArena(GetActorLocation()) || ADuckHaven::IsNear(GetActorLocation()) ? nullptr : WorldBuilder->GetRegion();
-		TrappedTime = Region && !Region->CanLeave(FVector2D(GetActorLocation())) ? TrappedTime + 0.4f : 0.f;
-		// A ledge that only a lucky jump reaches is no place to be sent back to.
+		// A ledge or a cave roof that only a lucky jump reaches is no place to be sent back to.
 		auto* Paths = UDuckPathfinder::Get(GetWorld());
-		if ((!Paths || !Paths->Covers(GetActorLocation()) || WorldBuilder->IsReachable(FVector2D(GetActorLocation()))) &&
-			WorldBuilder->IsSafeStandingSpot(GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())))
+		const FVector Feet = GetActorLocation() - FVector(0., 0., GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		if ((!Paths || !Paths->Covers(Feet) || (Paths->IsReachable(Feet) && Paths->IsConnected(FVector2D(Feet)))) &&
+			WorldBuilder->IsSafeStandingSpot(Feet))
 		{
 			LastSafeLocation = GetActorLocation();
 		}
 	}
 }
 
-FVector ADuckPlayerCharacter::GetFallRescueLocation() const
+/** Server: held fast by the scenery, or trying to get out of a place that has no way out */
+bool ADuckPlayerCharacter::IsCaught(float DeltaTime, const FDuckRegion* Region)
+{
+	const auto* Move = Cast<UDuckPlayerMovement>(GetCharacterMovement());
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
+	const FVector At = GetActorLocation();
+	if (!Move || !Paths || !Paths->Covers(At) || Move->GetMove() != EDuckMove::None || Move->HasRootMotionSources() ||
+		!(Move->IsFalling() || Move->IsMovingOnGround()))
+	{
+		TrappedTime = WedgeTime = GroundTime = StrayTime = 0.f;
+		return false;
+	}
+
+	// On opposing steep faces CharacterMovement can land and fall again on
+	// alternate frames without the capsule moving at all. Require repeated
+	// falling in the same small volume, and forgive a brief floor contact.
+	const float Elapsed = FMath::Min(DeltaTime, .1f);
+	GroundTime = Move->IsMovingOnGround() ? GroundTime + Elapsed : 0.f;
+	if (GroundTime > .25f || FVector::DistSquared(At, WedgeFrom) > FMath::Square(45.))
+	{
+		WedgeFrom = At;
+		WedgeTime = 0.f;
+	}
+	else if (Move->IsFalling())
+	{
+		WedgeTime += Elapsed;
+		if (WedgeTime >= 1.25f) return true;
+	}
+
+	// Only investigate a small enclosure after sustained attempts to leave.
+	// A ledge being outside the path grid, or pushing into a wall, is not proof.
+	const FVector Feet = At - FVector(0., 0., GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (FVector::DistSquared2D(At, StrayFrom) > FMath::Square(340.))
+	{
+		StrayFrom = At;
+		StrayTime = TrappedTime = 0.f;
+	}
+	if (!Move->GetCurrentAcceleration().IsNearlyZero(1.)) StrayTime += Elapsed;
+	else StrayTime = 0.f;
+	if (!Move->IsMovingOnGround()) return false;
+	// A player on a prop or cave roof is above the sampled land. Only
+	// diagnose an isolated floor when the feet actually rest on it.
+	const bool bStranded = Region && !Region->CanLeave(FVector2D(Feet)) &&
+		FMath::Abs(Feet.Z - Region->Sample(Region->Height, FVector2D(Feet))) < 35.;
+	TrappedTime = bStranded ? TrappedTime + Elapsed : 0.f;
+	if (StrayTime < 4.f && TrappedTime < 6.f) return false;
+	StrayTime = TrappedTime = 0.f;
+	return !Paths->CanGetOut(Feet, this, bStranded);
+}
+
+FVector ADuckPlayerCharacter::GetFallRescueLocation(bool bTrapped) const
 {
 	const ADuckGameMode* GM = GetWorld()->GetAuthGameMode<ADuckGameMode>();
 	const ADuckWorldBuilder* WorldBuilder = GM ? GM->GetWorldBuilder() : nullptr;
@@ -1059,11 +1110,14 @@ FVector ADuckPlayerCharacter::GetFallRescueLocation() const
 
 	// A spot remembered from the other island is no use after the party has been teleported
 	const FVector Loc = GetActorLocation();
-	const bool bRemembered = LastSafeLocation.IsSet() && WorldBuilder->GetIslandEntryPoint(*LastSafeLocation) == WorldBuilder->GetIslandEntryPoint(Loc);
+	// The last good feet position may still be inside the same ring of rocks.
+	const double Clearance = bTrapped ? 450. : 0.;
+	const bool bRemembered = LastSafeLocation.IsSet() && FVector::Dist2D(*LastSafeLocation, Loc) >= Clearance &&
+		WorldBuilder->GetIslandEntryPoint(*LastSafeLocation) == WorldBuilder->GetIslandEntryPoint(Loc);
 	// A long flight can end far from there. Then the closest ground to the fall saves the walk back.
 	FVector Feet;
 	auto* Paths = UDuckPathfinder::Get(GetWorld());
-	if (Paths && (!bRemembered || FVector::Dist2D(*LastSafeLocation, Loc) > 3500.) && Paths->FindStandingSpot(FVector2D(Loc), 6000., Feet))
+	if (Paths && (!bRemembered || FVector::Dist2D(*LastSafeLocation, Loc) > 3500.) && Paths->FindStandingSpot(FVector2D(Loc), 6000., Feet, Clearance))
 	{
 		return Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.f);
 	}

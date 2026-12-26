@@ -34,6 +34,9 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
+	/** Reward placement can change the obstacles without changing the layout seed. */
+	void InvalidateObstacles() { Cells.Reset(); }
+
 	/** Distances to and from Place, shared by everyone who asks about roughly the same place. Null where nothing is known. Use it at once. */
 	const FField* FindField(const FVector& Place);
 	/** Walk between the field's source and XY, or a negative number if there is none within FieldRange */
@@ -50,7 +53,7 @@ public:
 	bool Steer(const FVector& From, const FVector& Target, const FVector& Desired, bool bInCombat, FVector& OutHeading);
 
 	/** The closest level, open, reachable ground to XY. Feet height. */
-	bool FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet);
+	bool FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet, double MinDistance = 0.);
 
 	/** A body fits all the way from the spawn to here, past cliffs and scenery. True where nothing is known. */
 	bool IsConnected(const FVector2D& XY);
@@ -60,6 +63,12 @@ public:
 
 	/** Location is over walkable ground and no more than a jump above it. Only for places that are covered. */
 	bool IsReachable(const FVector& Location);
+
+	/**
+	 * Tries the ground around Feet with a body of a hero's size, past scenery and caves: he walks, hops and drops.
+	 * False only if every way ends within a small place. Costs some milliseconds, so ask when somebody seems stuck.
+	 */
+	bool CanGetOut(const FVector& Feet, const AActor* Hero, bool bStranded);
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;

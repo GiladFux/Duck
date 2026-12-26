@@ -5,6 +5,7 @@
 #include "Character/DuckPlayerMovement.h"
 #include "DuckPlayerCharacter.generated.h"
 
+struct FDuckRegion;
 class USpringArmComponent;
 class UCameraComponent;
 class ADuckPlayerState;
@@ -22,6 +23,10 @@ public:
 	ADuckPlayerCharacter(const FObjectInitializer& ObjectInitializer);
 
 	UDuckPlayerMovement* GetDuckMovement() const;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	int32 GetRescueCountForTesting() const { return RescueCount; }
+#endif
 
 	/** True when something this thick, moving from From to To, touches the visible duck (not its larger movement capsule). */
 	bool IsBodyTouchedBy(const FVector& From, const FVector& To, float Thickness) const;
@@ -226,9 +231,18 @@ protected:
 
 	/** Server: last place on firm ground away from any edge, where a fall off the island ends */
 	TOptional<FVector> LastSafeLocation;
+#if WITH_DEV_AUTOMATION_TESTS
+	int32 RescueCount = 0;
+#endif
 	/** Time spent at the bottom of a pit with no way out on foot */
 	float TrappedTime = 0.f;
 	float SafeGroundTimer = 0.f;
+	/** Server: signs that a hero is caught where the map knows nothing of, such as between rocks or behind a cave */
+	FVector WedgeFrom = FVector::ZeroVector;
+	FVector StrayFrom = FVector::ZeroVector;
+	float WedgeTime = 0.f;
+	float GroundTime = 0.f;
+	float StrayTime = 0.f;
 
 	UFUNCTION()
 	void OnRep_IsSprinting();
@@ -244,7 +258,8 @@ protected:
 	void ServerTickMoves();
 
 	void UpdateFallRescue(float DeltaTime);
-	FVector GetFallRescueLocation() const;
+	bool IsCaught(float DeltaTime, const FDuckRegion* Region);
+	FVector GetFallRescueLocation(bool bTrapped = false) const;
 
 	void InitAbilityActorInfoFromPlayerState();
 	void HandleOutOfHealth(AActor* InstigatorActor, AActor* Causer, float KillingDamage);

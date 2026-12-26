@@ -134,7 +134,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	FKind Tower, Colossus, Root;
 	if (bGold) Tower.Mesh = WatchtowersISM;
 	if (bKeep) Colossus = Make(TEXT("Colossus"), DUCK_MESH("SM_SanctumColossusPillar"), DUCK_MESH("SM_RuinPillar"), true);
-	if (Chapter == 3 || Chapter == 4) Root = Make(TEXT("Root"), DUCK_MESH("SM_SanctumGnarledRoot"), nullptr, false);
+	if (Chapter == 3 || Chapter == 4) Root = Make(TEXT("Root"), DUCK_MESH("SM_SanctumGnarledRoot"), nullptr, true);
 	FKind Vent;
 	if (Chapter == 4) Vent = Make(TEXT("Vent"), DUCK_MESH("SM_VolcanicVent"), nullptr, true);
 	FKind Tree, Maple, HighTree, HighMaple, Leaves;
@@ -317,7 +317,8 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			const int32 Teeth = FMath::RoundToInt32(Length / 260.);
 			for (int32 I = 0; I < Teeth; ++I)
 			{
-				const double S = Pick(Cave.From + 200., Cave.To - 200.), V = Pick(-.72, .72) * Cave.HalfWidth;
+				const double S = Pick(Cave.From + 200., Cave.To - 200.);
+				const double V = Pick(-.72, .72) * Cave.HalfWidth;
 				const double Size = Pick(.10, .19);
 				const double Roof = Cave.Height * FMath::Sqrt(1. - FMath::Square(V / (Cave.HalfWidth + 560.))) + 60.;
 				const double Turn = Spin();
@@ -398,7 +399,9 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		{
 			const double JX = Rng.FRandRange(-.46f, .46f);
 			const double JY = Rng.FRandRange(-.46f, .46f);
-			const double Roll = Rng.FRand(), Size = Rng.FRand(), Yaw = Spin();
+			const double Roll = Rng.FRand();
+			const double Size = Rng.FRand();
+			const double Yaw = Spin();
 			const FVector2D XY = FVector2D(IX + JX, IY + JY) * Gap;
 			if (XY.SizeSquared() > FMath::Square(25800.)) continue;
 			const FSpot S = Probe(XY);
@@ -466,7 +469,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				// Broken crests and shoulders over the smooth height field
 				FKind& Kind = bBeside ? Crag : HighCrag;
 				const double Wide = .55 + 1.05 * Size;
-PutCrag(Kind, S.P, S.N, Wide, Wide * Pick(.6, 1.05), Yaw, Lean * 1.5);
+				PutCrag(Kind, S.P, S.N, Wide, Wide * Pick(.6, 1.05), Yaw, Lean * 1.5);
 			}
 			else if (Roll > .915 && Room.Claim(XY, 330.))
 			{
@@ -501,7 +504,9 @@ PutCrag(Kind, S.P, S.N, Wide, Wide * Pick(.6, 1.05), Yaw, Lean * 1.5);
 			{
 				const double JX = Meadow.FRandRange(-.45f, .45f);
 				const double JY = Meadow.FRandRange(-.45f, .45f);
-				const float Size = Meadow.FRand(), Turn = Meadow.FRandRange(0.f, UE_TWO_PI), Roll = Meadow.FRand();
+				const float Size = Meadow.FRand();
+				const float Turn = Meadow.FRandRange(0.f, UE_TWO_PI);
+				const float Roll = Meadow.FRand();
 				const FVector2D XY = FVector2D(X + JX, Y + JY) * Step;
 				float Z;
 				FVector N;

@@ -195,7 +195,7 @@ def run():
     results = {}
     for name in NEW_MESHES:
         mesh = import_sanctum.import_glb(name)
-        if name in ('SanctumColossusPillar', 'SanctumBrazierTower'):
+        if name in ('SanctumColossusPillar', 'SanctumBrazierTower', 'SanctumGnarledRoot'):
             mesh.get_editor_property('body_setup').set_editor_property(
                 'collision_trace_flag', ue.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         slots = bind_slots(mesh)
