@@ -78,6 +78,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool UpgradeEquippedWeapon();
 
+	/** What the equipped weapon gives, upgrades included */
+	FDuckStatBonus GetWeaponStats() const;
+
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	int32 GetWeaponUpgradeGoldCost() const;
 

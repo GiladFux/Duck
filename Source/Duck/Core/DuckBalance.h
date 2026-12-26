@@ -50,7 +50,7 @@ namespace DuckBalance
 		float CrownThresholdPercent = 40.f;
 		float BootMinLandingSpeed = 600.f;
 		float BootLaunchSpeed = 650.f;
-		float BootMaxMomentum = 3.f;
+		float BootMaxMomentum = 4.f;
 		float BellBarrier = 15.f;
 		float BellBarrierPerExtraStack = 10.f;
 		float KeyBarrier = 20.f;
@@ -63,9 +63,9 @@ namespace DuckBalance
 		float EmberBurnPercent = 80.f;	// Attack Power per second inside the fire orb
 		float EmberBurnPerExtraStack = 80.f;
 		float KiteLaunchSpeed = 580.f;
-		float LanternMarkPercent = 2.f;
-		float LanternMarkPerExtraStack = 2.f;
-		float LanternMarkDuration = 5.f;
+		float LanternMarkPercent = 1.f;
+		float LanternMarkPerExtraStack = 1.f;
+		float LanternMarkDuration = 4.f;
 		int32 AbacusKills = 10;
 		int32 AbacusMaxSteps = 15;
 		float CoilReach = 1200.f;

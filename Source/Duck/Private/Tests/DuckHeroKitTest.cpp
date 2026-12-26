@@ -1,0 +1,519 @@
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "Character/DuckCharacterClassData.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Combat/DuckHazardZone.h"
+#include "Combat/DuckProjectile.h"
+#include "Core/DuckContentRegistry.h"
+#include "Core/DuckGameMode.h"
+#include "Core/DuckPlayerState.h"
+#include "Core/DuckPlayerController.h"
+#include "Enemies/DuckEnemyCharacter.h"
+#include "Enemies/DuckEnemyData.h"
+#include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
+#include "GAS/DuckAbilities.h"
+#include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckAttributeSet.h"
+#include "GAS/DuckGameplayTags.h"
+#include "Items/DuckRelicComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Stage/DuckThreatDirectorComponent.h"
+#include "Stage/DuckWorldBuilder.h"
+#include "UnrealClient.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckHeroKitTest, "Duck.HeroKits",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+
+namespace DuckHeroKitTest
+{
+	enum ESlot { Primary, Secondary, Utility, Special };
+
+	struct FRun
+	{
+		FAutomationTestBase& T;
+		ADuckPlayerCharacter* Hero = nullptr;
+		APlayerController* PC = nullptr;
+		UDuckAbilitySystemComponent* ASC = nullptr;
+		UDuckAttributeSet* Stats = nullptr;
+		const UDuckCharacterClassData* Class = nullptr;
+		FVector Home, Forward, Right;
+		float Age = 0.f, Delta = 0.f;
+		FVector Last = FVector::ZeroVector;	// Free for a case to use
+		TArray<ADuckEnemyCharacter*> Foes;
+		TArray<float> Dealt;	// Attack Power lost by each foe since the case began
+		// Free for a case to use
+		int32 Stage = 0;
+		float A = 0.f, B = 0.f, C = 0.f;
+		FVector Mark = FVector::ZeroVector;
+
+		UDuckPlayerMovement* Move() const { return Hero->GetDuckMovement(); }
+		float Speed() const { return Move()->Velocity.Size(); }
+		void Look(const FVector& Way) const { PC->SetControlRotation(Way.Rotation()); }
+		// The crosshair belongs to the camera, which hangs beside the duck.
+		void LookAt(const FVector& Point) const { Look(Point - PC->PlayerCameraManager->GetCameraLocation()); }
+		bool Use(ESlot Slot) const
+		{
+			UClass* const Kit[] = {Class->PrimaryAbility.Get(), Class->SecondaryAbility.Get(), Class->UtilityAbility.Get(), Class->SpecialAbility.Get()};
+			return ASC->TryActivateAbilityByClass(Kit[Slot], true);
+		}
+		void Hold(EDuckHeld Button, bool bHeld = true) const { Move()->SetHeld(Button, bHeld); }
+		void Jump() const
+		{
+			Hold(EDuckHeld::Jump);
+			Hero->DoDuckJump();
+		}
+		void Fly(const FVector& Offset, const FVector& Velocity) const
+		{
+			Hero->SetActorLocation(Home + Offset, false, nullptr, ETeleportType::TeleportPhysics);
+			Move()->SetMovementMode(MOVE_Falling);
+			Move()->Velocity = Velocity;
+		}
+		ADuckEnemyCharacter* AddFoe(float Ahead, float Side = 0.f)
+		{
+			UDuckEnemyData* Data = nullptr;
+			for (auto* Candidate : UDuckContentRegistry::Get(Hero->GetWorld())->GetAllEnemies()) if (Candidate->EnemyId == TEXT("ObsidianCharger")) Data = Candidate;
+			FVector Spot = Home + Forward * Ahead + Right * Side;
+			FHitResult Ground;
+			if (Hero->GetWorld()->LineTraceSingleByObjectType(Ground, Spot + FVector(0, 0, 500), Spot - FVector(0, 0, 900), FCollisionObjectQueryParams(ECC_WorldStatic))) Spot.Z = Ground.ImpactPoint.Z + 110.;
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			auto* Foe = Data ? Hero->GetWorld()->SpawnActor<ADuckEnemyCharacter>(Spot, (-Forward).Rotation(), Params) : nullptr;
+			if (!T.TestNotNull(TEXT("Dummy"), Foe)) return nullptr;
+			Foe->InitializeEnemy(Data, 1.f);
+			if (auto* AI = Foe->GetController()) AI->SetActorTickEnabled(false);
+			Foe->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 1.e6f);
+			Foe->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1.e6f);
+			Foes.Add(Foe);
+			Dealt.Add(0.f);
+			return Foe;
+		}
+		void Near(const TCHAR* What, float Value, float Wanted, float Margin)
+		{
+			T.TestTrue(FString::Printf(TEXT("%s: %.2f, wanted %.2f"), What, Value, Wanted), FMath::Abs(Value - Wanted) <= Margin);
+		}
+	};
+
+	struct FCase
+	{
+		int32 Class;
+		const TCHAR* Name;
+		float Seconds;
+		TFunction<void(FRun&)> Begin;
+		TFunction<void(FRun&)> Each;
+		TFunction<void(FRun&)> Check;
+		TArray<float> Pictures;
+	};
+
+	class FPlay : public IAutomationLatentCommand
+	{
+	public:
+		FPlay(FAutomationTestBase* InTest, UWorld* InWorld, FString InOutput, TArray<FCase> InCases)
+			: Test(InTest), World(InWorld), Output(MoveTemp(InOutput)), Cases(MoveTemp(InCases)) {}
+
+		virtual bool Update() override
+		{
+			UWorld* Game = World.Get();
+			auto* Mode = Game ? Game->GetAuthGameMode<ADuckGameMode>() : nullptr;
+			if (!Test->TestNotNull(TEXT("Game mode"), Mode)) return true;
+			const double Now = Game->GetTimeSeconds();
+			if (Now < NextTime) return false;
+			if (Index == Cases.Num()) return true;
+			const FCase& Case = Cases[Index];
+
+			if (Case.Class != CurrentClass)
+			{
+				CurrentClass = Case.Class;
+				Mode->StartSinglePlayerRun(CurrentClass);
+				Mode->ThreatDirector->SetDirectorPaused(true);
+				Mode->ThreatDirector->ClearAllNonBossEnemies();
+				bNewClass = true;
+				NextTime = Now + 2.;
+				return false;
+			}
+			auto* PC = Game->GetFirstPlayerController();
+			auto* Hero = PC ? Cast<ADuckPlayerCharacter>(PC->GetPawn()) : nullptr;
+			if (!Test->TestNotNull(TEXT("Hero"), Hero)) return true;
+			auto* Stats = Hero->GetPlayerState<ADuckPlayerState>();
+
+			if (!Run)
+			{
+				if (bNewClass)
+				{
+					bNewClass = false;
+					Home = Hero->GetActorLocation();
+					Forward = Hero->GetActorForwardVector().GetSafeNormal2D();
+					Stats->GetRelicComponent()->ClearRelics();
+				}
+				for (TActorIterator<ADuckEnemyCharacter> It(Game); It; ++It) It->Destroy();
+				for (TActorIterator<ADuckProjectile> It(Game); It; ++It) It->Destroy();
+				for (TActorIterator<ADuckHazardZone> It(Game); It; ++It) It->Destroy();
+				Run = MakeUnique<FRun>(FRun{*Test});
+				Run->Hero = Hero;
+				Run->PC = PC;
+				Run->ASC = Stats->GetDuckASC();
+				Run->Stats = Stats->GetDuckAttributeSet();
+				Run->Class = Stats->GetSelectedClass();
+				Run->Home = Home;
+				Run->Forward = Forward;
+				Run->Right = FVector::CrossProduct(FVector::UpVector, Forward);
+				FGameplayTagContainer Cooldowns;
+				for (const FGameplayTag Tag : {FGameplayTag(DuckTags::Cooldown_Primary), FGameplayTag(DuckTags::Cooldown_Secondary), FGameplayTag(DuckTags::Cooldown_Utility), FGameplayTag(DuckTags::Cooldown_Special)}) Cooldowns.AddTag(Tag);
+				Run->ASC->RemoveActiveEffectsWithGrantedTags(Cooldowns);
+				Run->ASC->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), 0.f);
+				// Some weapons add critical chance, which would make the damage random.
+				if (const float Luck = Run->Stats->GetCritChance(); Luck > 0.f)
+				{
+					FDuckStatBonus NoLuck;
+					NoLuck.CritChance = -Luck;
+					Run->ASC->ApplyStatBonusesEffect(NoLuck);
+				}
+				Run->ASC->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 5000.f);
+				Run->ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 5000.f);
+				Hero->RefillDashCharges();
+				Run->Move()->StopMove();
+				for (const EDuckHeld Button : {EDuckHeld::Jump, EDuckHeld::Dash, EDuckHeld::Hook, EDuckHeld::Punch}) Run->Hold(Button, false);
+				Run->Move()->StopMovementImmediately();
+				Hero->SetActorLocationAndRotation(Home, Forward.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+				Run->Look(Forward);
+				if (Case.Begin) Case.Begin(*Run);
+				Began = 0.;
+				Picture = 0;
+				NextTime = Now + .7;
+				return false;
+			}
+
+			if (Began == 0.) Began = Now;
+			Run->Age = Now - Began;
+			Run->Delta = Game->GetDeltaSeconds();
+			const float Power = FMath::Max(1.f, Run->Stats->GetAttackPower());
+			for (int32 I = 0; I < Run->Foes.Num(); ++I) if (IsValid(Run->Foes[I])) Run->Dealt[I] = (1.e6f - Run->Foes[I]->GetDuckAttributeSet()->GetHealth()) / Power;
+			if (Case.Each) Case.Each(*Run);
+			if (Case.Pictures.IsValidIndex(Picture) && Run->Age >= Case.Pictures[Picture])
+			{
+				FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("%02d-%s-%d.png"), Index + 1, Case.Name, ++Picture), true, false);
+			}
+			if (Run->Age < Case.Seconds) return false;
+
+			FString Damage;
+			for (const float Loss : Run->Dealt) Damage += FString::Printf(TEXT(" %.2f"), Loss);
+			Test->AddInfo(FString::Printf(TEXT("%s: damage in AP%s, moved %.0f, a %.2f b %.2f c %.2f"), Case.Name, *Damage, FVector::Dist2D(Hero->GetActorLocation(), Home), Run->A, Run->B, Run->C));
+			Case.Check(*Run);
+			Run.Reset();
+			++Index;
+			NextTime = Now + .15;
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test;
+		TWeakObjectPtr<UWorld> World;
+		FString Output;
+		TArray<FCase> Cases;
+		TUniquePtr<FRun> Run;
+		FVector Home, Forward;
+		double NextTime = 0., Began = 0.;
+		int32 Index = 0, Picture = 0, CurrentClass = INDEX_NONE;
+		bool bNewClass = false;
+	};
+}
+
+bool FDuckHeroKitTest::RunTest(const FString& Parameters)
+{
+	using namespace DuckHeroKitTest;
+	UWorld* World = nullptr;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.World() && Context.WorldType == EWorldType::Game && Context.World()->GetNetMode() == NM_Standalone) World = Context.World();
+	}
+	if (!World || !World->GetAuthGameMode<ADuckGameMode>())
+	{
+		AddError(TEXT("Run Duck.HeroKits in a standalone -game session"));
+		return false;
+	}
+	FString Tag;
+	FParse::Value(FCommandLine::Get(), TEXT("DuckQA="), Tag);
+	const FString Output = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / (Tag.IsEmpty() ? TEXT("herokits") : *Tag));
+	IFileManager::Get().MakeDirectory(*Output, true);
+
+	enum { Ironbeak, Ricochet, Solaris, Vex, Bramble };
+	auto Once = [](FRun& R, TFunctionRef<void()> Act, int32 At = 0) { if (R.Stage == At) { ++R.Stage; Act(); } };
+	const FVector Up = FVector::UpVector;
+	TArray<FCase> Cases;
+
+	// --- Ironbeak
+	Cases.Add({Ironbeak, TEXT("knuckle"), 1.2f, [](FRun& R) { R.AddFoe(190.f); }, [=](FRun& R) { Once(R, [&] { R.A = R.Stats->GetShield(); R.Use(Primary); }); }, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("The knuckle hits"), R.Dealt[0] > .5f);
+		R.T.TestTrue(TEXT("The knuckle gives no barrier"), R.Stats->GetShield() <= R.A + .1f);
+	}, {.15f}});
+	Cases.Add({Ironbeak, TEXT("hook"), 2.6f, [](FRun& R) { R.AddFoe(3300.f); }, [=](FRun& R)
+	{
+		Once(R, [&]
+		{
+			R.LookAt(R.Foes[0]->GetActorLocation() + Up * 40.f);
+			R.Hold(EDuckHeld::Hook);
+			R.T.TestTrue(TEXT("The hook finds the foe"), R.Use(Secondary));
+		});
+		if (R.Move()->GetMove() == EDuckMove::Hook)
+		{
+			R.A = FMath::Max(R.A, R.Speed());
+			R.B = R.Age;
+		}
+		R.C = FMath::Max(R.C, R.Hero->GetActorLocation().Z - R.Home.Z);
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("Hook speed"), R.A, 3000.f, 330.f);
+		R.T.TestTrue(TEXT("The pull lasts long enough to cross the field"), R.B > .7f && R.B <= 2.1f);
+		R.T.TestTrue(TEXT("It flies in an arc"), R.C > 200.f);
+		R.T.TestTrue(TEXT("It arrives"), FVector::Dist2D(R.Hero->GetActorLocation(), R.Home) > 2300.);
+	}, {.15f, .45f, .8f}});
+	Cases.Add({Ironbeak, TEXT("hook-release"), 1.f, [](FRun& R) { R.AddFoe(3300.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation() + Up * 40.f); R.Hold(EDuckHeld::Hook); R.Use(Secondary); });
+		// From the side the picture shows the cable.
+		if (R.Age > .15f && R.Age < .4f) R.Look((R.Forward + R.Right * .8f).GetSafeNormal());
+		if (R.Age > .4f) Once(R, [&] { R.Hold(EDuckHeld::Hook, false); }, 1);
+		if (R.Age > .5f) Once(R, [&] { R.A = R.Speed(); R.T.TestTrue(TEXT("Letting go ends the pull"), R.Move()->GetMove() == EDuckMove::None); }, 2);
+	}, [](FRun& R) { R.T.TestTrue(TEXT("The momentum stays"), R.A > 1600.f); }, {.3f, .5f}});
+	Cases.Add({Ironbeak, TEXT("dash-air"), 1.f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.Fly(Up * 420.f, R.Forward * 1200.f); R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); });
+		R.Hero->AddMovementInput(R.Forward, 1.f);
+		R.A = FMath::Max(R.A, float(R.Move()->Velocity.Size2D()));
+		if (R.Age > .35f) Once(R, [&] { R.B = R.Move()->Velocity.Size2D(); }, 1);
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("An air dash adds to the speed"), R.A, 4250.f, 120.f);
+		R.T.TestTrue(TEXT("Part of it stays"), R.B > 1900.f);
+	}, {.1f}});
+	Cases.Add({Ironbeak, TEXT("dive"), 1.6f, [](FRun& R) { R.AddFoe(1050.f); R.AddFoe(1050.f, 700.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.Hold(EDuckHeld::Dash); R.Use(Utility); });
+		if (R.Age > .12f) Once(R, [&] { R.Jump(); }, 1);
+		if (R.Move()->GetMove() == EDuckMove::Dive)
+		{
+			R.A = 1.f;
+			R.B = FMath::Min(R.B, float(R.Move()->Velocity.Z));
+			R.C = FMath::Max(R.C, R.Hero->GetActorLocation().Z - R.Home.Z);
+		}
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("Jumping in a held dash dives"), R.A > 0.f);
+		R.T.TestTrue(TEXT("It first goes up a bit"), R.C > 40.f && R.C < 400.f);
+		R.T.TestTrue(TEXT("It falls fast"), R.B < -900.f);
+		R.T.TestTrue(TEXT("Touched foes are hit"), R.Dealt[0] > 2.3f);
+		R.T.TestTrue(TEXT("There is no shockwave"), R.Dealt[1] <= 0.f);
+	}, {.2f, .34f, .5f}});
+	Cases.Add({Ironbeak, TEXT("dive-air"), 1.6f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.Fly(Up * 420.f, R.Forward * 600.f); R.Hold(EDuckHeld::Dash); R.Use(Utility); });
+		if (R.Age > .3f) Once(R, [&] { R.Jump(); }, 1);
+		if (R.Move()->GetMove() != EDuckMove::Dive) return;
+		R.A = FMath::Max(R.A, float(R.Move()->Velocity.Size2D()));
+		R.B = FMath::Min(R.B, float(R.Move()->Velocity.Z));
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("The dive keeps going forward"), R.A > 1300.f);
+		R.T.TestTrue(TEXT("It drops like a stone"), R.B < -2000.f);
+	}, {.4f, .55f, .65f}});
+	Cases.Add({Ironbeak, TEXT("dash-jump"), 1.f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.Hold(EDuckHeld::Dash); R.Use(Utility); });
+		if (R.Age > .08f) Once(R, [&] { R.Hold(EDuckHeld::Dash, false); }, 1);
+		if (R.Age > .3f) Once(R, [&] { R.Jump(); }, 2);
+		if (R.Move()->GetMove() == EDuckMove::Dive) R.A = 1.f;
+		R.B = FMath::Max(R.B, float(R.Move()->Velocity.Z));
+	}, [](FRun& R)
+	{
+		R.T.TestEqual(TEXT("Without Shift it is a normal jump"), R.A, 0.f);
+		R.T.TestTrue(TEXT("The jump works"), R.B > 400.f);
+	}, {}});
+	Cases.Add({Ironbeak, TEXT("punch-ground"), .3f, nullptr, [=](FRun& R) { Once(R, [&] { R.T.TestFalse(TEXT("No punch from the ground"), R.Use(Special)); }); }, [](FRun&) {}, {}});
+	// Look decides the score: along the flight, or away from it.
+	for (const bool bTurned : {false, true})
+	{
+		Cases.Add({Ironbeak, bTurned ? TEXT("punch-turned") : TEXT("punch-straight"), 2.8f, [bTurned](FRun& R) { R.AddFoe(bTurned ? 1500.f : 110.f); }, [=](FRun& R)
+		{
+			Once(R, [&]
+			{
+				R.Fly(Up * (bTurned ? 260.f : 420.f) - R.Forward * (bTurned ? 100.f : 420.f), R.Forward * (bTurned ? -900.f : 900.f));
+				R.Look(R.Forward);
+				R.Hold(EDuckHeld::Punch);
+				R.T.TestTrue(TEXT("The punch starts in the air"), R.Use(Special));
+				R.T.TestTrue(TEXT("The speed turns towards the look"), FVector::DotProduct(R.Move()->Velocity.GetSafeNormal(), R.Forward) > .9f);
+			});
+			if (R.Foes.Num() && R.Move()->GetMove() == EDuckMove::PunchCharge)
+			{
+				R.LookAt(R.Foes[0]->GetActorLocation());
+				if (!bTurned && R.Age > .3f) R.Hold(EDuckHeld::Punch, false);
+				R.C = R.Age;
+			}
+			if (R.Move()->GetMove() == EDuckMove::Punch)
+			{
+				R.A = FMath::Max(R.A, R.Speed());
+				R.B += FVector::Dist(R.Hero->GetActorLocation(), R.Last);
+			}
+			R.Last = R.Hero->GetActorLocation();
+		}, [=](FRun& R)
+		{
+			R.Near(TEXT("Charge time"), R.C, bTurned ? 1.f : .32f, .13f);
+			R.Near(TEXT("Punch speed"), R.A, bTurned ? 3000.f : 600.f, bTurned ? 90.f : 180.f);
+			// 600 for .2 s or 3000 for 1 s. The freeze on impact makes the clock useless here.
+			R.Near(TEXT("Punch distance"), R.B, bTurned ? 3000.f : 120.f, bTurned ? 200.f : 25.f);
+			R.Near(TEXT("Punch damage"), R.Dealt[0], bTurned ? 6.f : 2.f, .35f);
+		}, {.25f, bTurned ? .6f : .45f, bTurned ? 1.2f : .5f, bTurned ? 1.4f : .7f}});
+	}
+	Cases.Add({Ironbeak, TEXT("punch-cancel"), 1.6f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.Fly(Up * 260.f, R.Forward * -900.f); R.Look(R.Forward); R.Hold(EDuckHeld::Punch); R.Use(Special); });
+		if (R.Age > .3f) Once(R, [&] { R.Hold(EDuckHeld::Punch, false); }, 1);
+		if (R.Age > .5f) Once(R, [&] { R.T.TestTrue(TEXT("It punches after an early release"), R.Move()->GetMove() == EDuckMove::Punch); R.Jump(); }, 2);
+		if (R.Age > .6f) Once(R, [&] { R.A = R.Move()->Velocity.Size2D(); R.T.TestTrue(TEXT("Jumping cancels the punch"), R.Move()->GetMove() == EDuckMove::None); }, 3);
+	}, [](FRun& R) { R.T.TestTrue(TEXT("Some momentum stays"), R.A > 700.f && R.A < 2200.f); }, {}});
+
+	// --- Ricochet
+	Cases.Add({Ricochet, TEXT("revolver"), .9f, [](FRun& R) { R.AddFoe(800.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Primary); }, 1);
+	}, [](FRun& R) { R.Near(TEXT("One strong shot"), R.Dealt[0], 1.6f, .05f); }, {.16f}});
+	Cases.Add({Ricochet, TEXT("roll-fan"), 2.4f, [](FRun& R) { R.AddFoe(1700.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); });
+		if (R.Age > .6f) Once(R, [&] { R.T.TestEqual(TEXT("Six rounds loaded"), R.Hero->GetRollShots(), 6); R.LookAt(R.Foes[0]->GetActorLocation()); }, 1);
+		if (R.Age > .7f) Once(R, [&] { R.Use(Primary); }, 2);
+		if (R.Age > .7f) R.LookAt(R.Foes[0]->GetActorLocation());
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("Six quick rounds, 40% of a shot each"), R.Dealt[0], 3.84f, .08f);
+		R.T.TestEqual(TEXT("Then it is empty"), R.Hero->GetRollShots(), 0);
+	}, {.15f, .85f, 1.f}});
+	Cases.Add({Ricochet, TEXT("glaive"), 2.6f, [](FRun& R) { R.AddFoe(700.f); R.AddFoe(850.f, 260.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Secondary); }, 1);
+	}, [](FRun& R) { R.T.TestTrue(TEXT("The glaive bounces"), R.Dealt[0] > 0.f && R.Dealt[1] > 0.f); }, {.3f, .6f}});
+	Cases.Add({Ricochet, TEXT("deadeye"), 1.4f, [](FRun& R) { R.AddFoe(900.f); R.AddFoe(1250.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Special); }, 1);
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("Deadeye crits the first foe"), R.Dealt[0] > 3.9f);
+		R.T.TestTrue(TEXT("It does not go through"), R.Dealt[1] <= 0.f);
+	}, {.2f, .5f}});
+
+	// --- Solaris
+	Cases.Add({Solaris, TEXT("stars"), 1.1f, [](FRun& R) { R.AddFoe(650.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Primary); }, 1);
+		if (R.Foes[0]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled)) R.A = 1.f;
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("The stars hit together"), R.Dealt[0] > 1.f);
+		R.T.TestEqual(TEXT("No slow"), R.A, 0.f);
+	}, {.18f, .3f}});
+	Cases.Add({Solaris, TEXT("ascent-hover"), 2.2f, [](FRun& R) { R.AddFoe(170.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.Use(Utility); R.Hold(EDuckHeld::Jump); });
+		R.A = FMath::Max(R.A, float(R.Hero->GetActorLocation().Z - R.Home.Z));
+		if (R.Age > 1.9f) Once(R, [&] { R.B = R.Move()->Velocity.Z; R.T.TestTrue(TEXT("Hovers"), R.Move()->IsHovering()); }, 1);
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("The bolt below"), R.Dealt[0], 1.4f, .05f);
+		R.T.TestTrue(TEXT("It bounces up"), R.A > 280.f);
+		R.Near(TEXT("Hover fall speed"), R.B, -95.f, 10.f);
+	}, {.12f, .4f, 1.7f}});
+	Cases.Add({Solaris, TEXT("starfall"), 4.5f, [](FRun& R) { R.AddFoe(900.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Special); }, 1);
+	}, [](FRun& R) { R.T.TestTrue(TEXT("Starfall hits"), R.Dealt[0] > 2.f); }, {1.f, 2.2f}});
+
+	// --- Vex
+	Cases.Add({Vex, TEXT("scythe"), 4.f, [](FRun& R) { R.AddFoe(800.f, 200.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.Use(Secondary); });
+	}, [](FRun& R) { R.Near(TEXT("Three cuts of the hunting scythe"), R.Dealt[0], 2.7f, .1f); }, {.3f, .8f, 1.5f}});
+	Cases.Add({Vex, TEXT("step"), .6f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&]
+		{
+			R.Look((R.Forward + Up * .3f).GetSafeNormal());
+			const FVector From = R.Hero->GetActorLocation();
+			R.Use(Utility);
+			R.A = FVector::Dist(From, R.Hero->GetActorLocation());
+		});
+	}, [](FRun& R) { R.Near(TEXT("Five meters"), R.A, 500.f, 12.f); }, {.05f}});
+	Cases.Add({Vex, TEXT("omnislash"), 3.6f, [](FRun& R) { R.AddFoe(700.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Special); }, 1);
+	}, [](FRun& R) { R.T.TestTrue(TEXT("The flurry hits many times"), R.Dealt[0] > 4.f); }, {.5f}});
+
+	// --- Bramble
+	Cases.Add({Bramble, TEXT("spores"), 1.6f, [](FRun& R) { R.AddFoe(600.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Primary); }, 1);
+	}, [](FRun& R) { R.Near(TEXT("Four spores"), R.Dealt[0], 1.6f, .05f); }, {.25f}});
+	Cases.Add({Bramble, TEXT("flask"), 2.4f, [](FRun& R) { R.AddFoe(260.f); }, [=](FRun& R)
+	{
+		Once(R, [&]
+		{
+			R.ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1000.f);
+			R.ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 0.f);
+			R.A = R.Stats->GetHealth();
+			R.Look((R.Forward * .3f - Up).GetSafeNormal());
+		});
+		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Secondary); }, 1);
+		if (R.B == 0.f && R.Stats->GetHealth() > R.A + 100.f) R.B = (R.Stats->GetHealth() - R.A) / R.Stats->GetMaxHealth();
+		R.C = FMath::Max(R.C, R.Stats->GetShield());
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("The flask heals at once, then slowly"), R.B >= .045f && R.B < .13f);
+		R.T.TestTrue(TEXT("More follows"), (R.Stats->GetHealth() - R.A) / R.Stats->GetMaxHealth() > R.B + .05f);
+		R.T.TestTrue(TEXT("It gives barrier"), R.C > 0.f);
+		R.T.TestTrue(TEXT("It burns foes"), R.Dealt[0] > .6f);
+	}, {.2f, .4f, 1.4f}});
+	Cases.Add({Bramble, TEXT("leap"), 1.6f, [](FRun& R) { R.AddFoe(750.f); }, [=](FRun& R)
+	{
+		Once(R, [&] { R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); });
+		R.A = FMath::Max(R.A, float(R.Move()->Velocity.Size2D()));
+	}, [](FRun& R) { R.T.TestTrue(TEXT("The leap carries forward, slower than a dash"), R.A > 900.f && R.A < 2100.f); }, {.4f, .9f}});
+	Cases.Add({Bramble, TEXT("epidemic"), 3.f, [](FRun& R) { R.AddFoe(600.f); R.AddFoe(800.f, 300.f); R.AddFoe(900.f, -300.f); }, [=](FRun& R)
+	{
+		Once(R, [&]
+		{
+			R.ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1000.f);
+			R.A = R.Stats->GetHealth();
+			R.LookAt(R.Foes[0]->GetActorLocation());
+		});
+		if (R.Age > .1f) Once(R, [&]
+		{
+			R.LookAt(R.Foes[0]->GetActorLocation());
+			// Regeneration goes on all the time, so only this moment counts.
+			const float Before = R.Stats->GetHealth();
+			R.Use(Special);
+			R.B = (R.Stats->GetHealth() - Before) / R.Stats->GetMaxHealth() / R.ASC->GetHealingScale();
+		}, 1);
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("The whole pack is hit"), R.Dealt[0] > 1.f && R.Dealt[1] > 1.f && R.Dealt[2] > 1.f);
+		R.Near(TEXT("Heals half of max HP"), R.B, .5f, .005f);
+	}, {.4f, 1.f}});
+
+	// The same ground every time. A random start has a rock or a chest in the way now and then.
+	constexpr int32 Layout = 32;
+	if (auto* Seed = IConsoleManager::Get().FindConsoleVariable(TEXT("Duck.LayoutSeed"))) Seed->Set(Layout);
+	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->GenerateCampaignLayout(1, Layout);
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FPlay(this, World, Output, MoveTemp(Cases))));
+	return true;
+}
+
+#endif

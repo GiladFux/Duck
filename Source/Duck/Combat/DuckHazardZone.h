@@ -19,7 +19,8 @@ enum class EDuckHazardVisualStyle : uint8
 	SkyLightningStrike, // Forked plasma ground sigil + crackling pre-strike sky arcs + descending SM_VfxLightningSpear!
 	FrostCrystalField,  // 6-fold glacial crystal ground fractures + erupting SM_VfxIceSpikes crown!
 	VoidStarSeal,       // Counter-rotating hexagram star/moon seal + descending spinning SM_VfxVoidSpire!
-	BlazingMagmaPool    // Flowing molten lava with floating obsidian crust plates + periodic ember bursts!
+	BlazingMagmaPool,   // Flowing molten lava with floating obsidian crust plates + periodic ember bursts!
+	HealingLotus        // Warm golden seal with a big lotus that opens in its middle
 };
 
 UCLASS()
@@ -70,6 +71,9 @@ public:
 	/** Move speed kept while slowed by this zone. */
 	float ChillSpeedMultiplier = 0.55f;
 
+	// Seconds the slow stays after the last pulse, before effect duration bonuses.
+	float ChillDuration = 2.5f;
+
 	/** DamageAmount is a share of the owner's Attack Power instead of a fixed number. */
 	bool bAttackPowerDamage = false;
 
@@ -104,10 +108,14 @@ public:
 	bool bHealsAllies = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Support")
-	float AllyHealPerTick = 0.f;
+	float AllyHealPerTick = 0.f;		// Shares of the ally's max health
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hazard|Support")
 	float AllyShieldPerTick = 0.f;
+
+	/** Given once, when the zone opens. The ticks follow half a second later. */
+	float AllyFirstHeal = 0.f;
+	float AllyFirstShield = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_ZoneVisuals, Category = "Hazard")
 	EDuckHazardVisualStyle VisualStyle = EDuckHazardVisualStyle::Standard;
@@ -157,6 +165,7 @@ public:
 		float InPulseInterval,
 		FLinearColor InColor);
 
+	/** Healing and Barrier are shares of each ally's max health. Set AllyFirstHeal and AllyFirstShield for a bigger start. */
 	void ConfigureHealingToxicPool(
 		AActor* InInstigator,
 		float InRadius,

@@ -114,7 +114,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 
 	if (const auto* Foe = Cast<ADuckEnemyCharacter>(TargetASC->GetAvatarActor()))
 	{
-		RawDamage *= 1.f + Foe->GetBonusDamageTaken();
+		RawDamage *= Foe->GetDamageTakenScale(SourceASC ? SourceASC->GetAvatarActor() : nullptr, Spec.GetEffectContext().GetEffectCauser());
 	}
 
 	// Critical hit roll — restricted to Player-owned sources so enemy/meteor hits cannot randomly crit-delete players

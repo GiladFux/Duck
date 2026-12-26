@@ -737,6 +737,15 @@ void UDuckStageEventComponent::DropRelics(const FVector& From, const TArray<UDuc
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const int32 Total = Relics.Num() + Items;
+	if (Relics.ContainsByPredicate([](const UDuckRelicData* Relic) { return Relic && Relic->IsSacrifice(); }))
+	{
+		// Any hero can carry the sound to everyone.
+		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			It->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_SacrificeRise.SFX_SacrificeRise"), From, 1.f, 1.f);
+			break;
+		}
+	}
 	const float Turn = FMath::FRandRange(0.f, 360.f);
 	for (int32 I = 0; I < Total; ++I)
 	{

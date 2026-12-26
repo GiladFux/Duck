@@ -46,6 +46,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	FDuckStatBonus PerUpgradeLevelBonus;
 
+	/** Everything a weapon gives at this upgrade level */
+	FDuckStatBonus GetStatsAtLevel(int32 Level) const
+	{
+		FDuckStatBonus Total = EquipStatBonus;
+		Total.Add(PerUpgradeLevelBonus, static_cast<float>(FMath::Max(0, Level)));
+		return Total;
+	}
+
 	/** Optional weapon primary ability override */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
 	TSubclassOf<UDuckGameplayAbility> OverridePrimaryAbility;

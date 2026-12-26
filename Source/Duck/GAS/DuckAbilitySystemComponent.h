@@ -72,7 +72,8 @@ public:
 		AActor* EffectCauser = nullptr,
 		const FHitResult* OptionalHit = nullptr,
 		const FDuckProcChain* ProcChain = nullptr,
-		FName SourceRelic = NAME_None);
+		FName SourceRelic = NAME_None,
+		bool bMainAttack = false);
 
 	/** The hit ApplyDamageToTarget is resolving right now. On-hit and on-crit effects read it during their event. */
 	const FDuckProcInfo& GetCurrentHit() const { return CurrentHit; }
@@ -93,6 +94,9 @@ public:
 	void ApplyHealToSelf(float HealAmount);
 	/** Every heal is multiplied by this. Relics raise it above 1. */
 	float GetHealingScale() const;
+
+	/** Healing and Barrier from a teammate or from the hero itself, both as shares of this hero's max health */
+	void ReceiveSupport(const AActor* Healer, float HealShare, float BarrierShare);
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|GAS")
 	void GrantTemporaryShield(float ShieldAmount);

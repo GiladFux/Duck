@@ -83,7 +83,6 @@ bool FDuckHeroParityCommand::Update()
 			Test->TestNotNull(FString::Printf(TEXT("%s SecondaryAbility"), Classes[ClassIdx]), Cls->SecondaryAbility.Get());
 			Test->TestNotNull(FString::Printf(TEXT("%s UtilityAbility"), Classes[ClassIdx]), Cls->UtilityAbility.Get());
 			Test->TestNotNull(FString::Printf(TEXT("%s SpecialAbility"), Classes[ClassIdx]), Cls->SpecialAbility.Get());
-			Test->TestNotNull(FString::Printf(TEXT("%s SignatureAbility"), Classes[ClassIdx]), Cls->SignatureAbility.Get());
 			if (Cls->UtilityAbility)
 			{
 				Test->TestTrue(FString::Printf(TEXT("%s Utility inherits UGA_DuckDash"), Classes[ClassIdx]),
@@ -95,9 +94,8 @@ bool FDuckHeroParityCommand::Update()
 			if (Cls->SecondaryAbility) UniqueAbilities.Add(Cls->SecondaryAbility.Get());
 			if (Cls->UtilityAbility)   UniqueAbilities.Add(Cls->UtilityAbility.Get());
 			if (Cls->SpecialAbility)   UniqueAbilities.Add(Cls->SpecialAbility.Get());
-			if (Cls->SignatureAbility)   UniqueAbilities.Add(Cls->SignatureAbility.Get());
 		}
-		Test->TestEqual(TEXT("All 5 heroes have 25 distinct ability classes"), UniqueAbilities.Num(), 25);
+		Test->TestEqual(TEXT("All 5 heroes have 20 distinct ability classes"), UniqueAbilities.Num(), 20);
 	}
 
 	if (!State->LastShot.IsEmpty())
@@ -159,7 +157,6 @@ bool FDuckHeroParityCommand::Update()
 	case 5:
 	case 6:
 	case 7:
-	case 8:
 	{
 		UDuckAbilitySystemComponent* ASC = PS->GetDuckASC();
 		if (Test->TestNotNull(FString(Classes[Index]) + TEXT(" ASC"), ASC))
@@ -171,17 +168,22 @@ bool FDuckHeroParityCommand::Update()
 			case 4: TargetAbility = Expected->PrimaryAbility;   SlotName = TEXT("LMB");   break;
 			case 5: TargetAbility = Expected->SecondaryAbility; SlotName = TEXT("RMB");   break;
 			case 6: TargetAbility = Expected->UtilityAbility;   SlotName = TEXT("SHIFT"); break;
-			case 8: TargetAbility = Expected->SignatureAbility; SlotName = TEXT("F"); break;
 			case 7: TargetAbility = Expected->SpecialAbility;   SlotName = TEXT("R");     break;
 			default: break;
+			}
+			if (State->Step == 7 && Index == 0)
+			{
+				// Ironbeak's punch only starts in the air.
+				Hero->SetActorLocation(Hero->GetActorLocation() + FVector(0.f, 0.f, 350.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 			}
 			const bool bActivated = TargetAbility && ASC->TryActivateAbilityByClass(TargetAbility, true);
 			Test->TestTrue(FString::Printf(TEXT("%s %s (%s) activated"), Classes[Index], SlotName, *GetNameSafe(TargetAbility.Get())), bActivated);
 		}
-		State->ReadyAt = World->GetTimeSeconds() + (State->Step == 8 ? 2.3 : (State->Step == 7 ? 1.3 : 0.25));
+		State->ReadyAt = World->GetTimeSeconds() + (State->Step == 7 ? 2.6 : 0.25);
 		break;
 	}
-	case 9:
+	case 8:
 		if (++State->Index == UE_ARRAY_COUNT(Classes)) return true;
 		PC->ServerReturnToMainMenu();
 		State->ReadyAt = World->GetTimeSeconds() + 0.5;

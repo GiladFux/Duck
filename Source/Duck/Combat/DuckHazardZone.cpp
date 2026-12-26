@@ -29,6 +29,7 @@ namespace
 		case EDuckHazardVisualStyle::SkyStrike:          return TEXT("/Game/Duck/VFX/M_VfxSkyTarget.M_VfxSkyTarget");
 		case EDuckHazardVisualStyle::SkyLightningStrike: return TEXT("/Game/Duck/VFX/M_VfxLightningSigil.M_VfxLightningSigil");
 		case EDuckHazardVisualStyle::FrostCrystalField:  return TEXT("/Game/Duck/VFX/M_VfxFrostShatter.M_VfxFrostShatter");
+		case EDuckHazardVisualStyle::HealingLotus:
 		case EDuckHazardVisualStyle::VoidStarSeal:       return TEXT("/Game/Duck/VFX/M_VfxVoidSeal.M_VfxVoidSeal");
 		case EDuckHazardVisualStyle::BlazingMagmaPool:   return TEXT("/Game/Duck/VFX/M_VfxMagmaPool.M_VfxMagmaPool");
 		case EDuckHazardVisualStyle::GroundSpike:
@@ -46,6 +47,7 @@ namespace
 		case EDuckHazardVisualStyle::SkyLightningStrike: return TEXT("/Game/Duck/Meshes/SM_VfxLightningSpear.SM_VfxLightningSpear");
 		case EDuckHazardVisualStyle::FrostCrystalField:  return TEXT("/Game/Duck/Meshes/SM_VfxIceSpikes.SM_VfxIceSpikes");
 		case EDuckHazardVisualStyle::VoidStarSeal:       return TEXT("/Game/Duck/Meshes/SM_VfxVoidSpire.SM_VfxVoidSpire");
+		case EDuckHazardVisualStyle::HealingLotus:       return TEXT("/Game/Duck/Meshes/SM_Loot_LotusWard.SM_Loot_LotusWard");
 		case EDuckHazardVisualStyle::GroundSpike:
 		case EDuckHazardVisualStyle::BlazingMagmaPool:
 		default:                                         return TEXT("/Game/Duck/Meshes/SM_VfxEarthSpikes.SM_VfxEarthSpikes");
@@ -68,6 +70,8 @@ namespace
 			return FLinearColor(0.84f, 0.97f, 1.0f, 1.f); // Crisp glacial ice white
 		case EDuckHazardVisualStyle::VoidStarSeal:
 			return FLinearColor(0.95f, 0.80f, 1.0f, 1.f); // Pale astral lavender-silver
+		case EDuckHazardVisualStyle::HealingLotus:
+			return FLinearColor(1.0f, 0.62f, 0.78f, 1.f); // Petal pink
 		case EDuckHazardVisualStyle::BlazingMagmaPool:
 			return FLinearColor(1.0f, 0.82f, 0.22f, 1.f); // Incandescent yellow-gold magma veins
 		case EDuckHazardVisualStyle::GroundSpike:
@@ -151,7 +155,7 @@ EDuckHazardVisualStyle ADuckHazardZone::ResolveEffectiveVisualStyle() const
 	}
 	if (bHealsAllies)
 	{
-		return EDuckHazardVisualStyle::SporeCausticPool;
+		return EDuckHazardVisualStyle::HealingLotus;
 	}
 	if (ElementTag == DuckTags::Damage_Frost)
 	{
@@ -275,10 +279,10 @@ void ADuckHazardZone::ConfigureHealingToxicPool(
 	AllyShieldPerTick = FMath::Max(0.f, InAllyShieldPerTick);
 	TickInterval = 0.5f;
 	TickDamageRatio = 1.0f;
-	VisualStyle = EDuckHazardVisualStyle::SporeCausticPool;
-	BlastSound = FName(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"));
-	BlastVolume = 0.78f;
-	BlastPitch = 0.88f;
+	VisualStyle = EDuckHazardVisualStyle::HealingLotus;
+	BlastSound = FName(TEXT("/Game/Duck/Audio/SFX_FlaskBreak.SFX_FlaskBreak"));
+	BlastVolume = 0.9f;
+	BlastPitch = 1.f;
 	ConfigureHazard(
 		InInstigator,
 		InRadius,
@@ -632,12 +636,22 @@ void ADuckHazardZone::UpdateAnimatedVisuals(float DeltaTime, EDuckHazardVisualSt
 					PoolPulseTimer -= 1.1f;
 					ADuckVfxBurst::SpawnColoredNiagaraEffect(
 						GetWorld(),
-						bHealsAllies ? TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive") : TEXT("/Game/Duck/VFX/NS_EnemyAura_Jade.NS_EnemyAura_Jade"),
+						TEXT("/Game/Duck/VFX/NS_EnemyAura_Jade.NS_EnemyAura_Jade"),
 						Origin + FVector(0.f, 0.f, 20.f),
 						FRotator::ZeroRotator,
-						FVector(bHealsAllies ? 0.50f : 0.72f),
-						ZoneColor,
-						TEXT("/Game/Duck/VFX/NS_EnemyAura_Jade.NS_EnemyAura_Jade"));
+						FVector(0.72f),
+						ZoneColor);
+				}
+				break;
+
+			case EDuckHazardVisualStyle::HealingLotus:
+				if (PoolPulseTimer >= 0.5f)
+				{
+					// One ring for every heal, so the rhythm can be seen
+					PoolPulseTimer -= 0.5f;
+					ADuckVfxBurst::SpawnBurst(GetWorld(), Origin + FVector(0.f, 0.f, 16.f), ZoneColor, 30.f, Radius * 0.95f, 0.45f, EDuckVfxShape::ShockwaveRing);
+					ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"),
+						Origin + FVector(0.f, 0.f, 60.f), FRotator::ZeroRotator, FVector(0.55f), ZoneColor);
 				}
 				break;
 
@@ -743,6 +757,20 @@ void ADuckHazardZone::UpdateAnimatedVisuals(float DeltaTime, EDuckHazardVisualSt
 		PropVfxMesh->SetRelativeRotation(FRotator(Pitch, PropSpinYaw, Roll));
 		PropVfxMesh->SetRelativeScale3D(FVector(BaseScale * PopMult * CollapseScale));
 		UpdatePropMaterialParams(GroundFill, 1.0f, FMath::Lerp(1.65f, 4.2f, CollapseAlpha));
+		break;
+	}
+
+	case EDuckHazardVisualStyle::HealingLotus:
+	{
+		// The flower grows out of the broken flask, turns slowly and closes again at the end.
+		PropVfxMesh->SetVisibility(true);
+		const float Open = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(Elapsed / 0.45f, 0.f, 1.f), 3.f);
+		const float Close = bHasLingering ? FMath::Clamp(TimeRemaining / 0.45f, 0.f, 1.f) : 1.f;
+		const float Size = PropVfxMesh->GetStaticMesh() ? 0.42f * Radius / FMath::Max(1.f, PropVfxMesh->GetStaticMesh()->GetBounds().SphereRadius) : 1.f;
+		PropSpinYaw += 26.f * DeltaTime;
+		PropVfxMesh->SetRelativeLocation(FVector(0.f, 0.f, GroundBaseZ + 14.f + 7.f * FMath::Sin(Elapsed * 2.1f)));
+		PropVfxMesh->SetRelativeRotation(FRotator(0.f, PropSpinYaw, 0.f));
+		PropVfxMesh->SetRelativeScale3D(FVector(Size * FMath::Max(0.03f, Open * Close)));
 		break;
 	}
 
@@ -1215,14 +1243,8 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 			{
 				if (UDuckAbilitySystemComponent* AllyASC = Ally->GetDuckASC())
 				{
-					if (AllyHealPerTick > 0.f)
-					{
-						AllyASC->ApplyHealToSelf(AllyHealPerTick);
-					}
-					if (AllyShieldPerTick > 0.f)
-					{
-						AllyASC->GrantTemporaryShield(AllyShieldPerTick);
-					}
+					const bool bFirst = bInitialDetonation && (AllyFirstHeal > 0.f || AllyFirstShield > 0.f);
+					AllyASC->ReceiveSupport(GetInstigator(), bFirst ? AllyFirstHeal : AllyHealPerTick, bFirst ? AllyFirstShield : AllyShieldPerTick);
 				}
 			}
 		}
@@ -1311,7 +1333,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 		if (bApplyChillSlow && TargetASC)
 		{
 			TargetASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Chilled));
-			TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, 2.5f * UDuckRelicComponent::GetDurationScale(GetInstigator()), ChillSpeedMultiplier);
+			TargetASC->ApplyTimedTagEffect(DuckTags::State_Chilled, ChillDuration * UDuckRelicComponent::GetDurationScale(GetInstigator()), ChillSpeedMultiplier);
 		}
 	}
 }
@@ -1380,16 +1402,15 @@ void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Vol
 			FRotator::ZeroRotator,
 			FVector(FMath::Clamp(Radius / 240.f, 0.8f, 1.6f)),
 			ZoneColor);
-		if (bHealsAllies)
-		{
-			ADuckVfxBurst::SpawnColoredNiagaraEffect(
-				GetWorld(),
-				TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"),
-				ImpactLoc + FVector(0.f, 0.f, 24.f),
-				FRotator::ZeroRotator,
-				FVector(0.75f),
-				ZoneColor);
-		}
+		break;
+	}
+	case EDuckHazardVisualStyle::HealingLotus:
+	{
+		ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_FrostShatterBurst.NS_FrostShatterBurst"),
+			ImpactLoc + FVector(0.f, 0.f, 20.f), FRotator::ZeroRotator, FVector(0.8f), SecondaryZoneColor);
+		ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"),
+			ImpactLoc + FVector(0.f, 0.f, 40.f), FRotator::ZeroRotator, FVector(1.2f), ZoneColor);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 24.f, Radius * 1.05f, 0.4f, EDuckVfxShape::ShockwaveRing);
 		break;
 	}
 	case EDuckHazardVisualStyle::SkyStrike:

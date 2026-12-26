@@ -11,6 +11,7 @@ class UDuckEnemyData;
 class UDuckAbilitySystemComponent;
 class UDuckAttributeSet;
 class UNiagaraComponent;
+class ADuckProjectile;
 
 UCLASS()
 class DUCK_API ADuckEnemyCharacter : public ADuckCharacterBase
@@ -91,6 +92,22 @@ public:
 	void AddDamageMark(float Fraction, float Duration);
 	float GetBonusDamageTaken() const;
 
+	/** What is left of a hit after marks, bell wards and mirrors. 1 is normal damage. */
+	float GetDamageTakenScale(const AActor* Attacker, const AActor* Causer) const;
+
+	/** How far away it can start an attack. */
+	float GetAttackReach() const;
+
+	/** Mirrorback Beetle: true when its raised mirror is between it and Origin. The mirror is down while it attacks. */
+	bool IsBehindMirror(const FVector& Origin) const;
+
+	/** Sends a shot that came from Origin back to the shooter. False when there is no mirror in its way. Server only. */
+	bool ReflectShot(AActor* Shooter, const FVector& Origin, const ADuckProjectile* Shot);
+
+	/** Protected by a living Bell Keeper. */
+	bool IsWarded() const;
+	const TArray<TObjectPtr<ADuckEnemyCharacter>>& GetWards() const { return Wards; }
+
 protected:
 	struct FDamageMark { double Expires; float Fraction; };
 	TArray<FDamageMark> DamageMarks;
@@ -133,6 +150,7 @@ protected:
 	TObjectPtr<class UInstancedStaticMeshComponent> BurrowRocks;
 	TArray<FVector> BurrowSoil;
 	float TrailDelay = 0.f;
+	bool CanBurrowTo(const FVector& TargetLocation, FVector& OutGoal) const;
 	bool BeginBurrow(const FVector& TargetLocation);
 	void ThrowRubbleRing(const TSet<AActor*>& Spared);
 	void SpitMagma();
@@ -160,7 +178,11 @@ protected:
 	float SentinelSlamTimer = 0.f;
 	FVector SentinelSlamCenter = FVector::ZeroVector;
 	int32 SentinelAttackCounter = 0;
-	void BeginLeap(const FVector& Landing, float Flight, float MinRise);
+	float SentinelFlight = 0.f;
+	FVector GetLeapVelocity(const FVector& Landing, float Flight, float MinRise, float MaxRise) const;
+	void BeginLeap(const FVector& Velocity);
+	/** Picks the landing ahead of the player. False when there is no way to reach them. */
+	bool AimSentinelLeap(const AActor& Target);
 	void SentinelQuake();
 	bool bTenguDiving = false;
 	bool bTenguSlash = false;		// This dash is the second one
@@ -168,14 +190,40 @@ protected:
 	float TenguTelegraphTimer = 0.f;
 	bool AimTenguSlash();
 
+	double NextReflection = 0.;
+
+	// Bell Keeper: the allies it protects. Clients draw the chains from this.
+	UPROPERTY(Replicated)
+	TArray<TObjectPtr<ADuckEnemyCharacter>> Wards;
+	TWeakObjectPtr<ADuckEnemyCharacter> WardedBy;
+	float WardCheckIn = 0.f;
+	void TickWards(float DeltaTime);
+	void ReleaseWards();
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> WardChimes;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> WardChains;
+	void DrawWards(float DeltaTime);
+	void Toll();
+
+	// Cinder Puffer
+	bool bOwnFuse = false;	// It blew itself up and was not killed
+	void Detonate(AActor* Killer);
+
+	/** The flash of an attack, and a sound that everyone nearby hears. */
+	void StrikePulse(const FLinearColor& Color, const TCHAR* Sound, float Volume = .8f, float Pitch = 1.f);
+	void Cry(const TCHAR* Sound, const FVector& Location, float Volume = .8f, float Pitch = 1.f);
+
 	bool bSecondAttack = false;
-	void EruptFissure();
+	float BoulderFlight = 0.f;	// Seconds the thrown boulder is in the air
+	void ThrowBoulder();
 
 	// Shots that leave one after another.
 	int32 VolleySize = 0;
 	int32 VolleyShot = 0;
 	float VolleyIn = 0.f;
 	float VolleySide = 1.f;
+	int32 VolleyShift = 0;	// Which mothling is the slow one
 	TWeakObjectPtr<AActor> VolleyTarget;
 	void TickVolley(float DeltaTime);
 	void FireVolleyShot();

@@ -108,7 +108,6 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 		CooldownsToClear.AddTag(DuckTags::Cooldown_Secondary);
 		CooldownsToClear.AddTag(DuckTags::Cooldown_Utility);
 		CooldownsToClear.AddTag(DuckTags::Cooldown_Special);
-		CooldownsToClear.AddTag(DuckTags::Cooldown_Signature);
 		AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(CooldownsToClear);
 	}
 	if (ADuckPlayerCharacter* PlayerChar = Cast<ADuckPlayerCharacter>(GetPawn()))
@@ -128,7 +127,6 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	GrantWithTag(NewClass->SecondaryAbility, DuckTags::Ability_Secondary);
 	GrantWithTag(NewClass->UtilityAbility, DuckTags::Ability_Utility);
 	GrantWithTag(NewClass->SpecialAbility, DuckTags::Ability_Special);
-	GrantWithTag(NewClass->SignatureAbility, DuckTags::Ability_Signature);
 
 	// Replacing a class must update existing GAS aggregators. Raw Init calls
 	// leave the old base cached when gear or relic modifiers are reapplied.
@@ -141,22 +139,12 @@ void ADuckPlayerState::SelectCharacterClass(UDuckCharacterClassData* NewClass)
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), NewClass->BaseCritChance);
 	AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetBonusJumpsAttribute(), NewClass->BaseBonusJumps);
 
-	// Equip the class weapon & a starter active item if the slot is empty
+	// The class weapon is all a run starts with. Equipment has to be found.
 	if (InventoryComponent)
 	{
 		if (NewClass->StartingWeapon)
 		{
 			InventoryComponent->EquipWeaponDirect(NewClass->StartingWeapon, InventoryComponent->WeaponUpgradeLevel);
-		}
-		if (!InventoryComponent->ActiveItem)
-		{
-			if (UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld()))
-			{
-				if (UDuckItemData* Potion = Reg->GetHealthPotionItem())
-				{
-					InventoryComponent->SetActiveItem(Potion);
-				}
-			}
 		}
 		InventoryComponent->ReapplyEquipmentEffects();
 	}

@@ -5,7 +5,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "UI/DuckIconPaths.h"
 #include "GAS/DuckAbilities.h"
-#include "Combat/DuckTurretActor.h"
 #include "Combat/DuckEmberOrb.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
@@ -145,10 +144,10 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		const float Before = Health();
 		for (int32 I = 0; I < 5; ++I) Hit(1);
 		Test.TestEqual(TEXT("Lantern itself deals no damage"), Health(), Before);
-		Test.TestTrue(TEXT("Five hits add up to 10%"), FMath::IsNearlyEqual(Targets[1]->GetBonusDamageTaken(), 0.1f, 0.0001f));
+		Test.TestTrue(TEXT("Five hits add up to 5%"), FMath::IsNearlyEqual(Targets[1]->GetBonusDamageTaken(), 0.05f, 0.0001f));
 		Relics->AddRelic(Relic, 1);
 		Hit(0);
-		Test.TestTrue(TEXT("Two lanterns mark for 4%"), FMath::IsNearlyEqual(Targets[0]->GetBonusDamageTaken(), 0.04f, 0.0001f));
+		Test.TestTrue(TEXT("Two lanterns mark for 2%"), FMath::IsNearlyEqual(Targets[0]->GetBonusDamageTaken(), 0.02f, 0.0001f));
 		Relics->ClearRelics();
 		// Later checks need clean targets.
 		for (int32 I : {0, 1})
@@ -213,15 +212,21 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		if (auto* Ember = Find(TEXT("EmberCore")); Test.TestTrue(TEXT("Ember Core has its proc"), Ember && Ember->Procs.Num() == 1))
 		{
 			auto& Proc = Ember->Procs[0];
-			Test.TestTrue(TEXT("Ember Core is 15%, 100% [+100%] damage, always 8 m, no cooldown"),
-				FMath::IsNearlyEqual(Proc.BaseProcChance, 0.15f) && Proc.ChancePerExtraStack == 0.f &&
+			Test.TestTrue(TEXT("Ember Core is 22%, 100% [+100%] damage, always 8 m, no cooldown"),
+				FMath::IsNearlyEqual(Proc.BaseProcChance, 0.22f) && Proc.ChancePerExtraStack == 0.f &&
 				FMath::IsNearlyEqual(Proc.BaseMagnitude, 1.f) && FMath::IsNearlyEqual(Proc.MagnitudePerExtraStack, 1.f) &&
 				Proc.Radius == 800.f && Proc.RadiusPerExtraStack == 0.f && Proc.InternalCooldown == 0.f && Proc.Duration == 2.f);
 			Relics->AddRelic(Ember, 1);
+			// Some 130 blasts follow, and the later checks need everyone alive.
+			for (auto* Target : Targets)
+			{
+				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 1000000.f);
+				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1000000.f);
+			}
 			for (auto* Target : Targets) Target->SetActorLocation(Target->GetActorLocation() + FVector(0.f, 0.f, 20000.f));
 			for (int32 I = 0; I < 600; ++I) Hit(0, DuckTags::Event_Combat_OnKill);
 			const int32 Seen = Orbs().Num();
-			Test.TestTrue(FString::Printf(TEXT("Ember Core triggers on about 90 of 600 kills (%d)"), Seen), Seen > 55 && Seen < 130);
+			Test.TestTrue(FString::Printf(TEXT("Ember Core triggers on about 132 of 600 kills (%d)"), Seen), Seen > 92 && Seen < 172);
 			ClearOrbs();
 			for (auto* Target : Targets) Target->SetActorLocation(Target->GetActorLocation() - FVector(0.f, 0.f, 20000.f));
 
@@ -230,11 +235,6 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			const auto Power = UDuckAttributeSet::GetAttackPowerAttribute();
 			const float SavedPower = ASC->GetNumericAttributeBase(Power);
 			ASC->SetNumericAttributeBase(Power, 1000.f);
-			for (auto* Target : Targets)
-			{
-				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 1000000.f);
-				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1000000.f);
-			}
 			Check(TEXT("Ember Core blast"), TEXT("EmberCore"), 0.1f, [&]() { return DamageTo(1, [&]() { Hit(0, DuckTags::Event_Combat_OnKill); }); });
 			ClearOrbs();
 			auto OrbValue = [&](TFunctionRef<float(ADuckEmberOrb&)> Read)
@@ -278,6 +278,16 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				Who->GetDuckASC()->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(Tag));
 				return Total;
 			};
+			auto Scythe = [&](TFunctionRef<float(ADuckProjectile&)> Measure)
+			{
+				FGameplayAbilitySpec Spec(UGA_DuckShadowFan::StaticClass());
+				ASC->GiveAbilityAndActivateOnce(Spec);
+				float Value = 0.f;
+				for (auto* Shot : CollectFriendlyProjectiles()) if (Shot->VisualStyle == EDuckProjectileStyle::Scythe) Value = Measure(*Shot);
+				ClearProjectiles();
+				ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(GetDefault<UGA_DuckShadowFan>()->CooldownTag));
+				return Value;
+			};
 			Check(TEXT("Bonsai: fire orb"), TEXT("EmberCore"), 0.2f, [&]() { return OrbValue([](ADuckEmberOrb& Orb) { return Orb.Duration; }); });
 			Check(TEXT("Bonsai: orb damage stays"), TEXT("EmberCore"), 0.f, [&]() { return OrbValue([](ADuckEmberOrb& Orb) { return Orb.DamagePerSecond; }); });
 			Check(TEXT("Bonsai: Riptide Comb stun"), TEXT("RiptideComb"), 0.2f, [&]()
@@ -295,17 +305,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				for (auto* Zone : Zones) { Time = Zone->ActiveDuration; Zone->Destroy(); }
 				return Time;
 			});
-			Check(TEXT("Bonsai: Thunder Pylon"), NAME_None, 0.2f, [&]()
-			{
-				FGameplayAbilitySpec Spec(UGA_DuckLeapSlam::StaticClass());
-				ASC->GiveAbilityAndActivateOnce(Spec);
-				float Time = 0.f;
-				TArray<ADuckTurretActor*> Pylons;
-				for (TActorIterator<ADuckTurretActor> It(World); It; ++It) Pylons.Add(*It);
-				for (auto* Pylon : Pylons) { Time = Pylon->Lifetime; Pylon->Destroy(); }
-				ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(GetDefault<UGA_DuckLeapSlam>()->CooldownTag));
-				return Time;
-			});
+			Check(TEXT("Bonsai: Whirling Scythe"), NAME_None, 0.2f, [&]() { return Scythe([](ADuckProjectile& Shot) { return Shot.GetHuntDuration(); }); });
 			Relics->ClearRelics();
 			Test.TestEqual(TEXT("Nothing is longer without it"), UDuckRelicComponent::GetDurationScale(PC->GetPawn()), 1.f);
 			Test.TestEqual(TEXT("Enemies are not affected"), UDuckRelicComponent::GetDurationScale(Targets[0]), 1.f);
@@ -324,17 +324,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				for (auto* Zone : Zones) { Size = Zone->Radius; Zone->Destroy(); }
 				return Size;
 			});
-			Check(TEXT("Spyglass: Thunder Pylon range"), NAME_None, 0.2f, [&]()
-			{
-				FGameplayAbilitySpec Spec(UGA_DuckLeapSlam::StaticClass());
-				ASC->GiveAbilityAndActivateOnce(Spec);
-				float Range = 0.f;
-				TArray<ADuckTurretActor*> Pylons;
-				for (TActorIterator<ADuckTurretActor> It(World); It; ++It) Pylons.Add(*It);
-				for (auto* Pylon : Pylons) { Range = Pylon->Range; Pylon->Destroy(); }
-				ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(GetDefault<UGA_DuckLeapSlam>()->CooldownTag));
-				return Range;
-			});
+			Check(TEXT("Spyglass: Whirling Scythe radius"), NAME_None, 0.2f, [&]() { return Scythe([](ADuckProjectile& Shot) { return Shot.GetHuntRadius(); }); });
 			{
 				// How far the sword reaches, measured with a foe that steps away.
 				APawn* Hero = PC->GetPawn();
@@ -523,8 +513,8 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestTrue(TEXT("Two crowns protect for 1.5s at quarter HP"),
 				ASC->GetCooldownRemainingForTag(Tag, Remaining, Duration) && FMath::IsNearlyEqual(Duration, 1.5f));
 			Test.TestTrue(TEXT("Crown heals back to 40% HP"), FMath::IsNearlyEqual(Stats->GetHealth(), Stats->GetMaxHealth() * 0.4f, 0.1f));
-			Test.TestTrue(TEXT("Crown cooldown shrinks 20% per copy"), FMath::IsNearlyEqual((*Entry)->Procs[0].GetCooldown(2), 19.2f, 0.001f) &&
-				FMath::IsNearlyEqual((*Entry)->Procs[0].GetCooldown(3), 15.36f, 0.001f));
+			Test.TestTrue(TEXT("Crown waits 2 minutes, 20% less per copy"), FMath::IsNearlyEqual((*Entry)->Procs[0].GetCooldown(1), 120.f, 0.001f) &&
+				FMath::IsNearlyEqual((*Entry)->Procs[0].GetCooldown(2), 96.f, 0.001f) && FMath::IsNearlyEqual((*Entry)->Procs[0].GetCooldown(3), 76.8f, 0.001f));
 			ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(Tag));
 			Damaged();
 			Test.TestFalse(TEXT("Crown cooldown outlasts protection"), ASC->HasMatchingGameplayTag(Tag));
@@ -532,13 +522,12 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		}
 		else if (Id == TEXT("SpringDrum"))
 		{
-			Hero->RefillDashCharges();
-			Hero->ConsumeDashCharge();
-			const float Before = Hero->GetDashRechargeRemaining();
-			Hit(3, DuckTags::Event_Combat_OnKill);
-			Test.TestTrue(TEXT("Two drums restore 20% of the dash cooldown on a distant kill"),
-				FMath::IsNearlyEqual(Hero->GetDashRechargeRemaining(), FMath::Max(0.f, Before - Hero->GetDashRechargeDuration() * 0.2f), 0.001f));
-			Hero->RefillDashCharges();
+			const auto* Stats = PS->GetDuckAttributeSet();
+			Test.TestTrue(TEXT("Two drums cut 7% twice"), FMath::IsNearlyEqual(Stats->GetCooldownReduction(), 1.f - 0.93f * 0.93f, 0.0001f));
+			const auto* Special = GetDefault<UGA_DuckSupernovaRing>();
+			Test.TestTrue(TEXT("Drums shorten abilities"), FMath::IsNearlyEqual(Special->GetEffectiveCooldown(ASC), Special->BaseCooldown * 0.93f * 0.93f, 0.001f));
+			Relics->AddRelic(*Entry, 12);
+			Test.TestTrue(TEXT("Fourteen drums leave a third of the cooldown"), FMath::IsNearlyEqual(1.f - Stats->GetCooldownReduction(), 0.362f, 0.001f));
 		}
 		else if (Id == TEXT("AnchorBell"))
 		{
@@ -618,27 +607,44 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			if (Test.TestEqual(TEXT("Fox Mask has one effect"), (*Entry)->Procs.Num(), 1))
 			{
 				const auto& Mask = (*Entry)->Procs[0];
-				Test.TestEqual(TEXT("One mask recharges in two seconds"), Mask.GetCooldown(1), 2.f);
-				Test.TestEqual(TEXT("More masks keep the same cooldown"), Mask.GetCooldown(5), 2.f);
+				Test.TestEqual(TEXT("One mask has no cooldown"), Mask.GetCooldown(1), 0.f);
+				Test.TestEqual(TEXT("More masks have none either"), Mask.GetCooldown(5), 0.f);
 			}
 			const FRotator SavedRotation = Targets[1]->GetActorRotation();
 			const auto TowardHero = (Hero->GetActorLocation() - Targets[1]->GetActorLocation()).GetSafeNormal2D();
 			Targets[1]->SetActorRotation(TowardHero.Rotation());
 			ClearProjectiles();
-			Hit(1);
+			auto Stab = [&](float Coefficient = 1.f) { ASC->ApplyDamageToTarget(Targets[1], 1.f, 0.f, DuckTags::Damage_Physical, Coefficient, nullptr, nullptr, nullptr, NAME_None, true); };
+			Stab();
 			Test.TestEqual(TEXT("Front hit gives no mask waves"), CollectFriendlyProjectiles().Num(), 0);
 			Targets[1]->SetActorRotation((-TowardHero).Rotation());
 			Hit(1);
+			Test.TestEqual(TEXT("Only left clicks trigger the mask"), CollectFriendlyProjectiles().Num(), 0);
+			Stab();
 			const TArray<ADuckProjectile*> MaskWaves = CollectFriendlyProjectiles();
 			Test.TestEqual(TEXT("Two masks fire 2 crescents from behind"), MaskWaves.Num(), 2);
+			const float FullScale = MaskWaves.IsEmpty() ? 0.f : MaskWaves[0]->AttackPowerScale;
 			for (const ADuckProjectile* Wave : MaskWaves)
 			{
 				Test.TestTrue(TEXT("Mask wave is a plain CrescentWave with Proc=0.5"),
 					Wave->VisualStyle == EDuckProjectileStyle::CrescentWave && Wave->RemainingPierces == 0 && Wave->ProcCoefficient == 0.5f);
 			}
 			ClearProjectiles();
-			Hit(1);
-			Test.TestEqual(TEXT("Mask cooldown blocks repeat backstab"), CollectFriendlyProjectiles().Num(), 0);
+			Stab();
+			Test.TestEqual(TEXT("The next backstab fires again at once"), CollectFriendlyProjectiles().Num(), 2);
+			ClearProjectiles();
+			Stab(0.3f);
+			const TArray<ADuckProjectile*> WeakWaves = CollectFriendlyProjectiles();
+			Test.TestEqual(TEXT("A weak backstab always fires"), WeakWaves.Num(), 2);
+			for (const ADuckProjectile* Wave : WeakWaves)
+			{
+				Test.TestTrue(TEXT("Its coefficient scales the damage"), FMath::IsNearlyEqual(Wave->AttackPowerScale, FullScale * 0.3f, 0.001f) &&
+					FMath::IsNearlyEqual(Wave->ProcCoefficient, 0.15f, 0.001f));
+			}
+			ClearProjectiles();
+			Stab(0.f);
+			Test.TestEqual(TEXT("Hits without a coefficient do nothing"), CollectFriendlyProjectiles().Num(), 0);
+			ClearProjectiles();
 			Targets[1]->SetActorRotation(SavedRotation);
 		}
 		else if (Id == TEXT("LuckyAbacus"))
@@ -788,7 +794,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			{
 				const float Before = Dummy->GetBonusDamageTaken();
 				for (int32 I = 0; I < Hits; ++I) ASC->ApplyDamageToTarget(Dummy, 1.f, 0.f, DuckTags::Damage_Physical, Coefficient, nullptr, nullptr, &Chain);
-				return FMath::RoundToInt((Dummy->GetBonusDamageTaken() - Before) / 0.02f);
+				return FMath::RoundToInt((Dummy->GetBonusDamageTaken() - Before) / 0.01f);
 			};
 			Test.TestEqual(TEXT("Coefficient 0 never marks"), Marks(100, 0.f), 0);
 			Test.TestEqual(TEXT("Coefficient 1 always marks"), Marks(20, 1.f), 20);
@@ -816,11 +822,9 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 
 			// Only left clicks count toward "every Nth attack".
 			Give(TEXT("HourglassPearl"));
-			auto* Pylon = World->SpawnActor<ADuckTurretActor>(Hero->GetActorLocation(), FRotator::ZeroRotator, Params);
-			for (int32 I = 0; I < 9; ++I) ASC->ApplyDamageToTarget(Targets[0], 1.f, 0.f, DuckTags::Damage_Lightning, 1.f, Pylon);
-			Pylon->Destroy();
+			for (int32 I = 0; I < 9; ++I) ASC->ApplyDamageToTarget(Targets[0], 1.f, 0.f, DuckTags::Damage_Lightning, 1.f, Hero);
 			for (int32 I = 0; I < 3; ++I) Strike();
-			Test.TestEqual(TEXT("Pylon and other hits do not count as attacks"), CollectFriendlyProjectiles().Num(), 0);
+			Test.TestEqual(TEXT("Ability hits do not count as attacks"), CollectFriendlyProjectiles().Num(), 0);
 			Strike();
 			Test.TestEqual(TEXT("The fourth left click fires"), CollectFriendlyProjectiles().Num(), 2);
 			ClearProjectiles();
@@ -867,15 +871,18 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			// Descriptions stay short. The details name damage and coefficient.
 			for (const auto* Class : Registry->GetAllClasses())
 			{
-				for (const auto& Ability : {Class->PrimaryAbility, Class->SecondaryAbility, Class->UtilityAbility, Class->SpecialAbility, Class->SignatureAbility})
+				for (const auto& Ability : {Class->PrimaryAbility, Class->SecondaryAbility, Class->UtilityAbility, Class->SpecialAbility})
 				{
 					const auto* CDO = Ability ? Ability->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
 					if (!CDO) continue;
 					const FString Name = CDO->AbilityDisplayName.ToString();
 					const FString Text = FString::Join(DuckDetails::ForAbility(CDO, HeroState), TEXT(" | "));
 					Test.TestFalse(Name + TEXT(" hides its proc coefficient until Alt"), CDO->GetFormattedDescription().ToString().Contains(TEXT("Proc coefficient")));
+					// Only the roll deals no damage, so it has nothing to list.
+					const bool bHurts = !CDO->IsA<UGA_DuckSmokebombVanish>();
 					Test.TestTrue(Name + TEXT(" details damage and proc coefficient"),
-						!CDO->GetDamageParts(1.f).IsEmpty() && Text.Contains(TEXT("Proc coefficient: ")) && !Text.Contains(TEXT("{")));
+						CDO->GetDamageParts(1.f).IsEmpty() != bHurts && Text.Contains(TEXT("Proc coefficient: ")) == bHurts && !Text.Contains(TEXT("{")));
+					Test.TestFalse(Name + TEXT(" fills in its description"), CDO->GetFormattedDescription(1.2f).ToString().Contains(TEXT("{")));
 					UE_LOG(LogTemp, Display, TEXT("DETAILS %s | %s"), *Name, *Text);
 				}
 			}
@@ -1126,7 +1133,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Test.TestEqual(TEXT("Exact threshold consumes earned XP"), PS->GetRunXP(), 0);
 		Test.TestEqual(TEXT("Next threshold is 1.55 times as high"), PS->GetXPToNextLevel(), 78);
 		Test.TestTrue(TEXT("Level adds 30% of class HP"), FMath::IsNearlyEqual(Stats->GetMaxHealth(), InitialMaxHP + Class->BaseMaxHealth * 0.30f, 0.01f));
-		Test.TestTrue(TEXT("Level adds 10% of class power, excluding weapon"), FMath::IsNearlyEqual(Stats->GetAttackPower(), InitialPower + Class->BaseAttackPower * 0.1f, 0.01f));
+		Test.TestTrue(TEXT("Level adds 20% of class power, excluding weapon"), FMath::IsNearlyEqual(Stats->GetAttackPower(), InitialPower + Class->BaseAttackPower * 0.2f, 0.01f));
 		Test.TestEqual(TEXT("Regen follows max HP"), PS->GetHealthRegenPerSecond(), Stats->GetMaxHealth() * 0.015f, 0.001f);
 		PS->AddRunXP(78 + 120 + 7);
 		Test.TestEqual(TEXT("One XP grant can cross two thresholds"), PS->GetRunLevel(), 4);
@@ -1651,7 +1658,8 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 			if (Index > 1) GameMode->StartStage(Index);
 			const auto Roster = DuckBalance::StageEnemies(Index);
 			const bool bHighlands = DuckCampaign::Stage(Index) == 1;
-			TestEqual(TEXT("Stage roster size"), Roster.Num(), bHighlands ? 4 : (Index == 5 ? 5 : 3));
+			constexpr int32 Sizes[] = {5, 4, 4, 5, 7};
+			TestEqual(TEXT("Stage roster size"), Roster.Num(), Sizes[DuckCampaign::Stage(Index) - 1]);
 			TestEqual(TEXT("Borer joins the Highlands rotation"), Roster.Contains(FName(TEXT("RiftBorer"))), bHighlands);
 			// High threat would unlock every type without the roster filter.
 			const auto Pack = GameMode->ThreatDirector->SpawnAmbushPack(Layout->StageSpawnCenter, 10.f);

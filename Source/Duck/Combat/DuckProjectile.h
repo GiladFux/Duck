@@ -122,8 +122,8 @@ public:
 	float SplitProcCoefficient = 0.f;
 	FDuckProcChain ProcChain;		// Relics that led to this shot
 	FName SourceRelic;				// The relic that fired it. None for a hero's own attack.
+	bool bMainAttack = false;		// Shot of a hero's left click
 	int32 RelicPierces = 0;			// The last pierces of a hero's own shot come from Kingfisher Beak
-	float SawProcCoefficient = 0.f;	// Pulses of a hovering scythe
 	float ChillDuration = 0.f;
 	float SlowFraction = 0.35f;		// Move speed removed while ChillDuration lasts
 
@@ -170,16 +170,24 @@ public:
 		float InHomingMaxDuration = 0.f,
 		float InMaxSpeed = 3800.f);
 
-	/** Throws the shot in an arc that ends at Target after Flight seconds. Without damage it passes through players. */
-	void ConfigureLob(const FVector& Target, float Flight);
+	/**
+	 * Throws the shot in an arc that ends at Target after Flight seconds. Without damage it passes through players.
+	 * Arch is the height of the arc above the straight line. 0 uses normal gravity.
+	 */
+	void ConfigureLob(const FVector& Target, float Flight, float Arch = 0.f);
 
-	void ConfigureBoomerang(
-		float InReturnDelay = 0.55f,
-		float InHoverDuration = 1.15f,
-		float InSawTickInterval = 0.22f,
-		float InSawDamageScale = 0.68f,
-		float InSawRadius = 215.f,
-		float InReturnSpeed = 2400.f);
+	/** Thrown like a bottle: it falls, and breaks on the first thing it touches. */
+	void ConfigureFlask(float Gravity, TFunction<void(const FVector&)> InOnBreak);
+
+	/**
+	 * Vex's scythe. It flies out until it meets a foe or OutwardTime is over, then drifts after foes. Once it reaches
+	 * one, or after a short search, it hunts for HuntDuration,
+	 * cutting everything in HuntRadius each TickInterval, and at last returns to its owner.
+	 */
+	void ConfigureHuntingScythe(float OutwardTime, float InHuntDuration, float InTickInterval, float InDamageScale, float InHuntRadius, float InSeekRange);
+
+	float GetHuntDuration() const { return HuntDuration; }
+	float GetHuntRadius() const { return HuntRadius; }
 
 	void AddIgnoredAlreadyHitActor(AActor* Actor);
 
@@ -190,7 +198,7 @@ protected:
 
 	// Clients need it to draw the arc between two updates.
 	UPROPERTY(ReplicatedUsing = OnRep_Lobbed)
-	bool bLobbed = false;
+	float LobGravity = 0.f;		// Times normal gravity. 0 flies straight.
 
 	UFUNCTION()
 	void OnRep_Lobbed();
@@ -206,22 +214,29 @@ protected:
 	float TrajectoryElapsed = 0.f;
 	bool bIsConfigured = false;
 	bool bSpinRoll = true;
+	float SpinSpeed = 760.f;
 	bool bTumblePrism = false;
 
-	// Boomerang sawblade state (Vex Whirling Scythe)
-	bool bBoomerangMode = false;
-	uint8 BoomerangPhase = 0; // 0 = Outward, 1 = Hover Shred, 2 = Return
-	float BoomerangPhaseElapsed = 0.f;
-	float BoomerangReturnDelay = 0.55f;
-	float BoomerangHoverDuration = 1.15f;
-	float BoomerangSawTickInterval = 0.22f;
-	float BoomerangSawTickTimer = 0.f;
-	float BoomerangSawDamageScale = 0.68f;
-	float BoomerangSawRadius = 215.f;
-	float BoomerangReturnSpeed = 2400.f;
+	TFunction<void(const FVector&)> OnBreak;	// Server only
 
-	void EnterBoomerangHover();
-	void ExecuteBoomerangSawPulse();
+	enum class EScythe : uint8 { None, Outward, Hunt, Return };
+	EScythe Scythe = EScythe::None;
+	float ScytheTime = 0.f;
+	float ScytheOutwardTime = 0.f;
+	float HuntDuration = 0.f;
+	float HuntTickInterval = 0.f;
+	float HuntRadius = 0.f;
+	float HuntSeekRange = 0.f;
+	int32 HuntCuts = 0;
+	float ApproachTime = 0.f;
+	static constexpr float HuntSpeed = 850.f;
+	static constexpr float LongestApproach = 0.9f;
+	static constexpr float ReturnSpeed = 2600.f;
+
+	void Break(const FVector& Location);
+	void BeginHunt();
+	void CutAround();
+	void TickScythe(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> ExtraVisualLayers;

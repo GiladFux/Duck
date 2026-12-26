@@ -2,13 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "GAS/DuckGameplayAbility.h"
+#include "Character/DuckPlayerMovement.h"
 #include "DuckAbilities.generated.h"
+
+class ADuckPlayerCharacter;
 
 // ============================================================
 // HERO 1 (Strider -> RICOCHET · Cyborg Desperado) PRIMARY & BASE
 // ============================================================
 
-/** Scatterburst 5-pellet plasma shotgun with Desperado Backstab & Stealth Crit (Ricochet Primary) */
+/** Longshot Revolver — One heavy round at a time, or a fanned cylinder right after a roll (Ricochet Primary) */
 UCLASS()
 class DUCK_API UGA_DuckProjectileAttack : public UDuckGameplayAbility
 {
@@ -18,16 +21,16 @@ public:
 	UGA_DuckProjectileAttack();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile")
-	float AttackPowerScale = 0.42f;
+	float AttackPowerScale = 1.6f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile")
-	float ProjectileSpeed = 3400.f;
+	float ProjectileSpeed = 8500.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile")
-	int32 ProjectileCount = 5;
+	int32 ProjectileCount = 1;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile")
-	float SpreadDegrees = 11.f;
+	float SpreadDegrees = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile")
 	int32 PierceCount = 0;
@@ -46,13 +49,19 @@ public:
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
+	/** The shot after a roll: how many rounds, their share of the normal damage and the seconds between them. */
+	static constexpr int32 RollShotCount = 6;
+	static constexpr float RollShotRatio = 0.4f;
+	static constexpr float FanInterval = 0.075f;
+
 protected:
-	double LastScatterTime = -1.;
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	FTimerHandle FanTimer;
+	void FireRound(ADuckPlayerCharacter& Char, int32 FanShots, bool bFirst);
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
-/** Ricochet Glaive — Spinning neon-cyan boomerang chakram with 6 ramping bounces (Ricochet Secondary) */
+/** Ricochet Glaive — Spinning chakram that keeps bouncing for as long as its effect duration lasts (Ricochet Secondary) */
 UCLASS()
 class DUCK_API UGA_DuckChronoRail : public UGA_DuckProjectileAttack
 {
@@ -70,10 +79,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Glaive")
 	float GlaiveBounceRamp = 0.22f;
 
+	int32 GetBounces(float DurationScale) const { return FMath::Max(1, FMath::RoundToInt(GlaiveBounces * DurationScale)); }
+
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
@@ -81,7 +92,7 @@ protected:
 // HERO 0 (Aegis -> IRONBEAK · Juggernaut Grappler) ABILITIES
 // ============================================================
 
-/** Rocket Knuckle — Heavy hydraulic 3-hit piston punch granting +12 Scrap Barrier per hit + Shock-Piston Cone finisher (Ironbeak Primary) */
+/** Rocket Knuckle — Heavy hydraulic 3-hit piston punch with a Shock-Piston Cone finisher (Ironbeak Primary) */
 UCLASS()
 class DUCK_API UGA_DuckMeleeCombo : public UDuckGameplayAbility
 {
@@ -106,13 +117,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee")
 	float ShockConeRadius = 340.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee")
-	float ScrapBarrierPerHit = 12.f;
-
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 	int32 ComboStep = 0;
 	double LastSwingTime = -10.0;
@@ -144,7 +152,7 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 };
 
-/** Hero 0 (Ironbeak SHIFT) — Overdrive Pilebunker: Blazing jet-charge plowing through foes (400% AP after Tether Hook!) */
+/** Hero 0 (Ironbeak SHIFT) — Overdrive Pilebunker: a ram that adds to the speed in the air and can turn into a dive */
 UCLASS()
 class DUCK_API UGA_DuckOverdrivePilebunker : public UGA_DuckDash
 {
@@ -154,10 +162,7 @@ public:
 	UGA_DuckOverdrivePilebunker();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pilebunker")
-	float BaseDamageScale = 2.60f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pilebunker")
-	float GrappleEmpoweredScale = 4.00f;
+	float BaseDamageScale = 2.50f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pilebunker")
 	float SweepRadius = 165.f;
@@ -169,7 +174,7 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle PilebunkerTimerHandle;
@@ -177,14 +182,12 @@ protected:
 	FVector PilebunkerPrevLoc = FVector::ZeroVector;
 	FVector PilebunkerDir = FVector::ForwardVector;
 	float PilebunkerElapsed = 0.f;
-	float ActiveDamageScale = 2.60f;
-	bool bActiveEmpowered = false;
 
 	void TickPilebunkerSweep();
 	void CleanupPilebunkerTimer();
 };
 
-/** Hero 1 (Ricochet SHIFT) — Smokebomb Vanish: Flash-Smoke stun + vault + 3s Shadow-Cloak (+45% Move Speed & Guaranteed Crit) */
+/** Hero 1 (Ricochet SHIFT) — Gunslinger Roll: a somersault that loads six quick rounds for the next left click */
 UCLASS()
 class DUCK_API UGA_DuckSmokebombVanish : public UGA_DuckDash
 {
@@ -193,26 +196,13 @@ class DUCK_API UGA_DuckSmokebombVanish : public UGA_DuckDash
 public:
 	UGA_DuckSmokebombVanish();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Smokebomb")
-	float SmokeRadius = 480.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Smokebomb")
-	float SmokeDamageScale = 0.85f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Smokebomb")
-	float StunDuration = 1.2f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Smokebomb")
-	float CloakDuration = 3.0f;
-
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
-	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 };
 
-/** Hero 2 (Solaris SHIFT) — Ion Ascent: Blazing solar thruster blast rocketing skyward with low-gravity hover */
+/** Hero 2 (Solaris SHIFT) — Ion Ascent: a sun bolt shot at the ground that bounces her into the air */
 UCLASS()
 class DUCK_API UGA_DuckIonAscent : public UGA_DuckDash
 {
@@ -225,25 +215,27 @@ public:
 	float BlastRadius = 440.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IonAscent")
-	float BlastDamageScale = 1.65f;
+	float BlastDamageScale = 1.40f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IonAscent")
-	float UpwardVelocity = 940.f;
+	float UpwardVelocity = 1250.f;
 
+	/** Extra speed toward the held movement keys */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IonAscent")
-	float ForwardVelocity = 950.f;
+	float SteerVelocity = 380.f;
 
+	/** How far the bolt flies down before it bursts by itself */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IonAscent")
-	float HoverDuration = 2.2f;
+	float BoltReach = 700.f;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
-/** Hero 3 (Vex SHIFT) — Phantom Chain-Dash: Instant 10.5m shadow-slice warp restoring 1 charge on enemy hit */
+/** Hero 3 (Vex SHIFT) — Phantom Step: a 5 m teleport toward the crosshair that restores 1 charge when it cuts a foe */
 UCLASS()
 class DUCK_API UGA_DuckPhantomChainDash : public UGA_DuckDash
 {
@@ -253,7 +245,7 @@ public:
 	UGA_DuckPhantomChainDash();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PhantomDash")
-	float WarpDistance = 1050.f;
+	float WarpDistance = 500.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PhantomDash")
 	float SliceRadius = 155.f;
@@ -264,7 +256,7 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
@@ -278,7 +270,7 @@ public:
 	UGA_DuckFeralSporeLeap();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "SporeLeap")
-	float LeapForwardSpeed = 1250.f;
+	float LeapForwardSpeed = 1080.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "SporeLeap")
 	float LeapUpSpeed = 660.f;
@@ -299,7 +291,7 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle SafetySlamTimerHandle;
@@ -312,7 +304,7 @@ protected:
 	void CleanupLeapBindings();
 };
 
-/** Tether Hook — Plasma grapple slingshot onto Thunder Pylons, foes, or terrain (Ironbeak Secondary) */
+/** Tether Hook — A cable that pulls Ironbeak through the air for as long as the button is held (Ironbeak Secondary) */
 UCLASS()
 class DUCK_API UGA_DuckAoEBlast : public UDuckGameplayAbility
 {
@@ -321,36 +313,30 @@ class DUCK_API UGA_DuckAoEBlast : public UDuckGameplayAbility
 public:
 	UGA_DuckAoEBlast();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE")
-	float BlastRadius = 2400.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grapple")
 	float AttackPowerScale = 0.75f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE")
-	float KnockbackStrength = 2300.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE")
-	float StunDuration = 0.45f;
-
-	/** Barrier granted on Tether Hook anchor */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "AoE", meta = (DisplayName = "Barrier Amount"))
+	/** Barrier granted when the hook holds */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grapple", meta = (DisplayName = "Barrier Amount"))
 	float ShieldAmount = 25.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grapple")
-	float GrappleRange = 2400.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grapple")
-	float EnemyCloseRange = 1200.f;
+	float GrappleRange = 4500.f;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
+
+	FDelegateHandle MoveEndedHandle;
+
+	bool FindAnchor(const ADuckPlayerCharacter* Char, const FVector& Start, const FVector& AimDir, FVector& OutAnchor, AActor*& OutFoe) const;
+	void HandleMoveEnded(EDuckMove Ended);
 };
 
-/** Thunder Pylon — Launch a hovering Magnetic Tesla Pylon that zaps 5 foes and serves as a midair grapple anchor (Ironbeak Special) */
+/** Comet Punch — Wind up in the air, then fly with the fist. Stronger the further you turned away from your flight (Ironbeak Special) */
 UCLASS()
 class DUCK_API UGA_DuckLeapSlam : public UDuckGameplayAbility
 {
@@ -359,27 +345,35 @@ class DUCK_API UGA_DuckLeapSlam : public UDuckGameplayAbility
 public:
 	UGA_DuckLeapSlam();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LeapSlam")
-	float SlamRadius = 1500.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Punch")
+	float WeakestScale = 2.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "LeapSlam")
-	float AttackPowerScale = 0.65f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Punch")
+	float StrongestScale = 6.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ThunderPylon")
-	float DeployDistance = 950.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Punch")
+	float PunchRadius = 185.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ThunderPylon")
-	float HoverHeight = 320.f;
-
+	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
+
+	FDelegateHandle MoveEndedHandle;
+	FTimerHandle StrikeTimer;
+	TSet<TWeakObjectPtr<AActor>> Struck;
+	FVector StrikeFrom = FVector::ZeroVector;
+	bool bThrown = false;
+
+	void TickPunch();
+	void Strike(ADuckPlayerCharacter& Char);
+	void HandleMoveEnded(EDuckMove Ended);
 };
 
-/** Deadeye Mark — Penetrating guaranteed-crit execution rail-beam with Lights Out full kill reset (Ricochet Special) */
+/** Deadeye Mark — One guaranteed-crit execution shot that a kill makes ready again (Ricochet Special) */
 UCLASS()
 class DUCK_API UGA_DuckDeployTurret : public UDuckGameplayAbility
 {
@@ -400,7 +394,7 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
@@ -408,7 +402,7 @@ protected:
 // HERO 2 (PyreSeer -> SOLARIS · Astral Gravity Mage) ABILITIES
 // ============================================================
 
-/** Tri-Star Salvo — 3 curving Fire/Frost alternating astral orbs (Solaris Primary) */
+/** Tri-Star Salvo — 3 burning stars that meet at the crosshair (Solaris Primary) */
 UCLASS()
 class DUCK_API UGA_DuckFirebolt : public UGA_DuckProjectileAttack
 {
@@ -420,9 +414,8 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
-	uint8 SalvoStep = 0;
 };
 
 /** Singularity Well — Aimed Black Hole Gravity Vortex pulling foes inward + 220% AP final implosion (Solaris Secondary) */
@@ -461,11 +454,11 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
-/** Starfall Cataclysm — +40 Barrier + piercing Solar Star-Beam + 8 staggered Sky-Strike Star-Meteors (Solaris Special) */
+/** Starfall Cataclysm — Barrier, a piercing beam and falling stars for as long as the effect lasts (Solaris Special) */
 UCLASS()
 class DUCK_API UGA_DuckSupernovaRing : public UDuckGameplayAbility
 {
@@ -483,14 +476,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Supernova", meta = (DisplayName = "Barrier Grant"))
 	float ShieldGrant = 40.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Supernova")
-	float BuffDuration = 1.8f;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Starfall")
 	float StarBeamScale = 2.10f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Starfall")
-	int32 MeteorCount = 8;
+	float StarfallDuration = 2.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Starfall")
+	float StarInterval = 0.25f;
+
+	int32 GetStarCount(float DurationScale) const { return FMath::Max(1, FMath::RoundToInt(StarfallDuration * DurationScale / StarInterval)); }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Starfall")
 	float MeteorRadius = 310.f;
@@ -499,7 +494,7 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle StarfallTimerHandle;
@@ -543,13 +538,13 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 	int32 ComboStep = 0;
 	double LastSwingTime = -10.0;
 };
 
-/** Whirling Scythe — Giant Boomerang Void-Scythe that hovers shredding foes then returns slicing everything (Vex Secondary) */
+/** Whirling Scythe — A spinning scythe that hunts foes on its own and then returns (Vex Secondary) */
 UCLASS()
 class DUCK_API UGA_DuckShadowFan : public UGA_DuckProjectileAttack
 {
@@ -558,29 +553,31 @@ class DUCK_API UGA_DuckShadowFan : public UGA_DuckProjectileAttack
 public:
 	UGA_DuckShadowFan();
 
+	/** Seconds it flies straight when it meets no foe on the way */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
-	float ReturnDelay = 0.55f;
+	float OutwardTime = 0.35f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
-	float HoverDuration = 1.15f;
+	float HuntDuration = 2.1f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
-	float SawTickInterval = 0.22f;
+	float CutInterval = 0.7f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
-	float SawDamageScale = 0.68f;
+	float CutRadius = 250.f;
 
+	/** How far it looks for its next foe */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
-	float SawRadius = 220.f;
+	float SeekRange = 1300.f;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
-/** Eviscerate Omnislash — 1.45s invulnerability + 7 teleporting guaranteed-crit shadow strikes (Vex Special) */
+/** Eviscerate Omnislash — Teleporting guaranteed-crit strikes for as long as the effect lasts (Vex Special) */
 UCLASS()
 class DUCK_API UGA_DuckEclipseBlink : public UDuckGameplayAbility
 {
@@ -599,19 +596,21 @@ public:
 	float AttackPowerScale = 0.95f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "EclipseBlink")
-	float InvulnDuration = 1.45f;
+	float SlashDuration = 1.05f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Omnislash")
-	int32 StrikeCount = 7;
+	float StrikeInterval = 0.15f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Omnislash")
-	float StrikeInterval = 0.16f;
+	/** Stays untouchable a moment longer than the last strike */
+	static constexpr float SafeAfter = 0.35f;
+
+	int32 GetStrikeCount(float DurationScale) const { return FMath::Max(1, FMath::RoundToInt(SlashDuration * DurationScale / StrikeInterval)); }
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle OmnislashTimerHandle;
@@ -647,11 +646,11 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };
 
-/** Caustic Mortar — Aimed Bio-Spore Mortar spawning a 5.5s Dual Toxic/Healing Zone (Bramble Secondary) */
+/** Lotus Flask — A thrown flask that breaks into a healing bloom, which also burns and slows foes (Bramble Secondary) */
 UCLASS()
 class DUCK_API UGA_DuckGaleCyclone : public UDuckGameplayAbility
 {
@@ -660,35 +659,44 @@ class DUCK_API UGA_DuckGaleCyclone : public UDuckGameplayAbility
 public:
 	UGA_DuckGaleCyclone();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GaleCyclone")
-	float CycloneRadius = 440.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
+	float ThrowSpeed = 1900.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GaleCyclone")
+	/** Times normal gravity */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
+	float ThrowGravity = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
+	float BloomRadius = 440.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
+	float BloomDuration = 5.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
 	float AttackPowerScale = 0.75f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GaleCyclone")
-	float HealAmount = 14.f;
+	// Shares of each ally's max health
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
+	float FirstHeal = 0.05f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mortar")
-	float MaxCastRange = 1900.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
+	float FirstBarrier = 0.15f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mortar")
-	float PoolDuration = 5.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
+	float HealPerTick = 0.03f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mortar")
-	float TelegraphDelay = 0.35f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mortar")
-	float AllyShieldPerTick = 10.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
+	float BarrierPerTick = 0.02f;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
+	void OpenBloom(ADuckCharacterBase& Char, const FVector& Where) const;
 };
 
-/** Epidemic Bloom — Team burst-heal (+45 HP, +35 Barrier) + Living Contagion chaining across up to 12 foes (Bramble Special) */
+/** Epidemic Bloom — Heals the whole team while a plague jumps from foe to foe (Bramble Special) */
 UCLASS()
 class DUCK_API UGA_DuckSanctuaryTotem : public UDuckGameplayAbility
 {
@@ -713,23 +721,23 @@ public:
 	float AllyHealRange = 1800.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Epidemic")
-	float AllyHealAmount = 45.f;
+	float AllyHealShare = 0.5f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Epidemic")
-	float AllyBarrierAmount = 35.f;
+	float AllyBarrierShare = 0.2f;
+
+	int32 GetFoeCount(float DurationScale) const { return FMath::Max(1, FMath::RoundToInt(MaxChainTargets * DurationScale)); }
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const override;
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FTimerHandle EpidemicTimerHandle;
 	int32 EpidemicJumpsRemaining = 0;
-	int32 EpidemicPoolsSpawned = 0;
 	FVector EpidemicLastLoc = FVector::ZeroVector;
-	float CachedEpidemicAP = 25.f;
 	TSet<TWeakObjectPtr<AActor>> EpidemicHitActors;
 
 	void ExecuteNextEpidemicJump();

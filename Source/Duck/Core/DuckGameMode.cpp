@@ -35,6 +35,19 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 
+namespace DuckLayout
+{
+	TAutoConsoleVariable<int32> FixedSeed(TEXT("Duck.LayoutSeed"), 0,
+		TEXT("For testing: every stage uses this layout instead of a random one. 0 picks at random."), ECVF_Cheat);
+
+	int32 PickSeed()
+	{
+		if (const int32 Fixed = FixedSeed.GetValueOnGameThread(); Fixed > 0) return Fixed;
+		const uint32 Raw = static_cast<uint32>(FPlatformTime::Cycles()) ^ (static_cast<uint32>(FMath::Rand()) << 7) ^ 2654435761u;
+		return Raw == 0 ? 1337 : static_cast<int32>(Raw & 0x7FFFFFFFu);
+	}
+}
+
 ADuckGameMode::ADuckGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -315,11 +328,7 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 
 	if (WorldBuilder && (bGenerateFreshWorld || !bHasFreshMenuWorld))
 	{
-		const uint32 RawSeed = static_cast<uint32>(FPlatformTime::Cycles())
-			^ (static_cast<uint32>(FMath::Rand()) << 7)
-			^ 2654435761u;
-		const int32 MenuSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
-		WorldBuilder->GenerateCampaignLayout(1, MenuSeed);
+		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed());
 		bHasFreshMenuWorld = true;
 	}
 
@@ -367,6 +376,15 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
 	bAssistedRun = bAssisted;
+
+	// Nobody starts a run as a bare camera.
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		const ADuckPlayerState* PS = PC ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
+		if (PS && !PS->IsChoosingChampion() && !PC->GetPawn()) RestartPlayer(PC);
+	}
+
 	ClearRunSummary();
 	StageEvents->EndStage();
 
@@ -445,11 +463,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 
 	if (WorldBuilder && !bHasFreshMenuWorld)
 	{
-		const uint32 RawSeed = static_cast<uint32>(FPlatformTime::Cycles())
-			^ (static_cast<uint32>(FMath::Rand()) << 7)
-			^ 2654435761u;
-		const int32 NewSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
-		WorldBuilder->GenerateCampaignLayout(1, NewSeed);
+		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed());
 	}
 	bHasFreshMenuWorld = false;
 
@@ -617,11 +631,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 
 	if (WorldBuilder)
 	{
-		const uint32 RawSeed = static_cast<uint32>(FPlatformTime::Cycles())
-			^ (static_cast<uint32>(FMath::Rand()) << 7)
-			^ (static_cast<uint32>(GS->StageIndex) * 2654435761u);
-		const int32 NewSeed = (RawSeed == 0) ? 1337 : static_cast<int32>(RawSeed & 0x7FFFFFFFu);
-		WorldBuilder->GenerateCampaignLayout(GS->StageIndex, NewSeed);
+		WorldBuilder->GenerateCampaignLayout(GS->StageIndex, DuckLayout::PickSeed());
 	}
 	bHasFreshMenuWorld = false;
 	if (ThreatDirector)

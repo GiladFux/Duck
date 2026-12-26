@@ -181,7 +181,7 @@ void ADuckCursedTrove::PlayState()
 	const FVector At = GetActorLocation();
 	ADuckVfxBurst::SpawnBurst(GetWorld(), At + FVector(0.f, 0.f, 20.f), TroveGlow, 60.f, 900.f, 0.8f, EDuckVfxShape::ShockwaveRing);
 	ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_VoidImplosionBurst.NS_VoidImplosionBurst"), At + FVector(0.f, 0.f, 110.f), FRotator::ZeroRotator, FVector(1.5f));
-	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), TEXT("/Game/Duck/Audio/SFX_ChestOpen.SFX_ChestOpen"), At, 1.f, 0.7f);
+	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), TEXT("/Game/Duck/Audio/SFX_BigChestOpen.SFX_BigChestOpen"), At, 1.f, 0.85f);
 	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), TEXT("/Game/Duck/Audio/SFX_HexBlast.SFX_HexBlast"), At, 0.9f, 0.7f);
 }
 

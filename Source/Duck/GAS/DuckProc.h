@@ -19,6 +19,8 @@ struct FDuckProcInfo
 	FDuckProcChain Chain;
 	/** The relic that dealt this hit, when that is not simply the last one in Chain. */
 	FName Source;
+	/** The hero's own left-click attack, not a shot a relic added to it. */
+	bool bMainAttack = false;
 
 	FName GetSource() const { return !Source.IsNone() || Chain.IsEmpty() ? Source : Chain.Last(); }
 

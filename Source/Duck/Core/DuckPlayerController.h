@@ -36,7 +36,6 @@ enum class EDuckBindableAction : uint8
 	Interact,
 	Inventory,
 	ClassMenu,
-	Signature,
 	Ping,
 	Emote,
 	MAX UMETA(Hidden)
@@ -120,6 +119,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupInputComponent() override;
+	virtual void UpdateRotation(float DeltaTime) override;
 
 	/** True while Tab is held */
 	UPROPERTY(BlueprintReadOnly, Category = "UI")
@@ -232,6 +232,11 @@ public:
 	/** 0 = Low ... 3 = Epic, 4 = Cinematic, -1 = custom mix. Resolution scale is left alone. */
 	static int32 GetGraphicsQuality();
 	static void SetGraphicsQuality(int32 Level);
+	/** Share of the window's resolution the 3D world is drawn at, in percent. 0 lets the engine choose. */
+	static float GetRenderResolution();
+	static void SetRenderResolution(float Percent);
+	/** Low uses a cheaper method. Call after the quality level changes. */
+	static void ApplyEdgeSmoothing();
 
 	// --- Menu Navigation API ---
 	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
@@ -423,7 +428,6 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_Secondary;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Utility;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Special;
-	UPROPERTY() TObjectPtr<UInputAction> IA_Signature;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Interact;
 	UPROPERTY() TObjectPtr<UInputAction> IA_ActiveItem;
 	UPROPERTY() TObjectPtr<UInputAction> IA_HoldInventory;
@@ -454,6 +458,10 @@ protected:
 	void HandleSprintToggle();
 	void HandleAbilityPressed(FGameplayTag InputTag);
 	void HandleAbilityReleased(FGameplayTag InputTag);
+	/** Tells the movement which skill buttons are down: they hold the hook, the dive and the punch. */
+	void SetMoveHeld(const FGameplayTag& InputTag, bool bHeld);
+	/** Lets go of everything, for when a menu takes the keys. */
+	void ReleaseHeldInputs();
 	void HandleInteract();
 
 	// --- Pings and emotes ---

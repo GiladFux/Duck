@@ -11,8 +11,10 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
+#include "Items/DuckItemData.h"
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
+#include "Combat/DuckCombatJuiceComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -231,6 +233,9 @@ void ADuckLootChest::OnRep_Opened()
 		GetActorLocation() + FVector(0.f, 0.f, 62.f),
 		FRotator::ZeroRotator,
 		FVector(bGuaranteedRareOrBetter ? 1.25f : 0.95f));
+	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), bGuaranteedRareOrBetter
+		? TEXT("/Game/Duck/Audio/SFX_BigChestOpen.SFX_BigChestOpen") : TEXT("/Game/Duck/Audio/SFX_ChestUnlock.SFX_ChestUnlock"),
+		GetActorLocation() + FVector(0.f, 0.f, 60.f), 1.f, 1.f, 0.03f);
 }
 
 void ADuckLootChest::RefreshScaledGoldCost()
@@ -421,6 +426,8 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 	const bool bEquipment = bEquipmentChest && !bGuaranteedRareOrBetter;
 	const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
 	TArray<ADuckLootPickup*> Pickups;
+	EDuckRarity BestLoot = EDuckRarity::Common;
+	bool bSacrifice = false;
 	UDuckRelicComponent* Recipient = SelectedRelic ? PS->GetRelicComponent() : nullptr;
 	if (SelectedRelic)
 	{
@@ -449,6 +456,8 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 			if (Equipment) Pickup->InitAsActiveItem(Equipment);
 			else Pickup->InitAsRelic(Relic);
 			Pickups.Add(Pickup);
+			BestLoot = FMath::Max(BestLoot, Equipment ? Equipment->Rarity : Relic->Rarity);
+			bSacrifice |= Relic && Relic->IsSacrifice();
 		}
 	}
 	if (!Inv->SpendGold(GoldCost))
@@ -487,7 +496,31 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 	else if (Pickups.IsEmpty())
 	{
 		// The gamble lost: a dull thud tells the player it was not a bug.
-		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DuckQuack.SFX_DuckQuack"), SpawnLoc, 0.9f, 0.6f);
+		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_ChestEmpty.SFX_ChestEmpty"), SpawnLoc, 0.9f, 1.f);
+		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DuckQuack.SFX_DuckQuack"), SpawnLoc, 0.7f, 0.6f);
+	}
+	else if (bSacrifice)
+	{
+		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_SacrificeRise.SFX_SacrificeRise"), SpawnLoc, 1.f, 1.f);
+		// The light breaks out when the bell in the sound strikes.
+		const FLinearColor Glow = DuckColors::GetRarityColor(BestLoot);
+		FTimerHandle Strike;
+		GetWorldTimerManager().SetTimer(Strike, FTimerDelegate::CreateWeakLambda(this,
+			[this, SpawnLoc, Glow, Hero = TWeakObjectPtr<ADuckPlayerCharacter>(Interactor)]()
+			{
+				if (!Hero.IsValid()) return;
+				Hero->MulticastSpawnVfx(SpawnLoc, Glow, 30.f, 420.f, 0.6f, EDuckVfxShape::ShockwaveRing);
+				Hero->MulticastSpawnVfx(SpawnLoc + FVector(0.f, 0.f, 60.f), Glow, 20.f, 240.f, 0.45f, EDuckVfxShape::SphereBurst);
+			}), 1.25f, false);
+	}
+	else
+	{
+		// The better the loot, the bigger the fanfare.
+		const TCHAR* Fanfare = BestLoot == EDuckRarity::Legendary ? TEXT("/Game/Duck/Audio/SFX_LootLegendary.SFX_LootLegendary")
+			: BestLoot == EDuckRarity::Epic ? TEXT("/Game/Duck/Audio/SFX_LootEpic.SFX_LootEpic")
+			: BestLoot == EDuckRarity::Common ? TEXT("/Game/Duck/Audio/SFX_LootCommon.SFX_LootCommon")
+			: TEXT("/Game/Duck/Audio/SFX_LootRare.SFX_LootRare");
+		Interactor->MulticastWorldSfx(Fanfare, SpawnLoc, 0.9f, 1.f);
 	}
 	const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 	for (int32 I = 0; I < Pickups.Num(); ++I)

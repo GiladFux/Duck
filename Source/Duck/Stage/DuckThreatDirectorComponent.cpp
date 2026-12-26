@@ -32,10 +32,12 @@ namespace DuckEncounters
 		case EDuckEnemyBehavior::Weaver:
 		case EDuckEnemyBehavior::LanternWraith:
 		case EDuckEnemyBehavior::MoonMoth:
+		case EDuckEnemyBehavior::BellKeeper:
 			return ERole::Support;
 		case EDuckEnemyBehavior::StormTengu:
 		case EDuckEnemyBehavior::RiftBorer:
 		case EDuckEnemyBehavior::EmberJackal:
+		case EDuckEnemyBehavior::CinderPuffer:
 			return ERole::Flank;
 		default:
 			return ERole::Vanguard;
@@ -102,7 +104,7 @@ namespace DuckEncounters
 	bool CanEnter(const ADuckWorldBuilder& Land, const TArray<ADuckPlayerCharacter*>& Party, FVector Candidate,
 		const UDuckEnemyData& Data, EDuckEliteAffix Affix, bool bShrine, FVector& OutLocation)
 	{
-		const float MinDistance = bShrine ? 520.f : FMath::Max(1850.f, Data.AttackRange + 550.f);
+		const float MinDistance = bShrine ? 520.f : FMath::Clamp(Data.AttackRange + 550.f, 1850.f, 2400.f);
 		if (Candidate.Size2D() > Land.GetPlayableStageRadius()) return false;
 		for (const ADuckPlayerCharacter* Player : Party)
 		{

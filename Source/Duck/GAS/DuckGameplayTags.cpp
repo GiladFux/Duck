@@ -15,13 +15,11 @@ namespace DuckTags
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Secondary, "Ability.Secondary");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Utility, "Ability.Utility");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Special, "Ability.Special");
-	UE_DEFINE_GAMEPLAY_TAG(Ability_Signature, "Ability.Signature");
 
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Primary, "Cooldown.Primary");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Secondary, "Cooldown.Secondary");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Utility, "Cooldown.Utility");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Special, "Cooldown.Special");
-	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Signature, "Cooldown.Signature");
 
 	UE_DEFINE_GAMEPLAY_TAG(Damage_Physical, "Damage.Physical");
 	UE_DEFINE_GAMEPLAY_TAG(Damage_Fire, "Damage.Fire");

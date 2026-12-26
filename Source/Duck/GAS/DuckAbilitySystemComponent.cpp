@@ -5,6 +5,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Core/DuckPlayerState.h"
 #include "Items/DuckRelicComponent.h"
+#include "Enemies/DuckEnemyCharacter.h"
 #include "AbilitySystemGlobals.h"
 
 namespace
@@ -121,7 +122,8 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	AActor* EffectCauser,
 	const FHitResult* OptionalHit,
 	const FDuckProcChain* ProcChain,
-	FName SourceRelic)
+	FName SourceRelic,
+	bool bMainAttack)
 {
 	if (!TargetActor || !GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -132,6 +134,17 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	if (!TargetASC)
 	{
 		return false;
+	}
+
+	// An instant shot from afar has no projectile, but a raised mirror returns it all the same.
+	if (auto* Foe = Cast<ADuckEnemyCharacter>(TargetActor); Foe && SourceRelic.IsNone() && ProcCoefficient > 0.f)
+	{
+		AActor* Shooter = GetAvatarActor();
+		if (Shooter && (!EffectCauser || EffectCauser == Shooter) && FVector::Dist(Shooter->GetActorLocation(), Foe->GetActorLocation()) > 480. &&
+			Foe->ReflectShot(Shooter, Shooter->GetActorLocation(), nullptr))
+		{
+			return false;
+		}
 	}
 
 	UGameplayEffect* DamageGE = NewObject<UGameplayEffect>(GetTransientPackage(), NAME_None);
@@ -159,7 +172,7 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	}
 
 	// Effects of this hit may deal damage of their own, so restore the outer hit afterwards.
-	TGuardValue<FDuckProcInfo> Guard(CurrentHit, FDuckProcInfo{ProcCoefficient, ProcChain ? *ProcChain : FDuckProcChain(), SourceRelic});
+	TGuardValue<FDuckProcInfo> Guard(CurrentHit, FDuckProcInfo{ProcCoefficient, ProcChain ? *ProcChain : FDuckProcChain(), SourceRelic, bMainAttack});
 	ApplyGameplayEffectSpecToTarget(Spec, TargetASC);
 	return true;
 }
@@ -188,6 +201,18 @@ void UDuckAbilitySystemComponent::ApplyHealToSelf(float HealAmount)
 
 	FGameplayEffectSpec Spec(HealGE, MakeEffectContext(), 1.0f);
 	ApplyGameplayEffectSpecToSelf(Spec);
+}
+
+void UDuckAbilitySystemComponent::ReceiveSupport(const AActor* Healer, float HealShare, float BarrierShare)
+{
+	const UDuckAttributeSet* AS = GetSet<UDuckAttributeSet>();
+	if (!AS) return;
+	const auto* Pawn = Cast<APawn>(Healer);
+	const auto* PS = Pawn && Pawn != GetAvatarActor() ? Pawn->GetPlayerState<ADuckPlayerState>() : nullptr;
+	// ApplyHealToSelf adds the receiver's own healing bonus.
+	const float Given = PS && PS->GetRelicComponent() ? PS->GetRelicComponent()->GetGivenHealingScale() : 1.f;
+	ApplyHealToSelf(AS->GetMaxHealth() * HealShare * Given);
+	GrantTemporaryShield(AS->GetMaxHealth() * BarrierShare);
 }
 
 float UDuckAbilitySystemComponent::GetTemporaryShieldCap() const

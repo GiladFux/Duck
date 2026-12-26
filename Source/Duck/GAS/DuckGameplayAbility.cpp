@@ -4,6 +4,8 @@
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckRelicComponent.h"
+#include "Items/DuckInventoryComponent.h"
+#include "Core/DuckPlayerState.h"
 #include "Character/DuckCharacterBase.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "AbilitySystemBlueprintLibrary.h"
@@ -14,15 +16,17 @@ UDuckGameplayAbility::UDuckGameplayAbility()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
+	// The client is done as soon as its own part is. The server still has strikes and meteors to go.
+	NetSecurityPolicy = EGameplayAbilityNetSecurityPolicy::ServerOnlyTermination;
 	ActivationBlockedTags.AddTag(DuckTags::State_Dead);
 	ActivationBlockedTags.AddTag(DuckTags::State_Downed);
 	ActivationBlockedTags.AddTag(DuckTags::State_Stunned);
 }
 
-FText UDuckGameplayAbility::GetFormattedDescription() const
+FText UDuckGameplayAbility::GetFormattedDescription(float DurationScale) const
 {
 	FFormatNamedArguments Args;
-	AddDescriptionArguments(Args);
+	AddDescriptionArguments(Args, DurationScale);
 	return FText::Format(AbilityDescription, Args);
 }
 
@@ -145,6 +149,13 @@ FVector UDuckGameplayAbility::GetAimDirection(FVector& OutMuzzleOrStart, float T
 	}
 
 	return Avatar->GetActorForwardVector();
+}
+
+float UDuckGameplayAbility::GetWeaponBonus(float FDuckStatBonus::* Stat) const
+{
+	const APawn* Avatar = Cast<APawn>(GetAvatarActorFromActorInfo());
+	const ADuckPlayerState* PS = Avatar ? Avatar->GetPlayerState<ADuckPlayerState>() : nullptr;
+	return PS && PS->GetInventoryComponent() ? PS->GetInventoryComponent()->GetWeaponStats().*Stat : 0.f;
 }
 
 float UDuckGameplayAbility::Reach(float Distance) const

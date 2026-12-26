@@ -63,7 +63,6 @@ namespace
 		case EDuckBindableAction::Primary:      return EKeys::LeftMouseButton;
 		case EDuckBindableAction::Secondary:    return EKeys::RightMouseButton;
 		case EDuckBindableAction::Special:      return EKeys::R;
-		case EDuckBindableAction::Signature:      return EKeys::F;
 		case EDuckBindableAction::ActiveItem:   return EKeys::Q;
 		case EDuckBindableAction::Interact:     return EKeys::E;
 		case EDuckBindableAction::Inventory:    return EKeys::Tab;
@@ -88,7 +87,6 @@ namespace
 		case EDuckBindableAction::Primary:      return TEXT("Primary");
 		case EDuckBindableAction::Secondary:    return TEXT("Secondary");
 		case EDuckBindableAction::Special:      return TEXT("Special");
-		case EDuckBindableAction::Signature:      return TEXT("Signature");
 		case EDuckBindableAction::ActiveItem:   return TEXT("ActiveItem");
 		case EDuckBindableAction::Interact:     return TEXT("Interact");
 		case EDuckBindableAction::Inventory:    return TEXT("Inventory");
@@ -220,7 +218,6 @@ FString ADuckPlayerController::GetBindableActionDisplayName(EDuckBindableAction 
 	case EDuckBindableAction::Primary:      return TEXT("Primary Attack");
 	case EDuckBindableAction::Secondary:    return TEXT("Secondary Skill");
 	case EDuckBindableAction::Special:      return TEXT("Special Ability");
-	case EDuckBindableAction::Signature:      return TEXT("Signature Ability");
 	case EDuckBindableAction::ActiveItem:   return TEXT("Active Item");
 	case EDuckBindableAction::Interact:     return TEXT("Interact");
 	case EDuckBindableAction::Inventory:    return TEXT("Inventory");
@@ -245,7 +242,6 @@ FString ADuckPlayerController::GetGamepadBindLabel(EDuckBindableAction Action)
 	case EDuckBindableAction::Primary:      return TEXT("RT");
 	case EDuckBindableAction::Secondary:    return TEXT("LT");
 	case EDuckBindableAction::Special:      return TEXT("RB");
-	case EDuckBindableAction::Signature:      return TEXT("D-Pad Right");
 	case EDuckBindableAction::ActiveItem:   return TEXT("Y / D-Up");
 	case EDuckBindableAction::Interact:     return TEXT("X / Square");
 	case EDuckBindableAction::Inventory:    return TEXT("View");
@@ -351,7 +347,6 @@ void ADuckPlayerController::BuildDefaultEnhancedInput()
 	IA_Secondary = MakeAction(TEXT("IA_DuckSecondary"), EInputActionValueType::Boolean);
 	IA_Utility = MakeAction(TEXT("IA_DuckUtility"), EInputActionValueType::Boolean);
 	IA_Special = MakeAction(TEXT("IA_DuckSpecial"), EInputActionValueType::Boolean);
-	IA_Signature = MakeAction(TEXT("IA_DuckSignature"), EInputActionValueType::Boolean);
 	IA_Interact = MakeAction(TEXT("IA_DuckInteract"), EInputActionValueType::Boolean);
 	IA_ActiveItem = MakeAction(TEXT("IA_DuckActiveItem"), EInputActionValueType::Boolean);
 	IA_HoldInventory = MakeAction(TEXT("IA_DuckInv"), EInputActionValueType::Boolean);
@@ -411,7 +406,6 @@ void ADuckPlayerController::RebuildInputMappings()
 	DefaultIMC->MapKey(IA_Secondary, GetBoundKey(EDuckBindableAction::Secondary));
 	DefaultIMC->MapKey(IA_Utility, GetBoundKey(EDuckBindableAction::Dash));
 	DefaultIMC->MapKey(IA_Special, GetBoundKey(EDuckBindableAction::Special));
-	DefaultIMC->MapKey(IA_Signature, GetBoundKey(EDuckBindableAction::Signature));
 	DefaultIMC->MapKey(IA_ActiveItem, GetBoundKey(EDuckBindableAction::ActiveItem));
 	DefaultIMC->MapKey(IA_Interact, GetBoundKey(EDuckBindableAction::Interact));
 	DefaultIMC->MapKey(IA_HoldInventory, GetBoundKey(EDuckBindableAction::Inventory));
@@ -470,7 +464,6 @@ void ADuckPlayerController::RebuildInputMappings()
 	DefaultIMC->MapKey(IA_Primary, EKeys::Gamepad_RightTrigger);
 	DefaultIMC->MapKey(IA_Secondary, EKeys::Gamepad_LeftTrigger);
 	DefaultIMC->MapKey(IA_Special, EKeys::Gamepad_RightShoulder);
-	DefaultIMC->MapKey(IA_Signature, EKeys::Gamepad_DPad_Right);
 	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Gamepad_DPad_Up);
 	DefaultIMC->MapKey(IA_ActiveItem, EKeys::Gamepad_FaceButton_Top);
 	DefaultIMC->MapKey(IA_Interact, EKeys::Gamepad_FaceButton_Left);
@@ -609,7 +602,7 @@ void ADuckPlayerController::ApplyMenuInputMode(bool bMenuActive)
 	{
 		bShowInventoryOverlay = false;
 		bShowClassSelectOverlay = false;
-		HandleAbilityReleased(DuckTags::Ability_Primary);
+		ReleaseHeldInputs();
 
 		FInputModeGameAndUI Mode;
 		Mode.SetHideCursorDuringCapture(false);
@@ -1149,8 +1142,7 @@ void ADuckPlayerController::TickEnding(float DeltaTime)
 			ADuckEnding::ApplyAftermath(GetWorld());
 			return;
 		}
-		HandleAbilityReleased(DuckTags::Ability_Secondary);
-		HandleAbilityReleased(DuckTags::Ability_Primary);
+		ReleaseHeldInputs();
 		CloseMenusToGameplay();
 		bShowInventoryOverlay = false;
 		bShowClassSelectOverlay = false;
@@ -1211,8 +1203,7 @@ void ADuckPlayerController::DropEnding()
 void ADuckPlayerController::ClientOpenHavenPanel_Implementation(EDuckHavenStation Station)
 {
 	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
-	HandleAbilityReleased(DuckTags::Ability_Secondary);
-	HandleAbilityReleased(DuckTags::Ability_Primary);
+	ReleaseHeldInputs();
 	bShowInventoryOverlay = false;
 	bShowClassSelectOverlay = false;
 	ApplyMenuInputMode(true);
@@ -1330,6 +1321,7 @@ float ADuckPlayerController::GetGlobalSfxVolume()
 
 void ADuckPlayerController::LoadOptions()
 {
+	ApplyEdgeSmoothing();
 	// Options missing from the file keep their defaults
 	GConfig->GetFloat(DuckOptionsSection, TEXT("MouseSensitivity"), OptionMouseSensitivity, GGameUserSettingsIni);
 	GConfig->GetFloat(DuckOptionsSection, TEXT("FieldOfView"), OptionFieldOfView, GGameUserSettingsIni);
@@ -1411,13 +1403,10 @@ int32 ADuckPlayerController::GetGraphicsQuality()
 	return Levels == Preset ? Levels.ViewDistanceQuality : INDEX_NONE;
 }
 
-void ADuckPlayerController::SetGraphicsQuality(int32 Level)
+static void ApplyQualityLevels(const Scalability::FQualityLevels& Levels)
 {
-	Scalability::FQualityLevels Levels = Scalability::GetQualityLevels();
-	const float ResolutionQuality = Levels.ResolutionQuality;
-	Levels.SetFromSingleQualityLevel(Level);
-	Levels.ResolutionQuality = ResolutionQuality;
 	Scalability::SetQualityLevels(Levels);
+	ADuckPlayerController::ApplyEdgeSmoothing();
 
 	// Inside the editor this is the editor's own quality, which is not the game's to save
 	if (UGameUserSettings* User = !GIsEditor && GEngine ? GEngine->GetGameUserSettings() : nullptr)
@@ -1425,6 +1414,36 @@ void ADuckPlayerController::SetGraphicsQuality(int32 Level)
 		User->ScalabilityQuality = Levels;
 		User->SaveSettings();
 	}
+}
+
+void ADuckPlayerController::SetGraphicsQuality(int32 Level)
+{
+	Scalability::FQualityLevels Levels = Scalability::GetQualityLevels();
+	const float ResolutionQuality = Levels.ResolutionQuality;
+	Levels.SetFromSingleQualityLevel(Level);
+	Levels.ResolutionQuality = ResolutionQuality;
+	ApplyQualityLevels(Levels);
+}
+
+void ADuckPlayerController::ApplyEdgeSmoothing()
+{
+	if (GIsEditor) return;
+	if (IConsoleVariable* Method = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod")))
+	{
+		Method->Set(int32(Scalability::GetQualityLevels().AntiAliasingQuality <= 0 ? AAM_TemporalAA : AAM_TSR), ECVF_SetByGameSetting);
+	}
+}
+
+float ADuckPlayerController::GetRenderResolution()
+{
+	return Scalability::GetQualityLevels().ResolutionQuality;
+}
+
+void ADuckPlayerController::SetRenderResolution(float Percent)
+{
+	Scalability::FQualityLevels Levels = Scalability::GetQualityLevels();
+	Levels.ResolutionQuality = Percent;
+	ApplyQualityLevels(Levels);
 }
 
 void ADuckPlayerController::SetupInputComponent()
@@ -1443,10 +1462,16 @@ void ADuckPlayerController::SetupInputComponent()
 		EIC->BindAction(IA_Primary, ETriggerEvent::Triggered, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Primary));
 		EIC->BindAction(IA_Primary, ETriggerEvent::Completed, this, &ADuckPlayerController::HandleAbilityReleased, FGameplayTag(DuckTags::Ability_Primary));
 
-		EIC->BindAction(IA_Secondary, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Secondary));
-		EIC->BindAction(IA_Utility, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Utility));
-		EIC->BindAction(IA_Special, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Special));
-		EIC->BindAction(IA_Signature, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, FGameplayTag(DuckTags::Ability_Signature));
+		// Letting go matters too: it releases the hook and throws the punch.
+		struct FHeldAbility { UInputAction* Key; FGameplayTag Value; };
+		const FHeldAbility HeldAbilities[] = {
+			{IA_Secondary, DuckTags::Ability_Secondary}, {IA_Utility, DuckTags::Ability_Utility}, {IA_Special, DuckTags::Ability_Special}};
+		for (const auto& Held : HeldAbilities)
+		{
+			EIC->BindAction(Held.Key, ETriggerEvent::Started, this, &ADuckPlayerController::HandleAbilityPressed, Held.Value);
+			EIC->BindAction(Held.Key, ETriggerEvent::Completed, this, &ADuckPlayerController::HandleAbilityReleased, Held.Value);
+			EIC->BindAction(Held.Key, ETriggerEvent::Canceled, this, &ADuckPlayerController::HandleAbilityReleased, Held.Value);
+		}
 
 		EIC->BindAction(IA_Interact, ETriggerEvent::Started, this, &ADuckPlayerController::HandleInteract);
 		EIC->BindAction(IA_ActiveItem, ETriggerEvent::Started, this, &ADuckPlayerController::HandleActiveItem);
@@ -1509,12 +1534,14 @@ void ADuckPlayerController::HandleJump()
 
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 	{
+		Char->GetDuckMovement()->SetHeld(EDuckHeld::Jump, true);
 		Char->DoDuckJump();
 	}
 }
 
 void ADuckPlayerController::HandleJumpReleased()
 {
+	if (auto* Char = Cast<ADuckPlayerCharacter>(GetPawn())) Char->GetDuckMovement()->SetHeld(EDuckHeld::Jump, false);
 	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
 
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
@@ -1533,6 +1560,41 @@ void ADuckPlayerController::HandleSprintToggle()
 	}
 }
 
+void ADuckPlayerController::SetMoveHeld(const FGameplayTag& InputTag, bool bHeld)
+{
+	auto* Char = Cast<ADuckPlayerCharacter>(GetPawn());
+	if (!Char) return;
+	if (InputTag == DuckTags::Ability_Utility) Char->GetDuckMovement()->SetHeld(EDuckHeld::Dash, bHeld);
+	else if (InputTag == DuckTags::Ability_Secondary) Char->GetDuckMovement()->SetHeld(EDuckHeld::Hook, bHeld);
+	else if (InputTag == DuckTags::Ability_Special) Char->GetDuckMovement()->SetHeld(EDuckHeld::Punch, bHeld);
+}
+
+void ADuckPlayerController::ReleaseHeldInputs()
+{
+	for (const FGameplayTag Tag : {FGameplayTag(DuckTags::Ability_Primary), FGameplayTag(DuckTags::Ability_Secondary),
+		FGameplayTag(DuckTags::Ability_Utility), FGameplayTag(DuckTags::Ability_Special)})
+	{
+		HandleAbilityReleased(Tag);
+	}
+	if (auto* Char = Cast<ADuckPlayerCharacter>(GetPawn())) Char->GetDuckMovement()->SetHeld(EDuckHeld::Jump, false);
+}
+
+void ADuckPlayerController::UpdateRotation(float DeltaTime)
+{
+	Super::UpdateRotation(DeltaTime);
+	// The camera only turns a little to the sides of a flying punch.
+	const auto* Char = Cast<ADuckPlayerCharacter>(GetPawn());
+	if (!Char || !IsLocalController() || Char->GetDuckMovement()->GetMove() != EDuckMove::Punch) return;
+	const FVector Flight = Char->GetDuckMovement()->GetPunchDirection();
+	if (Flight.Size2D() < 0.2) return;
+	const float Middle = Flight.Rotation().Yaw;
+	FRotator View = GetControlRotation();
+	const float Side = FMath::FindDeltaAngleDegrees(Middle, View.Yaw);
+	if (FMath::Abs(Side) <= UDuckPlayerMovement::PunchLookDegrees) return;
+	View.Yaw = Middle + FMath::Clamp(Side, -UDuckPlayerMovement::PunchLookDegrees, UDuckPlayerMovement::PunchLookDegrees);
+	SetControlRotation(View);
+}
+
 void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 {
 	if (IsPanelOpen() || ActiveMenuScreen != EDuckMenuScreen::None) return;
@@ -1541,8 +1603,10 @@ void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 	// Mouse buttons belong to the cursor while Tab is held; movement skills still work
 	if (bShowInventoryOverlay && (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary)) return;
 
+	SetMoveHeld(InputTag, true);
+
 	// Attacking/casting cancels sprint (RoR2 style!)
-	if (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary || InputTag == DuckTags::Ability_Special || InputTag == DuckTags::Ability_Signature)
+	if (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary || InputTag == DuckTags::Ability_Special)
 	{
 		if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 		{
@@ -1561,6 +1625,7 @@ void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 
 void ADuckPlayerController::HandleAbilityReleased(FGameplayTag InputTag)
 {
+	SetMoveHeld(InputTag, false);
 	if (ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>())
 	{
 		if (UDuckAbilitySystemComponent* ASC = PS->GetDuckASC())
@@ -1968,9 +2033,11 @@ void ADuckPlayerController::ClientNotifyRelicAcquired_Implementation(UDuckRelicD
 		DuckHUD->EnqueueRelicReveal(Relic, NewStackCount);
 	}
 
-	if (USoundBase* PickupSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
+	const bool bSacrifice = Relic->IsSacrifice();
+	if (USoundBase* PickupSfx = LoadObject<USoundBase>(nullptr, bSacrifice
+		? TEXT("/Game/Duck/Audio/SFX_SacrificeClaim.SFX_SacrificeClaim") : TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
 	{
-		UDuckMusicSubsystem::PlayScaledSfx2D(this, PickupSfx, 0.85f, GetLootRarityPitch(Relic->Rarity));
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, PickupSfx, 0.85f, bSacrifice ? 1.f : GetLootRarityPitch(Relic->Rarity));
 	}
 }
 

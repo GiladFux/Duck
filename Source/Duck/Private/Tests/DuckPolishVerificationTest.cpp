@@ -16,6 +16,7 @@
 #include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "UI/DuckHUD.h"
 #include "UnrealClient.h"
 #include "World/DuckCraftingStation.h"
 #include "World/DuckLootPickup.h"
@@ -32,6 +33,7 @@ namespace
 		FString CaptureDir;
 		TWeakObjectPtr<ADuckCraftingStation> HighlandForge;
 		int32 GoldBeforeRemoteDrop = 0;
+		TArray<TWeakObjectPtr<ADuckPlayerState>> Teammates;
 	};
 
 	static UWorld* FindPolishGameWorld()
@@ -198,11 +200,46 @@ bool FDuckPolishStepCommand::Update()
 	{
 		RequestUiShot(FPaths::Combine(State->CaptureDir, TEXT("inventory-tab.png")));
 		State->WaitUntil = Now + 0.4;
+		State->Step = 40;
+		return false;
+	}
+	case 40:
+	{
+		// The same menu late in a run of four: everybody's relics are on it.
+		auto* HUD = Cast<ADuckHUD>(PC->GetHUD());
+		const auto* Reg = UDuckContentRegistry::Get(World);
+		if (!Test->TestTrue(TEXT("HUD and content for the party"), HUD && Reg)) return true;
+		FDuckPartyView View;
+		View.bInParty = true;
+		View.Members.Add(PS);
+		const TCHAR* Names[] = {TEXT("Mira"), TEXT("Ash"), TEXT("Fitzgerald")};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			auto* Mate = World->SpawnActor<ADuckPlayerState>();
+			Mate->SetPlayerName(Names[I]);
+			Mate->SelectCharacterClass(Reg->GetClassByIndex(I + 1));
+			const auto& All = Reg->GetAllRelics();
+			for (int32 R = 0; R < 14 + I * 10 && R < All.Num(); ++R) Mate->GetRelicComponent()->AddRelic(All[(R * 3 + I) % All.Num()], 1 + R % 4);
+			State->Teammates.Add(Mate);
+			View.Members.Add(Mate);
+		}
+		HUD->PartyPreview = View;
+		State->WaitUntil = Now + 0.3;
+		State->Step = 41;
+		return false;
+	}
+	case 41:
+	{
+		RequestUiShot(FPaths::Combine(State->CaptureDir, TEXT("inventory-tab-party.png")));
+		State->WaitUntil = Now + 0.4;
 		State->Step = 5;
 		return false;
 	}
 	case 5:
 	{
+		if (auto* HUD = Cast<ADuckHUD>(PC->GetHUD())) HUD->PartyPreview.Reset();
+		for (const auto& Mate : State->Teammates) if (Mate.IsValid()) Mate->Destroy();
+		State->Teammates.Reset();
 		// 3. Close Tab, open Options from gameplay -> verify Solo Pause & Audio options
 		PC->bShowInventoryOverlay = false;
 		PC->OpenOptionsFromMenu(EDuckMenuScreen::None);

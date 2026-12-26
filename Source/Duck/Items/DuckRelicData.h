@@ -79,6 +79,9 @@ struct FDuckSynergyContrib
 	float Healing = 0.f;
 	float HealingPerExtraStack = 0.f;
 
+	// Every copy cuts this share off the ability cooldowns that are left
+	float AbilityCooldownCut = 0.f;
+
 	// Fractions of the hero's own base move speed and of the base crit damage added per copy
 	float BaseMoveSpeed = 0.f;
 	float BaseCritDamage = 0.f;
@@ -92,7 +95,7 @@ struct FDuckSynergyContrib
 		return WaveCount > 0 || DashCount > 0 || OrbitalCount > 0 || TriggerVolleyCount > 0 || Pierce > 0.f || Bounces > 0.f ||
 			Splits > 0.f || Homing > 0.f || SizeBonus > 0.f || SpeedBonus > 0.f || BlastRadius > 0.f || Slow > 0.f ||
 			WeaponShot > 0.f || RelicDamage > 0.f || EffectDuration > 0.f || BaseMoveSpeed > 0.f ||
-			Area > 0.f || Regen > 0.f || Healing > 0.f || BaseCritDamage > 0.f;
+			Area > 0.f || Regen > 0.f || Healing > 0.f || BaseCritDamage > 0.f || AbilityCooldownCut > 0.f;
 	}
 };
 

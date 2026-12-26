@@ -10,6 +10,7 @@ class UDuckRelicData;
 enum class EDuckRarity : uint8;
 class UDuckEnemyData;
 class UDuckStageThemeData;
+struct FStreamableHandle;
 
 /**
  * Central generic content catalog (GameInstanceSubsystem).
@@ -74,6 +75,10 @@ protected:
 	UPROPERTY() TArray<TObjectPtr<UDuckRelicData>> Sacrifices;
 	UPROPERTY() TArray<TObjectPtr<UDuckEnemyData>> Enemies;
 	UPROPERTY() TArray<TObjectPtr<UDuckStageThemeData>> StageThemes;
+
+	/** Loads models, effects, sounds and icons in the background and keeps them, so nothing is read from disk mid-fight. */
+	void PreloadCombatAssets();
+	TSharedPtr<FStreamableHandle> CombatAssets;
 
 	void ScanAssetDirectory();
 	void PopulateBuiltInFallbacks();

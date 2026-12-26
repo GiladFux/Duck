@@ -26,7 +26,10 @@ enum class EDuckAnimAction : uint8
 	EnemyTelegraph,
 	HitStagger,
 	DeathFall,
-	EnemyRecover
+	EnemyRecover,
+	EnemyThrowWindup,	// Rears up with a boulder or a mouthful of magma
+	EnemyThrowRelease,
+	HeroRoll			// Somersault along the dash
 };
 
 UENUM(BlueprintType)
@@ -41,7 +44,10 @@ enum class EDuckLocomotionGait : uint8
 	SentinelMarch,    // Stone Sentinel: heavy rhythmic stone stomp + orbiting floating jade shields!
 	TenguSkim,        // Storm Tengu: low banking predatory glide + fast rhythmic thunder-wing beats!
 	JackalBound,
-	MothFlutter
+	MothFlutter,
+	BeetleCrawl,
+	BellSway,
+	BallRoll
 };
 
 UCLASS(Abstract)
@@ -50,7 +56,7 @@ class DUCK_API ADuckCharacterBase : public ACharacter, public IAbilitySystemInte
 	GENERATED_BODY()
 
 public:
-	ADuckCharacterBase();
+	ADuckCharacterBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual UDuckAbilitySystemComponent* GetDuckASC() const { return nullptr; }
@@ -220,6 +226,7 @@ protected:
 	float ShowcaseProgress = 0.f;
 	float HaloSpinAngle = 0.f;
 	float OracleOuterYaw = 0.f;
+	float ShellOpen = 0.f;		// Mirrorback Beetle: 1 while its wing cases are up and the mirror is down
 	float OracleOuterRoll = 0.f;
 	float OracleInnerYaw = 0.f;
 	float OracleInnerRoll = 0.f;
@@ -283,6 +290,10 @@ protected:
 	void ClearArticulatedParts();
 	virtual bool IsGaitSurging() const { return ActiveAnimAction == EDuckAnimAction::EnemyTelegraph; }
 	virtual float GetExtraForwardLeanDegrees() const { return 0.f; }
+	/** Lets a special move pose the body before combat animations are added. */
+	virtual void AddMovePose(float DeltaTime, FVector& RigLoc, FRotator& RigRot, FVector& WepLoc, FRotator& WepRot, FRotator& LeftWing, FRotator& RightWing) {}
+	/** Turns the body around a point above the feet instead of around the feet. */
+	static void TurnRigAround(const FQuat& Turn, const FVector& Center, FVector& RigLoc, FRotator& RigRot);
 	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const {}
 	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed);
 

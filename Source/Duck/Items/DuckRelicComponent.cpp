@@ -388,6 +388,11 @@ void UDuckRelicComponent::ReapplyAllPassiveEffects()
 			if (Class) Bonus.MoveSpeed += Class->BaseMoveSpeed * Entry.Relic->Synergy.BaseMoveSpeed;
 		}
 		Bonus.CritMultiplier += GetDefault<UDuckAttributeSet>()->GetCritMultiplier() * Entry.Relic->Synergy.BaseCritDamage;
+		if (Entry.Relic->Synergy.AbilityCooldownCut > 0.f && Scale > 0.f)
+		{
+			// 7% of what is left each time: 7%, 13.5%, 19.6%... The effect multiplies by the copies again.
+			Bonus.CooldownReduction += (1.f - FMath::Pow(1.f - Entry.Relic->Synergy.AbilityCooldownCut, static_cast<float>(Entry.StackCount))) / Scale;
+		}
 		for (const FDuckRelicProcDefinition& Proc : Entry.Relic->Procs)
 		{
 			if (Proc.ProcType == EDuckRelicProcType::KillTally && AbacusTallies > 0 && Scale > 0.f)
@@ -486,7 +491,13 @@ float UDuckRelicComponent::GetRegenScale() const
 
 float UDuckRelicComponent::GetHealingScale() const
 {
-	return SumBonus(&FDuckSynergyContrib::Healing, &FDuckSynergyContrib::HealingPerExtraStack);
+	return SumBonus(&FDuckSynergyContrib::Healing, &FDuckSynergyContrib::HealingPerExtraStack) * GetGivenHealingScale();
+}
+
+float UDuckRelicComponent::GetGivenHealingScale() const
+{
+	const auto* PS = Cast<ADuckPlayerState>(GetOwner());
+	return 1.f + (PS && PS->GetInventoryComponent() ? PS->GetInventoryComponent()->GetWeaponStats().HealingBonus : 0.f);
 }
 
 static const UDuckRelicComponent* FindRelics(const AActor* Instigator)
@@ -1300,6 +1311,7 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			if (Proc.ProcType == EDuckRelicProcType::ImpactLaunch && (!Payload || Payload->EventMagnitude < DuckBalance::RelicRules().BootMinLandingSpeed)) continue;
 			if (Proc.ProcType == EDuckRelicProcType::RearStrike)
 			{
+				if (!Trigger.bMainAttack) continue;
 				const auto* Player = BoundASC->GetAvatarActor();
 				const auto* Enemy = Payload ? Cast<ADuckEnemyCharacter>(Payload->Target.Get()) : nullptr;
 				if (!Player || !IsValid(Enemy) || Enemy->IsDead() || !Enemy->GetDuckAttributeSet() ||
@@ -1311,11 +1323,6 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 			{
 				const auto* Stats = BoundASC->GetSet<UDuckAttributeSet>();
 				if (!Stats || Stats->GetHealth() <= 0.f || Stats->GetHealth() * 100.f > Stats->GetMaxHealth() * DuckBalance::RelicRules().CrownThresholdPercent) continue;
-			}
-			if (Proc.ProcType == EDuckRelicProcType::QuickStep)
-			{
-				const auto* Player = Cast<ADuckPlayerCharacter>(BoundASC->GetAvatarActor());
-				if (!Player || Player->IsDead() || Player->GetDashCharges() >= Player->GetMaxDashCharges()) continue;
 			}
 			if (Proc.ProcType == EDuckRelicProcType::ReelIn)
 			{
@@ -1339,7 +1346,9 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 					!Player || Player->IsDead() || !Player->GetCharacterMovement()->IsFalling() ||
 					Player->GetVelocity().Z >= 0.f) continue;
 			}
-			const float Chance = FMath::Clamp(Proc.BaseProcChance + Proc.ChancePerExtraStack * (Entry.StackCount - 1), 0.f, 1.f) * Trigger.Coefficient;
+			const float Chance = FMath::Clamp(Proc.BaseProcChance + Proc.ChancePerExtraStack * (Entry.StackCount - 1), 0.f, 1.f)
+				// Fox Mask always fires. The coefficient scales its damage instead.
+				* (Proc.ProcType == EDuckRelicProcType::RearStrike ? (Trigger.Coefficient > 0.f ? 1.f : 0.f) : Trigger.Coefficient);
 			if (Chance > 0.f && (Chance >= 1.f || FMath::FRand() < Chance))
 			{
 				ProcCooldownMap.Add(CooldownKey, Now);
@@ -1357,16 +1366,6 @@ void UDuckRelicComponent::HandleCombatEvent(FGameplayTag EventTag, const FGamepl
 	}
 
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
-
-	// Glacial Heart's slow. Applied after the hit is done, so an ability's own slow cannot replace it.
-	if (EventTag == DuckTags::Event_Combat_OnHit && Profile.SlowFraction > 0.f && Trigger.Roll())
-	{
-		if (auto* Enemy = Payload ? Cast<ADuckEnemyCharacter>(const_cast<AActor*>(Payload->Target.Get())) : nullptr)
-		{
-			GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Enemy,
-				[Enemy, Duration = Profile.SlowDuration, Fraction = Profile.SlowFraction]() { Enemy->ApplyRelicSlow(Duration, Fraction); }));
-		}
-	}
 
 	// 1. Dash-wave relics: a dash launches crescents
 	if (EventTag == DuckTags::Event_Combat_OnDodge && Profile.bHasDashTrigger)
@@ -1488,13 +1487,16 @@ void UDuckRelicComponent::ExecuteProc(
 		const int32 VolleyCount = GetTriggerVolleyCount(Syn, Proc.ProcType, Stacks);
 		const FVector StartLoc = OwnerChar->GetActorLocation() + FVector(0.f, 0.f, 36.f);
 		const FVector Dir = (TargetActor->GetActorLocation() - StartLoc).GetSafeNormal2D();
+		// Weak hits fire weak crescents, which also trigger other relics less.
+		FDuckProcInfo ScaledShot = Shot;
+		ScaledShot.Coefficient *= Trigger.Coefficient;
 		LaunchSynergyVolley(
 			StartLoc + Dir * 32.f,
 			Dir.IsNearlyZero() ? OwnerChar->GetActorForwardVector() : Dir,
 			VolleyCount,
 			VolleyCount > 1 ? 10.f : 0.f,
-			Power,
-			Shot,
+			Power * Trigger.Coefficient,
+			ScaledShot,
 			EDuckProjectileStyle::CrescentWave,
 			0,
 			EDuckAttackOrigin::Proc,
@@ -1536,13 +1538,6 @@ void UDuckRelicComponent::ExecuteProc(
 			if (Stats->GetHealth() < Goal) ASC->ApplyHealToSelf(Goal - Stats->GetHealth());
 		}
 		OwnerChar->MulticastSpawnVfx(OwnerChar->GetActorLocation(), Proc.VfxColor, 35.f, 120.f, Power * DurationScale, EDuckVfxShape::PillarBeam);
-		break;
-	}
-	case EDuckRelicProcType::QuickStep:
-	{
-		auto* Player = CastChecked<ADuckPlayerCharacter>(Avatar);
-		Player->AdvanceDashRecharge(Power * Player->GetDashRechargeDuration());
-		Player->MulticastSpawnBeam(EffectOrigin, Player->GetActorLocation(), Proc.VfxColor, 12.f, 0.2f);
 		break;
 	}
 	case EDuckRelicProcType::ReelIn:
@@ -1782,7 +1777,11 @@ void UDuckRelicComponent::ExecuteProc(
 				DuckTags::Damage_Frost,
 				true);
 			Zone->Proc = Shot;
-			if (Syn.Slow > 0.f) Zone->ChillSpeedMultiplier = 1.f - GetSynergyProfile().SlowFraction;
+			if (Syn.Slow > 0.f)
+			{
+				Zone->ChillSpeedMultiplier = 1.f - GetSynergyProfile().SlowFraction;
+				Zone->ChillDuration = Syn.SlowDuration;
+			}
 		}
 		break;
 	}

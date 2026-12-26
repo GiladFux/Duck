@@ -90,8 +90,11 @@ struct FDuckHudHoverTarget
 	/** Ability dock: width of the key badge on the icon's top border (0 = not in the dock) */
 	float KeyBadgeW = 0.f;
 
-	/** True for tiles inside the Tab Inventory Dashboard (inspected in the panel's integrated footer instead of a floating tooltip). */
+	/** True for icons in the Tab menu. Their tooltip opens right under or above them. */
 	bool bInInventoryPanel = false;
+
+	/** Whose stats the Alt details use. Nobody means your own. */
+	const class ADuckPlayerState* Holder = nullptr;
 };
 
 /** Everything the party screens draw, read once per frame from the controller, session and player states. */
@@ -363,7 +366,7 @@ protected:
 	void DrawHoverTooltip();
 
 	/** Current damage and proc coefficient of whichever argument is set. Empty when there is nothing to add. */
-	TArray<FString> GetDetailLines(const class UDuckGameplayAbility* Ability, const class UDuckRelicData* Relic, const class UDuckItemData* Item) const;
+	TArray<FString> GetDetailLines(const class UDuckGameplayAbility* Ability, const class UDuckRelicData* Relic, const class UDuckItemData* Item, const class ADuckPlayerState* Holder = nullptr) const;
 	/** True while the player holds Alt to see those lines. */
 	bool WantsDetails() const;
 	void DrawClassSelectionModal(ADuckPlayerState* PS);

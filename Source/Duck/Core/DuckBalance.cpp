@@ -43,11 +43,11 @@ TUniquePtr<FConfigFile> Read(const TCHAR* Name)
 void LoadStageRosters(const UDuckContentRegistry& Registry, const FConfigFile& File)
 {
 	const TArray<TArray<FName>> Defaults = {
-		{TEXT("RiftSwarmer"), TEXT("PrismSpitter"), TEXT("EmberJackal"), TEXT("RiftBorer")},
-		{TEXT("RiftSwarmer"), TEXT("EmberJackal"), TEXT("AshenWraith")},
-		{TEXT("ObsidianCharger"), TEXT("StormTengu"), TEXT("MoonMoth")},
-		{TEXT("StoneSentinel"), TEXT("AshenWraith"), TEXT("HexWeaver")},
-		{TEXT("StoneSentinel"), TEXT("StormTengu"), TEXT("ObsidianCharger"), TEXT("HexWeaver"), TEXT("PrismSpitter")}
+		{TEXT("RiftSwarmer"), TEXT("PrismSpitter"), TEXT("EmberJackal"), TEXT("RiftBorer"), TEXT("CinderPuffer")},
+		{TEXT("RiftSwarmer"), TEXT("EmberJackal"), TEXT("AshenWraith"), TEXT("MirrorbackBeetle")},
+		{TEXT("ObsidianCharger"), TEXT("StormTengu"), TEXT("MoonMoth"), TEXT("BellKeeper")},
+		{TEXT("StoneSentinel"), TEXT("AshenWraith"), TEXT("HexWeaver"), TEXT("CinderPuffer"), TEXT("BellKeeper")},
+		{TEXT("StoneSentinel"), TEXT("StormTengu"), TEXT("ObsidianCharger"), TEXT("HexWeaver"), TEXT("PrismSpitter"), TEXT("MirrorbackBeetle"), TEXT("BellKeeper")}
 	};
 	TSet<FName> Known;
 	for (const auto* Enemy : Registry.GetAllEnemies()) Known.Add(Enemy->EnemyId);
@@ -380,9 +380,6 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 	case E::ReelIn:
 		Amount(TEXT("PullSpeed"), TEXT("PullSpeedPerExtraStack"));
 		break;
-	case E::QuickStep:
-		Percent(TEXT("DashCooldownPercent"), TEXT("DashCooldownPercentPerExtraStack"));
-		break;
 	default: break;
 	}
 }
@@ -534,6 +531,7 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("HealthRegenPercentPerExtraStack"), Syn.RegenPerExtraStack, 1000.f);
 			SynRow.Percent(TEXT("HealingReceivedPercent"), Syn.Healing, 1000.f);
 			SynRow.Percent(TEXT("HealingReceivedPercentPerExtraStack"), Syn.HealingPerExtraStack, 1000.f);
+			SynRow.Percent(TEXT("AbilityCooldownCutPercent"), Syn.AbilityCooldownCut);
 			SynRow.Percent(TEXT("MoveSpeedPercentOfBase"), Syn.BaseMoveSpeed);
 			SynRow.Percent(TEXT("CritDamagePercentOfBase"), Syn.BaseCritDamage, 500.f);
 			SynRow.Number(TEXT("ProcCoefficient"), Syn.ProcCoefficient, 0.f, 1.f);

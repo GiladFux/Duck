@@ -3,6 +3,7 @@
 #include "Combat/DuckHazardZone.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckPlayerState.h"
+#include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayAbility.h"
 #include "GAS/DuckGameplayTags.h"
@@ -158,6 +159,8 @@ TArray<FString> DuckDetails::ForAbility(const UDuckGameplayAbility* Ability, con
 	}
 	if (Ability->AbilityInputTag == DuckTags::Ability_Primary)
 	{
+		const float Interval = Ability->GetEffectiveCooldown(PS->GetDuckASC());
+		Out.Add(FString::Printf(TEXT("Attack speed: %.1f per second, one every %.2fs"), 1.f / Interval, Interval));
 		AddWaveLine(View, Out);
 		AddArmoryLine(View, Ability, true, Out);
 	}

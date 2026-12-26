@@ -1,5 +1,6 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Character/DuckCharacterClassData.h"
+#include "Character/DuckHeroEffects.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckSkins.h"
@@ -37,13 +38,18 @@ namespace DuckHeroPartMounts
 	static const FVector WingROffset(-4.f, 32.f, 56.f);
 }
 
-ADuckPlayerCharacter::ADuckPlayerCharacter()
+ADuckPlayerCharacter::ADuckPlayerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UDuckPlayerMovement>(ACharacter::CharacterMovementComponentName))
 {
+	HeroEffects = CreateDefaultSubobject<UDuckHeroEffects>(TEXT("HeroEffects"));
 	// Party frames, markers and spectating need teammates at any distance.
 	bAlwaysRelevant = true;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = true;
 	bUseControllerRotationRoll = false;
+
+	// Players join at one shared point and are placed right after. Unreal gives no body when that point is taken.
+	SpawnCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	MoveComp->bOrientRotationToMovement = false;
@@ -109,8 +115,10 @@ void ADuckPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADuckPlayerCharacter, bIsSprinting);
-	DOREPLIFETIME(ADuckPlayerCharacter, bStealthCloaked);
-	DOREPLIFETIME(ADuckPlayerCharacter, LowGravityHoverRemaining);
+	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, ReplicatedMove, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, ReplicatedHookPoint, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, bReplicatedHover, COND_SkipOwner);
+	DOREPLIFETIME(ADuckPlayerCharacter, RollShots);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashCharges);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashRechargeTimer);
 	DOREPLIFETIME(ADuckPlayerCharacter, ReplicatedOrbitalCount);
@@ -243,29 +251,13 @@ void ADuckPlayerCharacter::ApplyEffectiveMoveSpeed(float BaseMoveSpeed)
 	if (GetCharacterMovement())
 	{
 		const float SprintMult = bIsSprinting ? 1.30f : 1.0f;
-		const float StealthMult = bStealthCloaked ? 1.45f : 1.0f;
-		GetCharacterMovement()->MaxWalkSpeed = CachedBaseMoveSpeed * SprintMult * StealthMult;
+		GetCharacterMovement()->MaxWalkSpeed = CachedBaseMoveSpeed * SprintMult;
 	}
 }
 
 void ADuckPlayerCharacter::OnRep_IsSprinting()
 {
 	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
-}
-
-void ADuckPlayerCharacter::OnRep_StealthCloak()
-{
-	ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
-	if (GetNetMode() == NM_DedicatedServer) return;
-
-	if (CustomStylizedMesh)
-	{
-		CustomStylizedMesh->SetCastShadow(!bStealthCloaked);
-	}
-	if (bStealthCloaked && GetWorld())
-	{
-		ADuckVfxBurst::SpawnBurst(GetWorld(), GetActorLocation(), FLinearColor(0.22f, 0.88f, 1.0f, 1.f), 18.f, 130.f, 0.28f, EDuckVfxShape::ShockwaveRing);
-	}
 }
 
 void ADuckPlayerCharacter::ToggleSprint()
@@ -351,50 +343,181 @@ void ADuckPlayerCharacter::RefillDashCharges()
 	DashRechargeTimer = 0.f;
 }
 
-void ADuckPlayerCharacter::MarkGrappleSlingshot()
+UDuckPlayerMovement* ADuckPlayerCharacter::GetDuckMovement() const
 {
-	if (const UWorld* World = GetWorld())
+	return CastChecked<UDuckPlayerMovement>(GetCharacterMovement());
+}
+
+EDuckMove ADuckPlayerCharacter::GetShownMove() const
+{
+	return HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->GetMove() : ReplicatedMove;
+}
+
+FVector ADuckPlayerCharacter::GetShownHookPoint() const
+{
+	return HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->GetHookPoint() : FVector(ReplicatedHookPoint);
+}
+
+bool ADuckPlayerCharacter::IsShownHovering() const
+{
+	return !IsDead() && (HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->IsHovering() : bReplicatedHover);
+}
+
+void ADuckPlayerCharacter::LaunchPredicted(const FVector& LaunchVelocity, bool bOverrideXY, bool bOverrideZ)
+{
+	GetDuckMovement()->TrustOwner(0.6f);
+	LaunchCharacter(LaunchVelocity, bOverrideXY, bOverrideZ);
+}
+
+void ADuckPlayerCharacter::ServerAirJump_Implementation(FVector_NetQuantize LaunchVelocity, bool bOverrideXY)
+{
+	if (IsDead()) return;
+	LaunchPredicted(LaunchVelocity.GetClampedToMaxSize(7000.f), bOverrideXY, true);
+}
+
+void ADuckPlayerCharacter::ServerConfirmPunch_Implementation(float Score)
+{
+	ConfirmedPunch = Score;
+	ConfirmedPunchTime = GetWorld()->GetTimeSeconds();
+	if (GetDuckMovement()->GetMove() == EDuckMove::PunchCharge) ApplyConfirmedPunch();
+}
+
+void ADuckPlayerCharacter::ApplyConfirmedPunch()
+{
+	if (GetWorld()->GetTimeSeconds() - ConfirmedPunchTime < 0.6) GetDuckMovement()->ConfirmPunchScore(ConfirmedPunch);
+}
+
+int32 ADuckPlayerCharacter::StrikeAlong(const FVector& From, const FVector& To, float Radius, float Scale, float ProcCoefficient, TSet<TWeakObjectPtr<AActor>>& Struck, const FVector& Knock)
+{
+	UDuckAbilitySystemComponent* ASC = GetDuckASC();
+	if (!HasAuthority() || !ASC) return 0;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	TArray<FHitResult> Hits;
+	// A tiny extra length keeps the sweep valid when the duck barely moved.
+	GetWorld()->SweepMultiByObjectType(Hits, From, To + FVector(0.f, 0.f, 1.f), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius), Params);
+	int32 Count = 0;
+	for (const FHitResult& Hit : Hits)
 	{
-		LastGrappleTime = World->GetTimeSeconds();
+		AActor* Target = Hit.GetActor();
+		ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target);
+		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
+		if (!(Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) && !(Pylon && Pylon->IsPylonActive())) continue;
+		if (Struck.Contains(Target)) continue;
+		Struck.Add(Target);
+		++Count;
+		ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, ProcCoefficient, this, nullptr);
+		MulticastSpawnNiagara(Target->GetActorLocation() + FVector(0.f, 0.f, 40.f), Knock.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.05f);
+		if (Enemy && !Enemy->IsDead() && !Enemy->IsBoss()) Enemy->LaunchCharacter(Knock, true, true);
+	}
+	if (Count > 0)
+	{
+		MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_PunchHit.SFX_PunchHit")), GetActorLocation(), 0.95f, 1.f);
+		if (CombatJuice) CombatJuice->TriggerAsymmetricHitstop(true, true);
+	}
+	return Count;
+}
+
+void ADuckPlayerCharacter::ServerTickMoves()
+{
+	const UDuckPlayerMovement* Movement = GetDuckMovement();
+	const EDuckMove Move = Movement->GetMove();
+	const FVector Here = GetActorLocation();
+	if (Move == EDuckMove::Dive || ReplicatedMove == EDuckMove::Dive)
+	{
+		if (ReplicatedMove != EDuckMove::Dive)
+		{
+			DiveStruck.Reset();
+			DiveFrom = Here;
+			MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_DiveFlip.SFX_DiveFlip")), Here, 0.85f, 1.f);
+		}
+		const FVector Push = GetVelocity().GetSafeNormal2D() * 420.f + FVector(0.f, 0.f, 260.f);
+		StrikeAlong(DiveFrom, Here, 175.f * UDuckRelicComponent::GetAreaScale(this), DiveDamageScale, 1.f, DiveStruck, Push);
+		DiveFrom = Here;
+		if (Move != EDuckMove::Dive && !Movement->IsFalling())
+		{
+			// A heavy landing you hear and feel, but it hurts nobody.
+			MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_DiveLand.SFX_DiveLand")), Here, 1.f, 1.f);
+			ClientPunchCamera(FVector::DownVector, 20.f, 0.2f, -2.5f);
+		}
+	}
+	ReplicatedMove = Move;
+	bReplicatedHover = Movement->IsHovering();
+	if (Move == EDuckMove::Hook) ReplicatedHookPoint = Movement->GetHookPoint();
+}
+
+void ADuckPlayerCharacter::AddMovePose(float DeltaTime, FVector& RigLoc, FRotator& RigRot, FVector& WepLoc, FRotator& WepRot, FRotator& LeftWing, FRotator& RightWing)
+{
+	const EDuckMove Move = IsDead() ? EDuckMove::None : GetShownMove();
+	if (Move != PoseMove && Move != EDuckMove::None)
+	{
+		PoseMove = Move;
+		PoseTime = 0.f;
+	}
+	// These poses replace the spin of a normal dash.
+	if (Move != EDuckMove::None && ActiveAnimAction == EDuckAnimAction::DashRoll) ActiveAnimAction = EDuckAnimAction::None;
+	PoseTime += DeltaTime;
+	PoseWeight = FMath::FInterpTo(PoseWeight, Move == EDuckMove::None ? 0.f : 1.f, DeltaTime, 18.f);
+	if (PoseWeight < 0.01f) return;
+
+	const float W = PoseWeight;
+	const FVector Belly(0.f, 0.f, 58.f);
+	// Up or down with the flight
+	const FVector Flight = GetActorQuat().UnrotateVector(GetVelocity().GetSafeNormal());
+	const float Climb = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Flight.Z, -1.0, 1.0)));
+	auto Lean = [&](float Pitch) { TurnRigAround(FRotator(Pitch * W, 0.f, 0.f).Quaternion(), Belly, RigLoc, RigRot); };
+	switch (PoseMove)
+	{
+	case EDuckMove::Hook:
+		// Hangs from the hook hand, body trailing
+		Lean(-34.f + Climb * 0.5f);
+		RigRot.Roll += FMath::Clamp(Flight.Y * 40.f, -28.f, 28.f) * W;
+		WepLoc += FVector(26.f, -4.f, 26.f) * W;
+		RightWing += FRotator(-46.f, 0.f, 24.f) * W;
+		LeftWing.Roll -= 30.f * W;
+		break;
+	case EDuckMove::Burst:
+		Lean(-46.f);
+		LeftWing.Roll -= 26.f * W;
+		RightWing.Roll += 26.f * W;
+		break;
+	case EDuckMove::Dive:
+	{
+		const float Flip = FMath::Clamp(PoseTime / 0.3f, 0.f, 1.f);
+		Lean(-360.f * FMath::SmoothStep(0.f, 1.f, Flip) - 104.f * FMath::SmoothStep(0.5f, 1.f, Flip));
+		LeftWing.Roll += 30.f * W;
+		RightWing.Roll -= 30.f * W;
+		break;
+	}
+	case EDuckMove::PunchCharge:
+	{
+		// Coils away from the blow and trembles as it fills
+		const float Charge = FMath::Clamp(PoseTime / UDuckPlayerMovement::PunchChargeSeconds, 0.f, 1.f);
+		const float Coil = FMath::SmoothStep(0.f, 0.22f, PoseTime) * W;
+		const float Shake = FMath::Sin(PoseTime * 85.f) * 2.2f * Charge * W;
+		RigRot.Yaw += 42.f * Coil + Shake;
+		RigRot.Pitch += 8.f * Coil;
+		WepLoc += FVector(-40.f, 12.f, 6.f) * Coil + FVector(0.f, Shake, 0.f);
+		RightWing += FRotator(34.f, 0.f, 26.f) * Coil;
+		LeftWing.Roll -= 34.f * Coil;
+		break;
+	}
+	case EDuckMove::Punch:
+		// Straight as an arrow behind the fist
+		Lean(-74.f + Climb);
+		RigRot.Yaw -= 26.f * W;
+		WepLoc += FVector(42.f, -26.f, 18.f) * W;
+		RightWing += FRotator(-70.f, 0.f, 10.f) * W;
+		LeftWing.Pitch += 40.f * W;
+		break;
+	default:
+		break;
 	}
 }
 
-bool ADuckPlayerCharacter::HasRecentGrappleMomentum(float WindowSeconds) const
+void ADuckPlayerCharacter::LoadRollShots(int32 Count)
 {
-	const UWorld* World = GetWorld();
-	return World && (World->GetTimeSeconds() - LastGrappleTime) <= static_cast<double>(WindowSeconds);
-}
-
-void ADuckPlayerCharacter::ActivateStealthCloak(float Duration)
-{
-	if (!HasAuthority()) return;
-	StealthCloakRemaining = FMath::Max(StealthCloakRemaining, Duration);
-	bGuaranteedNextCrit = true;
-	const bool bWasCloaked = bStealthCloaked;
-	bStealthCloaked = true;
-	if (!bWasCloaked)
-	{
-		OnRep_StealthCloak();
-	}
-	else
-	{
-		ApplyEffectiveMoveSpeed(CachedBaseMoveSpeed);
-	}
-}
-
-bool ADuckPlayerCharacter::ConsumeGuaranteedNextCrit()
-{
-	if (!bGuaranteedNextCrit)
-	{
-		return false;
-	}
-	bGuaranteedNextCrit = false;
-	return true;
-}
-
-void ADuckPlayerCharacter::ActivateLowGravityHover(float Duration)
-{
-	LowGravityHoverRemaining = FMath::Max(LowGravityHoverRemaining, Duration);
+	if (HasAuthority()) RollShots = Count;
 }
 
 bool ADuckPlayerCharacter::TryConsumePhantomChainReset()
@@ -434,17 +557,10 @@ void ADuckPlayerCharacter::ResetSandboxMovement()
 	CancelSprint();
 	RefillDashCharges();
 	LastDashDirection = FVector::ZeroVector;
-	LastGrappleTime = -100.0;
-	StealthCloakRemaining = 0.f;
-	bGuaranteedNextCrit = false;
-	LowGravityHoverRemaining = 0.f;
+	GetDuckMovement()->StopMove();
+	RollShots = 0;
 	PhantomChainWindowStart = -100.0;
 	PhantomChainResetsUsed = 0;
-	if (bStealthCloaked)
-	{
-		bStealthCloaked = false;
-		OnRep_StealthCloak();
-	}
 	JumpBufferRemaining = 0.f;
 	AirJumpsUsed = 0;
 	if (auto* Movement = GetCharacterMovement())
@@ -473,7 +589,9 @@ void ADuckPlayerCharacter::BeginPhaseDash(const FVector& Direction, float Speed,
 	Dash->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
 	Dash->Settings.UnSetFlag(ERootMotionSourceSettingsFlags::DisablePartialEndTick);
 	Dash->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
-	Dash->FinishVelocityParams.ClampVelocity = MoveComp->MaxWalkSpeed;
+	// Comes out of the dash a little faster than running, and never slower than it went in.
+	Dash->FinishVelocityParams.ClampVelocity = FMath::Max<float>(MoveComp->MaxWalkSpeed * 1.3f, MoveComp->Velocity.Size2D());
+	GetDuckMovement()->TrustOwner(Duration + 0.3f);
 	if (MoveComp->IsFalling())
 	{
 		// Catch a fall once, but keep an upward jump and allow jumps during the dash.
@@ -549,7 +667,9 @@ void ADuckPlayerCharacter::InitAbilityActorInfoFromPlayerState()
 void ADuckPlayerCharacter::RefreshVisualsFromClass()
 {
 	const ADuckPlayerState* PS = GetPlayerState<ADuckPlayerState>();
-	DressAsHero(PS ? PS->GetSelectedClass() : nullptr, PS ? PS->GetSkin() : nullptr);
+	const UDuckCharacterClassData* HeroClass = PS ? PS->GetSelectedClass() : nullptr;
+	DressAsHero(HeroClass, PS ? PS->GetSkin() : nullptr);
+	GetDuckMovement()->bCanHover = HeroClass && HeroClass->ClassId == TEXT("PyreSeer");
 	RefreshEquippedWeaponVisual();
 }
 
@@ -787,20 +907,9 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			JumpBufferRemaining = FMath::Max(0.f, JumpBufferRemaining - DeltaTime);
 		}
 
-		if (LowGravityHoverRemaining > 0.f)
-		{
-			LowGravityHoverRemaining = FMath::Max(0.f, LowGravityHoverRemaining - DeltaTime);
-		}
-
-		// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending (Solaris Ion Ascent hovers at 0.42x)
-		if (LowGravityHoverRemaining > 0.f && bFalling)
-		{
-			MoveComp->GravityScale = 0.42f;
-		}
-		else
-		{
-			MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
-		}
+		// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending
+		MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
+		if (HasAuthority()) ServerTickMoves();
 
 		// Auto-cancel sprint when stopping or no longer moving forward/diagonally
 		if (bIsSprinting && IsLocallyControlled())
@@ -827,21 +936,12 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 		AdvanceDashRecharge(DeltaTime);
 	}
 
-	// Ricochet Shadow-Cloak stealth timer (server-authoritative)
-	if (HasAuthority() && bStealthCloaked)
-	{
-		StealthCloakRemaining = FMath::Max(0.f, StealthCloakRemaining - DeltaTime);
-		if (StealthCloakRemaining <= 0.f)
-		{
-			bStealthCloaked = false;
-			OnRep_StealthCloak();
-		}
-	}
-
 	// Smooth camera punch spring, trauma micro-shake, FOV punch, and downed framing pull-back
 	if (FollowCamera && CameraBoom && IsLocallyControlled())
 	{
-		const bool bDashing = GetCharacterMovement()->GetRootMotionSource(PhaseDashSourceName).IsValid();
+		const EDuckMove Move = GetDuckMovement()->GetMove();
+		const bool bDashing = GetCharacterMovement()->GetRootMotionSource(PhaseDashSourceName).IsValid()
+			|| Move == EDuckMove::Hook || Move == EDuckMove::Burst || Move == EDuckMove::Dive || Move == EDuckMove::Punch;
 		const bool bDowned = IsDead();
 
 		// Pull downed camera slightly back and higher so downed hero/totem never clips the bottom edge
@@ -964,7 +1064,6 @@ void ADuckPlayerCharacter::Landed(const FHitResult& Hit)
 	AirJumpsUsed = 0;
 	TimeSinceGrounded = 0.f;
 	bCanCoyoteJump = true;
-	LowGravityHoverRemaining = 0.f;
 	TriggerLandingDip();
 	if (CombatJuice)
 	{
@@ -1005,6 +1104,9 @@ void ADuckPlayerCharacter::DoDuckJump()
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	if (!MoveComp) return;
 
+	// The movement itself reads this press: it dives out of a dash or cancels the punch.
+	if (GetDuckMovement()->TakesJumpPress()) return;
+
 	const bool bGrounded = !MoveComp->IsFalling();
 	const bool bCoyoteValid = (bCanCoyoteJump && TimeSinceGrounded <= 0.13f);
 
@@ -1021,7 +1123,9 @@ void ADuckPlayerCharacter::DoDuckJump()
 		else
 		{
 			// Coyote jump after just stepping off a ledge
-			LaunchCharacter(FVector(0.f, 0.f, MoveComp->JumpZVelocity), false, true);
+			const FVector Leap(0.f, 0.f, MoveComp->JumpZVelocity);
+			LaunchCharacter(Leap, false, true);
+			if (!HasAuthority()) ServerAirJump(Leap, false);
 		}
 		if (CombatJuice)
 		{
@@ -1057,6 +1161,7 @@ void ADuckPlayerCharacter::DoDuckJump()
 			bOverrideXY = true;
 		}
 		LaunchCharacter(LaunchVel, bOverrideXY, true);
+		if (!HasAuthority()) ServerAirJump(LaunchVel, bOverrideXY);
 		if (CombatJuice)
 		{
 			CombatJuice->TriggerSquashStretch(FVector(0.82f, 0.82f, 1.28f), 15.f);
@@ -1074,6 +1179,7 @@ void ADuckPlayerCharacter::DoDuckJump()
 void ADuckPlayerCharacter::DoDuckJumpReleased()
 {
 	StopJumping();
+	if (GetDuckMovement()->GetMove() != EDuckMove::None) return;
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
 		if (MoveComp->IsFalling() && MoveComp->Velocity.Z > 180.f)
@@ -1205,14 +1311,8 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 {
 	if (!HasAuthority() || IsDead()) return;
 
-	StealthCloakRemaining = 0.f;
-	bGuaranteedNextCrit = false;
-	LowGravityHoverRemaining = 0.f;
-	if (bStealthCloaked)
-	{
-		bStealthCloaked = false;
-		OnRep_StealthCloak();
-	}
+	GetDuckMovement()->StopMove();
+	RollShots = 0;
 
 	if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
 	{

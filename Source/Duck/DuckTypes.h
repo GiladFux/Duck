@@ -23,7 +23,15 @@ enum class EDuckProjectileStyle : uint8
 	FallingStar		UMETA(DisplayName = "Falling Star"),
 	VoidOrb			UMETA(DisplayName = "Void Orb"),
 	ThornSpike		UMETA(DisplayName = "Thorn Spike"),
-	Mothling		UMETA(DisplayName = "Mothling")
+	Mothling		UMETA(DisplayName = "Mothling"),
+	Scythe			UMETA(DisplayName = "Scythe"),
+	Flask			UMETA(DisplayName = "Flask"),
+	Obsidian		UMETA(DisplayName = "Obsidian Shard"),
+	Rubble			UMETA(DisplayName = "Rubble"),
+	Magma			UMETA(DisplayName = "Magma Glob"),
+	PrismDart		UMETA(DisplayName = "Prism Dart"),
+	Wisp			UMETA(DisplayName = "Lantern Wisp"),
+	Ember			UMETA(DisplayName = "Ember")
 };
 
 enum class EDuckAttackOrigin : uint8
@@ -82,7 +90,6 @@ enum class EDuckRelicProcType : uint8
 	AirRebound,
 	WindSweep,
 	LastGleam,
-	QuickStep,
 	ReelIn,
 	ImpactLaunch,
 	HoneyHeal,
@@ -106,14 +113,17 @@ enum class EDuckEnemyBehavior : uint8
 {
 	Swarmer				UMETA(DisplayName = "Swarmer (Fast Melee / Leap)"),
 	Spitter				UMETA(DisplayName = "Spitter (Ranged Kiter)"),
-	Charger				UMETA(DisplayName = "Charger (Bull Rush + Spike Fissure)"),
+	Charger				UMETA(DisplayName = "Charger (Bull Rush + Long Boulder Throw)"),
 	Weaver				UMETA(DisplayName = "Weaver (Three Ground Eruptions)"),
 	LanternWraith		UMETA(DisplayName = "Lantern Wraith (3-Bolt Spread + Misty Blink)"),
 	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Leaping Slam + Ally Barrier)"),
 	StormTengu			UMETA(DisplayName = "Storm Tengu (Lightning Dive + Second Dash)"),
 	EmberJackal			UMETA(DisplayName = "Ember Jackal (Pounce + Ember Breath)"),
 	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Homing Mothlings)"),
-	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrow + Stone Ring + Magma)")
+	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrow + Stone Ring + Magma)"),
+	MirrorBeetle		UMETA(DisplayName = "Mirrorback Beetle (Reflecting Shield + Shard Fan)"),
+	BellKeeper			UMETA(DisplayName = "Bell Keeper (Protects Allies + Toll)"),
+	CinderPuffer		UMETA(DisplayName = "Cinder Puffer (Rolling Bomb)")
 };
 
 UENUM(BlueprintType)
@@ -200,6 +210,25 @@ struct FDuckStatBonus
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
 	float DamageBonus = 0.f;
+
+	/** Wider blasts of the main attack, as a share. Only counts on a weapon. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float PrimaryBlast = 0.f;
+
+	/** Stronger healing received and given, as a share. Only counts on a weapon. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float HealingBonus = 0.f;
+
+	void Add(const FDuckStatBonus& Other, float Scale = 1.f)
+	{
+		for (float FDuckStatBonus::* Stat : {&FDuckStatBonus::MaxHealth, &FDuckStatBonus::MaxShield, &FDuckStatBonus::AttackPower,
+			&FDuckStatBonus::AttackSpeed, &FDuckStatBonus::CritChance, &FDuckStatBonus::CritMultiplier, &FDuckStatBonus::MoveSpeed,
+			&FDuckStatBonus::CooldownReduction, &FDuckStatBonus::LifeSteal, &FDuckStatBonus::GoldMultiplier, &FDuckStatBonus::BonusJumps,
+			&FDuckStatBonus::DamageBonus, &FDuckStatBonus::PrimaryBlast, &FDuckStatBonus::HealingBonus})
+		{
+			this->*Stat += Other.*Stat * Scale;
+		}
+	}
 };
 
 USTRUCT(BlueprintType)

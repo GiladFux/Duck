@@ -14,7 +14,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-ADuckCharacterBase::ADuckCharacterBase()
+ADuckCharacterBase::ADuckCharacterBase(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
@@ -185,7 +186,7 @@ void ADuckCharacterBase::PlayAttackPulseWithSound(FLinearColor PulseColor, const
 	if (CombatJuice)
 	{
 		CombatJuice->TriggerSquashStretch(FVector(1.14f, 0.92f, 1.05f), 18.f);
-		CombatJuice->PlayStylizedSfxByPath(SoundPath, GetActorLocation(), Volume, 1.f, PitchJitter);
+		if (SoundPath) CombatJuice->PlayStylizedSfxByPath(SoundPath, GetActorLocation(), Volume, 1.f, PitchJitter);
 	}
 }
 
@@ -449,6 +450,14 @@ void ADuckCharacterBase::PlayLocalAnimAction(EDuckAnimAction Action, float Durat
 			CombatJuice->PlayStylizedSfxByPath(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"), GetActorLocation(), .42f, 1.25f, .04f);
 		}
 	}
+}
+
+void ADuckCharacterBase::TurnRigAround(const FQuat& Turn, const FVector& Center, FVector& RigLoc, FRotator& RigRot)
+{
+	// The rig may already lean, which moves its middle.
+	const FVector Middle = RigRot.RotateVector(Center);
+	RigLoc += Middle - Turn.RotateVector(Middle);
+	RigRot = (Turn * RigRot.Quaternion()).Rotator();
 }
 
 void ADuckCharacterBase::PlayEmote(EDuckEmote Emote)
@@ -780,6 +789,8 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				const float HaloPulse = 1.0f + 0.14f * FMath::Abs(FMath::Sin(GaitAnimTime * 16.f));
 				PartL1Scale = FVector(PartL1BaseScale * HaloPulse);
 			}
+			// The boulder on AnimPartR1 shows only while it is being lifted.
+			PartR1Scale = FVector::ZeroVector;
 			break;
 		}
 
@@ -972,6 +983,57 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			}
 			break;
 		}
+		case EDuckLocomotionGait::BeetleCrawl:
+		{
+			// A low scuttle behind an upright mirror. The mirror drops and the shell opens for the whole attack.
+			const float Move = SmoothedMoveAlpha;
+			if (!bFalling) WalkBobPhase += Speed2D * DeltaTime * (2.f * PI / 92.f);
+			RigLoc.Z += 3.f * FMath::Abs(FMath::Sin(WalkBobPhase)) * Move + 1.2f * Breath * (1.f - Move);
+			RigRot.Pitch *= .25f;
+			RigRot.Roll = RigRot.Roll * .4f + 2.6f * Move * FMath::Sin(WalkBobPhase);
+			RigRot.Yaw += 2.4f * Move * FMath::Cos(WalkBobPhase);
+			const bool bOpen = ActiveAnimAction == EDuckAnimAction::EnemyTelegraph || ActiveAnimAction == EDuckAnimAction::EnemyRecover;
+			ShellOpen = FMath::FInterpTo(ShellOpen, bOpen ? 1.f : 0.f, DeltaTime, bOpen ? 11.f : 6.f);
+			const float Quiver = 4.f * ShellOpen * FMath::Sin(GaitAnimTime * 31.f);
+			PartL1Rot += FRotator(-46.f - Quiver, 40.f, -14.f) * ShellOpen;
+			PartR1Rot += FRotator(-46.f + Quiver, -40.f, 14.f) * ShellOpen;
+			PartL2Rot.Pitch -= 80.f * ShellOpen;
+			break;
+		}
+		case EDuckLocomotionGait::BellSway:
+		{
+			// Hops from foot to foot, so the whole bell swings.
+			const float Move = SmoothedMoveAlpha;
+			if (!bFalling) WalkBobPhase += Speed2D * DeltaTime * (2.f * PI / 176.f);
+			const float Swing = FMath::Sin(WalkBobPhase);
+			RigLoc.Z += 9.f * FMath::Abs(Swing) * Move + 1.6f * Breath * (1.f - Move);
+			RigRot.Pitch *= .5f;
+			RigRot.Pitch += 5.f * Move * FMath::Cos(2.f * WalkBobPhase);
+			RigRot.Roll += 10.f * Swing * Move + 3.f * (1.f - Move) * FMath::Sin(GaitAnimTime * 1.7f);
+			break;
+		}
+		case EDuckLocomotionGait::BallRoll:
+		{
+			// Rolls over its own middle. It comes to rest face up front before the fuse burns down.
+			constexpr float Radius = 50.f;
+			WalkBobPhase += Speed2D * DeltaTime / (Radius * FMath::Max(.1, GetActorScale3D().X));
+			if (Speed2D < 40.f || bSurging)
+			{
+				WalkBobPhase = FMath::FInterpTo(WalkBobPhase, 2.f * PI * FMath::RoundToFloat(WalkBobPhase / (2.f * PI)), DeltaTime, 13.f);
+			}
+			float Swell = 1.f + .025f * Breath;
+			if (ActiveAnimAction == EDuckAnimAction::EnemyTelegraph)
+			{
+				const float Fuse = FMath::Clamp(AnimElapsed / FMath::Max(.01f, AnimDuration), 0.f, 1.f);
+				Swell = 1.f + .5f * Fuse * Fuse + .06f * Fuse * FMath::Sin(AnimElapsed * (18.f + 40.f * Fuse));
+			}
+			StylizedRigRoot->SetRelativeScale3D(FVector(Swell));
+			RigRot = FRotator(-FMath::RadiansToDegrees(FMath::Fmod(WalkBobPhase, 2.f * PI)), 0.f, 0.f);
+			const FVector Core(0.f, 0.f, Radius * Swell);
+			RigLoc += Core - RigRot.RotateVector(Core);
+			RigLoc.Z += 5.f * SmoothedMoveAlpha * FMath::Abs(FMath::Sin(WalkBobPhase * .5f));
+			break;
+		}
 		}
 
 		// Landing crouch dip (-16 uu)
@@ -1007,6 +1069,8 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		PartR2Rot.Roll = -4.f - 2.f * FMath::Sin(IdleBreathPhase);
 		WepLoc = BracerGrip();
 	}
+
+	AddMovePose(DeltaTime, RigLoc, RigRot, WepLoc, WepRot, PartL2Rot, PartR2Rot);
 
 	// Layered procedural combat & world action curves
 	if (ActiveAnimAction != EDuckAnimAction::None)
@@ -1187,6 +1251,19 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			}
 			break;
 		}
+		case EDuckAnimAction::HeroRoll:
+		{
+			// One somersault along the way the duck moves, turning around the belly
+			const FVector Along = GetActorQuat().UnrotateVector(GetVelocity().IsNearlyZero(50.f) ? GetActorForwardVector() : GetVelocity().GetSafeNormal2D());
+			const FQuat Turn(FVector::CrossProduct(FVector::UpVector, Along).GetSafeNormal(), FMath::SmoothStep(0.f, 1.f, Alpha) * UE_TWO_PI);
+			TurnRigAround(Turn, FVector(0.f, 0.f, 52.f), RigLoc, RigRot);
+			const float Tuck = FMath::Sin(Alpha * PI);
+			RigLoc.Z -= 26.f * Tuck;
+			PartL2Rot.Roll += 34.f * Tuck;
+			PartR2Rot.Roll -= 34.f * Tuck;
+			WepLoc += FVector(-10.f, -18.f, -8.f) * Tuck;
+			break;
+		}
 		case EDuckAnimAction::AbilityCast:
 		{
 			if (Alpha < 0.35f)
@@ -1359,6 +1436,59 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				PartR1Rot.Roll += 32.f * Charge;
 				RigRot.Pitch -= 22.f * Charge;
 			}
+			else if (LocomotionGait == EDuckLocomotionGait::BellSway)
+			{
+				// Swings wider and wider until it strikes.
+				const float Heave = FMath::SmoothStep(0.f, .9f, Alpha);
+				RigLoc.Z += 14.f * Charge + 10.f * Heave;
+				RigRot.Pitch += -18.f * Charge + 27.f * Heave * FMath::Cos(PI * 5.f * Alpha);
+			}
+			else if (LocomotionGait == EDuckLocomotionGait::BallRoll)
+			{
+				// The gait already swells it. Only the shiver is left over.
+				RigLoc += FVector(0.f, 2.f * Tremor, 14.f * Charge);
+				RigRot.Pitch -= 18.f * Charge;
+			}
+			break;
+		}
+		case EDuckAnimAction::EnemyThrowWindup:
+		{
+			const float Rear = FMath::SmoothStep(0.f, .7f, Alpha);
+			const float Shake = FMath::Sin(AnimElapsed * 46.f) * Rear;
+			if (LocomotionGait == EDuckLocomotionGait::BehemothStomp)
+			{
+				// Rears up on its hind legs and lifts a boulder over its head.
+				RigLoc += FVector(-26.f, 0.f, 16.f) * Rear;
+				RigRot.Pitch += 34.f * Rear;
+				PartR1Loc.Z += 46.f * Rear;
+				PartR1Rot.Yaw += 150.f * Alpha;
+				PartR1Scale = FVector(PartR1BaseScale * FMath::InterpEaseOut(0.f, 1.f, FMath::Min(1.f, Alpha / .6f), 2.f));
+			}
+			else
+			{
+				// The borer stays above ground, leans far back with its claws spread and shakes.
+				RigLoc += FVector(-24.f, 0.f, 12.f) * Rear;
+				RigRot.Pitch += 40.f * Rear;
+				RigRot.Roll += 3.5f * Shake;
+				PartL1Rot += FRotator(58.f, -62.f, -34.f) * Rear;
+				PartR1Rot += FRotator(58.f, 62.f, 34.f) * Rear;
+				PartL1Loc.Y -= 14.f * Rear;
+				PartR1Loc.Y += 14.f * Rear;
+			}
+			break;
+		}
+		case EDuckAnimAction::EnemyThrowRelease:
+		{
+			// Whips forward from the raised pose, then settles.
+			const float Whip = FMath::Clamp(Alpha / .22f, 0.f, 1.f);
+			const float Settle = 1.f - FMath::SmoothStep(.35f, 1.f, Alpha);
+			RigLoc.X += FMath::Lerp(-25.f, 26.f, Whip) * Settle;
+			RigRot.Pitch += FMath::Lerp(36.f, -26.f, Whip) * Settle;
+			if (LocomotionGait != EDuckLocomotionGait::BehemothStomp)
+			{
+				PartL1Rot += FRotator(58.f, -62.f, -34.f) * (1.f - Whip);
+				PartR1Rot += FRotator(58.f, 62.f, 34.f) * (1.f - Whip);
+			}
 			break;
 		}
 		case EDuckAnimAction::EnemyRecover:
@@ -1399,6 +1529,13 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		}
 		case EDuckAnimAction::DeathFall:
 		{
+			if (LocomotionGait == EDuckLocomotionGait::BallRoll)
+			{
+				// It bursts instead of falling over.
+				const float Burst = Alpha < .22f ? 1.f + 2.f * Alpha : 1.44f - 6.f * (Alpha - .22f);
+				StylizedRigRoot->SetRelativeScale3D(FVector(FMath::Max(.01f, Burst)));
+				break;
+			}
 			const float EaseFall = FMath::Clamp(Alpha * Alpha, 0.f, 1.f);
 			RigLoc.Z = -92.f + 16.f * FMath::Sin(Alpha * PI) - 24.f * EaseFall;
 			RigRot.Pitch = -86.f * EaseFall;

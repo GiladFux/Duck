@@ -149,6 +149,9 @@ public:
 	float GetRegenScale() const;
 	float GetHealingScale() const;
 
+	/** Healing this hero gives to others. Only the weapon can raise it. */
+	float GetGivenHealingScale() const;
+
 	/** Ready orbiting Arcane Prisms (server-authoritative) */
 	UFUNCTION(BlueprintCallable, Category = "Relics|Synergy")
 	int32 GetReadyOrbitalCount() const { return ActiveOrbitals; }

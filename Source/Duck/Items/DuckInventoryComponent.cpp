@@ -469,6 +469,11 @@ bool UDuckInventoryComponent::UpgradeEquippedWeapon()
 	return true;
 }
 
+FDuckStatBonus UDuckInventoryComponent::GetWeaponStats() const
+{
+	return EquippedWeapon ? EquippedWeapon->GetStatsAtLevel(WeaponUpgradeLevel) : FDuckStatBonus();
+}
+
 void UDuckInventoryComponent::ReapplyEquipmentEffects()
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
@@ -486,21 +491,6 @@ void UDuckInventoryComponent::ReapplyEquipmentEffects()
 
 	if (EquippedWeapon)
 	{
-		FDuckStatBonus Total = EquippedWeapon->EquipStatBonus;
-		const float Lvl = static_cast<float>(WeaponUpgradeLevel);
-		const FDuckStatBonus& PerLvl = EquippedWeapon->PerUpgradeLevelBonus;
-		Total.MaxHealth += PerLvl.MaxHealth * Lvl;
-		Total.MaxShield += PerLvl.MaxShield * Lvl;
-		Total.AttackPower += PerLvl.AttackPower * Lvl;
-		Total.AttackSpeed += PerLvl.AttackSpeed * Lvl;
-		Total.CritChance += PerLvl.CritChance * Lvl;
-		Total.CritMultiplier += PerLvl.CritMultiplier * Lvl;
-		Total.MoveSpeed += PerLvl.MoveSpeed * Lvl;
-		Total.CooldownReduction += PerLvl.CooldownReduction * Lvl;
-		Total.LifeSteal += PerLvl.LifeSteal * Lvl;
-		Total.GoldMultiplier += PerLvl.GoldMultiplier * Lvl;
-		Total.BonusJumps += PerLvl.BonusJumps * Lvl;
-
-		WeaponEffectHandle = ASC->ApplyStatBonusesEffect(Total, 1.0f, -1.f);
+		WeaponEffectHandle = ASC->ApplyStatBonusesEffect(GetWeaponStats(), 1.0f, -1.f);
 	}
 }

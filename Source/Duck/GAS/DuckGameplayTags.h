@@ -19,14 +19,12 @@ namespace DuckTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Secondary);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Utility);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Special);
-	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Signature);
 
 	// Cooldown Tags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Primary);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Secondary);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Utility);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Special);
-	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Signature);
 
 	// Damage Element / Modifiers
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Physical);

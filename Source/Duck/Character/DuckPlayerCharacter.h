@@ -2,12 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Character/DuckCharacterBase.h"
+#include "Character/DuckPlayerMovement.h"
 #include "DuckPlayerCharacter.generated.h"
 
 class USpringArmComponent;
 class UCameraComponent;
 class ADuckPlayerState;
 class ADuckReviveTotem;
+class UDuckHeroEffects;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDuckOnPlayerLanded, const FHitResult&);
 
@@ -17,7 +19,9 @@ class DUCK_API ADuckPlayerCharacter : public ADuckCharacterBase
 	GENERATED_BODY()
 
 public:
-	ADuckPlayerCharacter();
+	ADuckPlayerCharacter(const FObjectInitializer& ObjectInitializer);
+
+	UDuckPlayerMovement* GetDuckMovement() const;
 
 	/** True when something this thick, moving from From to To, touches the visible duck (not its larger movement capsule). */
 	bool IsBodyTouchedBy(const FVector& From, const FVector& To, float Thickness) const;
@@ -63,7 +67,30 @@ public:
 	UFUNCTION(Server, Unreliable)
 	void ServerCutJumpVelocity();
 
+	/** The owner jumped in the air; the server makes the same jump. */
+	UFUNCTION(Server, Reliable)
+	void ServerAirJump(FVector_NetQuantize LaunchVelocity, bool bOverrideXY);
+
+	/** How far the owner had turned away from the flight when the punch began. */
+	UFUNCTION(Server, Reliable)
+	void ServerConfirmPunch(float Score);
+	/** Uses the owner's reading if it arrived before the punch did. */
+	void ApplyConfirmedPunch();
+
+	/** A launch that the owner and the server both make, so the owner is not corrected for the small difference. */
+	void LaunchPredicted(const FVector& LaunchVelocity, bool bOverrideXY, bool bOverrideZ);
+
+	// The special move everyone sees: the owner's own at once, the server's for the others
+	EDuckMove GetShownMove() const;
+	FVector GetShownHookPoint() const;
+	bool IsShownHovering() const;
+
+	/** Server: hits every foe between two points once. Returns how many were hit. */
+	int32 StrikeAlong(const FVector& From, const FVector& To, float Radius, float Scale, float ProcCoefficient, TSet<TWeakObjectPtr<AActor>>& Struck, const FVector& Knock);
+
 	static constexpr int32 MaxDashCharges = 2;
+	/** Attack Power dealt to each foe a dive touches */
+	static constexpr float DiveDamageScale = 2.5f;
 	static constexpr float BaseDashRechargeSeconds = 2.0f;
 
 	UFUNCTION(BlueprintCallable, Category = "Movement")
@@ -86,18 +113,12 @@ public:
 	FVector LastDashDirection = FVector::ZeroVector;
 	void BeginPhaseDash(const FVector& Direction, float Speed, float Duration);
 
-	// Hero-specific kit runtime state (Ironbeak Grapple, Ricochet Stealth/Crit, Solaris Hover, Vex Chain-Dash)
-	void MarkGrappleSlingshot();
-	bool HasRecentGrappleMomentum(float WindowSeconds = 1.5f) const;
-
-	void ActivateStealthCloak(float Duration);
-	UFUNCTION(BlueprintCallable, Category = "Combat")
-	bool IsStealthCloaked() const { return bStealthCloaked; }
-	bool HasGuaranteedNextCrit() const { return bGuaranteedNextCrit; }
-	bool ConsumeGuaranteedNextCrit();
-
-	void ActivateLowGravityHover(float Duration);
+	// Hero-specific kit runtime state
 	bool TryConsumePhantomChainReset();
+
+	/** Ricochet: the next pull of the trigger fires this many quick rounds. */
+	void LoadRollShots(int32 Count);
+	int32 GetRollShots() const { return RollShots; }
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	AActor* FindFocusedInteractable(FText& OutPrompt, int32& OutCost) const;
@@ -140,11 +161,17 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_IsSprinting, BlueprintReadOnly, Category = "Movement")
 	bool bIsSprinting = false;
 
-	UPROPERTY(ReplicatedUsing = OnRep_StealthCloak, BlueprintReadOnly, Category = "Combat")
-	bool bStealthCloaked = false;
+	UPROPERTY(Replicated)
+	EDuckMove ReplicatedMove = EDuckMove::None;
+	UPROPERTY(Replicated)
+	FVector_NetQuantize ReplicatedHookPoint;
+	UPROPERTY(Replicated)
+	bool bReplicatedHover = false;
+	UPROPERTY(Replicated)
+	int32 RollShots = 0;
 
-	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Movement")
-	float LowGravityHoverRemaining = 0.f;
+	UPROPERTY(VisibleAnywhere, Category = "Visuals")
+	TObjectPtr<UDuckHeroEffects> HeroEffects;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Movement")
 	int32 DashCharges = MaxDashCharges;
@@ -172,9 +199,13 @@ protected:
 	bool bCanCoyoteJump = true;
 	float CachedBaseMoveSpeed = 640.f;
 	float SprintGraceTimer = 0.f;
-	double LastGrappleTime = -100.0;
-	float StealthCloakRemaining = 0.f;
-	bool bGuaranteedNextCrit = false;
+	float ConfirmedPunch = 0.f;
+	double ConfirmedPunchTime = -100.0;
+	TSet<TWeakObjectPtr<AActor>> DiveStruck;
+	FVector DiveFrom = FVector::ZeroVector;
+	EDuckMove PoseMove = EDuckMove::None;
+	float PoseTime = 0.f;
+	float PoseWeight = 0.f;
 	double PhantomChainWindowStart = -100.0;
 	int32 PhantomChainResetsUsed = 0;
 
@@ -201,15 +232,14 @@ protected:
 	void OnRep_IsSprinting();
 
 	UFUNCTION()
-	void OnRep_StealthCloak();
-
-	UFUNCTION()
 	void OnRep_OrbitalVisuals();
 
 	void UpdateOrbitalVisuals();
 
 	virtual float GetExtraForwardLeanDegrees() const override { return bIsSprinting ? -6.f : 0.f; }
 	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;
+	virtual void AddMovePose(float DeltaTime, FVector& RigLoc, FRotator& RigRot, FVector& WepLoc, FRotator& WepRot, FRotator& LeftWing, FRotator& RightWing) override;
+	void ServerTickMoves();
 
 	void UpdateFallRescue(float DeltaTime);
 	FVector GetFallRescueLocation() const;

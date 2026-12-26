@@ -21,7 +21,7 @@ relics = {
 heirlooms = {
     'GaleFan': ('GF', 'OnDodge', 'WIND_SWEEP', (0.03, 0.95, 0.78)),
     'GlassCrown': ('GC', 'OnDamaged', 'LAST_GLEAM', (0.65, 0.22, 1)),
-    'SpringDrum': ('SD', 'OnKill', 'QUICK_STEP', (1, 0.12, 0.04)),
+    'SpringDrum': ('SD', None, None, (1, 0.12, 0.04)),
     'AnchorBell': ('AB', 'OnCrit', 'REEL_IN', (0.08, 0.48, 1)),
     'BriarMirror': ('BM', None, None, (0.18, 1, 0.28)),
 }
@@ -115,7 +115,6 @@ effect_fields = {
     'KingsKite': ('DamagePercent', None),
     'GaleFan': ('Radius', None),
     'GlassCrown': ('InvulnerabilityDuration', None),
-    'SpringDrum': ('DashCooldownPercent', None),
     'AnchorBell': ('PullSpeed', None),
     'MeteorBoot': ('DamagePercent', 'Radius'),
     'HoneyKey': ('MissingHealthHealPercent', None),

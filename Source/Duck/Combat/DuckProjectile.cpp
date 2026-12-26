@@ -1,5 +1,6 @@
 #include "Combat/DuckProjectile.h"
 #include "Combat/DuckVfxBurst.h"
+#include "Combat/DuckCombatJuiceComponent.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -80,7 +81,7 @@ void ADuckProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckProjectile, VisualScale);
 	DOREPLIFETIME(ADuckProjectile, ElementTag);
 	DOREPLIFETIME(ADuckProjectile, bSpinHorizontal);
-	DOREPLIFETIME(ADuckProjectile, bLobbed);
+	DOREPLIFETIME(ADuckProjectile, LobGravity);
 }
 
 void ADuckProjectile::BeginPlay()
@@ -151,6 +152,7 @@ void ADuckProjectile::UpdateCollisionRadiusForStyle()
 		CollisionComp->SetSphereRadius(FMath::Clamp(38.f * ClampedScale, 30.f, 60.f));
 		break;
 	case EDuckProjectileStyle::ThornSpike:
+	case EDuckProjectileStyle::Scythe:
 		CollisionComp->SetSphereRadius(FMath::Clamp(32.f * ClampedScale, 26.f, 50.f));
 		break;
 	case EDuckProjectileStyle::Bolt:
@@ -220,6 +222,91 @@ void ADuckProjectile::CreateSpellVisuals()
 			// Slot 0 keeps its sculpted rock or dark core.
 			if (Emissive && MeshComp->GetNumMaterials() > 1) CoreMaterial = MeshComp->CreateDynamicMaterialInstance(1, Emissive);
 			if (Emissive && MeshComp->GetNumMaterials() > 2) FinMaterial = MeshComp->CreateDynamicMaterialInstance(2, Emissive);
+		}
+		return;
+	}
+
+	// A model that turns around its own middle.
+	auto UseModel = [&](const TCHAR* Path, const FRotator& Pose, float Scale)
+	{
+		MeshComp->SetStaticMesh(nullptr);
+		MeshComp->SetRelativeScale3D(FVector::OneVector);
+		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path))
+		{
+			AddLayer(Mesh, nullptr, FTransform(Pose, -Pose.RotateVector(Mesh->GetBounds().Origin) * Scale, FVector(Scale)));
+		}
+	};
+
+	if (VisualStyle == EDuckProjectileStyle::Scythe)
+	{
+		bSpinRoll = false;
+		bTumblePrism = false;
+		SpinSpeed = 1500.f;
+		// The weapon Vex holds, laid flat and far larger.
+		UseModel(TEXT("/Game/Duck/Meshes/SM_Weapon_VoidfangEdge.SM_Weapon_VoidfangEdge"), FRotator(0.f, 0.f, 90.f), 2.3f * ClampedScale);
+		// Leans towards whoever threw it. Lying flat it would look like a thin line.
+		MeshComp->SetRelativeRotation(FRotator(48.f, 0.f, 16.f));
+		if (UStaticMesh* Arc = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_VfxSlashArc.SM_VfxSlashArc")); Arc && SlashMat)
+		{
+			// Two streaks that whirl along with the blade
+			WakeMaterial = UMaterialInstanceDynamic::Create(SlashMat, this);
+			WakeMaterial->SetScalarParameterValue(TEXT("FadeAlpha"), 0.8f);
+			WakeMaterial->SetScalarParameterValue(TEXT("SwipeProgress"), 1.f);
+			const float ArcScale = 1.35f * ClampedScale;
+			AddLayer(Arc, WakeMaterial, FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(ArcScale)));
+			AddLayer(Arc, WakeMaterial, FTransform(FRotator(0.f, 180.f, 0.f), FVector::ZeroVector, FVector(ArcScale)));
+		}
+		return;
+	}
+
+	if (VisualStyle == EDuckProjectileStyle::Flask)
+	{
+		bSpinRoll = false;
+		bTumblePrism = true;
+		UseModel(TEXT("/Game/Duck/Meshes/SM_Loot_ElixirMending.SM_Loot_ElixirMending"), FRotator::ZeroRotator, 0.55f * ClampedScale);
+		return;
+	}
+
+	// What the enemies throw looks like a piece of whoever threw it.
+	struct FThrown { EDuckProjectileStyle Style; const TCHAR* Path; float Scale; bool bTumble; };
+	static const FThrown Thrown[] = {
+		{EDuckProjectileStyle::Obsidian, TEXT("/Game/Duck/Meshes/SM_Shot_Obsidian.SM_Shot_Obsidian"), 1.f, true},
+		{EDuckProjectileStyle::Rubble, TEXT("/Game/Duck/Meshes/SM_Shot_Rubble.SM_Shot_Rubble"), 1.f, true},
+		{EDuckProjectileStyle::Magma, TEXT("/Game/Duck/Meshes/SM_Shot_Magma.SM_Shot_Magma"), 1.f, true},
+		{EDuckProjectileStyle::PrismDart, TEXT("/Game/Duck/Meshes/SM_Shot_Prism.SM_Shot_Prism"), .9f, false},
+		{EDuckProjectileStyle::Wisp, TEXT("/Game/Duck/Meshes/SM_Shot_Wisp.SM_Shot_Wisp"), .9f, false},
+		{EDuckProjectileStyle::Ember, TEXT("/Game/Duck/Meshes/SM_Shot_Ember.SM_Shot_Ember"), .8f, false}
+	};
+	for (const FThrown& Item : Thrown)
+	{
+		if (VisualStyle != Item.Style) continue;
+		bTumblePrism = Item.bTumble;
+		bSpinRoll = Item.Style == EDuckProjectileStyle::PrismDart;
+		UseModel(Item.Path, FRotator::ZeroRotator, Item.Scale * ClampedScale);
+		if (ExtraVisualLayers.IsEmpty()) return;
+		UStaticMeshComponent* Body = ExtraVisualLayers[0];
+		if (ElementTag == DuckTags::Damage_Frost)
+		{
+			// The creatures of the frozen stage throw the same thing made of ice.
+			for (int32 Slot = 0; Slot < Body->GetNumMaterials(); ++Slot)
+			{
+				UMaterialInterface* Paint = Body->GetMaterial(Slot);
+				float Glow = 0.f;
+				if (!Paint || !Paint->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("EmissiveIntensity")), Glow) || Glow < .01f) continue;
+				auto* Ice = Body->CreateDynamicMaterialInstance(Slot);
+				Ice->SetVectorParameterValue(TEXT("BaseColor"), ProjectileColor);
+				Ice->SetVectorParameterValue(TEXT("EmissiveColor"), ProjectileColor);
+			}
+		}
+		// A soft glow keeps dark stone and small flames readable at night.
+		if (UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")); Ball && Shield)
+		{
+			HaloMaterial = UMaterialInstanceDynamic::Create(Shield, this);
+			HaloMaterial->SetScalarParameterValue(TEXT("OpacityScale"), .4f);
+			HaloMaterial->SetScalarParameterValue(TEXT("RimPower"), 1.5f);
+			HaloMaterial->SetScalarParameterValue(TEXT("PulseSpeed"), 7.f);
+			const FVector Size = Body->GetStaticMesh()->GetBounds().BoxExtent * (Item.Scale * ClampedScale / 50.f * 1.25f);
+			AddLayer(Ball, HaloMaterial, FTransform(FQuat::Identity, FVector::ZeroVector, Size));
 		}
 		return;
 	}
@@ -397,12 +484,12 @@ void ADuckProjectile::CreateSpellVisuals()
 
 void ADuckProjectile::OnRep_Lobbed()
 {
-	if (bLobbed) MovementComp->ProjectileGravityScale = 1.f;
+	if (LobGravity > 0.f) MovementComp->ProjectileGravityScale = LobGravity;
 }
 
-void ADuckProjectile::ConfigureLob(const FVector& Target, float Flight)
+void ADuckProjectile::ConfigureLob(const FVector& Target, float Flight, float Arch)
 {
-	bLobbed = true;
+	LobGravity = Arch > 0.f ? 8.f * Arch / (Flight * Flight * -GetWorld()->GetGravityZ()) : 1.f;
 	OnRep_Lobbed();
 	const FVector Gravity(0.f, 0.f, MovementComp->GetGravityZ());
 	MovementComp->Velocity = (Target - GetActorLocation()) / Flight - Gravity * (Flight * 0.5f);
@@ -591,85 +678,133 @@ void ADuckProjectile::ConfigureBossTrajectory(
 	OnRep_VisualStyle();
 }
 
-void ADuckProjectile::ConfigureBoomerang(
-	float InReturnDelay,
-	float InHoverDuration,
-	float InSawTickInterval,
-	float InSawDamageScale,
-	float InSawRadius,
-	float InReturnSpeed)
+void ADuckProjectile::ConfigureFlask(float Gravity, TFunction<void(const FVector&)> InOnBreak)
 {
-	bBoomerangMode = true;
+	VisualStyle = EDuckProjectileStyle::Flask;
+	OnBreak = MoveTemp(InOnBreak);
+	LobGravity = Gravity;
+	OnRep_Lobbed();
+	MovementComp->MaxSpeed = 0.f;	// No limit
+}
+
+void ADuckProjectile::ConfigureHuntingScythe(float OutwardTime, float InHuntDuration, float InTickInterval, float InDamageScale, float InHuntRadius, float InSeekRange)
+{
+	VisualStyle = EDuckProjectileStyle::Scythe;
 	bSpinHorizontal = true;
-	BoomerangPhase = 0;
-	BoomerangPhaseElapsed = 0.f;
-	BoomerangReturnDelay = FMath::Max(0.10f, InReturnDelay);
-	BoomerangHoverDuration = FMath::Max(0.10f, InHoverDuration);
-	BoomerangSawTickInterval = FMath::Max(0.08f, InSawTickInterval);
-	BoomerangSawTickTimer = 0.f;
-	BoomerangSawDamageScale = FMath::Max(0.1f, InSawDamageScale);
-	BoomerangSawRadius = FMath::Max(60.f, InSawRadius);
-	BoomerangReturnSpeed = FMath::Max(800.f, InReturnSpeed);
-
-	const float TotalLife = BoomerangReturnDelay + BoomerangHoverDuration + 2.4f;
-	InitialLifeSpan = TotalLife;
-	if (HasActorBegunPlay())
-	{
-		SetLifeSpan(TotalLife);
-	}
+	Scythe = EScythe::Outward;
+	ScytheTime = 0.f;
+	ScytheOutwardTime = OutwardTime;
+	HuntDuration = InHuntDuration;
+	HuntTickInterval = FMath::Max(0.1f, InTickInterval);
+	AttackPowerScale = InDamageScale;
+	HuntRadius = InHuntRadius;
+	HuntSeekRange = InSeekRange;
+	InitialLifeSpan = OutwardTime + LongestApproach + HuntDuration + 2.4f;
 }
 
-void ADuckProjectile::EnterBoomerangHover()
+void ADuckProjectile::BeginHunt()
 {
-	BoomerangPhase = 1;
-	BoomerangPhaseElapsed = 0.f;
-	BoomerangSawTickTimer = 0.f;
-	if (MovementComp)
-	{
-		MovementComp->StopMovementImmediately();
-	}
-	ExecuteBoomerangSawPulse();
+	Scythe = EScythe::Hunt;
+	ScytheTime = 0.f;
+	HuntCuts = 0;
+	ApproachTime = 0.f;
+	// It cuts through walls and hills from here on, so nothing can stop it on its way to a foe.
+	CollisionComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+	MovementComp->SetUpdatedComponent(CollisionComp);
+	MovementComp->SetComponentTickEnabled(true);
+	MovementComp->MaxSpeed = ReturnSpeed;
+	MovementComp->Velocity = FVector::ZeroVector;
+	ForceNetUpdate();
 }
 
-void ADuckProjectile::ExecuteBoomerangSawPulse()
+void ADuckProjectile::CutAround()
 {
-	if (!HasAuthority() || !GetWorld()) return;
-
-	AActor* InstigatorActor = GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner();
-	ADuckCharacterBase* AttackerChar = Cast<ADuckCharacterBase>(InstigatorActor);
-	UDuckAbilitySystemComponent* SourceASC = Cast<UDuckAbilitySystemComponent>(
-		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstigatorActor));
-
+	AActor* Caster = GetInstigator();
+	auto* SourceASC = Cast<UDuckAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Caster));
 	const FVector Center = GetActorLocation();
 	TArray<FOverlapResult> Overlaps;
-	FCollisionQueryParams QParams;
-	QParams.AddIgnoredActor(this);
-	if (InstigatorActor) QParams.AddIgnoredActor(InstigatorActor);
-
-	if (GetWorld()->OverlapMultiByChannel(Overlaps, Center, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(BoomerangSawRadius), QParams))
+	FCollisionQueryParams Query;
+	Query.AddIgnoredActor(this);
+	Query.AddIgnoredActor(Caster);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(HuntRadius), Query);
+	TSet<AActor*> Struck;
+	for (const FOverlapResult& Overlap : Overlaps)
 	{
-		TSet<AActor*> HitSet;
-		for (const FOverlapResult& Res : Overlaps)
-		{
-			AActor* Target = Res.GetActor();
-			if (!Target || HitSet.Contains(Target)) continue;
-			const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target);
-			const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-			if (!((Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) || (Pylon && Pylon->IsPylonActive()))) continue;
-
-			HitSet.Add(Target);
-			if (SourceASC)
-			{
-				SourceASC->ApplyDamageToTarget(Target, 0.f, BoomerangSawDamageScale, ElementTag, SawProcCoefficient, this, nullptr, &ProcChain, SourceRelic);
-			}
-		}
+		AActor* Target = Overlap.GetActor();
+		const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target);
+		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
+		if (!((Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) || (Pylon && Pylon->IsPylonActive())) || Struck.Contains(Target)) continue;
+		Struck.Add(Target);
+		if (SourceASC) SourceASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, ElementTag, ProcCoefficient, this, nullptr, &ProcChain, SourceRelic);
 	}
 
-	if (AttackerChar)
+	if (auto* Hero = Cast<ADuckCharacterBase>(Caster))
 	{
-		const FRotator SpinRot(0.f, FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-18.f, 18.f));
-		AttackerChar->MulticastSpawnSlashArc(Center, SpinRot, ProjectileColor, BoomerangSawRadius, 0.19f, false);
-		AttackerChar->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), Center, 0.55f, FMath::FRandRange(1.18f, 1.32f));
+		const FRotator Tilt(0.f, FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-12.f, 12.f));
+		Hero->MulticastSpawnSlashArc(Center, Tilt, ProjectileColor, HuntRadius, 0.24f, false);
+		Hero->MulticastSpawnSlashArc(Center, Tilt + FRotator(0.f, 180.f, 0.f), ProjectileColor, HuntRadius, 0.24f, false);
+		Hero->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_ScytheCut.SFX_ScytheCut")), Center, 0.8f, FMath::FRandRange(0.94f, 1.06f));
+	}
+}
+
+void ADuckProjectile::TickScythe(float DeltaTime)
+{
+	ScytheTime += DeltaTime;
+	const FVector Here = GetActorLocation();
+	switch (Scythe)
+	{
+	case EScythe::Outward:
+		if (ScytheTime >= ScytheOutwardTime) BeginHunt();
+		break;
+
+	case EScythe::Hunt:
+	{
+		AActor* Prey = nullptr;
+		double Best = FMath::Square(HuntSeekRange);
+		auto Consider = [&](AActor* Foe)
+		{
+			const double Distance = FVector::DistSquared(Here, Foe->GetActorLocation());
+			if (Distance < Best) { Best = Distance; Prey = Foe; }
+		};
+		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It) if (!It->IsDead() && !It->IsBurrowed()) Consider(*It);
+		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It) if (It->IsPylonActive()) Consider(*It);
+		// Slows down as it arrives, so it hovers on its prey instead of jumping around it.
+		const FVector Offset = Prey ? Prey->GetActorLocation() + FVector(0.f, 0.f, 30.f) - Here : FVector::ZeroVector;
+		const FVector Wanted = Offset.GetSafeNormal() * FMath::Min<double>(HuntSpeed, Offset.Size() * 6.);
+		MovementComp->Velocity = FMath::VInterpTo(MovementComp->Velocity, Wanted, DeltaTime, 7.f);
+		// The clock waits until it reaches its first foe, so no cut is wasted on the way.
+		if (HuntCuts == 0 && Offset.Size() > HuntRadius * .8 && ApproachTime < LongestApproach)
+		{
+			ApproachTime += DeltaTime;
+			ScytheTime = 0.f;
+			break;
+		}
+		if (ScytheTime >= HuntCuts * HuntTickInterval && ScytheTime < HuntDuration - 0.01f)
+		{
+			++HuntCuts;
+			CutAround();
+		}
+		if (ScytheTime >= HuntDuration)
+		{
+			Scythe = EScythe::Return;
+			ScytheTime = 0.f;
+		}
+		break;
+	}
+
+	case EScythe::Return:
+	{
+		const AActor* Home = GetInstigator();
+		const FVector Offset = Home ? Home->GetActorLocation() + FVector(0.f, 0.f, 45.f) - Here : FVector::ZeroVector;
+		if (!Home || ScytheTime >= 1.8f || Offset.Size() <= 115.)
+		{
+			Destroy();
+			return;
+		}
+		MovementComp->Velocity = Offset.GetSafeNormal() * ReturnSpeed;
+		break;
+	}
+	default: break;
 	}
 }
 
@@ -689,7 +824,7 @@ void ADuckProjectile::Tick(float DeltaTime)
 	{
 		if (bSpinHorizontal)
 		{
-			MeshComp->AddLocalRotation(FRotator(0.f, 760.f * DeltaTime, 0.f));
+			MeshComp->AddLocalRotation(FRotator(0.f, SpinSpeed * DeltaTime, 0.f));
 		}
 		else if (bSpinRoll)
 		{
@@ -720,66 +855,10 @@ void ADuckProjectile::Tick(float DeltaTime)
 		if (IsActorBeingDestroyed()) return;
 	}
 
-	if (HasAuthority() && bBoomerangMode)
+	if (HasAuthority() && Scythe != EScythe::None)
 	{
-		BoomerangPhaseElapsed += DeltaTime;
-		if (BoomerangPhase == 0)
-		{
-			if (BoomerangPhaseElapsed >= BoomerangReturnDelay)
-			{
-				EnterBoomerangHover();
-			}
-		}
-		else if (BoomerangPhase == 1)
-		{
-			BoomerangSawTickTimer += DeltaTime;
-			if (BoomerangSawTickTimer >= BoomerangSawTickInterval)
-			{
-				BoomerangSawTickTimer -= BoomerangSawTickInterval;
-				ExecuteBoomerangSawPulse();
-			}
-			if (BoomerangPhaseElapsed >= BoomerangHoverDuration)
-			{
-				BoomerangPhase = 2;
-				BoomerangPhaseElapsed = 0.f;
-				AlreadyHitActors.Reset();
-				if (CollisionComp)
-				{
-					CollisionComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
-				}
-				if (MovementComp)
-				{
-					if (!MovementComp->UpdatedComponent && CollisionComp)
-					{
-						MovementComp->SetUpdatedComponent(CollisionComp);
-					}
-					MovementComp->SetComponentTickEnabled(true);
-					MovementComp->MaxSpeed = FMath::Max(MovementComp->MaxSpeed, BoomerangReturnSpeed * 1.2f);
-				}
-			}
-		}
-		else if (BoomerangPhase == 2)
-		{
-			AActor* OwnerActor = GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner();
-			if (!IsValid(OwnerActor) || BoomerangPhaseElapsed >= 1.8f)
-			{
-				Destroy();
-				return;
-			}
-			const FVector TargetPos = OwnerActor->GetActorLocation() + FVector(0.f, 0.f, 45.f);
-			const FVector ToOwner = TargetPos - GetActorLocation();
-			const float Dist = ToOwner.Size();
-			if (Dist <= 115.f)
-			{
-				MulticastSpawnImpactVfx(TargetPos, 85.f, false);
-				Destroy();
-				return;
-			}
-			if (MovementComp && Dist > KINDA_SMALL_NUMBER)
-			{
-				MovementComp->Velocity = (ToOwner / Dist) * BoomerangReturnSpeed;
-			}
-		}
+		TickScythe(DeltaTime);
+		return;
 	}
 
 	if (HasAuthority())
@@ -914,7 +993,15 @@ void ADuckProjectile::OnSphereOverlap(
 		return;
 	}
 
-	if (bBoomerangMode && BoomerangPhase == 1)
+	if (OnBreak)
+	{
+		// The flask also breaks on a friend it was thrown at.
+		const auto* Friend = Cast<ADuckPlayerCharacter>(OtherActor);
+		const auto* Foe = Cast<ADuckEnemyCharacter>(OtherActor);
+		if ((Friend && !Friend->IsDead()) || (Foe && !Foe->IsDead() && !Foe->IsBurrowed())) Break(GetActorLocation());
+		return;
+	}
+	if (Scythe == EScythe::Hunt || Scythe == EScythe::Return)
 	{
 		return;
 	}
@@ -925,7 +1012,7 @@ void ADuckProjectile::OnSphereOverlap(
 	}
 
 	// Team filtering (ignore dead/burrowed enemies and inactive/shattered pylons)
-	const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(OtherActor);
+	ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(OtherActor);
 	const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(OtherActor);
 	const bool bTargetIsEnemyOrPylon = (Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) || (Pylon && Pylon->IsPylonActive());
 
@@ -939,8 +1026,31 @@ void ADuckProjectile::OnSphereOverlap(
 		return;
 	}
 
+	if (Scythe == EScythe::Outward)
+	{
+		BeginHunt();
+		return;
+	}
+
+	// A hero's own shot bounces off a raised mirror. What relics send out just breaks on it.
+	if (Enemy && SourceRelic.IsNone() &&
+		Enemy->ReflectShot(GetInstigator(), GetActorLocation() - MovementComp->Velocity.GetSafeNormal() * 260.f, this))
+	{
+		Destroy();
+		return;
+	}
+
 	AlreadyHitActors.Add(OtherActor);
 	HandleImpact(OtherActor, SweepResult);
+}
+
+void ADuckProjectile::Break(const FVector& Location)
+{
+	// Take the callback out first, so the bottle can only break once.
+	const TFunction<void(const FVector&)> Broken = MoveTemp(OnBreak);
+	OnBreak = nullptr;
+	if (Broken) Broken(Location);
+	Destroy();
 }
 
 void ADuckProjectile::OnSphereHit(
@@ -967,13 +1077,14 @@ void ADuckProjectile::OnSphereHit(
 		if (IsActorBeingDestroyed()) return;
 	}
 
-	if (bBoomerangMode)
+	if (OnBreak)
 	{
-		if (BoomerangPhase == 0)
-		{
-			SetActorLocation(GetActorLocation() + Hit.ImpactNormal * 24.f, false, nullptr, ETeleportType::TeleportPhysics);
-			EnterBoomerangHover();
-		}
+		Break(Hit.ImpactPoint + Hit.ImpactNormal * 12.f);
+		return;
+	}
+	if (Scythe != EScythe::None)
+	{
+		if (Scythe == EScythe::Outward) BeginHunt();
 		return;
 	}
 
@@ -987,33 +1098,18 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 
 	AActor* InstigatorActor = GetInstigator() ? static_cast<AActor*>(GetInstigator()) : GetOwner();
 	ADuckCharacterBase* AttackerChar = Cast<ADuckCharacterBase>(InstigatorActor);
-	ADuckPlayerCharacter* AttackerPlayer = Cast<ADuckPlayerCharacter>(InstigatorActor);
 	UDuckAbilitySystemComponent* SourceASC = Cast<UDuckAbilitySystemComponent>(
 		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstigatorActor));
 
 	bool bForceCrit = bGuaranteedCrit;
 	if (!bForceCrit && bFriendlyToPlayers && HitActor)
 	{
-		if (AttackerPlayer && AttackerPlayer->ConsumeGuaranteedNextCrit())
+		if (bBackstabCrit)
 		{
-			bForceCrit = true;
-		}
-		else if (bBackstabCrit)
-		{
-			if (AttackerPlayer && AttackerPlayer->IsStealthCloaked())
-			{
-				bForceCrit = true;
-			}
-			else
-			{
-				const FVector RefOrigin = AttackerChar ? AttackerChar->GetActorLocation() : ImpactLoc;
-				const FVector AttackDir2D = (HitActor->GetActorLocation() - RefOrigin).GetSafeNormal2D();
-				const FVector VictimFwd2D = HitActor->GetActorForwardVector().GetSafeNormal2D();
-				if (!AttackDir2D.IsNearlyZero() && !VictimFwd2D.IsNearlyZero() && FVector::DotProduct(AttackDir2D, VictimFwd2D) > 0.25f)
-				{
-					bForceCrit = true;
-				}
-			}
+			const FVector RefOrigin = AttackerChar ? AttackerChar->GetActorLocation() : ImpactLoc;
+			const FVector AttackDir2D = (HitActor->GetActorLocation() - RefOrigin).GetSafeNormal2D();
+			const FVector VictimFwd2D = HitActor->GetActorForwardVector().GetSafeNormal2D();
+			bForceCrit = FVector::DotProduct(AttackDir2D, VictimFwd2D) > 0.25;
 		}
 	}
 
@@ -1097,7 +1193,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				DamagedSet.Add(HitActor);
 				if (SourceASC)
 				{
-					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain, SourceRelic);
+					SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain, SourceRelic, bMainAttack);
 				}
 				ApplyBioLeechAndFriendlyChill(HitActor);
 				ApplyOnHitEffects(HitActor);
@@ -1160,7 +1256,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 	{
 		if (SourceASC)
 		{
-			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain, SourceRelic);
+			SourceASC->ApplyDamageToTarget(HitActor, FlatDamage, AttackPowerScale, ElementTag, ProcCoefficient, this, &HitResult, &ProcChain, SourceRelic, bMainAttack);
 		}
 		ApplyBioLeechAndFriendlyChill(HitActor);
 		ApplyOnHitEffects(HitActor);
@@ -1254,13 +1350,9 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		}
 	}
 
-	// 3. Boomerang passes through, else Pierce first, then Ricochet / Bounce when pierces are exhausted
+	// 3. Pierce first, then Ricochet / Bounce when pierces are exhausted
 	if (HitActor)
 	{
-		if (bBoomerangMode)
-		{
-			return;
-		}
 		if (HitActor == FinalTarget.Get())
 		{
 			Destroy();
@@ -1359,9 +1451,24 @@ void ADuckProjectile::MulticastSpawnImpactVfx_Implementation(FVector ImpactLocat
 	if (GetNetMode() == NM_DedicatedServer) return;
 	if (ADuckCharacterBase* Caster = Cast<ADuckCharacterBase>(GetOwner()))
 	{
-		Caster->PlaySpellImpact(ImpactLocation, bBurst);
+		const bool bOwnSound = VisualStyle == EDuckProjectileStyle::Obsidian || VisualStyle == EDuckProjectileStyle::Rubble || VisualStyle == EDuckProjectileStyle::PrismDart;
+		if (!bOwnSound) Caster->PlaySpellImpact(ImpactLocation, bBurst);
 	}
 	const FLinearColor DisplayColor = ProjectileColor;
+	// Stone, glass and flame each break in their own way.
+	const TCHAR* Crash = nullptr;
+	switch (VisualStyle)
+	{
+	case EDuckProjectileStyle::Obsidian: Crash = TEXT("/Game/Duck/Audio/SFX_ObsidianShatter.SFX_ObsidianShatter"); break;
+	case EDuckProjectileStyle::Rubble: Crash = TEXT("/Game/Duck/Audio/SFX_RubbleHit.SFX_RubbleHit"); break;
+	case EDuckProjectileStyle::PrismDart: Crash = TEXT("/Game/Duck/Audio/SFX_PrismHit.SFX_PrismHit"); break;
+	default: break;
+	}
+	if (Crash) UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), Crash, ImpactLocation, bBurst ? .95f : .45f, 1.f, .07f);
+	if (VisualStyle == EDuckProjectileStyle::Obsidian)
+	{
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_MeteorImpact.NS_MeteorImpact"), ImpactLocation, FRotator::ZeroRotator, FVector(.9f));
+	}
 	if (bBurst)
 	{
 		const TCHAR* BurstPath = TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion");

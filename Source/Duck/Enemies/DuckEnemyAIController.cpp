@@ -219,10 +219,30 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 			DesiredMove = FVector::CrossProduct(FVector::UpVector, Dir2D) * StrafeDir; // Strafe
 		}
 	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::MirrorBeetle)
+	{
+		// Walks up behind its mirror and stops at a comfortable distance.
+		DesiredMove = Dist > Data->AttackRange * .5f ? Dir2D : (Dist < 280.f ? -Dir2D * .6f : FVector::ZeroVector);
+	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::BellKeeper)
+	{
+		// Stays behind the pack. It lets itself be cornered while the bell is ready to toll.
+		const bool bReady = AttackTimer >= Enemy->GetEffectiveAttackCooldown();
+		if (Dist > 980.f) DesiredMove = Dir2D;
+		else if (Dist < 620.f && !bReady) DesiredMove = (-Dir2D + FVector::CrossProduct(FVector::UpVector, Dir2D) * (.4f * StrafeDir)).GetSafeNormal();
+		else if (Dist >= 620.f) DesiredMove = FVector::CrossProduct(FVector::UpVector, Dir2D) * (.7f * StrafeDir);
+	}
+	else if (Data->BehaviorType == EDuckEnemyBehavior::CinderPuffer)
+	{
+		// Straight at the player, a little ahead of them.
+		const float Lead = FMath::Clamp(Dist / 2000.f, 0.f, .35f);
+		DesiredMove = (ToTarget + Target->GetVelocity().GetClampedToMaxSize2D(750.f) * Lead).GetSafeNormal2D();
+	}
 	else
 	{
 		// Charger / TerracottaSentinel pursue & flank slightly
-		if (Dist > Data->AttackRange * 0.78f)
+		// The sentinel leaps from afar, but still walks up between leaps.
+		if (Dist > FMath::Min(Data->AttackRange * 0.78f, 740.f))
 		{
 			const float FlankWeight = (Data->BehaviorType == EDuckEnemyBehavior::TerracottaSentinel) ? 0.12f : 0.25f;
 			const FVector Flank = FVector::CrossProduct(FVector::UpVector, Dir2D) * (FlankWeight * StrafeDir);
@@ -235,7 +255,10 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 
 	DesiredMove = GetSteeredDirection(DeltaTime, TargetLoc, DesiredMove);
 
-	if (bHasClearSight && AttackTimer >= Enemy->GetEffectiveAttackCooldown() && Dist <= Data->AttackRange &&
+	// The beetle has to turn towards the player first, which takes it a while.
+	const bool bBeetle = Data->BehaviorType == EDuckEnemyBehavior::MirrorBeetle;
+	const bool bFacing = !bBeetle || FVector::DotProduct(Enemy->GetActorForwardVector(), Dir2D) > .9f;
+	if (bHasClearSight && bFacing && AttackTimer >= Enemy->GetEffectiveAttackCooldown() && Dist <= Enemy->GetAttackReach() &&
 		!Enemy->GetCharacterMovement()->IsFalling() &&
 		!GetWorld()->LineTraceTestByObjectType(MyLoc, TargetLoc, FCollisionObjectQueryParams(ECC_WorldStatic)))
 	{
@@ -247,6 +270,13 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 	if (!DesiredMove.IsNearlyZero())
 	{
 		Enemy->AddMovementInput(DesiredMove, 1.0f);
+	}
+
+	if (bBeetle)
+	{
+		// Slower than a player can run around it.
+		Enemy->SetActorRotation(FMath::RInterpConstantTo(Enemy->GetActorRotation(), FRotator(0.f, Dir2D.Rotation().Yaw, 0.f), DeltaTime, 74.f));
+		return;
 	}
 
 	// Face target when close

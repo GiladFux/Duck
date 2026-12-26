@@ -666,13 +666,13 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			TestEqual(Label, *Before - Early->Get()->GetDuckAttributeSet()->GetHealth(), PlayerState->GetDuckAttributeSet()->GetAttackPower() * ExpectedScale, 1.1f);
 		}, 0.4f));
 	};
-	WhistleHit(TEXT("A full-health foe takes the hit and 180% more"), 1.f, 0.f, true, 2.8f);
+	WhistleHit(TEXT("A full-health foe takes the hit and 110% more"), 1.f, 0.f, true, 2.1f);
 	WhistleHit(TEXT("A hurt foe takes only the hit"), 1.f, 0.f, false, 1.f);
 	WhistleHit(TEXT("Area hits without a proc coefficient do not count"), 0.f, 0.f, true, 1.f);
 	WhistleHit(TEXT("A barrier that takes the whole hit keeps the strike ready"), 1.f, 1.e4f, true, 0.f);
-	WhistleHit(TEXT("The next hit on health still triggers it"), 1.f, 0.f, false, 2.8f);
+	WhistleHit(TEXT("The next hit on health still triggers it"), 1.f, 0.f, false, 2.1f);
 
-	// Glacial Heart slows by the hit's proc coefficient.
+	// Glacial Heart's frost field slows, not the hit. Hits without a proc coefficient leave no field.
 	auto Slowed = MakeShared<TArray<TWeakObjectPtr<ADuckEnemyCharacter>>>();
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Slowed]()
 	{
@@ -695,13 +695,20 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			PlayerState->GetDuckASC()->ApplyDamageToTarget(Foe, 1.f, 0.f, DuckTags::Damage_Physical, float(I));
 		}
 	}, 0.1f));
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Slowed]()
+	{
+		if (Slowed->Num() == 2 && (*Slowed)[1].IsValid())
+		{
+			TestFalse(TEXT("The hit itself does not slow"), (*Slowed)[1]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
+		}
+	}, 0.05f));
 	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, WeakState, Slowed]()
 	{
 		if (Slowed->Num() != 2 || !TestTrue(TEXT("Slow targets alive"), (*Slowed)[0].IsValid() && (*Slowed)[1].IsValid())) return;
 		TestFalse(TEXT("Area hits do not slow"), (*Slowed)[0]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
-		TestTrue(TEXT("Full hits slow"), (*Slowed)[1]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
+		TestTrue(TEXT("The frost field slows"), (*Slowed)[1]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled));
 		ClearEnemies(WeakState->GetWorld());
-	}, 0.2f));
+	}, 1.f));
 
 	// =========================================================================
 	// 4A. Volt Coil orb and Briar Mirror echo slashes, over real time
@@ -817,7 +824,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		if (PlayerState) PlayerState->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), *SavedCrit);
 	}, 0.4f));
 
-	// Sunfire Lantern: one shot per second must hold at 10%, then fade after the last shot.
+	// Sunfire Lantern: one shot per second must hold at 4%, then fade after the last shot.
 	auto LanternFoe = MakeShared<TWeakObjectPtr<ADuckEnemyCharacter>>();
 	auto LanternNext = MakeShared<double>(-1.);
 	auto LanternShots = MakeShared<int32>(0);
@@ -848,9 +855,9 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		}
 		PlayerState->GetDuckASC()->ApplyDamageToTarget(Foe, 1.f, 0.f, DuckTags::Damage_Physical);
 		++*LanternShots;
-		TestTrue(FString::Printf(TEXT("Shot %d leaves a %d%% mark"), *LanternShots, FMath::Min(*LanternShots, 5) * 2),
-			FMath::IsNearlyEqual(Foe->GetBonusDamageTaken(), FMath::Min(*LanternShots, 5) * 0.02f, 0.0001f));
-		*LanternNext = Now + (*LanternShots == 8 ? 5.1 : 1.0);
+		TestTrue(FString::Printf(TEXT("Shot %d leaves a %d%% mark"), *LanternShots, FMath::Min(*LanternShots, 4)),
+			FMath::IsNearlyEqual(Foe->GetBonusDamageTaken(), FMath::Min(*LanternShots, 4) * 0.01f, 0.0001f));
+		*LanternNext = Now + (*LanternShots == 8 ? 4.1 : 1.0);
 		return false;
 	}));
 

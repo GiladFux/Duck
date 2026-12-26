@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Abilities/GameplayAbility.h"
 #include "GameplayTagContainer.h"
+#include "DuckTypes.h"
 #include "GAS/DuckDamageDetails.h"
 #include "DuckGameplayAbility.generated.h"
 
@@ -58,8 +59,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Duck|Ability")
 	FText ProcDetail;
 
-	/** AbilityDescription with its {Names} replaced by this ability's current numbers */
-	FText GetFormattedDescription() const;
+	/** AbilityDescription with its {Names} replaced by this ability's numbers. DurationScale is the hero's effect duration bonus. */
+	FText GetFormattedDescription(float DurationScale = 1.f) const;
 
 	/** Proc coefficient, for example "0.2 per pellet, 1 for the slug". Empty for an ability that deals no damage. */
 	FString GetProcText() const;
@@ -74,12 +75,15 @@ public:
 	virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
 
 protected:
-	virtual void AddDescriptionArguments(FFormatNamedArguments& Args) const {}
+	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const {}
 
 	UDuckAbilitySystemComponent* GetDuckASC() const;
 	ADuckCharacterBase* GetDuckCharacter() const;
 	FVector GetAimDirection(FVector& OutMuzzleOrStart, float TraceDistance = 8000.f) const;
 	void BroadcastAbilityUsedEvent() const;
+
+	/** One of the special stats of the caster's weapon, upgrades included. */
+	float GetWeaponBonus(float FDuckStatBonus::* Stat) const;
 
 	/** A range or radius of this ability, widened by the caster's relics. */
 	float Reach(float Distance) const;
