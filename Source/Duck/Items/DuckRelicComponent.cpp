@@ -21,7 +21,6 @@
 #include "Character/DuckCharacterBase.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
-#include "Boss/DuckBossPylon.h"
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
 
@@ -59,8 +58,7 @@ namespace
 	bool IsLiveFoe(const AActor* Actor)
 	{
 		const auto* Enemy = Cast<ADuckEnemyCharacter>(Actor);
-		const auto* Pylon = Cast<ADuckBossPylon>(Actor);
-		return (Enemy && !Enemy->IsDead()) || (Pylon && Pylon->IsPylonActive());
+		return Enemy && !Enemy->IsDead();
 	}
 
 	FLinearColor VolleyColor(const FGameplayTag& Element)
@@ -682,10 +680,6 @@ AActor* UDuckRelicComponent::FindBestHomingTarget(const FVector& Origin, const F
 	auto IsValidTarget = [](AActor* Cand)
 	{
 		if (!IsValid(Cand)) return false;
-		if (const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Cand))
-		{
-			return Pylon->IsPylonActive();
-		}
 		if (const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Cand))
 		{
 			return !Enemy->IsDead() && !Enemy->IsBurrowed()
@@ -705,7 +699,7 @@ AActor* UDuckRelicComponent::FindBestHomingTarget(const FVector& Origin, const F
 	AActor* Best = nullptr;
 	float BestScore = FLT_MAX;
 
-	auto Evaluate = [&](AActor* Cand, bool bPylonBonus)
+	auto Evaluate = [&](AActor* Cand)
 	{
 		if (!IsValidTarget(Cand)) return;
 		const FVector Delta = Cand->GetActorLocation() - Origin;
@@ -713,7 +707,7 @@ AActor* UDuckRelicComponent::FindBestHomingTarget(const FVector& Origin, const F
 		if (Dist > MaxRange || Dist < 10.f) return;
 		const float Dot = FVector::DotProduct(Delta / Dist, SafeDir);
 		const float AnglePenalty = FMath::Clamp(1.35f - Dot * 0.55f, 0.65f, 2.0f);
-		const float Score = Dist * AnglePenalty * (bPylonBonus ? 0.85f : 1.0f);
+		const float Score = Dist * AnglePenalty;
 		if (Score < BestScore)
 		{
 			BestScore = Score;
@@ -721,8 +715,7 @@ AActor* UDuckRelicComponent::FindBestHomingTarget(const FVector& Origin, const F
 		}
 	};
 
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It) Evaluate(*It, true);
-	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It) Evaluate(*It, false);
+	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It) Evaluate(*It);
 	return Best;
 }
 
@@ -1080,10 +1073,6 @@ AActor* UDuckRelicComponent::PickCoilTarget(const AActor* From) const
 	{
 		if (!It->IsDead() && !It->IsBurrowed()) Consider(*It);
 	}
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-	{
-		if (It->IsPylonActive()) Consider(*It);
-	}
 	return Found.IsEmpty() ? nullptr : Found[FMath::RandHelper(Found.Num())];
 }
 
@@ -1163,10 +1152,6 @@ void UDuckRelicComponent::FireWeaponShot(
 		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 		{
 			if (!It->IsDead() && !It->IsBurrowed()) Consider(*It);
-		}
-		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-		{
-			if (It->IsPylonActive()) Consider(*It);
 		}
 
 		const FCollisionObjectQueryParams Terrain(ECC_WorldStatic);
@@ -1457,13 +1442,6 @@ void UDuckRelicComponent::ExecuteProc(
 			if (!It->IsBoss()) It->LaunchCharacter(FVector::UpVector * Rules.BootLaunchSpeed, false, true);
 			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
 		}
-		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-		{
-			if (It->IsPylonActive() && FVector::DistSquared(Origin, It->GetActorLocation()) <= FMath::Square(ProcRadius))
-			{
-				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower * Momentum, DuckTags::Damage_Physical, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
-			}
-		}
 		break;
 	}
 	case EDuckRelicProcType::HoneyHeal:
@@ -1521,7 +1499,7 @@ void UDuckRelicComponent::ExecuteProc(
 		const float Reach = Power * AreaScale;
 		for (TActorIterator<ADuckProjectile> It(GetWorld()); It; ++It)
 		{
-			if (It->bFriendlyToPlayers || Cast<ADuckBossPylon>(It->GetOwner()) ||
+			if (It->bFriendlyToPlayers ||
 				FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Reach)) continue;
 			It->Destroy();
 		}
@@ -1662,13 +1640,6 @@ void UDuckRelicComponent::ExecuteProc(
 				It->LaunchCharacter(Delta.GetSafeNormal2D() * FMath::Min(1350., Delta.Size2D() * 2.5) + FVector(0, 0, 230), true, true);
 			}
 			ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
-		}
-		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-		{
-			if (It->IsPylonActive() && FVector::DistSquared(It->GetActorLocation(), EffectOrigin) <= FMath::Square(ProcRadius))
-			{
-				ASC->ApplyDamageToTarget(*It, 0.f, DamagePower, DuckTags::Damage_Fire, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);
-			}
 		}
 		if (Proc.Duration > 0.f)
 		{

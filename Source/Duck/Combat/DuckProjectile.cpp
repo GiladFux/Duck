@@ -9,7 +9,6 @@
 #include "Core/DuckPlayerState.h"
 #include "Items/DuckRelicComponent.h"
 #include "Enemies/DuckEnemyCharacter.h"
-#include "Boss/DuckBossPylon.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -732,8 +731,7 @@ void ADuckProjectile::CutAround()
 	{
 		AActor* Target = Overlap.GetActor();
 		const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target);
-		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-		if (!((Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) || (Pylon && Pylon->IsPylonActive())) || Struck.Contains(Target)) continue;
+		if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed() || Struck.Contains(Target)) continue;
 		Struck.Add(Target);
 		if (SourceASC) SourceASC->ApplyDamageToTarget(Target, 0.f, AttackPowerScale, ElementTag, ProcCoefficient, this, nullptr, &ProcChain, SourceRelic);
 	}
@@ -767,7 +765,6 @@ void ADuckProjectile::TickScythe(float DeltaTime)
 			if (Distance < Best) { Best = Distance; Prey = Foe; }
 		};
 		for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It) if (!It->IsDead() && !It->IsBurrowed()) Consider(*It);
-		for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It) if (It->IsPylonActive()) Consider(*It);
 		// Slows down as it arrives, so it hovers on its prey instead of jumping around it.
 		const FVector Offset = Prey ? Prey->GetActorLocation() + FVector(0.f, 0.f, 30.f) - Here : FVector::ZeroVector;
 		const FVector Wanted = Offset.GetSafeNormal() * FMath::Min<double>(HuntSpeed, Offset.Size() * 6.);
@@ -905,16 +902,12 @@ void ADuckProjectile::Tick(float DeltaTime)
 			HomingTurnRate = 0.f;
 		}
 
-		// Validate existing homing target (skip dead enemies, dead players, or shattered pylons)
+		// Validate existing homing target (skip dead enemies and dead players)
 		if (HomingTarget.IsValid())
 		{
 			if (const ADuckEnemyCharacter* E = Cast<ADuckEnemyCharacter>(HomingTarget.Get()))
 			{
 				if (E->IsDead() || E->IsBurrowed()) HomingTarget.Reset();
-			}
-			else if (const ADuckBossPylon* P = Cast<ADuckBossPylon>(HomingTarget.Get()))
-			{
-				if (!P->IsPylonActive()) HomingTarget.Reset();
 			}
 			else if (const ADuckPlayerCharacter* Pl = Cast<ADuckPlayerCharacter>(HomingTarget.Get()))
 			{
@@ -937,18 +930,6 @@ void ADuckProjectile::Tick(float DeltaTime)
 				AActor* Best = nullptr;
 				float BestScore = 1600.f;
 
-				for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-				{
-					ADuckBossPylon* Pylon = *It;
-					if (!Pylon || !Pylon->IsPylonActive() || AlreadyHitActors.Contains(Pylon)) continue;
-					const FVector Delta = Pylon->GetActorLocation() - Loc;
-					const float Dist = Delta.Size();
-					if (Dist < BestScore && FVector::DotProduct(Delta / FMath::Max(1.f, Dist), Fwd) > 0.35f)
-					{
-						BestScore = Dist;
-						Best = Pylon;
-					}
-				}
 				if (!Best)
 				{
 					for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
@@ -1011,12 +992,11 @@ void ADuckProjectile::OnSphereOverlap(
 		return;
 	}
 
-	// Team filtering (ignore dead/burrowed enemies and inactive/shattered pylons)
+	// Team filtering (ignore dead/burrowed enemies)
 	ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(OtherActor);
-	const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(OtherActor);
-	const bool bTargetIsEnemyOrPylon = (Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) || (Pylon && Pylon->IsPylonActive());
+	const bool bTargetIsEnemy = Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed();
 
-	if (bFriendlyToPlayers && !bTargetIsEnemyOrPylon)
+	if (bFriendlyToPlayers && !bTargetIsEnemy)
 	{
 		return;
 	}
@@ -1186,8 +1166,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 		if (HitActor)
 		{
 			const bool bHitIsPlayer = HitActor->IsA<ADuckPlayerCharacter>();
-			const ADuckBossPylon* HitPylon = Cast<ADuckBossPylon>(HitActor);
-			const bool bHitIsEnemy = HitActor->IsA<ADuckEnemyCharacter>() || (HitPylon && HitPylon->IsPylonActive());
+			const bool bHitIsEnemy = HitActor->IsA<ADuckEnemyCharacter>();
 			if ((bFriendlyToPlayers && bHitIsEnemy) || (!bFriendlyToPlayers && bHitIsPlayer))
 			{
 				DamagedSet.Add(HitActor);
@@ -1215,8 +1194,7 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				if (!Candidate || DamagedSet.Contains(Candidate)) continue;
 
 				const bool bIsPlayer = Candidate->IsA<ADuckPlayerCharacter>();
-				const ADuckBossPylon* CandPylon = Cast<ADuckBossPylon>(Candidate);
-				const bool bIsEnemy = Candidate->IsA<ADuckEnemyCharacter>() || (CandPylon && CandPylon->IsPylonActive());
+				const bool bIsEnemy = Candidate->IsA<ADuckEnemyCharacter>();
 				if ((bFriendlyToPlayers && bIsEnemy) || (!bFriendlyToPlayers && bIsPlayer))
 				{
 					DamagedSet.Add(Candidate);
@@ -1370,18 +1348,6 @@ void ADuckProjectile::HandleImpact(AActor* HitActor, const FHitResult& HitResult
 				AActor* Best = nullptr;
 				float BestDistSq = FMath::Square(BounceRange);
 
-				for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-				{
-					ADuckBossPylon* Pylon = *It;
-					if (!Pylon || !Pylon->IsPylonActive() || Pylon == HitActor) continue;
-					if (!bAllowRehit && AlreadyHitActors.Contains(Pylon)) continue;
-					const float DistSq = FVector::DistSquared(ImpactLoc, Pylon->GetActorLocation());
-					if (DistSq < BestDistSq)
-					{
-						BestDistSq = DistSq;
-						Best = Pylon;
-					}
-				}
 				for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 				{
 					ADuckEnemyCharacter* Enemy = *It;

@@ -320,7 +320,6 @@ protected:
 	void DrawBottomCenterAbilities();
 	void DrawBottomRightRelics();
 	void DrawBossBarAndBanner();
-	void DrawPylonWaypoints();
 	void DrawObjectiveCompass();
 	void DrawInteractPrompt();
 	void DrawLootRevealBanner(float DeltaTime);

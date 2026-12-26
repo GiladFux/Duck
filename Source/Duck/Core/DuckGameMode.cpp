@@ -19,7 +19,6 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Boss/DuckBossPortal.h"
-#include "Boss/DuckBossPylon.h"
 #include "Haven/DuckHaven.h"
 #include "Haven/DuckHavenComponent.h"
 #include "World/DuckLootChest.h"
@@ -393,11 +392,7 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 	StageChestPrice = 0;
 	ClearRiftCountdown();
 
-	// Clean up any leftover boss, pylons, or enemies
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-	{
-		if (ADuckBossPylon* Pylon = *It) Pylon->DeactivatePylon();
-	}
+	// Clean up any leftover boss or enemies
 	if (ActiveBoss.IsValid())
 	{
 		ActiveBoss->Destroy();
@@ -541,10 +536,6 @@ void ADuckGameMode::ReturnToMainMenu()
 	}
 	UpdatePartySize();
 
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-	{
-		if (ADuckBossPylon* Pylon = *It) Pylon->DeactivatePylon();
-	}
 	if (ActiveBoss.IsValid())
 	{
 		ActiveBoss->Destroy();
@@ -740,14 +731,9 @@ void ADuckGameMode::TeleportPartyToBossArena()
 	// The current stage selects the boss and its moveset.
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (ADuckBossCharacter* Boss = GetWorld()->SpawnActor<ADuckBossCharacter>(ArenaCenter + FVector(300.f, 0.f, 120.f), FRotator(0.f, 180.f, 0.f), Params))
+	if (ADuckBossCharacter* Boss = GetWorld()->SpawnActor<ADuckBossCharacter>(ADuckBossCharacter::GetStageBossClass(GS->StageIndex), ArenaCenter + FVector(300.f, 0.f, 120.f), FRotator(0.f, 180.f, 0.f), Params))
 	{
-		TArray<ADuckBossPylon*> Pylons;
-		for (ADuckBossPylon* P : WorldBuilder->BossPylons)
-		{
-			if (P) Pylons.Add(P);
-		}
-		Boss->InitBossForStage(GS->StageIndex, GS->ThreatLevel, ArenaCenter, Pylons);
+		Boss->InitBossForStage(GS->StageIndex, GS->ThreatLevel, ArenaCenter);
 		ActiveBoss = Boss;
 	}
 
@@ -1028,14 +1014,6 @@ void ADuckGameMode::RestartRun()
 	{
 		if (auto* PC = Cast<ADuckPlayerController>(GetWorld()->GetFirstPlayerController())) PC->ResetSandboxCombat();
 		return;
-	}
-	// Reset all Resonance Pylons cleanly before destroying the boss
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-	{
-		if (ADuckBossPylon* Pylon = *It)
-		{
-			Pylon->DeactivatePylon();
-		}
 	}
 
 	ClearRunSummary();

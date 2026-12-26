@@ -1,6 +1,5 @@
 #include "Combat/DuckEmberOrb.h"
 #include "AbilitySystemGlobals.h"
-#include "Boss/DuckBossPylon.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/PointLightComponent.h"
@@ -104,10 +103,6 @@ void ADuckEmberOrb::Burn(float Seconds)
 	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 	{
 		if (!It->IsDead() && FVector::DistSquared(Center, It->GetActorLocation()) <= FMath::Square(Radius)) Victims.Add(*It);
-	}
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-	{
-		if (It->IsPylonActive() && FVector::DistSquared(Center, It->GetActorLocation()) <= FMath::Square(Radius)) Victims.Add(*It);
 	}
 	for (AActor* Victim : Victims)
 	{

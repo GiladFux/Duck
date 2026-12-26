@@ -4,7 +4,6 @@
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
-#include "Boss/DuckBossPylon.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
@@ -1280,8 +1279,7 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 		if (!Actor || HitSet.Contains(Actor)) continue;
 
 		const bool bIsPlayer = Actor->IsA<ADuckPlayerCharacter>();
-		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Actor);
-		const bool bIsEnemy = Actor->IsA<ADuckEnemyCharacter>() || (Pylon && Pylon->IsPylonActive());
+		const bool bIsEnemy = Actor->IsA<ADuckEnemyCharacter>();
 		if ((bIsPlayer && !bDamagesPlayers) || (bIsEnemy && !bDamagesEnemies) || (!bIsPlayer && !bIsEnemy))
 		{
 			continue;

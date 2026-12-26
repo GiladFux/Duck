@@ -30,7 +30,7 @@ void ADuckGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckGameState, BossTitle);
 	DOREPLIFETIME(ADuckGameState, BossGimmickPrompt);
 	DOREPLIFETIME(ADuckGameState, BossHealthPercent);
-	DOREPLIFETIME(ADuckGameState, bBossBarrierActive);
+	DOREPLIFETIME(ADuckGameState, bBossMasked);
 	DOREPLIFETIME(ADuckGameState, BannerTitle);
 	DOREPLIFETIME(ADuckGameState, BannerSubtitle);
 	DOREPLIFETIME(ADuckGameState, BannerExpireServerTime);
@@ -59,14 +59,14 @@ void ADuckGameState::SetStageBanner(const FString& Title, const FString& Subtitl
 	BannerExpireServerTime = GetServerWorldTimeSeconds() + Duration;
 }
 
-void ADuckGameState::UpdateBossHudState(bool bActive, const FString& Title, const FString& GimmickPrompt, float HealthPct, bool bBarrier)
+void ADuckGameState::UpdateBossHudState(bool bActive, const FString& Title, const FString& GimmickPrompt, float HealthPct, bool bMasked)
 {
 	if (!HasAuthority()) return;
 	bBossActive = bActive;
 	BossTitle = Title;
 	BossGimmickPrompt = GimmickPrompt;
 	BossHealthPercent = HealthPct;
-	bBossBarrierActive = bBarrier;
+	bBossMasked = bMasked;
 }
 
 float ADuckGameState::GetShownThreat() const

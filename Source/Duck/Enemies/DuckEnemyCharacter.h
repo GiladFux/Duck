@@ -67,7 +67,10 @@ public:
 	void PerformPrimaryEnemyAction(AActor* Target, int32 Attack = -1);
 
 	bool IsAttackCommitted() const;
-	bool IsBurrowed() const { return BurrowEndTime > 0.; }
+	/** Out of reach: nothing may aim at it, name it or hit it. */
+	virtual bool IsBurrowed() const { return BurrowEndTime > 0.; }
+	/** Fights like a foe, but killing it is worth nothing. */
+	virtual bool IsIllusion() const { return false; }
 
 	/** Called by AI when a LanternWraith's target closes within 420 uu to execute a Misty Blink escape */
 	bool TryWraithMistyBlink(AActor* ThreatTarget);

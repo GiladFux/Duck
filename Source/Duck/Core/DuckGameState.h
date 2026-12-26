@@ -72,7 +72,7 @@ public:
 	float BossHealthPercent = 0.f;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
-	bool bBossBarrierActive = false;
+	bool bBossMasked = false;
 
 	/** The last finished run */
 	UPROPERTY(Replicated)
@@ -93,7 +93,7 @@ public:
 	float BannerExpireServerTime = 0.f;
 
 	void SetStageBanner(const FString& Title, const FString& Subtitle, float Duration = 4.5f);
-	void UpdateBossHudState(bool bActive, const FString& Title, const FString& GimmickPrompt, float HealthPct, bool bBarrier);
+	void UpdateBossHudState(bool bActive, const FString& Title, const FString& GimmickPrompt, float HealthPct, bool bMasked);
 
 	/** Threat for the HUD. Every run starts at 1, also with a party. */
 	float GetShownThreat() const;

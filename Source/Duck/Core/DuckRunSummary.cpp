@@ -1,7 +1,6 @@
 // Everything about the end of a run that is not drawing: counting, the server's snapshot, and when each player's screen opens and closes.
 #include "Core/DuckRunSummary.h"
 #include "Boss/DuckBossCharacter.h"
-#include "Boss/DuckBossPylon.h"
 #include "Camera/CameraActor.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Core/DuckGameMode.h"
@@ -16,10 +15,10 @@
 void ADuckPlayerState::RecordDamage(const AActor* Target, float Lost, FName Relic)
 {
 	const auto* Enemy = Cast<ADuckEnemyCharacter>(Target);
-	if (Lost <= 0.f || (!Enemy && !Cast<ADuckBossPylon>(Target))) return;
+	if (Lost <= 0.f || !Enemy || Enemy->IsIllusion()) return;
 	RunStats.DamageDealt += Lost;
 	RunStats.BiggestHit = FMath::Max(RunStats.BiggestHit, Lost);
-	if (Enemy && Enemy->IsBoss()) RunStats.BossDamage += Lost;
+	if (Enemy->IsBoss()) RunStats.BossDamage += Lost;
 	if (!Relic.IsNone()) RelicDamage.FindOrAdd(Relic) += Lost;
 }
 

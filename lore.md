@@ -9,7 +9,7 @@
   hidden Boss Rift, an old stone gate that opens somewhere new every time.
 
   To reach Malcor, the heroes must fight their way across five escalating stages, each guarded by one of his commanders. The journey begins in the Gilded Highlands, where Malcor's pests, crystal spitters, fire hounds, and tunneling rock beasts swarm the autumn roads leading to
-  the Prism Warden, a radiant General who hides behind crystal shield towers until you shatter them. Beyond the Highlands lies the Frostbound Mire, a once-peaceful riverland frozen solid by Malcor's curse, stalked by icy beasts and frozen wraiths under the Glacier Rook, a massive
+  Sorrel, the Nine-Tailed Fox, a fiery huntress who hides among her own illusions until you find the one that casts a shadow. Beyond the Highlands lies the Frostbound Mire, a once-peaceful riverland frozen solid by Malcor's curse, stalked by icy beasts and frozen wraiths under the Glacier Rook, a massive
   ice-armored bird knight who seals off the northern pass with freezing storms. Climbing higher brings the heroes to the Moonlit Cliffs, a windswept chain of broken stone bridges patrolled by heavy chargers, diving wind birds, and moon moths serving the Veil of the Eclipse, a
   shadow General who teleports between fractures and detonates purple blasts. From there, the path drops into the Ashen Caldera, a volcanic ruin of living stone statues, ash spirits, and dark hex mages ruled by the Caldera King, a towering hammer General whose leaps crack the
   arena floor in rolling shockwaves. Finally, stepping through the last Rift carries the heroes up into Malcor's Obsidian Spire, a storm-wrapped fortress floating above the clouds where the Crow King's elite royal guard defends the throne room—and where Malcor, the Crow King,

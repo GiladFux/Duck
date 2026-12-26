@@ -11,7 +11,6 @@
 #include "Items/DuckRelicComponent.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Enemies/DuckEnemyCharacter.h"
-#include "Boss/DuckBossPylon.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemGlobals.h"
@@ -42,10 +41,6 @@ namespace
 		{
 			return !Enemy->IsDead() && !Enemy->IsBurrowed();
 		}
-		if (const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Actor))
-		{
-			return Pylon->IsPylonActive();
-		}
 		return false;
 	}
 
@@ -60,10 +55,6 @@ namespace
 				return AS->GetHealth() <= 0.f;
 			}
 			return false;
-		}
-		if (const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Actor))
-		{
-			return !Pylon->IsPylonActive();
 		}
 		return true;
 	}
@@ -177,10 +168,6 @@ namespace
 			}
 		};
 
-		for (TActorIterator<ADuckBossPylon> It(World); It; ++It)
-		{
-			if (*It && (*It)->IsPylonActive()) EvaluateCandidate(*It);
-		}
 		for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
 		{
 			if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed()) EvaluateCandidate(*It);
@@ -2515,14 +2502,6 @@ void UGA_DuckEclipseBlink::ActivateAbility(
 		if (!LockedTarget)
 		{
 			float BestDistSq = FMath::Square(BlinkRange);
-			for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
-			{
-				if (*It && (*It)->IsPylonActive())
-				{
-					const float D2 = FVector::DistSquared(Origin, (*It)->GetActorLocation());
-					if (D2 < BestDistSq) { BestDistSq = D2; LockedTarget = *It; }
-				}
-			}
 			for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
 			{
 				if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed())
@@ -2573,13 +2552,6 @@ void UGA_DuckEclipseBlink::ExecuteNextOmnislashStrike()
 	// Collect live targets around OmnislashAnchor (1500 cm arena search)
 	TArray<AActor*> LiveTargets;
 	const float SearchSq = FMath::Square(Reach(BlinkDistance));
-	for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
-	{
-		if (*It && (*It)->IsPylonActive() && FVector::DistSquared(OmnislashAnchor, (*It)->GetActorLocation()) <= SearchSq)
-		{
-			LiveTargets.Add(*It);
-		}
-	}
 	for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
 	{
 		if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed() && FVector::DistSquared(OmnislashAnchor, (*It)->GetActorLocation()) <= SearchSq)
@@ -3023,14 +2995,6 @@ void UGA_DuckSanctuaryTotem::ActivateAbility(
 		if (!PatientZero)
 		{
 			float BestDistSq = FMath::Square(FirstRange);
-			for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
-			{
-				if (*It && (*It)->IsPylonActive())
-				{
-					const float D2 = FVector::DistSquared(Origin, (*It)->GetActorLocation());
-					if (D2 < BestDistSq) { BestDistSq = D2; PatientZero = *It; }
-				}
-			}
 			for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
 			{
 				if (*It && !(*It)->IsDead() && !(*It)->IsBurrowed())
@@ -3088,13 +3052,6 @@ void UGA_DuckSanctuaryTotem::ExecuteNextEpidemicJump()
 	AActor* NextTarget = nullptr;
 	float BestDistSq = FMath::Square(Reach(ChainRange));
 
-	for (TActorIterator<ADuckBossPylon> It(Char->GetWorld()); It; ++It)
-	{
-		ADuckBossPylon* Pylon = *It;
-		if (!Pylon || !Pylon->IsPylonActive() || EpidemicHitActors.Contains(Pylon)) continue;
-		const float D2 = FVector::DistSquared(EpidemicLastLoc, Pylon->GetActorLocation());
-		if (D2 < BestDistSq) { BestDistSq = D2; NextTarget = Pylon; }
-	}
 	for (TActorIterator<ADuckEnemyCharacter> It(Char->GetWorld()); It; ++It)
 	{
 		ADuckEnemyCharacter* Enemy = *It;

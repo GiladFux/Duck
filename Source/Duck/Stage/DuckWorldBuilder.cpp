@@ -4,7 +4,6 @@
 #include "Core/DuckCampaign.h"
 #include "ProceduralMeshComponent.h"
 #include "Boss/DuckBossPortal.h"
-#include "Boss/DuckBossPylon.h"
 #include "World/DuckCraftingStation.h"
 #include "World/DuckLootPickup.h"
 #include "Core/DuckContentRegistry.h"
@@ -898,7 +897,7 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		Ruin(MeshRuinsArch, FVector(0.f, Side * 4090.f, -6.f), FVector(1.15f), 90.f);
 		Ruin(SanctumColossus, FVector(Side * 1960.f, Side * 4310.f, -12.f), FVector(0.85f, 0.85f, 0.92f), Side * 36.f);
 		Ruin(Monument, FVector(-Side * 1930.f, Side * 4310.f, -7.f), FVector(1.24f), -Side * 58.f);
-		// Off-axis cover leaves clear approaches to the three pylons. The
+		// Off-axis cover leaves clear approaches to the middle. The
 		// shorter corner stones give another way to avoid ground quakes.
 		for (float End : {-1.f, 1.f})
 		{
@@ -977,21 +976,6 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		{
 			NextStagePortal->PortalMode = EDuckPortalMode::AdvanceNextStage;
 			NextStagePortal->SetPortalActive(false);
-		}
-
-		// 3 Destructible Resonance Pylons in Boss Arena (terrain-snapped)
-		BossPylons.Empty();
-		for (int32 i = 0; i < 3; ++i)
-		{
-			const float Angle = (2.f * PI / 3.f) * i + PI / 6.f;
-			const FVector2D PylonXY(
-				BossArenaCenter.X + FMath::Cos(Angle) * 2250.f,
-				BossArenaCenter.Y + FMath::Sin(Angle) * 2250.f);
-			const float PylonZ = SampleGroundZ(PylonXY, BossFloorTopZ);
-			if (ADuckBossPylon* Pylon = GetWorld()->SpawnActor<ADuckBossPylon>(FVector(PylonXY.X, PylonXY.Y, PylonZ), FRotator::ZeroRotator, Params))
-			{
-				BossPylons.Add(Pylon);
-			}
 		}
 
 		// Sanctum Upgrade Forge beside the eastern exit apse so players can spend boss Gold before advancing

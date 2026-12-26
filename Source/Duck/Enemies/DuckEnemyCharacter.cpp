@@ -18,7 +18,6 @@
 #include "Core/DuckGameState.h"
 #include "Core/DuckProgression.h"
 #include "Items/DuckRelicComponent.h"
-#include "Boss/DuckBossPylon.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -621,7 +620,7 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		return;
 	}
 
-	if (IsBurrowed())
+	if (BurrowEndTime > 0.)
 	{
 		TickBurrow(DeltaTime);
 		return;
@@ -2285,7 +2284,7 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		AbilitySystemComponent->AddLooseGameplayTag(DuckTags::State_Dead);
 	}
 
-	if (IsBurrowed()) FinishBurrow(false);
+	if (BurrowEndTime > 0.) FinishBurrow(false);
 	if (Wards.Num() > 0) ReleaseWards();
 	if (!bIsBoss && EnemyData && EnemyData->BehaviorType == EDuckEnemyBehavior::CinderPuffer)
 	{

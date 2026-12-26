@@ -1222,7 +1222,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	};
 	using EWeather = EDuckStageThemeMechanic;
 	AddChapter(TEXT("GildedHighlands"), TEXT("Gilded Highlands"),
-		TEXT("Malcor stole the Golden Egg of Dawn. Find the hidden rift and break the Prism Warden’s shield."),
+		TEXT("Malcor stole the Golden Egg of Dawn. Find the hidden rift and outfox his huntress, Sorrel of the nine tails."),
 		EWeather::MeteorStorm, {1.f,.55f,.11f}, {1.f,.80f,.56f}, {.35f,.16f,.08f}, 7.5f, 36.f);
 	AddChapter(TEXT("FrostboundMire"), TEXT("Frostbound Mire"),
 		TEXT("The rivers froze when the Egg went dark. Find the hidden rift and break the Glacier Rook’s hold."),

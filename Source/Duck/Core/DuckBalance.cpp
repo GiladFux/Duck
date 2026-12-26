@@ -391,7 +391,7 @@ void LoadRelicEffect(const FRow& Row, FDuckRelicProcDefinition& P)
 
 const TCHAR* BossSection(int32 Stage)
 {
-	const TCHAR* Sections[] = {TEXT("Boss.PrismWarden"), TEXT("Boss.GlacierRook"), TEXT("Boss.Eclipse"), TEXT("Boss.Caldera"), TEXT("Boss.Malcor")};
+	const TCHAR* Sections[] = {TEXT("Boss.Sorrel"), TEXT("Boss.GlacierRook"), TEXT("Boss.Eclipse"), TEXT("Boss.Caldera"), TEXT("Boss.Malcor")};
 	static_assert(UE_ARRAY_COUNT(Sections) == DuckCampaign::Length);
 	return Sections[DuckCampaign::Stage(Stage) - 1];
 }
