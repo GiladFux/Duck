@@ -127,6 +127,7 @@ protected:
 	void Leap(const FVector& Velocity);
 
 	virtual float GetBodyScale() const override;
+	virtual bool ReturnFromFall() override;
 	virtual void HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation) override;
 	virtual void HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage) override;
 	virtual void EndRush(bool bBlocked) override;
@@ -144,6 +145,12 @@ protected:
 	float LifeClock = 0.f;
 
 private:
+	/** Gets the credit when something else finishes it */
+	TWeakObjectPtr<ADuckPlayerCharacter> LastHurtBy;
+	/** Where it last stood with land all around */
+	FVector SafeGround = FVector::ZeroVector;
+	float GroundCheckIn = 0.f;
+	void RememberGround(float DeltaTime);
 	void Think(float DeltaTime);
 	void DrawPose(float DeltaTime);
 	FDuckMinibossPose Shown;

@@ -836,6 +836,80 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 		T.TestTrue(TEXT("A launch is half as strong"), R.Paces.Num() && R.Paces[0] > 330.f && R.Paces[0] < 410.f);
 		T.TestTrue(TEXT("It is a miniboss and no boss"), R.Enemy->IsMiniboss() && !R.Enemy->IsBoss());
 	}, {.4f}});
+	Cases.Add({TEXT("miniboss-puffer"), TEXT("ThunderToad"), Idle, 900.f, 1.6f, [](FRun& R)
+	{
+		if (R.Age < .1f || R.bMark || !IsValid(R.Ally)) return;
+		R.bMark = true;
+		R.Hero->GetDuckASC()->ApplyDamageToTarget(R.Ally, 90000.f, 0.f, DuckTags::Damage_Physical, 0.f, R.Hero, nullptr);
+	}, [](FAutomationTestBase& T, FRun& R)
+	{
+		const float Lost = 1.f - HealthOf(R.Enemy) / R.Enemy->GetDuckAttributeSet()->GetMaxHealth();
+		T.AddInfo(FString::Printf(TEXT("The puffer took %.1f%%"), Lost * 100.f));
+		T.TestTrue(TEXT("A puffer takes about a twentieth from a miniboss"), Lost > .03f && Lost < .08f);
+	}, {}, [](FRun& R) { if (!R.Ally) R.AddAlly(TEXT("CinderPuffer"), R.Enemy->GetActorLocation() - R.Forward * 260.f); }});
+	// Another enemy lands the last blow, once after the player and once without.
+	for (const bool bHelped : {true, false})
+	{
+		Cases.Add({bHelped ? TEXT("miniboss-credit") : TEXT("miniboss-no-credit"), TEXT("ThunderToad"), Idle, 900.f, 1.4f, [=](FRun& R)
+		{
+			if (R.Age < .1f || R.bMark || !IsValid(R.Ally)) return;
+			R.bMark = true;
+			R.SlashAngle = R.Hero->GetPlayerState<ADuckPlayerState>()->GetKills();
+			if (bHelped) Strike(R, 50.f);
+			R.Ally->GetDuckASC()->ApplyDamageToTarget(R.Enemy, 90000.f, 0.f, DuckTags::Damage_Fire, 0.f, R.Ally, nullptr);
+		}, [=](FAutomationTestBase& T, FRun& R)
+		{
+			if (!T.TestTrue(TEXT("The other enemy is there"), R.bMark)) return;
+			T.TestTrue(TEXT("The other enemy kills it"), R.bDied);
+			T.TestEqual(bHelped ? TEXT("The last player who hurt it gets the kill") : TEXT("Nobody gets a kill without a player"),
+				R.Hero->GetPlayerState<ADuckPlayerState>()->GetKills() - int32(R.SlashAngle), bHelped ? 1 : 0);
+		}, {}, [](FRun& R) { if (!R.Ally) R.AddAlly(TEXT("ObsidianCharger"), R.Enemy->GetActorLocation() - R.Forward * 420.f); }, true});
+	}
+	Cases.Add({TEXT("miniboss-pushed"), TEXT("ThunderToad"), 2, 320.f, 2.4f, [](FRun& R)
+	{
+		if (R.Age < .4f || R.bMark) return;
+		R.bMark = true;
+		R.Enemy->LaunchCharacter(R.Forward * 1600.f + FVector(0, 0, 500), true, true);
+	}, [=](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestTrue(TEXT("A push does not move it off its warning"), FVector::Dist2D(R.Start, R.Enemy->GetActorLocation()) < 15.);
+		OneHit(T, R, TEXT("The storm breaks where it was shown"));
+	}, {}});
+	// The stun is over before it lands, but the warning is gone for good.
+	Cases.Add({TEXT("toad-leap-stunned"), TEXT("ThunderToad"), 1, 800.f, 3.f, [](FRun& R)
+	{
+		const auto* Toad = Cast<ADuckMiniboss>(R.Enemy);
+		if (R.bMark || !Toad || Toad->GetAct() != EDuckMinibossAct::Leap || R.Age < .7f) return;
+		R.bMark = true;
+		R.Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, .3f);
+	}, [=](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestTrue(TEXT("It was stunned in the air"), R.bMark);
+		T.TestTrue(TEXT("It still comes down"), !R.Enemy->GetCharacterMovement()->IsFalling() && !R.Enemy->IsAttackCommitted());
+		NoHit(T, R, TEXT("Neither belly nor ring hurts after a stun in the air"));
+	}, {1.3f}});
+	Cases.Add({TEXT("miniboss-falls"), TEXT("GlacierTortoise"), Idle, 700.f, 2.f, [](FRun& R)
+	{
+		if (R.Age < .3f || R.bMark) return;
+		R.bMark = true;
+		R.Enemy->SetActorLocation(FVector(R.Start.X, R.Start.Y, ADuckWorldBuilder::FallRescueZ - 150.), false, nullptr, ETeleportType::TeleportPhysics);
+	}, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestTrue(TEXT("It comes back to its last safe ground"), FVector::Dist(R.Start, R.Enemy->GetActorLocation()) < 60.);
+		T.TestEqual(TEXT("Its health stays"), HealthOf(R.Enemy), R.Health);
+		T.TestFalse(TEXT("It stands"), R.Enemy->GetCharacterMovement()->IsFalling());
+	}, {}});
+	Cases.Add({TEXT("elder-shed-flurry"), TEXT("EmberscaleElder"), Idle, 300.f, 3.4f, [=](FRun& R)
+	{
+		if (R.Age < .2f || R.bMark) return;
+		R.bMark = true;
+		for (int32 I = 0; I < 4; ++I) Strike(R, 90000.f);
+	}, [](FAutomationTestBase& T, FRun& R)
+	{
+		const auto* Elder = Cast<ADuckEmberscaleElder>(R.Enemy);
+		T.TestTrue(TEXT("Four blows in one frame do not skip the husk"), Elder && Elder->HasShed() && R.Zones.Num() == 1);
+		T.TestTrue(TEXT("Half its health is left"), FMath::IsNearlyEqual(HealthOf(R.Enemy), R.Health * .5f, 1.f));
+	}, {}});
 	Cases.Add({TEXT("miniboss-dies"), TEXT("ThunderToad"), Idle, 600.f, 2.2f, [=](FRun& R) { ShedSkin(R); }, [](FAutomationTestBase& T, FRun& R)
 	{
 		T.TestTrue(TEXT("It dies"), R.bDied);

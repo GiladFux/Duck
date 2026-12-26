@@ -648,10 +648,10 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 
 	if (!HasAuthority()) return;
 
-	// Fell off the island: just remove it, so it stops counting as alive and drops nothing. The boss returns to its arena instead.
+	// Fell off the island: just remove it, so it stops counting as alive and drops nothing. Bosses and minibosses return instead.
 	if (!bIsBoss && GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
 	{
-		Destroy();
+		if (!ReturnFromFall()) Destroy();
 		return;
 	}
 
@@ -2244,7 +2244,7 @@ void ADuckEnemyCharacter::Detonate(AActor* Killer)
 	for (ADuckEnemyCharacter* Foe : Pack)
 	{
 		if (!IsValid(Foe) || Foe->IsDead()) continue;
-		const float Share = Foe->IsBoss() ? .03f : Foe->EliteAffix != EDuckEliteAffix::None ? .18f : .45f;
+		const float Share = Foe->IsBoss() ? .03f : Foe->IsMiniboss() ? .05f : Foe->EliteAffix != EDuckEliteAffix::None ? .18f : .45f;
 		Source->ApplyDamageToTarget(Foe, Foe->GetDuckAttributeSet()->GetMaxHealth() * Share, 0.f, DuckTags::Damage_Fire, 0.f, this, nullptr);
 	}
 }

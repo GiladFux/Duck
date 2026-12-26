@@ -33,6 +33,19 @@ namespace
 			return false;
 		}
 	}
+
+	/** Its attack is over or lost, so others may push it. Everywhere else it would leave its own warning behind. */
+	bool IsMinibossOpen(EAct Kind)
+	{
+		switch (Kind)
+		{
+		case EAct::None: case EAct::Flipped: case EAct::Unfold: case EAct::SpikeSlam: case EAct::BladeThrow:
+		case EAct::DashEnd: case EAct::ParryEnd: case EAct::StormBurst:
+			return true;
+		default:
+			return false;
+		}
+	}
 }
 
 // ---------------------------------------------------------------- Which class plays which archetype
@@ -88,8 +101,7 @@ void ADuckMiniboss::LaunchCharacter(FVector LaunchVelocity, bool bXYOverride, bo
 {
 	if (!bOwnLaunch)
 	{
-		// Nothing stops it in the middle of a leap or a rush.
-		if (bPouncing || bRushing) return;
+		if (bPouncing || bRushing || !IsMinibossOpen(Act.Kind)) return;
 		LaunchVelocity *= Heaviness;
 	}
 	Super::LaunchCharacter(LaunchVelocity, bXYOverride, bZOverride);
@@ -106,9 +118,42 @@ void ADuckMiniboss::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	if (IsActorBeingDestroyed()) return;
 	LifeClock += DeltaTime;
-	if (HasAuthority() && !IsDead()) Think(DeltaTime);
+	if (HasAuthority() && !IsDead())
+	{
+		RememberGround(DeltaTime);
+		Think(DeltaTime);
+	}
 	if (IsActorBeingDestroyed() || GetNetMode() == NM_DedicatedServer) return;
 	DrawPose(DeltaTime);
+}
+
+void ADuckMiniboss::RememberGround(float DeltaTime)
+{
+	if ((GroundCheckIn -= DeltaTime) > 0.f || bRushing || !GetCharacterMovement()->IsMovingOnGround()) return;
+	GroundCheckIn = .4f;
+	const FVector Here = Feet();
+	FVector Ground;
+	if (!SafeGround.IsZero())
+	{
+		// Not at an edge, or it would soon fall again.
+		for (const FVector& Way : {FVector(1, 0, 0), FVector(-1, 0, 0), FVector(0, 1, 0), FVector(0, -1, 0)})
+		{
+			if (!FindGround(Here + Way * 220., Ground) || Ground.Z < Here.Z - 200.) return;
+		}
+	}
+	SafeGround = Here;
+}
+
+bool ADuckMiniboss::ReturnFromFall()
+{
+	if (IsDead() || SafeGround.IsZero()) return false;
+	if (bRushing) ADuckEnemyCharacter::EndRush(false);
+	bPouncing = false;
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->PendingLaunchVelocity = FVector::ZeroVector;
+	SetActorLocation(SafeGround + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 8.f), false, nullptr, ETeleportType::TeleportPhysics);
+	SetAct(EAct::None);
+	return true;
 }
 
 void ADuckMiniboss::Think(float DeltaTime)
@@ -181,6 +226,7 @@ void ADuckMiniboss::PerformPrimaryEnemyAction(AActor* Target, int32 Attack)
 	if (Attack < 0) Attack = ChooseAttack(FVector::Dist2D(Aim, GetActorLocation()));
 	LastAttack = Attack;
 	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->PendingLaunchVelocity = FVector::ZeroVector;
 	SetActorRotation(FRotator(0.f, (Aim - GetActorLocation()).Rotation().Yaw, 0.f));
 	BeginAttack(Attack, Aim);
 }
@@ -193,6 +239,7 @@ FVector ADuckMiniboss::ChooseMove(float Distance, const FVector& ToTarget, float
 
 void ADuckMiniboss::HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation)
 {
+	if (auto* Player = Cast<ADuckPlayerCharacter>(InstigatorActor); Player && Damage > 0.f) LastHurtBy = Player;
 	// Too heavy to flinch
 	MulticastDamageNumber(HitLocation, Damage, bWasCrit, false);
 }
@@ -201,6 +248,7 @@ void ADuckMiniboss::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float 
 {
 	if (!HasAuthority()) return;
 	if (bRushing) ADuckEnemyCharacter::EndRush(false);
+	if (!Cast<ADuckPlayerCharacter>(KillerActor) && LastHurtBy.IsValid()) KillerActor = LastHurtBy.Get();
 	Super::HandleEnemyDeath(KillerActor, Causer, KillingDamage);
 	SetAct(EAct::Dead, MinibossDeathSeconds);
 	Sound(TEXT("Cry"), TEXT("SFX_BossTelegraph"), 1.f, .72f);
