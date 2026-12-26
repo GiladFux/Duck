@@ -11,7 +11,7 @@ Reviewed 2026-12-19 against the [handoff](../HANDOFF.md), [QA runbook](../Tools/
 ## P1 · Complete a co-op run
 
 - [ ] **Test shared interactions.** Attempt simultaneous relic pickup and shrine activation. Verify each reward and cost applies once to its intended recipient. Revive a teammate at a totem and confirm both players can move, fight and enter the rift.
-- [ ] **Play through all three bosses.** Compare both views of the Prism Warden's pylons at 65% and 30%, Veil of the Eclipse's teleport and final seal detonation, and Caldera King's landing and quake. Record any disagreement in damage, boss death, loot or progression. Confirm both peers reach stage four.
+- [ ] **Play through all three bosses.** Compare both views of Sorrel's Masquerades at 66% and 33%, Veil of the Eclipse's teleport and final seal detonation, and Caldera King's landing and quake. Record any disagreement in damage, boss death, loot or progression. Confirm both peers reach stage four.
 - [ ] **Check controls and pause.** Rebind Interact, cancel a second rebind and verify keyboard and gamepad prompts. Confirm solo Options pauses and resumes combat, while opening Options on one peer leaves the other free to play.
 
 ## P2 · Balance, sound and release review

@@ -10,7 +10,7 @@ Read [lore.md](lore.md) and inspect the [latest gameplay captures](Saved/DuckQA/
 
 | Stage | Traversal | Commander |
 |---|---|---|
-| Gilded Highlands | Autumn mountains and valleys around a great tree | Prism Warden |
+| Gilded Highlands | Autumn mountains and valleys around a great tree | Sorrel, the Nine-Tailed Fox |
 | Frostbound Mire | Forked frozen river and wooded banks | Glacier Rook |
 | Moonlit Cliffs | Ascending switchbacks and hanging bridges | Veil of the Eclipse |
 | Ashen Caldera | Split paths around a lava crater | Caldera King |
@@ -53,7 +53,7 @@ The latest Linux Development editor and packaged builds passed automated QA (`To
 
 ## Earlier priorities from 2026-12-14
 1. **Extended co-op:** Play all boss fights, shrines and rifts with 2-4 people on separate computers, and tune `[Party]` in `Config/Balance/Progression.ini`.
-2. **Unassisted balance & audio mix:** Play from Embark through all three bosses with sound enabled (automated checks use `-NoSound`) to evaluate melee/ranged balance, patrol pressure, quake escapes, 30% Warden barrier, and rapid-cast volume buildup.
+2. **Unassisted balance & audio mix:** Play from Embark through all three bosses with sound enabled (automated checks use `-NoSound`) to evaluate melee/ranged balance, patrol pressure, quake escapes, the Masquerades, and rapid-cast volume buildup.
 3. **Interactive packaged & visual sign-off:** Human sign-off on reference captures (`opening.png`, `belfry.png`, packaged `menu.png`/`gameplay.png`) and interactive packaged play.
 
 ## Quick Runtime Reminders

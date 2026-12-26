@@ -10,7 +10,6 @@
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Enemies/DuckEnemyCharacter.h"
-#include "Boss/DuckBossPylon.h"
 #include "AbilitySystemGlobals.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Character.h"
@@ -23,15 +22,11 @@
 
 namespace
 {
-	// Combatants and active pylons have different collision responses. Snapshot both before applying damage.
+	// A snapshot, because damage can spawn or remove foes.
 	TArray<AActor*> EquipmentTargets(UWorld* World, const FVector& Origin, float Radius)
 	{
 		TArray<AActor*> Targets;
 		const float RadiusSq = FMath::Square(Radius);
-		for (TActorIterator<ADuckBossPylon> It(World); It; ++It)
-		{
-			if (It->IsPylonActive() && FVector::DistSquared(Origin, It->GetActorLocation()) <= RadiusSq) Targets.Add(*It);
-		}
 		for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
 		{
 			if (!It->IsDead() && FVector::DistSquared(Origin, It->GetActorLocation()) <= RadiusSq) Targets.Add(*It);
@@ -272,7 +267,7 @@ bool UDuckInventoryComponent::UseActiveItem()
 		int32 Absorbed = 0;
 		for (TActorIterator<ADuckProjectile> It(World); It; ++It)
 		{
-			if (It->bFriendlyToPlayers || Cast<ADuckBossPylon>(It->GetOwner()) || FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Radius)) continue;
+			if (It->bFriendlyToPlayers || FVector::DistSquared(Origin, It->GetActorLocation()) > FMath::Square(Radius)) continue;
 			if (Absorbed < 5) PlayerChar->MulticastSpawnBeam(It->GetActorLocation(), Origin, Jade, 20.f, 0.22f);
 			++Absorbed;
 			It->Destroy();

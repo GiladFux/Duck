@@ -12,7 +12,6 @@ namespace DuckTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Chilled);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Burning);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Dashing);
-	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_BossShattered);
 
 	// Ability Input / Slot Tags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Primary);

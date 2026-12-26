@@ -24,7 +24,7 @@ namespace DuckAchievements
 			{ "VerdantWarden_Relics", TEXT("Bumper Crop"), TEXT("Carry 12 different relics at once as Bramble."), F::RunRelicKinds, 0, 12, "VerdantWarden", "VerdantWarden_HarvestKing" },
 			{ "VerdantWarden_Kills", TEXT("The Swarm"), TEXT("Slay 300 enemies in one run as Bramble."), F::RunKills, 0, 300, "VerdantWarden", "VerdantWarden_HiveKeeper" },
 			{ "VerdantWarden_Crown", TEXT("Deep Roots"), TEXT("Defeat Malcor, the Crow King, as Bramble."), F::DefeatCommander, 5, 1, "VerdantWarden", "VerdantWarden_ElderBlossom" },
-			{ "FirstCommander", TEXT("First Feather"), TEXT("Defeat the Prism Warden."), F::DefeatCommander, 1, 1 },
+			{ "FirstCommander", TEXT("First Feather"), TEXT("Defeat Sorrel, the Nine-Tailed Fox."), F::DefeatCommander, 1, 1 },
 			{ "Haven", TEXT("Still Waters"), TEXT("Reach Duck Haven."), F::VisitHaven, 0, 1 },
 			{ "Party", TEXT("Birds of a Feather"), TEXT("Defeat a commander in a party of two or more."), F::PartyCommander, 0, 1 },
 			{ "Loop", TEXT("Again, From the Top"), TEXT("Reach stage six in one run."), F::ReachStage, 0, 6 },

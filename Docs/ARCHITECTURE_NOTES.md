@@ -50,7 +50,7 @@ This section describes chapter 0, the older fixed Highlands map. Only `GenerateS
 The current level has one exploration island and one boss arena. [DuckHighlandPaths.h](../Source/Duck/Stage/DuckHighlandPaths.h) holds the eight plazas, 11 dirt roads and 16 start/rift pairs. Stage one draws from the first four pairs. The replicated seed selects the pair on every machine. The GLB import maps Blender Y to negative Unreal Y. Keep the roads and 24 samples per bend in sync with `_build_stage_path_polylines` in `Tools/blender/build_wukong_world_assets.py`.
 
 - Follow the paired lamps out of a junction, then single lamps on the verge toward the suspended rune wheel. Unlit roads lead to optional courts. [DuckHighlandRewards.cpp](../Source/Duck/Stage/DuckHighlandRewards.cpp) favors detours for the four large chests and checks for room around shrine guardians.
-- [DuckSanctum.cpp](../Source/Duck/Stage/DuckSanctum.cpp) places the distant cathedral and containment walls. Keep the east opening aligned with the exit. The floor, climbable cloisters, combat cover and pylons remain in `DuckWorldBuilder.cpp`.
+- [DuckSanctum.cpp](../Source/Duck/Stage/DuckSanctum.cpp) places the distant cathedral and containment walls. Keep the east opening aligned with the exit. The floor, climbable cloisters, and combat cover remain in `DuckWorldBuilder.cpp`.
 - For another terrain, supply its own clearings and connected roads. Check every journey in both directions for a clear arch opening, space on bends and a visible destination. Compare spawn and rift Z with the exported plaza elevations.
 
 ## Boss Encounters and Terrain
@@ -59,11 +59,11 @@ Enter the Boss Rift, defeat the boss, collect loot and take the next rift. The c
 
 | Stage | Boss | Counterplay |
 |---|---|---|
-| 1 | Prism Warden | Move off the locked rays or break sight behind a pillar. Jump radial bolts. Break two pylons at 65% and three at 30% to expose a 6.5 s window with 50% bonus damage. A lethal hit during the first window can end the fight early. |
+| 1 | Sorrel, the Nine-Tailed Fox | `ADuckFoxBoss`, numbers in `DuckFox`. Leave the lanes of her dashes, wait out the late third claw, jump the ring after a pounce, dash to shake off wisps. At 66% and 33% she hides among illusions (`ADuckFoxMirage`): only she casts a shadow, and striking her ends the trick with 35% bonus damage. Tail slams from phase 2 and a closing ring of fire in phase 3. Stuns only delay her. |
 | 2 | Veil of the Eclipse | Follow the off-screen cue after the flank teleport. Leave the staggered violet seals. Starfall channels through the last detonation before showing recovery. Watch for rays and volleys. |
 | 3 | Caldera King | Move away from the marked landing, then jump or climb before the fist slam. Ground quakes reach 15.5 m and miss feet more than 68 cm above the impact. Avoid lingering fire. |
 
-The boss floor grew from 44 m to 114 m across. Center is `(78000, 0, 140)` cm, with floor at Z 0. Keep the entrance and exit lane clear. Two broken cloisters rise in 95 cm steps to 3.8 m. Low stones evade quakes, pillars stop rays, and the eastern apse frames the exit beyond the dueling circle. If changing the radius, review perimeter collision, fall rescue, blink and leap limits, pylons and exit placement together.
+The boss floor grew from 44 m to 114 m across. Center is `(78000, 0, 140)` cm, with floor at Z 0. Keep the entrance and exit lane clear. Two broken cloisters rise in 95 cm steps to 3.8 m. Low stones evade quakes, pillars stop rays, and the eastern apse frames the exit beyond the dueling circle. If changing the radius, review perimeter collision, fall rescue, blink and leap limits and exit placement together.
 
 ## Chests, Shops and Duck Haven
 

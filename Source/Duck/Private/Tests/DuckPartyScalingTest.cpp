@@ -3,7 +3,8 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Boss/DuckBossPortal.h"
-#include "Boss/DuckBossPylon.h"
+#include "Boss/DuckFoxBoss.h"
+#include "Boss/DuckFoxMirage.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckContentRegistry.h"
@@ -343,21 +344,32 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 	auto* FirstPS = First->GetPlayerState<ADuckPlayerState>();
 	auto* SecondPS = Second->GetPlayerState<ADuckPlayerState>();
 
-	TArray<ADuckBossPylon*> Pylons;
-	for (ADuckBossPylon* Pylon : Land->BossPylons) if (Pylon) Pylons.Add(Pylon);
-	float PylonHealth[2] = {};
+	int32 Mirages[2] = {};
+	int32 SecondMirages[2] = {};
 	for (int32 I = 0; I < 2; ++I)
 	{
 		GS->PartySize = I ? 4 : 1;
-		auto* Boss = World->SpawnActor<ADuckBossCharacter>(Land->BossArenaCenter + FVector(300.f, 0.f, 120.f), FRotator::ZeroRotator, Params);
-		Boss->InitBossForStage(1, 1.f, Land->BossArenaCenter, Pylons);
+		auto* Boss = World->SpawnActor<ADuckBossCharacter>(ADuckBossCharacter::GetStageBossClass(1), Land->BossArenaCenter + FVector(300.f, 0.f, 120.f), FRotator::ZeroRotator, Params);
+		Boss->InitBossForStage(1, 1.f, Land->BossArenaCenter);
+		TestTrue(TEXT("Stage one is the fox"), Boss->IsA<ADuckFoxBoss>());
 		Health[I] = Boss->AttributeSet->GetMaxHealth();
 		Attack[I] = Boss->AttributeSet->GetAttackPower();
-		// Drop it to half health and report the hit to raise the barrier.
-		Boss->AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Health[I] * .5f);
-		Boss->AttributeSet->OnDamageTaken.Broadcast(First, 1.f, false, Boss->GetActorLocation());
-		TestEqual(TEXT("Barrier uses two pylons"), Boss->RemainingActivePylons, 2);
-		for (const ADuckBossPylon* Pylon : Pylons) if (Pylon->IsPylonActive()) PylonHealth[I] = Pylon->AttributeSet->GetMaxHealth();
+		// Drop it to each threshold, report the hit and count the illusions of that Masquerade.
+		for (int32 Trick = 0; Trick < 2; ++Trick)
+		{
+			Boss->AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Health[I] * (Trick ? .1f : .5f));
+			Boss->AttributeSet->OnDamageTaken.Broadcast(First, 1.f, false, Boss->GetActorLocation());
+			TestEqual(TEXT("Health waits at the threshold"), Boss->GetHealthPercent(), DuckFox::TrickAt[Trick], .001f);
+			for (int32 Frame = 0; Frame < 16; ++Frame) Boss->Tick(.1f);
+			TestEqual(TEXT("Phase after the trick"), Boss->BossPhase, Trick + 2);
+			int32 Foxes = 0;
+			for (ADuckFoxMirage* Mirage : Live<ADuckFoxMirage>(World)) if (!Mirage->IsBurrowed()) ++Foxes;
+			(Trick ? SecondMirages : Mirages)[I] = Foxes;
+			// Strike the real one.
+			Boss->AttributeSet->OnDamageTaken.Broadcast(First, 1.f, false, Boss->GetActorLocation());
+			Boss->Tick(.01f);
+			TestFalse(TEXT("Finding her ends the trick"), Live<ADuckFoxMirage>(World).ContainsByPredicate([](const ADuckFoxMirage* Mirage) { return !Mirage->IsBurrowed(); }));
+		}
 
 		if (I)
 		{
@@ -374,14 +386,16 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Boss drops a downed target"), FBossFocus::Get(*Boss) == (Previous == First ? Second : First));
 			Previous->GetDuckASC()->SetLooseGameplayTagCount(DuckTags::State_Downed, 0);
 		}
-		for (ADuckBossPylon* Pylon : Pylons) Pylon->DeactivatePylon();
 		Boss->Destroy();
+		TestEqual(TEXT("No illusion outlives her"), Live<ADuckFoxMirage>(World).Num(), 0);
 	}
 	GS->UpdateBossHudState(false, FString(), FString(), 0.f, false);
 	TestEqual(TEXT("Boss health for four"), Health[1], Health[0] * BossHealthMult(4), 2.f);
 	TestEqual(TEXT("Boss attack for four"), Attack[1], Attack[0] * BossDamageMult(4), .01f);
-	TestEqual(TEXT("Solo pylon health"), PylonHealth[0], 180.f);
-	TestEqual(TEXT("Pylon health for four"), PylonHealth[1], 180.f * BossHealthMult(4), .1f);
+	TestEqual(TEXT("Solo illusions"), Mirages[0], 4);
+	TestEqual(TEXT("Solo illusions, second trick"), SecondMirages[0], 5);
+	TestEqual(TEXT("Illusions for four"), Mirages[1], 7);
+	TestEqual(TEXT("Illusions for four, second trick"), SecondMirages[1], 8);
 
 	// 4. One coin pays everyone once, downed or not.
 	auto* Third = World->SpawnActor<ADuckPlayerState>(Params);

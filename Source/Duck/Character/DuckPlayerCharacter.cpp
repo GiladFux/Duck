@@ -8,7 +8,6 @@
 #include "Misc/PackageName.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckGameMode.h"
-#include "Boss/DuckBossPylon.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Stage/DuckPathfinder.h"
 #include "Stage/DuckRegion.h"
@@ -404,14 +403,13 @@ int32 ADuckPlayerCharacter::StrikeAlong(const FVector& From, const FVector& To, 
 	{
 		AActor* Target = Hit.GetActor();
 		ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(Target);
-		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(Target);
-		if (!(Enemy && !Enemy->IsDead() && !Enemy->IsBurrowed()) && !(Pylon && Pylon->IsPylonActive())) continue;
+		if (!Enemy || Enemy->IsDead() || Enemy->IsBurrowed()) continue;
 		if (Struck.Contains(Target)) continue;
 		Struck.Add(Target);
 		++Count;
 		ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, ProcCoefficient, this, nullptr);
 		MulticastSpawnNiagara(Target->GetActorLocation() + FVector(0.f, 0.f, 40.f), Knock.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.05f);
-		if (Enemy && !Enemy->IsDead() && !Enemy->IsBoss()) Enemy->LaunchCharacter(Knock, true, true);
+		if (!Enemy->IsDead() && !Enemy->IsBoss()) Enemy->LaunchCharacter(Knock, true, true);
 	}
 	if (Count > 0)
 	{
@@ -1239,8 +1237,7 @@ FVector ADuckPlayerCharacter::GetAimDirectionFromPoint(const FVector& StartPoint
 	for (const FHitResult& PawnHit : PawnHits)
 	{
 		const ADuckEnemyCharacter* Enemy = Cast<ADuckEnemyCharacter>(PawnHit.GetActor());
-		const ADuckBossPylon* Pylon = Cast<ADuckBossPylon>(PawnHit.GetActor());
-		if ((Enemy && !Enemy->IsDead()) || (Pylon && Pylon->IsPylonActive()))
+		if (Enemy && !Enemy->IsDead())
 		{
 			Hit = PawnHit;
 			bHit = true;

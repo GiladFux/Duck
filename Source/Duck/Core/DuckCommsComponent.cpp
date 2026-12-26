@@ -1,6 +1,5 @@
 #include "Core/DuckCommsComponent.h"
 #include "Boss/DuckBossPortal.h"
-#include "Boss/DuckBossPylon.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Combat/DuckVfxBurst.h"
@@ -102,12 +101,6 @@ bool UDuckCommsComponent::Classify(const AActor* Actor, EDuckPing& OutKind, FStr
 		OutName.Split(TEXT(" — "), &OutName, nullptr);	// Bosses add their stage
 		if (OutName.IsEmpty()) OutName = TEXT("Enemy");
 		return true;
-	}
-	if (const auto* Pylon = Cast<ADuckBossPylon>(Actor))
-	{
-		OutKind = EDuckPing::Danger;
-		OutName = TEXT("Pylon");
-		return Pylon->IsPylonActive();
 	}
 	if (Actor->IsA<ADuckShop>())
 	{
@@ -304,7 +297,7 @@ bool UDuckCommsComponent::PingAim()
 	};
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
-		if (It->IsA<ADuckEnemyCharacter>() || It->IsA<ADuckBossPylon>() || It->IsA<ADuckShop>() || It->Implements<UDuckInteractableInterface>()) Consider(*It);
+		if (It->IsA<ADuckEnemyCharacter>() || It->IsA<ADuckShop>() || It->Implements<UDuckInteractableInterface>()) Consider(*It);
 	}
 	const auto* Player = CastChecked<ADuckPlayerState>(GetOwner());
 	// Nothing out there: only a downed player still has something to say.

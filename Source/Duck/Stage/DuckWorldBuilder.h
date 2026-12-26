@@ -5,7 +5,6 @@
 #include "DuckWorldBuilder.generated.h"
 
 class ADuckBossPortal;
-class ADuckBossPylon;
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
@@ -19,7 +18,7 @@ struct FDuckRegion;
 /**
  * Generates or locates the Stage Island + Dedicated Boss Arena layout.
  * Works both on empty/default maps (procedurally builds stylized low-poly islands, ruins,
- * instanced biome scatter, chests, shrines, boss portal, and isolated Boss Arena with 3 Pylons)
+ * instanced biome scatter, chests, shrines, boss portal, and isolated Boss Arena)
  * AND respects designer-placed actors if present!
  */
 UCLASS()
@@ -64,8 +63,6 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "BossArena")
 	TObjectPtr<ADuckBossPortal> NextStagePortal;
 
-	UPROPERTY(BlueprintReadOnly, Category = "BossArena")
-	TArray<TObjectPtr<ADuckBossPylon>> BossPylons;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Biome")
 	TObjectPtr<UInstancedStaticMeshComponent> TreesISM;

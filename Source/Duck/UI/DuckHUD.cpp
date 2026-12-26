@@ -28,7 +28,6 @@
 #include "World/DuckEventSites.h"
 #include "Enemies/DuckRivalDuck.h"
 #include "Enemies/DuckEnemyCharacter.h"
-#include "Boss/DuckBossPylon.h"
 #include "Boss/DuckBossPortal.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Engine/Canvas.h"
@@ -1417,7 +1416,6 @@ void ADuckHUD::DrawHUD()
 	DrawBottomCenterAbilities();
 	DrawBottomRightRelics();
 	DrawBossBarAndBanner();
-	DrawPylonWaypoints();
 	DrawObjectiveCompass();
 	DrawHavenStatus(PS);
 	DrawTeammateMarkers();
@@ -1964,14 +1962,14 @@ void ADuckHUD::DrawBossBarAndBanner()
 		const float W = FMath::Min3(580.f, Canvas->ClipX * 0.44f, AvailableW - 108.f);
 		const float X = CenterX - W * 0.5f;
 		const float Y = 16.f;
-		const FLinearColor BarCol = GS->bBossBarrierActive ? CelestialAzure() : ImperialCrimson();
+		const FLinearColor BarCol = ImperialCrimson();
 
 		const float BackdropH = GS->BossGimmickPrompt.IsEmpty() ? 72.f : 86.f;
 		DrawTaperedInkRibbon(X - 54.f, Y - 2.f, W + 108.f, BackdropH, InkDeep(0.74f), 16);
 		DrawCombatLabel(GS->BossTitle.ToUpper(), ParchmentIvory(), X, Y + 19.f, W - 76.f,
 			21.f, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 		DrawCombatLabel(FString::Printf(TEXT("%.0f%%"), FMath::Clamp(GS->BossHealthPercent, 0.f, 1.f) * 100.f),
-			GS->bBossBarrierActive ? CelestialAzure() : AgedGold(), X + W, Y + 19.f,
+			AgedGold(), X + W, Y + 19.f,
 			68.f, 16.f, EDuckTextAlign::Right);
 
 		// Sculpted 14px crimson/azure bar with gold end-caps
@@ -1989,7 +1987,7 @@ void ADuckHUD::DrawBossBarAndBanner()
 
 		if (!GS->BossGimmickPrompt.IsEmpty())
 		{
-			DrawCombatLabel(GS->BossGimmickPrompt, GS->bBossBarrierActive ? CelestialAzure() : BurnishedGold(),
+			DrawCombatLabel(GS->BossGimmickPrompt, BurnishedGold(),
 				CenterX, BarY + BarH + 15.f, W + 60.f, 14.f, EDuckTextAlign::Center);
 		}
 	}
@@ -2027,121 +2025,6 @@ void ADuckHUD::DrawBossBarAndBanner()
 }
 
 // ============================================================================
-// ACTIVE RESONANCE PYLON ON-SCREEN & OFF-SCREEN WAYPOINT MARKERS
-// ============================================================================
-
-void ADuckHUD::DrawPylonWaypoints()
-{
-	APlayerController* PC = GetOwningPlayerController();
-	APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
-	if (!PC || !PlayerPawn || !GetWorld()) return;
-
-	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
-	if (!GS || !GS->bBossActive || !GS->bBossBarrierActive) return;
-
-	FVector CamLoc;
-	FRotator CamRot;
-	PC->GetPlayerViewPoint(CamLoc, CamRot);
-	const FVector CamFwd = CamRot.Vector();
-	const FVector CamRight = FRotationMatrix(CamRot).GetScaledAxis(EAxis::Y);
-	const FVector CamUp = FRotationMatrix(CamRot).GetScaledAxis(EAxis::Z);
-	const FVector PlayerLoc = PlayerPawn->GetActorLocation();
-
-	const float MarginX = 96.f;
-	const float MarginTop = 98.f;
-	const float MarginBot = 160.f;
-	const FLinearColor CyanAccent = CelestialAzure(1.f);
-	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 6.5f);
-
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-	{
-		ADuckBossPylon* Pylon = *It;
-		if (!Pylon || !Pylon->IsPylonActive()) continue;
-
-		const FVector PylonPos = Pylon->GetActorLocation() + FVector(0.f, 0.f, 340.f);
-		const int32 DistMeters = FMath::Max(1, FMath::RoundToInt(FVector::Dist(PlayerLoc, Pylon->GetActorLocation()) / 100.f));
-		const FVector ToPylon = (PylonPos - CamLoc).GetSafeNormal();
-		const float ForwardDot = FVector::DotProduct(ToPylon, CamFwd);
-		const FVector Proj = Project(PylonPos);
-
-		const bool bOnScreen = (ForwardDot > 0.05f && Proj.Z > 0.f &&
-			Proj.X >= MarginX && Proj.X <= (Canvas->ClipX - MarginX) &&
-			Proj.Y >= MarginTop && Proj.Y <= (Canvas->ClipY - MarginBot));
-
-		if (bOnScreen)
-		{
-			// Crisp pulsing cyan diamond reticle above the active crystal
-			const float PX = Proj.X;
-			const float PY = Proj.Y - 40.f;
-			const float R = 7.f + Pulse * 2.5f;
-			DrawLine(PX, PY - R, PX + R, PY, CyanAccent, 2.0f);
-			DrawLine(PX + R, PY, PX, PY + R, CyanAccent, 2.0f);
-			DrawLine(PX, PY + R, PX - R, PY, CyanAccent, 2.0f);
-			DrawLine(PX - R, PY, PX, PY - R, CyanAccent, 2.0f);
-			DrawRect(ParchmentIvory(0.95f), PX - 2.f, PY - 2.f, 4.f, 4.f);
-			continue;
-		}
-
-		// Off-screen or behind camera: clamp directional cyan diamond waypoint to screen edge!
-		FVector2D Dir2D(FVector::DotProduct(ToPylon, CamRight), -FVector::DotProduct(ToPylon, CamUp));
-		if (ForwardDot <= 0.05f)
-		{
-			if (FMath::Abs(Dir2D.X) < 0.15f)
-			{
-				Dir2D.X = (Dir2D.X >= 0.f) ? 0.5f : -0.5f;
-			}
-			Dir2D.Y = FMath::Min(Dir2D.Y, 0.35f);
-		}
-		if (Dir2D.IsNearlyZero())
-		{
-			Dir2D = FVector2D(0.f, -1.f);
-		}
-		Dir2D.Normalize();
-
-		const float CenterX = Canvas->ClipX * 0.5f;
-		const float CenterY = Canvas->ClipY * 0.48f;
-		const float HalfW = (Canvas->ClipX * 0.5f) - MarginX;
-		const float HalfTopH = CenterY - MarginTop;
-		const float HalfBotH = (Canvas->ClipY - MarginBot) - CenterY;
-
-		float ScaleT = 1e6f;
-		if (FMath::Abs(Dir2D.X) > KINDA_SMALL_NUMBER) ScaleT = FMath::Min(ScaleT, HalfW / FMath::Abs(Dir2D.X));
-		if (Dir2D.Y < -KINDA_SMALL_NUMBER) ScaleT = FMath::Min(ScaleT, HalfTopH / (-Dir2D.Y));
-		else if (Dir2D.Y > KINDA_SMALL_NUMBER) ScaleT = FMath::Min(ScaleT, HalfBotH / Dir2D.Y);
-
-		const float AX = FMath::Clamp(CenterX + Dir2D.X * ScaleT, MarginX, Canvas->ClipX - MarginX);
-		float AY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
-
-		const FString Label = FString::Printf(TEXT("PYLON · %dm"), DistMeters);
-		const FVector2D LabelM = MeasureStyledText(Label, EDuckTextStyle::BadgeCompact, 13.f);
-		const float PillW = LabelM.X + 30.f;
-		const float PillH = 24.f;
-		const float SafeEdgeX = FMath::Max(MarginX, PillW * 0.5f + 24.f);
-		const float ClampedAX = FMath::Clamp(AX, SafeEdgeX, Canvas->ClipX - SafeEdgeX);
-		AY = PlaceMarker(ClampedAX, AY, PillW + 24.f, PillH + 12.f, Canvas->ClipY - MarginBot);
-
-		const FLinearColor PillBg(0.05f, 0.07f, 0.11f, 0.78f);
-		const float PillLeft = ClampedAX - PillW * 0.5f;
-		const float PillTop = AY - PillH * 0.5f;
-		DrawRect(PillBg, PillLeft, PillTop, PillW, PillH);
-		DrawRect(WithAlpha(CyanAccent, 0.85f), PillLeft, PillTop, PillW, 1.5f);
-		DrawRect(WithAlpha(CyanAccent, 0.45f), PillLeft, PillTop + PillH - 1.2f, PillW, 1.2f);
-		DrawRect(WithAlpha(CyanAccent, 0.55f), PillLeft, PillTop, 1.2f, PillH);
-		DrawRect(WithAlpha(CyanAccent, 0.55f), PillLeft + PillW - 1.2f, PillTop, 1.2f, PillH);
-
-		// Directional chevron arrow pointing toward the off-screen crystal
-		const FVector2D Tip(ClampedAX + Dir2D.X * (PillW * 0.5f + 10.f), AY + Dir2D.Y * (PillH * 0.5f + 10.f));
-		const FVector2D Perp(-Dir2D.Y, Dir2D.X);
-		const FVector2D WingA = Tip - Dir2D * 8.f + Perp * 5.f;
-		const FVector2D WingB = Tip - Dir2D * 8.f - Perp * 5.f;
-		DrawLine(WingA.X, WingA.Y, Tip.X, Tip.Y, CyanAccent, 2.2f);
-		DrawLine(WingB.X, WingB.Y, Tip.X, Tip.Y, CyanAccent, 2.2f);
-
-		DrawStyledText(Label, CyanAccent, ClampedAX, AY - LabelM.Y * 0.5f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
-	}
-}
-
-// ============================================================================
 // COMPASS TO THE BOSS, THE WAY OUT AND THE NEXT RACE GATE (never to a rift that has to be found)
 // ============================================================================
 
@@ -2151,7 +2034,7 @@ AActor* ADuckHUD::FindCompassTarget(const UWorld* World)
 	if (!GS) return nullptr;
 	if (GS->StagePhase == EDuckStagePhase::BossFight)
 	{
-		if (!GS->bBossActive || GS->bBossBarrierActive) return nullptr;
+		if (!GS->bBossActive || GS->bBossMasked) return nullptr;
 		for (TActorIterator<ADuckBossCharacter> It(World); It; ++It)
 		{
 			if (!It->IsDead()) return *It;
@@ -2676,29 +2559,6 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 		}
 	}
 
-	for (TActorIterator<ADuckBossPylon> It(GetWorld()); It; ++It)
-	{
-		ADuckBossPylon* Pylon = *It;
-		if (!Pylon || !Pylon->IsPylonActive()) continue;
-
-		const FVector Proj = Project(Pylon->GetActorLocation() + FVector(0.f, 0.f, 380.f));
-		if (Proj.Z <= 0.f) continue;
-
-		// Dark semi-transparent backing pill behind RESONANCE PYLON label + framed HP bar
-		const float PillW = 156.f;
-		const float PillH = 42.f;
-		const float PillX = Proj.X - PillW * 0.5f;
-		const float PillY = Proj.Y - 26.f;
-		const FLinearColor PillBg(0.05f, 0.07f, 0.11f, 0.78f);
-		DrawRect(PillBg, PillX, PillY, PillW, PillH);
-		DrawRect(CelestialAzure(0.85f), PillX, PillY, PillW, 1.5f);
-		DrawRect(CelestialAzure(0.45f), PillX, PillY + PillH - 1.2f, PillW, 1.2f);
-		DrawRect(CelestialAzure(0.55f), PillX, PillY, 1.2f, PillH);
-		DrawRect(CelestialAzure(0.55f), PillX + PillW - 1.2f, PillY, 1.2f, PillH);
-
-		DrawStyledText(TEXT("RESONANCE PYLON"), CelestialAzure(1.f), Proj.X, Proj.Y - 22.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
-		DrawProgressBar(Proj.X - 62.f, Proj.Y - 1.f, 124.f, 11.f, Pylon->GetHealthPercent(), CelestialAzure(1.f), InkRecessed(0.96f), TEXT(""), 0);
-	}
 
 	// A rift shows its name only to a player who stands near it and sees it.
 	for (TActorIterator<ADuckBossPortal> It(GetWorld()); It; ++It)

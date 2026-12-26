@@ -1,0 +1,243 @@
+#include "Boss/DuckFoxMark.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Core/DuckGameState.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Net/UnrealNetwork.h"
+
+namespace
+{
+	const FLinearColor Amber(1.f, .42f, .06f);
+	const FLinearColor BlueWhite(.62f, .82f, 1.f);
+	constexpr float Step = 150.f;
+	constexpr int32 RingPieces = 56;
+}
+
+ADuckFoxMark::ADuckFoxMark()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	auto Add = [this](const TCHAR* Name)
+	{
+		auto* Mesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		Mesh->SetupAttachment(RootComponent);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetCastShadow(false);
+		return Mesh;
+	};
+	Outline = Add(TEXT("Outline"));
+	Fill = Add(TEXT("Fill"));
+	Flames = Add(TEXT("Flames"));
+}
+
+void ADuckFoxMark::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, Shape, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, Length, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, Width, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, Duration, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, Hold, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, Goal, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, StartTime, COND_InitialOnly);
+}
+
+ADuckFoxMark* ADuckFoxMark::Begin(AActor& Caster, const FVector& Place, const FRotator& Facing, EDuckFoxMarkShape InShape)
+{
+	UWorld* World = Caster.GetWorld();
+	auto* Mark = World->SpawnActorDeferred<ADuckFoxMark>(StaticClass(), FTransform(Facing, Place), &Caster, Cast<APawn>(&Caster), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	Mark->Shape = InShape;
+	Mark->StartTime = World->GetTimeSeconds();
+	return Mark;
+}
+
+ADuckFoxMark* ADuckFoxMark::Finish(float LifeSeconds)
+{
+	SetLifeSpan(LifeSeconds);
+	FinishSpawning(GetActorTransform());
+	return this;
+}
+
+ADuckFoxMark* ADuckFoxMark::Lane(AActor& Caster, const FVector& From, const FVector& To, float HalfWidth, float Windup)
+{
+	auto* Mark = Begin(Caster, From, FRotator(0.f, (To - From).Rotation().Yaw, 0.f), EDuckFoxMarkShape::Lane);
+	Mark->Length = FVector::Dist2D(From, To);
+	Mark->Width = HalfWidth;
+	Mark->Duration = Windup;
+	return Mark->Finish(Windup + .12f);
+}
+
+ADuckFoxMark* ADuckFoxMark::Fan(AActor& Caster, const FVector& Center, const FVector& Facing, float Radius, float HalfAngle, float Windup)
+{
+	auto* Mark = Begin(Caster, Center, FRotator(0.f, Facing.Rotation().Yaw, 0.f), EDuckFoxMarkShape::Fan);
+	Mark->Length = Radius;
+	Mark->Width = HalfAngle;
+	Mark->Duration = Windup;
+	return Mark->Finish(Windup + .12f);
+}
+
+ADuckFoxMark* ADuckFoxMark::Wave(AActor& Caster, const FVector& Center, float From, float To, float Seconds)
+{
+	auto* Mark = Begin(Caster, Center, FRotator::ZeroRotator, EDuckFoxMarkShape::Wave);
+	Mark->Length = To;
+	Mark->Width = From;
+	Mark->Duration = Seconds;
+	return Mark->Finish(Seconds + .1f);
+}
+
+ADuckFoxMark* ADuckFoxMark::FireRing(AActor& Caster, const FVector& Center, const FVector& InGoal, float From, float To, float Closing, float Holding)
+{
+	auto* Mark = Begin(Caster, Center, FRotator::ZeroRotator, EDuckFoxMarkShape::FireRing);
+	Mark->Length = To;
+	Mark->Width = From;
+	Mark->Duration = Closing;
+	Mark->Hold = Holding;
+	Mark->Goal = InGoal;
+	return Mark->Finish(Closing + Holding);
+}
+
+float ADuckFoxMark::GetAge() const
+{
+	const AGameStateBase* State = GetWorld()->GetGameState();
+	return FMath::Max(0.f, float((State && !HasAuthority() ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds()) - StartTime));
+}
+
+float ADuckFoxMark::GetRadius() const
+{
+	return IsRing() ? FMath::Lerp(Width, Length, FMath::Clamp(GetAge() / Duration, 0.f, 1.f)) : Length;
+}
+
+FVector ADuckFoxMark::GetCenter() const
+{
+	if (Shape != EDuckFoxMarkShape::FireRing) return GetActorLocation();
+	return FMath::Lerp(GetActorLocation(), FVector(Goal), FMath::Clamp((GetAge() - Duration) / FMath::Max(.1f, Hold), 0.f, 1.f));
+}
+
+void ADuckFoxMark::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
+	UStaticMesh* Bar = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Flame = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_Shot_Wisp.SM_Shot_Wisp"));
+	Outline->SetStaticMesh(Bar);
+	Fill->SetStaticMesh(Bar);
+	Flames->SetStaticMesh(Flame ? Flame : Bar);
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive")))
+	{
+		Glow = UMaterialInstanceDynamic::Create(Base, this);
+		for (UInstancedStaticMeshComponent* Mesh : {Outline.Get(), Fill.Get(), Flames.Get()})
+		{
+			for (int32 Slot = 0; Slot < FMath::Max(1, Mesh->GetNumMaterials()); ++Slot) Mesh->SetMaterial(Slot, Glow);
+		}
+	}
+	if (Shape == EDuckFoxMarkShape::Lane)
+	{
+		const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Length / Step));
+		for (int32 I = 0; I < Pieces; ++I) Floors.Add(FloorAt(GetActorLocation() + GetActorForwardVector() * (I + .5f) * Length / Pieces));
+	}
+	Draw();
+}
+
+float ADuckFoxMark::FloorAt(const FVector& Place) const
+{
+	FHitResult Hit;
+	return GetWorld()->LineTraceSingleByObjectType(Hit, Place + FVector(0., 0., 160.), Place - FVector(0., 0., 260.), FCollisionObjectQueryParams(ECC_WorldStatic))
+		? Hit.ImpactPoint.Z : Place.Z;
+}
+
+void ADuckFoxMark::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Seen += DeltaTime;
+	Draw();
+}
+
+void ADuckFoxMark::Put(UInstancedStaticMeshComponent* Mesh, int32& Used, const FVector& Place, const FRotator& Turn, const FVector& Scale) const
+{
+	const FTransform Pose(Turn, Place, Scale);
+	if (Used < Mesh->GetInstanceCount()) Mesh->UpdateInstanceTransform(Used, Pose, true, false, true);
+	else Mesh->AddInstance(Pose, true);
+	++Used;
+}
+
+void ADuckFoxMark::Draw()
+{
+	const float Done = FMath::Clamp(GetAge() / Duration, 0.f, 1.f);
+	if (Glow)
+	{
+		// Turns white-hot in the last moments, whatever the shape.
+		const float Heat = Shape == EDuckFoxMarkShape::Lane || Shape == EDuckFoxMarkShape::Fan ? FMath::Clamp((Done - .7f) / .25f, 0.f, 1.f) : .25f;
+		const FLinearColor Color = FMath::Lerp(Amber, BlueWhite, Heat);
+		Glow->SetVectorParameterValue(TEXT("Color"), Color);
+		Glow->SetVectorParameterValue(TEXT("EmissiveColor"), Color * FMath::Lerp(3.2f, 8.f, Heat));
+	}
+
+	int32 Lines = 0, Bars = 0, Fires = 0;
+	const FVector Middle = GetCenter();
+	const FRotator Facing = GetActorRotation();
+	const float Radius = GetRadius();
+	if (Shape == EDuckFoxMarkShape::Lane)
+	{
+		const FVector Ahead = Facing.Vector();
+		const FVector Side(-Ahead.Y, Ahead.X, 0.);
+		const float Piece = Length / Floors.Num();
+		for (int32 I = 0; I < Floors.Num(); ++I)
+		{
+			FVector Place = Middle + Ahead * (I + .5f) * Piece;
+			Place.Z = Floors[I] + 5.;
+			for (float Edge : {-1.f, 1.f}) Put(Outline, Lines, Place + Side * Edge * Width, Facing, FVector(Piece / 100.f, .09f, .05f));
+			const bool bLit = (I + .5f) / Floors.Num() <= Done;
+			Put(Fill, Bars, Place, Facing, bLit ? FVector(.16f, Width * .012f, .03f) : FVector(.05f, Width * .003f, .02f));
+		}
+	}
+	else if (Shape == EDuckFoxMarkShape::Fan)
+	{
+		const bool bWhole = Width >= 180.f;
+		auto Arc = [&](UInstancedStaticMeshComponent* Mesh, int32& Used, float At, float Thick)
+		{
+			const int32 Pieces = FMath::Max(6, FMath::RoundToInt(Width / 7.f));
+			const float Turn = 2.f * Width / Pieces;
+			for (int32 I = 0; I < Pieces; ++I)
+			{
+				const FRotator Way(0.f, Facing.Yaw - Width + (I + .5f) * Turn, 0.f);
+				Put(Mesh, Used, Middle + Way.Vector() * At + FVector(0., 0., 6.), Way + FRotator(0.f, 90.f, 0.f),
+					FVector(2.f * At * FMath::Tan(FMath::DegreesToRadians(Turn * .5f)) / 100.f + .02f, Thick, .05f));
+			}
+		};
+		Arc(Outline, Lines, Radius, .1f);
+		if (!bWhole)
+		{
+			for (float Edge : {-1.f, 1.f})
+			{
+				const FRotator Way(0.f, Facing.Yaw + Edge * Width, 0.f);
+				Put(Outline, Lines, Middle + Way.Vector() * Radius * .5f + FVector(0., 0., 6.), Way, FVector(Radius / 100.f, .09f, .05f));
+			}
+		}
+		Arc(Fill, Bars, FMath::Max(20.f, Radius * Done), .05f + .1f * Done);
+	}
+	else
+	{
+		// Flames lean and flicker, each out of step with the next.
+		const bool bWall = Shape == EDuckFoxMarkShape::FireRing;
+		const float Rise = FMath::Clamp(Seen / .35f, 0.f, 1.f) * FMath::Clamp((Duration + Hold + .1f - GetAge()) / .3f, 0.f, 1.f);
+		for (int32 I = 0; I < RingPieces; ++I)
+		{
+			const FRotator Way(0.f, 360.f * I / RingPieces, 0.f);
+			const FVector Place = Middle + Way.Vector() * Radius;
+			const float Flick = .8f + .2f * FMath::Sin(Seen * 13.f + I * 2.4f);
+			const float Gap = 2.f * PI * Radius / RingPieces;
+			const float Fat = FMath::Clamp(Gap / 42.f, .8f, 4.2f);
+			const float Tall = (bWall ? 5.6f : 1.5f) * Flick * Rise;
+			Put(Flames, Fires, Place + FVector(0., 0., bWall ? 60. : 22.), FRotator(-90.f, Way.Yaw, 0.f), FVector(FMath::Max(.05f, Tall), Fat, Fat));
+			Put(Outline, Lines, Place + FVector(0., 0., 5.), Way + FRotator(0.f, 90.f, 0.f), FVector(Gap / 100.f + .03f, .14f, .05f));
+		}
+	}
+	for (UInstancedStaticMeshComponent* Mesh : {Outline.Get(), Fill.Get(), Flames.Get()}) Mesh->MarkRenderStateDirty();
+}

@@ -199,7 +199,7 @@ bool FDuckPartyUIStep::Update()
 	}
 	case 8:
 		GS->BannerExpireServerTime = 0.f;
-		GS->UpdateBossHudState(true, TEXT("Prism Warden"), TEXT("Break the pylons"), 0.62f, false);
+		GS->UpdateBossHudState(true, TEXT("Sorrel, the Nine-Tailed Fox"), TEXT("Leave the lane"), 0.62f, false);
 		return Shoot(TEXT("09-run-boss"));
 	case 9:
 		Test->TestTrue(TEXT("Teammate frames are shown"), bool(HUD->GetPartyFramesRectForTest().bIsValid));

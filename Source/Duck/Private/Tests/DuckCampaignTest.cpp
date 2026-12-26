@@ -269,7 +269,7 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Mode]() { Mode->ActivateBossPortal(); }, .25f));
 		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([=, this]()
 		{
-			static constexpr EDuckBossForm Expected[] = {EDuckBossForm::PrismWarden, EDuckBossForm::GlacierRook,
+			static constexpr EDuckBossForm Expected[] = {EDuckBossForm::NineTailedFox, EDuckBossForm::GlacierRook,
 				EDuckBossForm::Eclipse, EDuckBossForm::Caldera, EDuckBossForm::Malcor};
 			TestTrue(TEXT("Fight started"), State->StagePhase == EDuckStagePhase::BossFight);
 			int32 Commanders = 0;

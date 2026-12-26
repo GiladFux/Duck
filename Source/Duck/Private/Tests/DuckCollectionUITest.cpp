@@ -231,7 +231,7 @@ bool FDuckCollectionUIStep::Update()
 		Mode->StartSinglePlayerRun(0);
 		Mode->ThreatDirector->SetDirectorPaused(true);
 		GS->BannerExpireServerTime = 0.f;
-		GS->UpdateBossHudState(true, TEXT("Prism Warden"), TEXT("Break the pylons"), 0.62f, false);
+		GS->UpdateBossHudState(true, TEXT("Sorrel, the Nine-Tailed Fox"), TEXT("Leave the lane"), 0.62f, false);
 		HUD->EnqueueRelicReveal(Registry->GetAllRelics()[0], 1);
 		Profile->Report(EDuckFeat::RunElites, 10000, "UmbraBlade");
 		return Shoot(TEXT("16-run-toast"), 1.2);

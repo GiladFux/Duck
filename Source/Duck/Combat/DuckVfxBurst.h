@@ -24,7 +24,7 @@ enum class EDuckVfxGroundTheme : uint8
 	Frost,      // M_VfxFrostShatter   (Stage 2 Frost attacks, GlacierRook)
 	Lightning,  // M_VfxLightningSigil (StormTengu dive, Malcor)
 	Void,       // M_VfxVoidSeal       (Eclipse, HexWeaver, MoonMoth)
-	Solar       // M_VfxSkyTarget      (PrismWarden, Solar strikes)
+	Solar       // M_VfxSkyTarget      (Solar strikes)
 };
 
 UCLASS()

@@ -57,7 +57,7 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 		return;
 	}
 
-	// Respect invulnerability (dash i-frames, boss barrier phase, etc.)
+	// Respect invulnerability (dash i-frames, burrowed foes, etc.)
 	if (TargetASC->HasMatchingGameplayTag(DuckTags::State_Invulnerable))
 	{
 		return;
@@ -104,12 +104,6 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	if (RawDamage <= 0.f)
 	{
 		return;
-	}
-
-	// Boss Shattered vulnerability bonus (+50% damage)
-	if (TargetASC->HasMatchingGameplayTag(DuckTags::State_BossShattered))
-	{
-		RawDamage *= 1.5f;
 	}
 
 	if (const auto* Foe = Cast<ADuckEnemyCharacter>(TargetASC->GetAvatarActor()))

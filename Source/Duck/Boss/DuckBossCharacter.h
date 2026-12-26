@@ -4,7 +4,6 @@
 #include "Enemies/DuckEnemyCharacter.h"
 #include "DuckBossCharacter.generated.h"
 
-class ADuckBossPylon;
 class ADuckPlayerCharacter;
 class ADuckHazardZone;
 class ADuckProjectile;
@@ -13,7 +12,7 @@ enum class EDuckHazardVisualStyle : uint8;
 UENUM(BlueprintType)
 enum class EDuckBossForm : uint8
 {
-	PrismWarden,
+	NineTailedFox,	// Fights in ADuckFoxBoss
 	Eclipse,
 	Caldera,
 	GlacierRook,
@@ -26,7 +25,6 @@ enum class EDuckBossMove : uint8
 	Pursue,
 	PrismRays,
 	Starfall,
-	BoltNova,
 	Moonstep,
 	Vault,
 	Airborne,
@@ -37,8 +35,6 @@ enum class EDuckBossMove : uint8
 	Sweep,
 	Rush,
 	RushImpact,
-	PulseWaves,
-	SpiralBarrage,
 	GroundSpikes,
 	FrostCrescents,
 	BlizzardZones,
@@ -50,14 +46,6 @@ enum class EDuckBossMove : uint8
 	FeatherBarrage,
 	CrowRifts,
 	SovereignGale
-};
-
-UENUM(BlueprintType)
-enum class EDuckBossGimmickState : uint8
-{
-	ActiveCombat,
-	PylonBarrierPhase,
-	ShatteredVulnerable
 };
 
 /** Server-directed encounters with shared targeting, replicated tells and separate phase patterns. */
@@ -72,34 +60,22 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Landed(const FHitResult& Hit) override;
 
+	static TSubclassOf<ADuckBossCharacter> GetStageBossClass(int32 StageIndex);
 	static FString GetStageBossTitle(int32 StageIndex);
 	static FString GetStageBossHint(int32 StageIndex);
 
 	UPROPERTY(ReplicatedUsing=OnRep_Form, BlueprintReadOnly, Category="Boss")
-	EDuckBossForm Form = EDuckBossForm::PrismWarden;
+	EDuckBossForm Form = EDuckBossForm::GlacierRook;
 	virtual void Tick(float DeltaTime) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss")
-	TObjectPtr<UStaticMeshComponent> BarrierDomeMesh;
-
-	UPROPERTY(ReplicatedUsing = OnRep_GimmickState, BlueprintReadOnly, Category = "Boss")
-	EDuckBossGimmickState GimmickState = EDuckBossGimmickState::ActiveCombat;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
 	int32 BossPhase = 1;
 
-	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
-	int32 RemainingActivePylons = 0;
-
-	void InitBossForStage(int32 StageIndex, float ThreatLevel, const FVector& InArenaCenter, const TArray<ADuckBossPylon*>& InPylons);
+	virtual void InitBossForStage(int32 StageIndex, float ThreatLevel, const FVector& InArenaCenter);
 
 protected:
 	FVector ArenaCenter = FVector::ZeroVector;
-	TArray<TWeakObjectPtr<ADuckBossPylon>> ArenaPylons;
-
-	bool bTriggeredPhase2 = false;
-	bool bTriggeredPhase3 = false;
 
 	UPROPERTY(Replicated)
 	EDuckBossMove Move = EDuckBossMove::Pursue;
@@ -124,27 +100,27 @@ protected:
 	float RegaliaAltAlpha = 0.f;
 	float HaloRoll = 0.f;
 	float OrbitAngle = 0.f;
-	float ShatteredTimer = 0.f;
-	float BossHealthScale = 1.f;
 	float BossAnimTime = 0.f;
 
 	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const override;
 
-	UFUNCTION()
-	void OnRep_GimmickState();
-
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayBossSfx(FName SfxAssetPath, float Volume = 1.0f, float Pitch = 1.0f);
 
-	void StartPylonBarrierPhase(int32 NumPylonsToActivate);
-	void HandlePylonShattered(ADuckBossPylon* Pylon);
-	void EnterShatteredWindow();
 	UFUNCTION()
-	void OnRep_Form();
+	virtual void OnRep_Form();
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPrismRays(FVector Origin, const TArray<FVector>& Ends, bool bRelease, float WindupDuration = 0.85f);
 
+	/** One server frame of the fight. */
+	virtual void TickFight(float DeltaTime);
+	/** Drops whatever it was doing. */
+	virtual void ResetMove(float Delay);
+	/** What the players should do about the current attack. */
+	virtual FString GetTell() const;
+	/** Its place is a secret right now. */
+	virtual bool IsMasked() const { return false; }
 	void AnimateRegalia(float DeltaTime);
 	void StartMove(ADuckPlayerCharacter* Target);
 	void ReleaseMove();
@@ -156,9 +132,6 @@ protected:
 	void LockRays();
 	void FireRays();
 	float GetRayWindup() const;
-	void FireRadialBoltVolley(int32 BoltCount, float AngleOffset);
-	void FirePulseWaveBeat(int32 BeatIndex);
-	void FireSpiralBarrageBeat(int32 BeatIndex);
 	void FireGroundSpikeStep(int32 StepIndex);
 	void FireFrostCrescents();
 	void SpawnBlizzardZones();
@@ -210,8 +183,8 @@ protected:
 		float HomingMaxDur = 0.f);
 	bool IsHeavyPunisher() const;
 	bool IsFastSkirmisher() const;
-	FGameplayTag GetBossElementTag() const;
-	FLinearColor GetSpellColor() const;
+	virtual FGameplayTag GetBossElementTag() const;
+	virtual FLinearColor GetSpellColor() const;
 	void SyncBossStateToGameState();
 
 	virtual void HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation) override;

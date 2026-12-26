@@ -1047,7 +1047,7 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		}
 	}
 
-	// Subclass additive animations (e.g. Boss barrier levitation / shattered kneel)
+	// Subclass additive animations (e.g. Boss windups)
 	{
 		FVector ExtraLoc = FVector::ZeroVector;
 		FRotator ExtraRot = FRotator::ZeroRotator;

@@ -17,7 +17,7 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 	if (bAbbey) return;
 
 	// Local coordinates use the floor as zero. Keep the east-west combat spine
-	// (Y in [-900, 900]), player arrival (-1950, 0), boss spawn, 3 pylons
+	// (Y in [-900, 900]), player arrival (-1950, 0), boss spawn
 	// (R=2250 at 30/150/270 deg), Forge (3750, -820), and NextStagePortal (3600, 0) clear.
 	const FVector Floor = BossArenaCenter - FVector(0.f, 0.f, 140.f);
 
@@ -125,7 +125,7 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 				bHasFloe ? nullptr : TEXT("/Game/Duck/Materials/Campaign/MI_MireSnow.MI_MireSnow"));
 		}
 
-		// Perimeter glacier crystal walls + 4 interior cover spires (off-axis, well clear of pylons & spine)
+		// Perimeter glacier crystal walls + 4 interior cover spires (off-axis, well clear of the spine)
 		for (double Angle : { 36.0, 90.0, 144.0, 216.0, 270.0, 324.0 })
 		{
 			PlaceSolid(GlacierSpire, FallbackRock, Polar(4520.0, Angle, -24.0),
@@ -173,7 +173,7 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 				FVector(1.16f), Axis + 180.0, MoonTint, true);
 		}
 
-		// 4 interior lunar obelisks (off-axis, well clear of pylons & spine) + 6 outer obelisk sentinels
+		// 4 interior lunar obelisks (off-axis, well clear of the spine) + 6 outer obelisk sentinels
 		for (double Angle : { 60.0, 120.0, 240.0, 300.0 })
 		{
 			PlaceSolid(MoonObelisk, FallbackMonument, Polar(1680.0, Angle, -14.0),
@@ -203,7 +203,7 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 		const float VentXY = bHasVent ? 1.24f : 1.56f;
 		const FLinearColor BasaltTint(0.14f, 0.07f, 0.05f);
 
-		// 4 diagonal stepped volcanic vent spokes (clear of spine & all 3 pylons)
+		// 4 diagonal stepped volcanic vent spokes (clear of the spine)
 		for (double Angle : { 48.0, 132.0, 228.0, 312.0 })
 		{
 			for (int32 Tier = 0; Tier < 3; ++Tier)
@@ -216,7 +216,7 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 					bHasVent ? nullptr : TEXT("/Game/Duck/Materials/Campaign/MI_CalderaCliff.MI_CalderaCliff"));
 			}
 		}
-		// North & South stepped vents placed outside Pylon 2 (R=2250 at 270 deg)
+		// North & South stepped vents
 		for (double Angle : { 90.0, 270.0 })
 		{
 			for (int32 Tier = 0; Tier < 3; ++Tier)
@@ -260,7 +260,7 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 
 		for (double Side : { -1.0, 1.0 })
 		{
-			// 3 stepped obsidian nave gallery tiers (88 cm rises, clear of Pylon 2 at Y=-2250)
+			// 3 stepped obsidian nave gallery tiers (88 cm rises)
 			for (int32 Tier = 0; Tier < 3; ++Tier)
 			{
 				const double Height = 88.0 * (Tier + 1);
@@ -274,7 +274,7 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 				}
 			}
 
-			// Interior gothic buttresses flanking the nave (clear of spine & pylons)
+			// Interior gothic buttresses flanking the nave (clear of the spine)
 			for (double X : { -2650.0, -1120.0, 1120.0, 2650.0 })
 			{
 				const float ZScale = FMath::Abs(X) < 1500.0 ? 0.92f : 1.12f;
