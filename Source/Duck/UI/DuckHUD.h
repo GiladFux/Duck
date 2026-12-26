@@ -156,6 +156,10 @@ public:
 	TOptional<TArray<FString>> DrawnTextForTest;
 	bool IsToastShownForTest() const { return ToastQueue.Num() > 0; }
 	void ClearToastsForTest() { ToastQueue.Reset(); ToastElapsed = 0.f; }
+	/** The picker on the champion screen, in pixels. Invalid for a late joiner. */
+	FBox2D GetDifficultyRectForTest() const { return DifficultyRect; }
+	/** One line on what a difficulty changes, from the balance file. */
+	static FString DescribeDifficulty(EDuckDifficulty Difficulty);
 	void ArmLeaveForTest(EDuckMenuScreen Screen) { bLeaveArmed = true; LeaveArmedScreen = Screen; }
 #endif
 
@@ -386,6 +390,9 @@ protected:
 	void DrawTitleNotice(float CenterX, float Top, float Bottom, float Width, float Scale);
 	/** Roster, invite and action buttons on the champion screen, in its 720p units. True when an action ran. */
 	bool DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, float Left, float Right);
+	/** Three-way choice at the champion's feet. Guests see the host's pick. */
+	void DrawDifficultyPicker(ADuckPlayerController* PC, float S, float PanelX);
+	FBox2D DifficultyRect = FBox2D(ForceInit);
 	void DrawChampionBackdrop(const UDuckCharacterClassData* Hero, float S, float PanelX);
 
 	void DrawPartyFrames();

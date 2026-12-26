@@ -600,7 +600,7 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 	{
 		Info = GS && GS->StagePhase == EDuckStagePhase::TeamWipe
 			? FString(TEXT("The party has fallen. You can drop in once the host rises again."))
-			: FString::Printf(TEXT("Stage %d is under way. Pick a champion and drop in."), GS ? GS->StageIndex : 1);
+			: FString::Printf(TEXT("Stage %d is under way on %s. Pick a champion and drop in."), GS ? GS->StageIndex : 1, DuckScaling::DifficultyName(GS ? GS->Difficulty : EDuckDifficulty::Normal));
 	}
 	else if (Size <= 1)
 	{
@@ -615,8 +615,9 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 	}
 	const float InfoLeft = X + W + 20.f;
 	const float InfoW = PanelX - 24.f - InfoLeft;
-	DrawTaperedInkRibbon(InfoLeft * S, 509.f * S, InfoW * S, 27.f * S, InkDeep(0.80f), 24);
-	U.Text(Info, InfoLeft + InfoW * 0.5f, 522.5f, 14.5f, InfoW - 16.f, ParchmentIvory(0.95f), EDuckTextAlign::Center);
+	// The lobby shares this ribbon with the difficulty's description.
+	DrawTaperedInkRibbon(InfoLeft * S, (bLobby ? 504.f : 509.f) * S, InfoW * S, (bLobby ? 38.f : 27.f) * S, InkDeep(0.80f), 24);
+	U.Text(Info, InfoLeft + InfoW * 0.5f, bLobby ? 532.f : 522.5f, 14.5f, InfoW - 16.f, ParchmentIvory(0.95f), EDuckTextAlign::Center);
 
 	// --- Actions ---
 	const float InnerW = Right - Left;
@@ -681,6 +682,72 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 		return true;
 	}
 	return false;
+}
+
+FString ADuckHUD::DescribeDifficulty(EDuckDifficulty Difficulty)
+{
+	const FDuckDifficultyRules& Rules = DuckScaling::DifficultyRules(Difficulty);
+	TArray<FString> Parts;
+	auto Add = [&](const TCHAR* What, float Value)
+	{
+		const int32 Percent = FMath::RoundToInt((Value - 1.f) * 100.f);
+		if (Percent) Parts.Add(FString::Printf(TEXT("%s %+d%%"), What, Percent));
+	};
+	Add(TEXT("Threat growth"), Rules.TimeScale);
+	Add(TEXT("damage taken"), Rules.DamageTaken);
+	Add(TEXT("regen"), Rules.Regen);
+	if (!FMath::IsNearlyEqual(Rules.MinibossRate, 1.f)) Parts.Add(Rules.MinibossRate > 1.f ? TEXT("more minibosses") : TEXT("fewer minibosses"));
+	return Parts.IsEmpty() ? FString(TEXT("The standard challenge")) : FString::Join(Parts, TEXT(", "));
+}
+
+void ADuckHUD::DrawDifficultyPicker(ADuckPlayerController* PC, float S, float PanelX)
+{
+	DifficultyRect = FBox2D(ForceInit);
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS || PartyView.bChoosingChampion) return;	// A late joiner reads it in the ribbon
+
+	const FMenuSpace U(*this, 0.f, 0.f, S, PC);
+	const bool bParty = PartyView.bInParty;
+	const bool bReadOnly = bParty && !PartyView.bHost;
+	// Between the roster and the skins. Solo it sits under the title.
+	const float RoomLeft = bParty ? 18.f + LobbyRosterWidth(PanelX) + 20.f : 24.f;
+	const float RoomRight = PanelX - SkinPickerWidth - 14.f;
+	const float W = FMath::Min(318.f, RoomRight - RoomLeft);
+	const float Mid = FMath::Clamp(bParty ? (RoomLeft + RoomRight) * 0.5f : Canvas->ClipX / S * 0.31f, RoomLeft + W * 0.5f, RoomRight - W * 0.5f);
+	const float X = Mid - W * 0.5f;
+	const float RibbonMid = bParty ? (RoomLeft + PanelX - 24.f) * 0.5f : Mid;
+	const float RibbonW = 2.f * FMath::Min(RibbonMid - RoomLeft, PanelX - 24.f - RibbonMid);
+	constexpr float Y = 446.f;
+	constexpr float H = 54.f;
+	constexpr float ButtonY = Y + 23.f;
+	constexpr float ButtonH = 26.f;
+	U.Fill(InkDeep(0.80f), X, Y, W, H);
+	U.Frame(AgedGold(0.45f), X, Y, W, H);
+	U.Text(bReadOnly ? TEXT("DIFFICULTY  ·  HOST'S CHOICE") : TEXT("DIFFICULTY  ·  [G]  /  PAD Y"), Mid, Y + 12.f, 13.f, W - 16.f, BurnishedGold(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+
+	EDuckDifficulty Shown = GS->Difficulty;
+	const float Pitch = (W - 8.f) / 3.f;
+	for (int32 I = 0; I <= int32(EDuckDifficulty::Hard); ++I)
+	{
+		const auto Choice = EDuckDifficulty(I);
+		const float BX = X + 6.f + I * Pitch;
+		const float BW = Pitch - 4.f;
+		const bool bPicked = Choice == GS->Difficulty;
+		const bool bOver = U.Over(BX, ButtonY, BW, ButtonH);
+		const bool bLit = bOver && !bReadOnly;
+		const FLinearColor Ink = DifficultyInk(Choice);
+		if (bOver) Shown = Choice;
+		U.Down(WithAlpha(Ink, bPicked ? 0.20f : bLit ? 0.12f : 0.03f), WithAlpha(Ink, bPicked ? 0.36f : bLit ? 0.22f : 0.06f), BX, ButtonY, BW, ButtonH);
+		U.Frame(bPicked ? Ink : AgedGold(bLit ? 0.8f : 0.3f), BX, ButtonY, BW, ButtonH, bPicked ? 1.6f : 1.f);
+		if (bPicked) U.SolidDiamond(Ink, BX + BW * 0.5f, ButtonY + ButtonH, 6.f, 3.5f);
+		U.Text(FString(DuckScaling::DifficultyName(Choice)).ToUpper(), BX + BW * 0.5f, ButtonY + ButtonH * 0.5f, 13.5f, BW - 8.f,
+			bPicked ? Ink : ParchmentIvory(bReadOnly ? 0.55f : 0.85f), EDuckTextAlign::Center);
+		if (bLit && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) PC->ChooseDifficulty(Choice);
+	}
+	DifficultyRect = FBox2D(FVector2D(X, Y) * S, FVector2D(X + W, Y + H) * S);
+
+	if (!bParty) DrawTaperedInkRibbon((RibbonMid - RibbonW * 0.5f) * S, 509.f * S, RibbonW * S, 27.f * S, InkDeep(0.80f), 24);
+	U.Text(DescribeDifficulty(Shown), RibbonMid, bParty ? 514.f : 522.5f, 14.5f, RibbonW - 16.f, DifficultyInk(Shown), EDuckTextAlign::Center);
 }
 
 // ============================================================================

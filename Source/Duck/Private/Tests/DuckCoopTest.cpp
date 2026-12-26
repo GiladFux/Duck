@@ -321,7 +321,11 @@ namespace DuckCoopQA
 					break;
 				}
 				// A guest cannot launch the run, and the host cannot leave an unready guest behind.
-				if (!bHost) PC->ServerStartSinglePlayerRun(1);
+				if (!bHost)
+				{
+					PC->ServerSetDifficulty(EDuckDifficulty::Hard);
+					PC->ServerStartSinglePlayerRun(1);
+				}
 				else
 				{
 					Check(!Local->CanStartRun(), TEXT("host blocked until the guest is ready"));
@@ -337,12 +341,22 @@ namespace DuckCoopQA
 					break;
 				}
 				if (Now() - StepTime < 1.5) break;
-				if (!bHost) PC->ConfirmChampion();
+				if (bHost)
+				{
+					Check(GS->Difficulty == EDuckDifficulty::Normal, TEXT("guest cannot change the difficulty"));
+					Local->ChooseDifficulty(EDuckDifficulty::Easy);
+				}
+				else
+				{
+					if (GS->Difficulty != EDuckDifficulty::Easy) break;	// Ready once the host's choice arrives
+					PC->ConfirmChampion();
+				}
 				Advance(EStep::Launch);
 				break;
 			case EStep::Launch:
 				if (!bHost) { Advance(EStep::Embark); break; }
 				if (!PS->IsReady() || !Local->CanStartRun()) break;
+				Local->ChooseDifficulty(EDuckDifficulty::Normal);
 				Local->ConfirmChampion();
 				Advance(EStep::Embark);
 				break;
@@ -458,6 +472,7 @@ namespace DuckCoopQA
 				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified revive"));
 				if (!bHost)
 				{
+					PC->ServerSetDifficulty(EDuckDifficulty::Hard);
 					PC->ServerRestartRun();
 					PC->ServerWarpToBossDebug();
 				}
@@ -467,6 +482,7 @@ namespace DuckCoopQA
 				if (!bHost) { Advance(EStep::Wipe); break; }
 				if (Now() - StepTime < 2.) break;
 				Check(Seed == InitialSeed && GS->StagePhase == EDuckStagePhase::Exploring, TEXT("guest cannot restart or warp the run"));
+				Check(GS->Difficulty == EDuckDifficulty::Normal, TEXT("nobody changes the difficulty during a run"));
 				PS->RunStats.DamageDealt = 5000.f;
 				PS->RelicDamage.Add("VoltCoil", 1200.f);
 				Local->GetPlayerState<ADuckPlayerState>()->RunStats.DamageDealt = 3000.f;

@@ -9,6 +9,7 @@
 #include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckProgression.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckProfileSubsystem.h"
 #include "Core/DuckSkins.h"
@@ -1502,9 +1503,11 @@ void ADuckHUD::DrawTopRightStageInfo()
 	const float ThreatFrac = FMath::Clamp(FMath::Log2(GS->GetShownThreat()) / 5.2f, 0.06f, 1.f);
 	const FLinearColor ThreatCol = FMath::Lerp(SRGB(236, 166, 66, 1.f), CinnabarRed(), ThreatFrac);
 	DrawCombatLabel(GS->GetThreatTierLabel().ToUpper(), FMath::Lerp(ThreatCol, ParchmentIvory(), 0.27f),
-		Left, Y + 83.f * S, LineW * 0.65f, 14.f * S);
+		Left, Y + 83.f * S, LineW * 0.42f, 14.f * S);
+	DrawCombatLabel(FString(DuckScaling::DifficultyName(GS->Difficulty)).ToUpper(), DifficultyInk(GS->Difficulty),
+		Left + LineW * 0.60f, Y + 83.f * S, LineW * 0.28f, 14.f * S, EDuckTextAlign::Center);
 	DrawCombatLabel(FString::Printf(TEXT("%.1fx"), GS->GetShownThreat()), ParchmentIvory(),
-		Right, Y + 83.f * S, LineW * 0.3f, 14.f * S, EDuckTextAlign::Right);
+		Right, Y + 83.f * S, LineW * 0.22f, 14.f * S, EDuckTextAlign::Right);
 	const float ThreatY = Y + 98.f * S;
 	DrawRect(InkRecessed(), Left - S, ThreatY - S, LineW + 2.f * S, 8.f * S);
 	DrawRect(AgedGold(0.2f), Left, ThreatY, LineW, 6.f * S);
@@ -3870,6 +3873,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 	}
 
 	DrawSkinPicker(PC, Hero, S, PanelX);
+	DrawDifficultyPicker(PC, S, PanelX);
 
 	// Square portraits preserve the painted aspect ratio. Keep a small gutter for the lifted selection.
 	const float Pitch = FMath::Min(141.f, (PanelX - 55.f) / Count);
