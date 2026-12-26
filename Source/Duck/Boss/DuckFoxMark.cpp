@@ -10,7 +10,7 @@ namespace
 {
 	const FLinearColor Amber(1.f, .2f, .015f);
 	const FLinearColor BlueWhite(.45f, .72f, 1.f);
-	constexpr float Step = 150.f;
+	constexpr float MarkStep = 150.f;
 	constexpr int32 RingPieces = 56;
 }
 
@@ -139,7 +139,7 @@ void ADuckFoxMark::BeginPlay()
 	}
 	if (Shape == EDuckFoxMarkShape::Lane)
 	{
-		const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Length / Step));
+		const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Length / MarkStep));
 		for (int32 I = 0; I < Pieces; ++I) Floors.Add(FloorAt(GetActorLocation() + GetActorForwardVector() * (I + .5f) * Length / Pieces));
 	}
 	Draw();
