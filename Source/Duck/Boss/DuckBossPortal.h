@@ -19,6 +19,18 @@ enum class EDuckPortalMode : uint8
 	LoopWithoutBoss		// Beside the boss rift of the last stage: to Duck Haven and the next loop
 };
 
+/** What the gate is built of. The first five are the stages in order. */
+UENUM(BlueprintType)
+enum class EDuckRiftLook : uint8
+{
+	Highlands,
+	Mire,
+	Cliffs,
+	Caldera,
+	Spire,
+	Haven
+};
+
 /** Stage Rift Portal: teleports the party to the dedicated Boss Arena, or advances to the next stage after Boss defeat */
 UCLASS()
 class DUCK_API ADuckBossPortal : public AActor, public IDuckInteractableInterface
@@ -39,9 +51,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<USceneComponent> Gate;
 
-	/** Stone ring on its dais. The only part with collision. */
+	/** Stone ring on its dais */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<UStaticMeshComponent> GateMesh;
+
+	/** What the land has grown or built around the ring, and the bank of ground at its foot. Only its hard parts have collision. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UStaticMeshComponent> DressMesh;
 
 	/** Loose blocks and rocks beside the ring. Their material makes them drift. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
@@ -79,7 +95,13 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_PortalState, BlueprintReadOnly, Category = "Portal")
 	bool bPortalActive = true;
 
+	UPROPERTY(ReplicatedUsing = OnRep_PortalState, BlueprintReadOnly, Category = "Portal")
+	EDuckRiftLook Look = EDuckRiftLook::Highlands;
+
 	void SetPortalActive(bool bActive);
+
+	/** Dresses the gate for a chapter of the campaign, 1 to 5 */
+	void SetChapter(int32 Chapter);
 
 	/** The rifts of a stage have to be found: no marker, no beacon, and hardly any glow from afar. */
 	bool IsHiddenRift() const { return PortalMode == EDuckPortalMode::EnterBossArena || PortalMode == EDuckPortalMode::LoopWithoutBoss; }
@@ -100,7 +122,7 @@ public:
 	float GetOpenAmount() const { return Open; }
 
 	/** Color of the rift, and of the sparks and edges in it */
-	static void GetRiftColors(EDuckPortalMode Mode, FLinearColor& OutColor, FLinearColor& OutAccent);
+	static void GetRiftColors(EDuckPortalMode Mode, EDuckRiftLook Look, FLinearColor& OutColor, FLinearColor& OutAccent);
 
 	virtual bool CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const override;
 	virtual FText GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const override;
@@ -112,7 +134,8 @@ protected:
 	float ActivationSurgeTimer = 0.f;
 	float Open = 0.f;
 	float SpinPhase = 0.f;
-	bool bArtLoaded = false;
+	/** Mode and look the loaded art belongs to */
+	int32 LoadedArt = INDEX_NONE;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> RiftMaterials;

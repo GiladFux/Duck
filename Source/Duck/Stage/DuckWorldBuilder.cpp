@@ -2031,11 +2031,13 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 In
 	if (StageBossPortal)
 	{
 		StageBossPortal->PortalMode = EDuckPortalMode::EnterBossArena;
+		StageBossPortal->SetChapter(Chapter);
 		StageBossPortal->SetPortalActive(true);
 	}
 	PlaceLoopPortal(PortalPos, PortalRot);
 	if (NextStagePortal)
 	{
+		NextStagePortal->SetChapter(Chapter);
 		NextStagePortal->SetPortalActive(false);
 	}
 
@@ -2099,6 +2101,7 @@ void ADuckWorldBuilder::PlaceLoopPortal(const FVector& PortalPos, const FRotator
 	}
 	if (!LoopPortal) return;
 	LoopPortal->PortalMode = EDuckPortalMode::LoopWithoutBoss;
+	LoopPortal->SetChapter(Chapter);
 	LoopPortal->SetPortalActive(true);
 }
 
