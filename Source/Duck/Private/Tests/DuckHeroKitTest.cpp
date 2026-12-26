@@ -107,6 +107,7 @@ namespace DuckHeroKitTest
 		TFunction<void(FRun&)> Each;
 		TFunction<void(FRun&)> Check;
 		TArray<float> Pictures;
+		float Fps = 60.f;
 	};
 
 	/** The kits are measured on level ground. The spawn may lie on a slope, so look for the flattest open lane. */
@@ -194,6 +195,7 @@ namespace DuckHeroKitTest
 				for (TActorIterator<ADuckEnemyCharacter> It(Game); It; ++It) It->Destroy();
 				for (TActorIterator<ADuckProjectile> It(Game); It; ++It) It->Destroy();
 				for (TActorIterator<ADuckHazardZone> It(Game); It; ++It) It->Destroy();
+				FApp::SetFixedDeltaTime(1. / Case.Fps);
 				Run = MakeUnique<FRun>(FRun{*Test});
 				Run->Hero = Hero;
 				Run->PC = PC;
@@ -418,6 +420,49 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		if (R.Age > .6f) Once(R, [&] { R.A = R.Move()->Velocity.Size2D(); R.T.TestTrue(TEXT("Jumping cancels the punch"), R.Move()->GetMove() == EDuckMove::None); }, 3);
 	}, [](FRun& R) { R.T.TestTrue(TEXT("Some momentum stays"), R.A > 700.f && R.A < 2200.f); }, {}});
 
+	// The same moves on a slow computer: as far, as fast and as strong. All times are whole frames at both rates.
+	const auto Smooth = MakeShared<TMap<FString, FVector>>();
+	struct FPace { const TCHAR* Name; float Foe; float At; TFunction<void(FRun&)> Go; TFunction<void(FRun&)> Later; };
+	const TArray<FPace> Paces = {
+		{TEXT("pace-punch"), 0.f, 2.1f, [=](FRun& R) { R.Fly(Up * 420.f - R.Forward * 100.f, R.Forward * -900.f); R.Look(R.Forward); R.Hold(EDuckHeld::Punch); R.Use(Special); }, nullptr},
+		{TEXT("pace-punch-foe"), 1500.f, 2.1f, [=](FRun& R) { R.Fly(Up * 260.f - R.Forward * 100.f, R.Forward * -900.f); R.Look(R.Forward); R.Hold(EDuckHeld::Punch); R.Use(Special); },
+			[](FRun& R) { if (R.Move()->GetMove() == EDuckMove::PunchCharge) R.LookAt(R.Foes[0]->GetActorLocation()); }},
+		{TEXT("pace-tap"), 0.f, .5f, [=](FRun& R) { R.Fly(Up * 420.f, R.Forward * 900.f); R.Look(R.Forward); R.Use(Special); }, nullptr},
+		{TEXT("pace-hook"), 3300.f, .7f, [=](FRun& R) { R.LookAt(R.Foes[0]->GetActorLocation() + Up * 40.f); R.Hold(EDuckHeld::Hook); R.Use(Secondary); }, nullptr},
+		{TEXT("pace-dash"), 0.f, .4f, [=](FRun& R) { R.Fly(Up * 420.f, R.Forward * 1200.f); R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); }, [](FRun& R) { R.Hero->AddMovementInput(R.Forward, 1.f); }},
+		{TEXT("pace-dive"), 0.f, .6f, [=](FRun& R) { R.Fly(Up * 420.f, R.Forward * 600.f); R.Hold(EDuckHeld::Dash); R.Use(Utility); }, [](FRun& R) { if (R.Age > .29f && !R.Stage) { R.Stage = 1; R.Jump(); } }}};
+	for (const FPace& Pace : Paces)
+	{
+		for (const float Fps : {60.f, 20.f, 10.f})
+		{
+			Cases.Add({Ironbeak, Pace.Name, Pace.At + .2f, [Pace](FRun& R) { if (Pace.Foe > 0.f) R.AddFoe(Pace.Foe); }, [Pace](FRun& R)
+			{
+				if (R.Mark.IsZero())
+				{
+					Pace.Go(R);
+					R.Mark = R.Hero->GetActorLocation();
+				}
+				if (Pace.Later) Pace.Later(R);
+				if (R.Age > .005f) R.C = FMath::Max(R.C, R.Speed());
+				if (R.B == 0.f && R.Age > Pace.At - .005f)
+				{
+					const FVector Way = R.Hero->GetActorLocation() - R.Mark;
+					R.A = FVector::DotProduct(Way, R.Forward);
+					R.B = Way.Z;
+				}
+			}, [Smooth, Pace, Fps](FRun& R)
+			{
+				const FVector Got(R.A, R.B, R.C);
+				if (Fps == 60.f) { Smooth->Add(Pace.Name, Got); return; }
+				const FVector Want = Smooth->FindRef(Pace.Name);
+				R.Near(*FString::Printf(TEXT("%s: distance at %.0f fps"), Pace.Name, Fps), Got.X, Want.X, FMath::Max(40., Want.X * .03));
+				R.Near(*FString::Printf(TEXT("%s: height at %.0f fps"), Pace.Name, Fps), Got.Y, Want.Y, 60.f);
+				R.Near(*FString::Printf(TEXT("%s: top speed at %.0f fps"), Pace.Name, Fps), Got.Z, Want.Z, Want.Z * .03f);
+				if (R.Dealt.Num()) R.T.TestTrue(FString::Printf(TEXT("%s: the foe is hit at %.0f fps"), Pace.Name, Fps), R.Dealt[0] > 0.f);
+			}, {}, Fps});
+		}
+	}
+
 	// --- Ricochet
 	Cases.Add({Ricochet, TEXT("revolver"), .9f, [](FRun& R) { R.AddFoe(800.f); }, [=](FRun& R)
 	{
@@ -482,7 +527,7 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 	Cases.Add({Vex, TEXT("scythe"), 4.f, [](FRun& R) { R.AddFoe(800.f, 200.f); }, [=](FRun& R)
 	{
 		Once(R, [&] { R.Use(Secondary); });
-	}, [](FRun& R) { R.Near(TEXT("Three cuts of the hunting scythe"), R.Dealt[0], 2.7f, .1f); }, {.3f, .8f, 1.5f}});
+	}, [](FRun& R) { R.Near(TEXT("Three cuts of the hunting scythe"), R.Dealt[0], 1.35f, .1f); }, {.3f, .8f, 1.5f}});
 	Cases.Add({Vex, TEXT("step"), .6f, nullptr, [=](FRun& R)
 	{
 		Once(R, [&]

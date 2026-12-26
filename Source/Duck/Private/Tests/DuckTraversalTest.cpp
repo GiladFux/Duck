@@ -60,7 +60,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 		TWeakObjectPtr<ADuckLootPickup> Loot;
 		FVector Pit = FVector::ZeroVector;
 		FVector Fall = FVector::ZeroVector;
-		double Started = 0.;
+		double Started = 0., NextTrace = 0.;
 	};
 	const TSharedRef<FShared> Data = MakeShared<FShared>();
 	auto Hero = [PC]() { return CastChecked<ADuckPlayerCharacter>(PC->GetPawn()); };
@@ -74,9 +74,15 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 		Hero()->SetActorLocation(Feet + FVector(0., 0., 110.), false, nullptr, ETeleportType::TeleportPhysics);
 	};
 
+	// -DuckTraversalStage=N plays only that map, -DuckTraversalTrace writes down the flight of the wings.
+	int32 OnlyStage = 0;
+	FParse::Value(FCommandLine::Get(), TEXT("DuckTraversalStage="), OnlyStage);
+	const bool bTrace = FParse::Param(FCommandLine::Get(), TEXT("DuckTraversalTrace"));
+
 	Mode->StartSinglePlayerRun(0);
 	for (int32 Stage = 1; Stage <= DuckCampaign::Length; ++Stage)
 	{
+		if (OnlyStage && Stage != OnlyStage) continue;
 		Step(0.2f, [=, this]()
 		{
 			// The same five maps on every run. -DuckTraversalSeed=N tries others.
@@ -93,6 +99,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 			const auto* Land = Mode->GetWorldBuilder();
 			const auto Hubs = Land->GetDistricts();
 			Data->Hunters.Reset();
+			Data->NextTrace = 0.;
 			FVector Feet;
 			// The hub in the thick of it, with the most ground around
 			int32 Middle = 0, Most = 0;
@@ -151,6 +158,23 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 			{
 				if (const auto* Foe = Hunter.Foe.Get(); Foe && !Hunter.bArrived)
 				{
+					if (bTrace && Foe->IsFlyer() && World->GetTimeSeconds() >= Data->NextTrace)
+					{
+						Data->NextTrace = World->GetTimeSeconds() + .4;
+						const FVector At = Foe->GetActorLocation(), To = Hero()->GetActorLocation();
+						FVector Way;
+						const bool bWay = Paths->Steer(At, To, (To - At).GetSafeNormal2D(), false, Way);
+						// What stands in the way of the body
+						FHitResult Stop;
+						FCollisionResponseParams Solid(Foe->GetCapsuleComponent()->GetCollisionResponseToChannels());
+						Solid.CollisionResponse.SetResponse(ECC_Pawn, ECR_Ignore);
+						World->SweepSingleByChannel(Stop, At, At + (To - At).GetSafeNormal2D() * 200., FQuat::Identity, Foe->GetCapsuleComponent()->GetCollisionObjectType(),
+							Foe->GetCapsuleComponent()->GetCollisionShape(), FCollisionQueryParams(SCENE_QUERY_STAT(DuckWings), false, Foe), Solid);
+						UE_LOG(LogTemp, Display, TEXT("WINGS %.1f at %s hero %s ground %.0f speed %s input %s way %d %s sight %d void %d stop %s"), World->GetTimeSeconds() - Data->Started,
+							*At.ToCompactString(), *To.ToCompactString(), Mode->GetWorldBuilder()->SampleGroundZ(FVector2D(At), -1000.f), *Foe->GetVelocity().ToCompactString(),
+							*Foe->GetLastMovementInputVector().ToCompactString(), bWay, *Way.ToCompactString(),
+							!World->LineTraceTestByObjectType(At, To, FCollisionObjectQueryParams(ECC_WorldStatic)), Foe->IsOverVoid(), *GetNameSafe(Stop.GetComponent()));
+					}
 					Hunter.Closest = FMath::Min(Hunter.Closest, FVector::Dist(Foe->GetActorLocation(), Hero()->GetActorLocation()));
 					// Close enough to touch, or a shooter with the hero in range and in sight
 					Hunter.bArrived = Foe->IsAttackCommitted() || Hunter.Closest < 700. ||

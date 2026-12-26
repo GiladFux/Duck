@@ -363,7 +363,7 @@ protected:
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FDelegateHandle MoveEndedHandle;
-	FTimerHandle StrikeTimer;
+	FDelegateHandle MoveStepHandle;
 	TSet<TWeakObjectPtr<AActor>> Struck;
 	FVector StrikeFrom = FVector::ZeroVector;
 	bool bThrown = false;
@@ -511,7 +511,7 @@ protected:
 // HERO 3 (UmbraBlade -> VEX · Phantom Scythe-Reaper) ABILITIES
 // ============================================================
 
-/** Reaper's Reave — Wide 3-hit Void-Scythe combo with Hit-3 piercing Crescent Wave & +6 HP leech per hit (Vex Primary) */
+/** Reaper's Reave — Wide 3-hit Void-Scythe combo with Hit-3 piercing Crescent Wave & HP leech per foe (Vex Primary) */
 UCLASS()
 class DUCK_API UGA_DuckShadowFlurry : public UDuckGameplayAbility
 {
@@ -533,7 +533,7 @@ public:
 	float FinisherWaveScale = 1.10f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ShadowFlurry")
-	float FinisherLeechPerHit = 6.f;
+	float FinisherLeechPerHit = 12.f;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
@@ -593,7 +593,7 @@ public:
 	float NovaRadius = 210.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "EclipseBlink")
-	float AttackPowerScale = 0.95f;
+	float AttackPowerScale = 0.6f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "EclipseBlink")
 	float SlashDuration = 1.05f;

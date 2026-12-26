@@ -831,7 +831,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UmbraBlade->WeaponMeshPath = TEXT("/Game/Duck/Meshes/SM_Weapon_VoidfangEdge.SM_Weapon_VoidfangEdge");
 		UmbraBlade->BaseMaxHealth = 68.f;
 		UmbraBlade->BaseMaxShield = 40.f;
-		UmbraBlade->BaseAttackPower = 26.1f;
+		UmbraBlade->BaseAttackPower = 22.f;
 		UmbraBlade->BaseAttackSpeed = 1.28f;
 		UmbraBlade->BaseCritChance = 0.26f;
 		UmbraBlade->BaseMoveSpeed = 735.f;
