@@ -1569,7 +1569,8 @@ void UGA_DuckLeapSlam::ActivateAbility(
 	}
 	if (!Char->IsLocallyControlled()) Char->ApplyConfirmedPunch();
 	Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_PunchCharge.SFX_PunchCharge")), Char->GetActorLocation(), 0.85f, 1.f);
-	Char->GetWorldTimerManager().SetTimer(StrikeTimer, this, &UGA_DuckLeapSlam::TickPunch, 0.02f, true);
+	// With every step of the flight: the foe has to be thrown aside before the duck runs into it.
+	MoveStepHandle = Movement->OnMoveStep.AddUObject(this, &UGA_DuckLeapSlam::TickPunch);
 	BroadcastAbilityUsedEvent();
 }
 
@@ -1620,9 +1621,9 @@ void UGA_DuckLeapSlam::EndAbility(
 {
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter()))
 	{
-		Char->GetWorldTimerManager().ClearTimer(StrikeTimer);
 		UDuckPlayerMovement* Movement = Char->GetDuckMovement();
 		Movement->OnMoveEnded.Remove(MoveEndedHandle);
+		Movement->OnMoveStep.Remove(MoveStepHandle);
 		if (MoveEndedHandle.IsValid() && (Movement->GetMove() == EDuckMove::Punch || Movement->GetMove() == EDuckMove::PunchCharge)) Movement->StopMove();
 	}
 	MoveEndedHandle.Reset();

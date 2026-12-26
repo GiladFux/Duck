@@ -363,7 +363,7 @@ protected:
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 
 	FDelegateHandle MoveEndedHandle;
-	FTimerHandle StrikeTimer;
+	FDelegateHandle MoveStepHandle;
 	TSet<TWeakObjectPtr<AActor>> Struck;
 	FVector StrikeFrom = FVector::ZeroVector;
 	bool bThrown = false;

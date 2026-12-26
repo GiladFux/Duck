@@ -60,6 +60,8 @@ public:
 
 	/** Runs on whichever side ends the move: the owner and the server both end it themselves. */
 	FDuckMoveEnded OnMoveEnded;
+	/** After each step of a special move. */
+	FSimpleMulticastDelegate OnMoveStep;
 
 	void StartHook(const FVector& Point, AActor* Target);
 	const FVector& GetHookPoint() const { return HookPoint; }
@@ -92,6 +94,8 @@ public:
 	virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
+	/** Special moves run in steps of 1/60 s at most, so that a slow computer flies as far as a fast one. */
+	virtual void PerformMovement(float DeltaTime) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 
 private:
