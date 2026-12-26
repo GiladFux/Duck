@@ -104,7 +104,7 @@ def frames(rows, axis):
         yield pts[i], tangent, up, up.cross(tangent), max(.2, row[3]), max(.2, row[4])
 
 
-def carve(rows, palette, sides=6, axis=(0, 1, 0), box=1., caps=True):
+def carve(rows, palette, sides=6, axis=(0, 1, 0), box=1., cap=None):
     """Sweep rings along a spine: centre, half width along the axis, half height.
     The palette is a list per segment, or a function (segment, angle), 0 is the top and pi the underside."""
     ring, polys, paint = [], [], []
@@ -121,10 +121,9 @@ def carve(rows, palette, sides=6, axis=(0, 1, 0), box=1., caps=True):
                 polys.append((u, v, v+sides, u+sides))
                 angle = math.tau * (j+1) / sides
                 paint.append(palette(i-1, min(angle, math.tau-angle)) if callable(palette) else palette[min(i-1, len(palette)-1)])
-    if caps:
-        end = len(ring) - sides
-        polys.extend((tuple(range(sides)), tuple(range(end, end+sides))))
-        paint.extend((paint[0], paint[-1]))
+    end = len(ring) - sides
+    polys.extend((tuple(range(sides)), tuple(range(end, end+sides))))
+    paint.extend((cap or paint[0], cap or paint[-1]))
     add(ring, polys, paint)
 
 
@@ -266,7 +265,7 @@ GLOWS = (magma, ember, fin, ice, ice_core, moonlight, mantis_eye, bolt)
 # A frilled fire lizard: long and low, sprawling legs, a fan of fins that opens behind a heavy jaw.
 def lizard(shed=False):
     """Yields each part. The shed skin uses the same body with dry colours and torn gaps."""
-    top, dark, under, glow, web, horn, eye = ((husk, husk_dark, husk, magma, husk_dark, husk, obsidian) if shed else
+    top, dark, under, glow, web, horn, eye = ((husk, husk_dark, husk, magma, husk_dark, husk, magma) if shed else
                                               (scale, scale_dark, belly, magma, fin, bone, ember))
 
     def coat(i, a):
@@ -294,12 +293,12 @@ def lizard(shed=False):
     skull = smooth([(112, 0, 145, 34, 28), (140, 0, 153, 45, 30), (166, 0, 149, 40, 25), (194, 0, 139, 30, 19), (214, 0, 133, 25, 15), (226, 0, 128, 14, 8)], 2)
     carve(skull, lambda i, a: dark if a < .8 and i < 6 else glow if a > 2.6 and i > 2 else top, 10, box=.8)
     jaw = smooth([(118, 0, 120, 34, 15), (148, 0, 111, 36, 12), (182, 0, 104, 28, 9), (208, 0, 104, 14, 6)], 2)
-    carve(jaw, lambda i, a: under if a > 1.7 else glow if a < .8 else dark, 10, box=.8)
+    carve(jaw, lambda i, a: under if a > 1.7 else glow if a < .8 and i < 5 else dark, 10, box=.8, cap=dark)
     start = mark()
     for x, y, z, down in ((206, 17, 124, 14), (192, 23, 124, 11), (177, 28, 126, 12), (161, 33, 128, 9)):
-        spike((x, y, z+3), (x+3, y*1.02, z-down), 4.2, [bone if not shed else husk], 4)
+        spike((x, y, z+3), (x+3, y*1.02, z-down), 4.2, [horn], 4)
     for x, y, z in ((199, 14, 107), (184, 22, 108), (169, 27, 110)):
-        spike((x, y, z-2), (x+2, y+1, z+11), 3.6, [bone if not shed else husk], 4)
+        spike((x, y, z-2), (x+2, y+1, z+11), 3.6, [horn], 4)
     # A heavy brow over a burning eye
     ball((158, 36, 160), (12, 8, 9), eye, 5, 8)
     if not shed:
@@ -360,7 +359,7 @@ def lizard(shed=False):
         for d, (dx, dy) in enumerate(((34, -13), (40, 0), (33, 14))):
             carve([(x+14, 103+dy*.7, 8, 7, 7), (x+dx-6, 103+dy, 7, 6, 6), (x+dx+4, 103+dy*1.1, 5, 4, 4)], [top], 6)
             spike((x+dx, 103+dy*1.1, 7), (x+dx+17, 103+dy*1.25, 1), 4.4, [horn], 4)
-        spike((x-14, 100, 8), (x-30, 102, 1), 5, [horn], 4)
+        spike((x-4, 101, 10), (x-32, 103, 2), 8, [horn], 4)
         mirror(start)
         yield part, (x, 0, z)
 
@@ -433,8 +432,10 @@ skull = smooth([(124, 0, 104, 34, 30), (152, 0, 112, 42, 34), (178, 0, 108, 37, 
 carve(skull, lambda i, a: hide if a < 1.9 else hide_dark, 10, box=.85)
 carve(smooth([(140, 0, 84, 32, 12), (170, 0, 78, 30, 10), (192, 0, 77, 16, 7)], 2), [hide_dark], 8, box=.85)
 start = mark()
-ball((176, 34, 114), (9, 7, 9), ice_core, 5, 8)
-carve([(154, 32, 128, 10, 8), (178, 35, 125, 10, 6), (194, 25, 115, 6, 4)], [snow], 6)
+ball((174, 31, 113), (15, 9, 12), hide_dark, 5, 8)
+ball((178, 35, 113), (9, 7, 8), ice_core, 5, 8)
+carve([(185, 38, 107, 1.5, 2), (185, 40, 113, 2.4, 3), (184, 38, 119, 1.5, 2)], [obsidian], 4)
+carve([(150, 32, 131, 12, 9), (177, 37, 127, 12, 7), (199, 24, 111, 6, 4)], [snow], 6)
 prism((150, 28, 128), (-.6, .5, 1), 44, 9)
 prism((140, 38, 112), (-.8, .9, .3), 32, 7)
 spike((178, 16, 76), (176, 18, 50), 6, [ice], 5)
@@ -456,8 +457,8 @@ for part, x in (("PartL2", 74), ("PartR2", -74)):
     for dx, dy in ((30, -14), (35, 3), (28, 20)):
         spike((x*1.1+dx-6, 91+dy, 9), (x*1.1+dx+11, 91+dy*1.1, 1), 8, [bone], 5)
     ball((x*1.06, 101, 58), (24, 18, 13), snow, 4, 8)
-    prism((x*1.06, 112, 44), (0, 1, .35), 26, 9)
-    prism((x*1.06-14, 110, 32), (-.3, 1, .1), 18, 6)
+    for dx, length, r in ((-16, 30, 8), (2, 44, 10), (18, 26, 7)):
+        prism((x*1.06+dx, 104, 60), (dx*.02, .75, 1), length, r)
     mirror(start)
     export("SM_DuckGlacierTortoise_" + part, (x, 0, 64))
 # Withdrawn: every opening frozen over
@@ -500,14 +501,14 @@ def stripes(i, a):
     return plum if a > 2.2 else petal if i % 2 else petal_dark
 
 
-abdomen = smooth([(-14, 0, 128, 17, 17), (-46, 0, 118, 30, 28), (-88, 0, 120, 35, 31), (-126, 0, 138, 26, 23), (-154, 0, 162, 14, 12), (-166, 0, 184, 2, 2)], 2)
+abdomen = smooth([(-14, 0, 128, 17, 17), (-46, 0, 118, 38, 34), (-88, 0, 120, 45, 38), (-126, 0, 138, 34, 29), (-154, 0, 162, 18, 15), (-166, 0, 184, 2, 2)], 2)
 carve(abdomen, stripes, 10)
-carve(smooth([(-20, 0, 126, 19, 18), (6, 0, 146, 21, 20), (22, 0, 182, 18, 18), (29, 0, 218, 22, 20), (34, 0, 244, 14, 13), (38, 0, 258, 9, 9)], 2),
+carve(smooth([(-20, 0, 126, 24, 22), (6, 0, 146, 27, 25), (22, 0, 182, 22, 21), (29, 0, 218, 28, 24), (34, 0, 244, 17, 16), (38, 0, 258, 11, 11)], 2),
       lambda i, a: petal if a > 2 else plum, 9)
 start = mark()
 # Shoulder petals, folded wings and leaf plates along the abdomen
-carve(smooth([(24, 14, 230, 14, 4), (10, 38, 240, 17, 4), (-12, 58, 232, 10, 3), (-28, 66, 220, .5, .5)], 2), [petal_dark, petal], 6, (1, 0, 0))
-for tip, wide, mat, lift in (((-176, 52, 176), 26, petal, 0), ((-150, 78, 140), 22, petal_dark, -8), ((-196, 26, 214), 20, moon, 5)):
+carve(smooth([(26, 14, 232, 18, 5), (12, 42, 244, 23, 5), (-12, 66, 236, 14, 4), (-32, 78, 222, .5, .5)], 2), [petal_dark, petal], 6, (1, 0, 0))
+for tip, wide, mat, lift in (((-184, 66, 196), 36, petal, 0), ((-150, 96, 150), 30, petal_dark, -10), ((-206, 34, 244), 26, moon, 6)):
     root, tip = Vector((6, 12, 204+lift)), Vector(tip)
     rows = [(*root.lerp(tip, t), wide*w, 2.2*w+.2) for t, w in ((0, .3), (.25, .8), (.55, 1), (.82, .62), (1, .02))]
     carve(smooth(rows, 2), [mat], 6, (0, 1, .5))
@@ -520,6 +521,7 @@ for tip, wide, mat, lift in (((-176, 52, 176), 26, petal, 0), ((-150, 78, 140), 
 # Head: a wide wedge with huge eyes and swept antennae
 carve(smooth([(46, 0, 274, 22, 18), (52, 22, 282, 19, 16), (52, 40, 290, 12, 12)], 2), [plum], 8, (1, 0, 0))
 ball((58, 39, 291), (18, 14, 21), mantis_eye, 6, 9)
+ball((71, 43, 291), (6, 5, 7), plum, 4, 7)
 carve(smooth([(54, 12, 296, 3, 3), (34, 22, 322, 2.4, 2.4), (-4, 34, 334, 2, 2), (-44, 44, 324, 1, 1)], 2), [petal_dark, moon], 5)
 spike((82, 6, 250), (90, 2, 238), 4, [moon], 4)
 mirror(start)
@@ -532,9 +534,9 @@ for z in (152, 176, 200):
 export("SM_DuckMoonbladeMantis_Body")
 for part, s in (("PartL1", 1), ("PartR1", -1)):
     ball((32, 24*s, 226), (14, 13, 14), petal_dark, 5, 8)
-    carve(smooth([(32, 26*s, 226, 11, 12), (58, 48*s, 206, 12, 14), (84, 60*s, 178, 9, 10)], 2), [plum, petal, petal, plum], 7)
+    carve(smooth([(32, 26*s, 226, 13, 14), (58, 48*s, 206, 15, 17), (84, 60*s, 178, 10, 11)], 2), [plum, petal, petal, plum], 7)
     ball((85, 60*s, 176), (11, 10, 11), moon, 4, 7)
-    carve(smooth([(84, 60*s, 176, 9, 10), (92, 64*s, 208, 11, 14), (98, 68*s, 246, 9, 11)], 2), [plum, petal_dark, petal, plum], 7)
+    carve(smooth([(84, 60*s, 176, 10, 11), (92, 64*s, 208, 14, 18), (98, 68*s, 246, 10, 12)], 2), [plum, petal_dark, petal, plum], 7)
     for k in range(3):
         spike((94+k*2, (63+k*2)*s, 192+k*16), (114+k*4, (63+k*2)*s, 188+k*16), 4, [moon], 4)
     # The moonblade: from the wrist forward and down in one great arc
@@ -546,9 +548,9 @@ for part, x, knee, foot in (("PartL2", 6, (52, 84, 172), (86, 112, 2)), ("PartR2
     start = mark()
     k, f = Vector(knee), Vector(foot)
     hip = Vector((x, 12, 130))
-    carve(smooth([(*hip, 13, 13), (*hip.lerp(k, .45), 11, 13), (*k, 6, 7)], 2), [plum, petal, petal, petal_dark], 7, (1, 0, 0))
-    ball(k, (8, 8, 8), moon, 4, 6)
-    carve(smooth([(*k, 6, 7), (*(k.lerp(f, .5)+Vector((0, 6, 0))), 5, 6), (*f, 2.5, 2.5)], 2), [petal_dark, plum, plum], 6, (1, 0, 0))
+    carve(smooth([(*hip, 16, 16), (*hip.lerp(k, .4), 16, 18), (*k, 8, 9)], 2), [plum, petal, petal, petal_dark], 7, (1, 0, 0))
+    ball(k, (11, 11, 11), moon, 4, 7)
+    carve(smooth([(*k, 8, 9), (*(k.lerp(f, .45)+Vector((0, 7, 0))), 7.5, 8.5), (*f, 3, 3)], 2), [petal_dark, plum, plum], 6, (1, 0, 0))
     spike(k + Vector((0, 2, 2)), k + Vector((-6 if x < 0 else 6, 14, 24)), 5, [moon], 4)
     for t in (.3, .5):
         p = k.lerp(f, t) + Vector((0, 6, 0))
@@ -562,35 +564,41 @@ for part, x, knee, foot in (("PartL2", 6, (52, 84, 172), (86, 112, 2)), ("PartR2
 # As wide as it is long. A thundercloud sits in its belly and rolls out over its back.
 rng = random.Random(8)
 back = smooth([(-112, 0, 74, 34, 30), (-82, 0, 90, 80, 56), (-30, 0, 98, 104, 70), (24, 0, 108, 108, 62), (66, 0, 122, 100, 44), (98, 0, 122, 78, 30), (114, 0, 116, 46, 14)], 2)
-carve(back, lambda i, a: cloud if a > 2.2 else skin_dark if a < .55 else skin, 14)
+carve(back, lambda i, a: (mouth if i > 6 else cloud) if a > 2.2 else skin_dark if a < .55 else skin, 14)
 # Storm belly, bulging out below on both sides
 for x, y, z, r, mat in ((10, 0, 46, 48, cloud), (52, 34, 54, 34, cloud), (52, -34, 54, 34, cloud), (18, 66, 52, 38, cloud_dark), (18, -66, 52, 38, cloud_dark),
                         (-28, 62, 52, 38, cloud), (-28, -62, 52, 38, cloud), (-62, 26, 50, 36, cloud_dark), (-62, -26, 50, 36, cloud_dark)):
     ball((x, y, z), (r, r, r*.88), lambda d, m=mat: m if d.z > -.45 else cloud_dark, 6, 9, rng.random())
 start = mark()
-zigzag([(48, 72, 88), (58, 84, 68), (38, 98, 62), (44, 98, 38), (28, 96, 24)], 5, bolt, (0, 1, 0))
-zigzag([(-20, 98, 92), (-8, 101, 70), (-28, 101, 62), (-20, 97, 38)], 5, bolt, (0, 1, 0))
+zigzag([(48, 72, 88), (58, 84, 68), (38, 98, 62), (44, 98, 38), (28, 96, 24)], 8, bolt, (0, 1, 0))
+zigzag([(-20, 98, 92), (-8, 101, 70), (-28, 101, 62), (-20, 97, 38)], 8, bolt, (0, 1, 0))
 # Gold eyes on high domes, with a bar for a pupil
 carve(smooth([(34, 52, 142, 26, 24), (46, 56, 166, 29, 27), (50, 57, 184, 21, 20), (48, 57, 194, 6, 6)], 2), [skin, skin, skin_dark], 9)
 ball((60, 60, 171), (22, 22, 19), bolt, 7, 10)
-carve([(80, 44, 171, 5, 3.5), (84, 62, 171, 6, 5), (76, 77, 171, 5, 3.5)], [obsidian], 5, (0, 0, 1))
+carve(smooth([(76, 46, 171, 3, 3), (81, 61, 171, 6.5, 3.5), (74, 77, 171, 3, 3)], 2), [obsidian], 6, (0, 0, 1))
 carve(smooth([(58, 34, 186, 15, 5), (72, 54, 188, 19, 7), (62, 78, 183, 14, 5)], 2), [skin_dark], 6, (1, 0, 0))
-# Lips
-carve(smooth([(26, 111, 101, 7, 6), (62, 104, 100, 8, 7), (92, 80, 100, 8, 7), (112, 44, 100, 8, 7), (120, 0, 101, 8, 7)], 2), [skin_light], 6, (0, 0, 1))
-spike((116, 14, 118), (124, 15, 124), 5, [skin_dark], 5)
+for x, y, z in ((116, 14, 114),):
+    ball((x, y, z), (7, 6, 6), skin_dark, 4, 7)
+    ball((x+4, y, z+1), (4, 3, 3), obsidian, 4, 6)
 # Warts that hold a charge
-for x, y, z, r in ((8, 78, 146, 12), (-22, 86, 128, 10), (-50, 76, 126, 13), (-78, 56, 118, 10), (88, 58, 138, 8), (102, 26, 140, 7), (-4, 96, 118, 7), (74, 88, 126, 7)):
-    ball((x, y, z), (r*1.35, r*1.35, r*.8), skin_dark, 4, 7)
-    ball((x, y, z+r*.5), (r*.7, r*.7, r*.7), bolt, 4, 6)
+for at, angle, r in ((5.6, 1.12, 13), (4.4, 1.35, 10), (3.2, .95, 14), (2., 1.2, 11), (6.6, 1.38, 8), (8.6, .85, 9), (9.6, 1.2, 7), (3., 1.45, 8), (10.2, .4, 7)):
+    p, _, n = surface(back, at, angle)
+    ball(p, (r*1.35, r*1.35, r*.85), skin_dark, 4, 7)
+    ball(p + n*r*.75, (r*.68, r*.68, r*.68), bolt, 4, 6)
 mirror(start)
-# Palate, seen when the jaw drops
+# One lip from corner to corner
+lip = [(14, 108, 104, 2, 2), (34, 111, 101, 7, 6), (66, 104, 99, 9, 8), (94, 80, 99, 9, 8), (113, 44, 99, 9, 8)]
+carve(smooth(lip + [(121, 0, 100, 9, 8)] + [(x, -y, *rest) for x, y, *rest in reversed(lip)], 2), [skin_light], 6, (0, 0, 1))
+# Palate, seen when the jaw drops, and the dark of the throat
+ball((52, 0, 72), (62, 74, 22), mouth, 6, 12)
+ball((24, 0, 92), (40, 58, 14), obsidian, 5, 10)
 carve([(30, 0, 100, 92, 6), (80, 0, 100, 80, 6), (108, 0, 101, 48, 5)], [mouth], 10)
 # The cloud on its back and the bolts standing out of it
 for x, y, z, r, mat in ((-34, 0, 170, 36, cloud), (-2, 26, 166, 27, cloud), (0, -28, 167, 28, cloud_dark), (-62, 28, 152, 30, cloud_dark), (-64, -26, 153, 31, cloud),
                         (-94, 0, 130, 28, cloud), (-34, 48, 154, 24, cloud), (-34, -50, 154, 24, cloud), (-34, 4, 194, 23, cloud)):
     ball((x, y, z), (r*1.1, r*1.1, r*.82), lambda d, m=mat: cloud_dark if d.z < -.2 else m, 6, 9, rng.random())
 for x, y, z, dx, dy, h in ((-34, 0, 200, -10, 0, 78), (-56, 40, 168, -26, 26, 60), (-56, -40, 168, -26, -26, 60), (-92, 0, 146, -46, 0, 50)):
-    zigzag([(x, y, z), (x+dx*.2+9, y+dy*.35, z+h*.34), (x+dx*.6-9, y+dy*.5, z+h*.42), (x+dx, y+dy, z+h)], 8, bolt, (0, 1, 0), 9)
+    zigzag([(x, y, z), (x+dx*.2+9, y+dy*.35, z+h*.34), (x+dx*.6-9, y+dy*.5, z+h*.42), (x+dx, y+dy, z+h)], 13, bolt, (0, 1, 0), 11)
 export("SM_DuckThunderToad_Body")
 for part, s in (("PartL1", 1), ("PartR1", -1)):
     # Folded hind leg: a great thigh, the shin tucked under and a webbed foot
@@ -620,11 +628,11 @@ mirror(start)
 export("SM_DuckThunderToad_PartL2", (58, 0, 72))
 # Lower jaw with the throat pouch: a dish of a mouth lined in red, a storm behind the chin
 carve(smooth([(14, 0, 84, 94, 13), (50, 0, 83, 96, 14), (84, 0, 83, 78, 13), (110, 0, 85, 44, 9), (119, 0, 87, 18, 5)], 2),
-      lambda i, a: mouth if a < 1.1 else skin_light if a < 1.75 else skin, 12)
+      lambda i, a: mouth if a < 1.1 else skin_light if a < 1.75 else skin, 12, cap=skin_light)
 ball((60, 0, 66), (50, 66, 34), lambda d: cloud if d.z > -.3 else cloud_dark, 7, 12)
 ball((84, 0, 70), (32, 42, 24), cloud, 6, 10)
 for s in (-1, 1):
-    zigzag([(104, 14*s, 82), (110, 26*s, 68), (100, 16*s, 62), (98, 28*s, 46)], 4.5, bolt, (1, 0, 0))
+    zigzag([(104, 14*s, 82), (110, 26*s, 68), (100, 16*s, 62), (98, 28*s, 46)], 8, bolt, (1, 0, 0))
 export("SM_DuckThunderToad_PartR2", (16, 0, 92))
 # The tongue: exactly 100 cm to stretch, and its sticky end
 carve([(0, 0, 0, 8, 6.5), (25, 0, 0, 8, 6.5), (50, 0, 0, 8, 6.5), (75, 0, 0, 8, 6.5), (100, 0, 0, 8, 6.5)], [mouth], 10)
