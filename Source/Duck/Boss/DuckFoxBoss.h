@@ -31,8 +31,8 @@ namespace DuckFox
 	inline constexpr float DashDamage = 1.f;
 	inline constexpr float TrailDamage = .4f;
 
-	inline constexpr float ClawRadius = 470.f;
-	inline constexpr float HeavyClawRadius = 590.f;
+	inline constexpr float ClawRadius = 430.f;
+	inline constexpr float HeavyClawRadius = 560.f;
 	inline constexpr float ClawHalfAngle = 75.f;
 	inline constexpr float ClawDamage = .7f;
 	inline constexpr float HeavyClawDamage = 1.35f;
@@ -40,15 +40,15 @@ namespace DuckFox
 	inline constexpr float PounceRadius = 340.f;
 	inline constexpr float PounceDamage = 1.25f;
 	inline constexpr float PounceFlight = .72f;
-	inline constexpr float WaveDelay = .3f;
+	inline constexpr float WaveDelay = .40f;
 	inline constexpr float WaveRadius = 1250.f;
 	inline constexpr float WaveSpeed = 1300.f;
 	inline constexpr float WaveDamage = .75f;
 
 	inline constexpr float WispDamage = .5f;
-	inline constexpr int32 SlamLines = 9;
+	inline constexpr int32 SlamLines = 7;
 	inline constexpr float SlamLength = 1900.f;
-	inline constexpr float SlamHalfWidth = 80.f;
+	inline constexpr float SlamHalfWidth = 65.f;
 	inline constexpr float SlamDamage = 1.05f;
 
 	inline constexpr float RingSize = 720.f;
@@ -57,10 +57,10 @@ namespace DuckFox
 
 	inline constexpr float MirageDashDamage = .75f;
 	inline constexpr float BurstRadius = 290.f;
-	inline constexpr float BurstDelay = .7f;
+	inline constexpr float BurstDelay = .85f;
 	inline constexpr float BurstDamage = .8f;
-	inline constexpr float FoundBonus = .35f;
-	inline constexpr float FoundRest = 2.4f;
+	inline constexpr float FoundBonus = .40f;
+	inline constexpr float FoundRest = 3.0f;
 
 	inline constexpr float FlinchDelay = .4f;		// All that a stun does to her
 	inline constexpr float FlinchCooldown = 7.f;
@@ -141,15 +141,22 @@ protected:
 		TWeakObjectPtr<ADuckEnemyCharacter> Runner;
 		TWeakObjectPtr<ADuckFoxMark> Mark;
 		TSet<TWeakObjectPtr<AActor>> Passed;
+		FVector Start = FVector::ZeroVector;
+		FVector Dir = FVector::ZeroVector;
 		FVector End = FVector::ZeroVector;
 		FVector LastTrail = FVector::ZeroVector;
+		double Length = 0.;
+		double Traveled = 0.;
 		float Windup = 0.f;
 		float Damage = 0.f;
 		bool bTrail = false;
 		bool bRunning = false;
+		bool bCollisionSwapped = false;
 	};
 	TArray<FDash> Dashes;
 	bool StartDash(ADuckEnemyCharacter& Runner, const FVector& Through, float Windup, double Overshoot, float Damage, bool bTrail);
+	bool StartDashInternal(ADuckEnemyCharacter& Runner, const FVector& Through, float Windup, double Overshoot, float Damage, bool bTrail, bool bSteerAround);
+	void EndDash(FDash& Dash);
 	void TickDashes(float DeltaTime);
 	bool IsDashing(const ADuckEnemyCharacter* Runner) const;
 
@@ -194,6 +201,7 @@ protected:
 	bool bFound = false;
 	float TrickTime = 0.f;
 	int32 Performance = 0;
+	TWeakObjectPtr<ADuckFoxMark> StageMark;
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> Troupe;		// Illusions and herself, in the order they attack
 	void BeginMasquerade();
 	void TakeTheStage();

@@ -210,7 +210,25 @@ void ADuckBossCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (HasAuthority() && AbilitySystemComponent)
+	{
+		AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UDuckAttributeSet::GetHealthAttribute()).AddLambda(
+			[WeakThis = TWeakObjectPtr<ADuckBossCharacter>(this)](const FOnAttributeChangeData& Data)
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->PreHitHealth = Data.NewValue < Data.OldValue ? Data.OldValue : Data.NewValue;
+				}
+			});
+	}
+
 	if (!HasAuthority()) OnRep_Form();
+}
+
+void ADuckBossCharacter::ApplyEffectiveMoveSpeed(float BaseMoveSpeed)
+{
+	const float Full = AbilitySystemComponent ? AbilitySystemComponent->GetNumericAttributeBase(UDuckAttributeSet::GetMoveSpeedAttribute()) : BaseMoveSpeed;
+	Super::ApplyEffectiveMoveSpeed(FMath::Max(BaseMoveSpeed, Full * 0.85f));
 }
 
 void ADuckBossCharacter::OnRep_Form()
@@ -406,15 +424,15 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	SetActorLocation(FVector(GetActorLocation().X, GetActorLocation().Y,
 		FloorZ + GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f), false, nullptr, ETeleportType::TeleportPhysics);
 	MulticastSpawnVfx(GetCharacterMovement()->GetActorFeetLocation(), GetSpellColor(), 80.f, 650.f, .72f, EDuckVfxShape::ShockwaveRing);
-	float DefaultHP = 7600.f;
-	float DefaultAP = 50.f;
+	float DefaultHP = 7000.f;
+	float DefaultAP = 48.f;
 	float DefaultSpeed = 700.f;
 	switch (Form)
 	{
-	case EDuckBossForm::GlacierRook: DefaultHP = 1780.f; DefaultAP = 30.f; DefaultSpeed = 560.f; break;
-	case EDuckBossForm::Eclipse:     DefaultHP = 1760.f; DefaultAP = 30.f; DefaultSpeed = 840.f; break;
-	case EDuckBossForm::Caldera:     DefaultHP = 2320.f; DefaultAP = 34.f; DefaultSpeed = 540.f; break;
-	case EDuckBossForm::Malcor:      DefaultHP = 2680.f; DefaultAP = 36.f; DefaultSpeed = 900.f; break;
+	case EDuckBossForm::GlacierRook: DefaultHP = 8200.f; DefaultAP = 52.f; DefaultSpeed = 635.f; break;
+	case EDuckBossForm::Eclipse:     DefaultHP = 7200.f; DefaultAP = 50.f; DefaultSpeed = 890.f; break;
+	case EDuckBossForm::Caldera:     DefaultHP = 11800.f; DefaultAP = 54.f; DefaultSpeed = 615.f; break;
+	case EDuckBossForm::Malcor:      DefaultHP = 12500.f; DefaultAP = 55.f; DefaultSpeed = 950.f; break;
 	default: break;
 	}
 
@@ -425,6 +443,8 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	const float MaxHP = FMath::RoundToFloat(BaseHP * HealthScale);
 	AttributeSet->InitMaxHealth(MaxHP);
 	AttributeSet->InitHealth(MaxHP);
+	PreHitHealth = MaxHP;
+	NextBossFlinch = 0.;
 	const float BaseAttack = DuckBalance::BossValue(StageIndex, TEXT("BaseAttackPower"), DefaultAP);
 	AttributeSet->InitAttackPower(BaseAttack * DuckScaling::ComputeBossDamageMult(SafeThreat, PartySize) * DuckParty::BossDamageMult(PartySize));
 	const float Speed = FMath::RoundToFloat(DuckBalance::BossValue(StageIndex, TEXT("MoveSpeed"), DefaultSpeed) * DuckScaling::ComputeBossMoveSpeedMult(SafeThreat));
@@ -459,16 +479,32 @@ void ADuckBossCharacter::HandleDamageTaken(AActor* InstigatorActor, float Damage
 {
 	Super::HandleDamageTaken(InstigatorActor, Damage, bWasCrit, HitLocation);
 
-	if (!HasAuthority() || !AttributeSet || !AbilitySystemComponent) return;
+	if (!HasAuthority() || !AttributeSet || !AbilitySystemComponent || IsDead()) return;
 
 	const float HP = GetHealthPercent();
 	const float Phase3Threshold = (Form == EDuckBossForm::Malcor) ? 0.35f : 0.30f;
-	const int32 Phase = HP <= Phase3Threshold ? 3 : (HP <= 0.65f ? 2 : 1);
-	if (Phase > BossPhase)
+	const int32 TargetPhase = HP <= Phase3Threshold ? 3 : (HP <= 0.65f ? 2 : 1);
+	if (TargetPhase > BossPhase)
 	{
-		BossPhase = Phase;
+		const int32 NextPhase = BossPhase + 1;
+		const float Threshold = (NextPhase == 2) ? 0.65f : Phase3Threshold;
+		const float ClampedHP = FMath::Max(1.f, AttributeSet->GetMaxHealth() * Threshold);
+		if (PreHitHealth > ClampedHP)
+		{
+			BossPhase = NextPhase;
+			if (AttributeSet->GetHealth() < ClampedHP)
+			{
+				AbilitySystemComponent->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), ClampedHP);
+			}
+			AbilitySystemComponent->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 0.55f, 1.f);
+		}
+		else
+		{
+			BossPhase = TargetPhase;
+		}
 		MulticastSpawnVfx(GetCharacterMovement()->GetActorFeetLocation(), GetSpellColor(), 90.f, 780.f, .52f, EDuckVfxShape::ShockwaveRing);
 		MulticastPlayBossSfx(TEXT("/Game/Duck/Audio/SFX_PylonShatter.SFX_PylonShatter"), .85f, .82f);
+		SyncBossStateToGameState();
 	}
 }
 
@@ -686,6 +722,17 @@ void ADuckBossCharacter::ResetMove(float Delay)
 
 void ADuckBossCharacter::TickFight(float DeltaTime)
 {
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned))
+	{
+		AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Stunned));
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.;
+		if (Now >= NextBossFlinch)
+		{
+			NextBossFlinch = Now + 7.0;
+			MoveTimer += 0.35f;
+		}
+	}
+
 	CounterCooldown -= DeltaTime;
 	MoveTimer -= DeltaTime;
 	if (Move == EDuckBossMove::Rush)

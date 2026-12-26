@@ -1,5 +1,7 @@
 #include "Boss/DuckFoxMark.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/DuckGameState.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -8,10 +10,12 @@
 
 namespace
 {
-	const FLinearColor Amber(1.f, .2f, .015f);
-	const FLinearColor BlueWhite(.45f, .72f, 1.f);
+	const FLinearColor Amber(1.f, .055f, .012f);
+	const FLinearColor BlueWhite(.45f, .78f, 1.f);
+	const FLinearColor MoonGold(.95f, .86f, .68f);
 	constexpr float MarkStep = 150.f;
 	constexpr int32 RingPieces = 56;
+	constexpr float StageLightIntensity = 7.5f;
 }
 
 ADuckFoxMark::ADuckFoxMark()
@@ -99,6 +103,14 @@ ADuckFoxMark* ADuckFoxMark::FireRing(AActor& Caster, const FVector& Center, cons
 	return Mark->Finish(Closing + Holding);
 }
 
+ADuckFoxMark* ADuckFoxMark::Stage(AActor& Caster, const FVector& Center, float Radius, float Seconds)
+{
+	auto* Mark = Begin(Caster, Center, FRotator::ZeroRotator, EDuckFoxMarkShape::Stage);
+	Mark->Length = Radius;
+	Mark->Duration = Seconds;
+	return Mark->Finish(Seconds);
+}
+
 float ADuckFoxMark::GetAge() const
 {
 	const AGameStateBase* State = GetWorld()->GetGameState();
@@ -142,6 +154,61 @@ void ADuckFoxMark::BeginPlay()
 		const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Length / MarkStep));
 		for (int32 I = 0; I < Pieces; ++I) Floors.Add(FloorAt(GetActorLocation() + GetActorForwardVector() * (I + .5f) * Length / Pieces));
 	}
+	else if (Shape == EDuckFoxMarkShape::Stage)
+	{
+		StageDisc = NewObject<UStaticMeshComponent>(this, TEXT("StageDisc"), RF_Transient);
+		StageDisc->SetMobility(EComponentMobility::Movable);
+		StageDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		StageDisc->SetGenerateOverlapEvents(false);
+		StageDisc->SetCanEverAffectNavigation(false);
+		StageDisc->SetCastShadow(false);
+		StageDisc->SetReceivesDecals(false);
+		StageDisc->SetRelativeLocation(FVector(0., 0., 2.));
+		StageDisc->SetRelativeScale3D(FVector(Length / 50.f, Length / 50.f, .01f));
+		if (UStaticMesh* DiscMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+		{
+			StageDisc->SetStaticMesh(DiscMesh);
+		}
+		UMaterialInterface* LitBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckStylized.M_DuckStylized"));
+		if (!LitBase) LitBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (LitBase)
+		{
+			if (UMaterialInstanceDynamic* StageMat = UMaterialInstanceDynamic::Create(LitBase, this))
+			{
+				const FLinearColor Parchment(.19f, .16f, .14f, 1.f);
+				StageMat->SetVectorParameterValue(TEXT("Color"), Parchment);
+				StageMat->SetVectorParameterValue(TEXT("BaseColor"), Parchment);
+				StageMat->SetVectorParameterValue(TEXT("AccentColor"), Parchment);
+				StageMat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor::Black);
+				StageMat->SetScalarParameterValue(TEXT("EmissiveIntensity"), 0.f);
+				StageMat->SetScalarParameterValue(TEXT("Roughness"), .92f);
+				StageMat->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+				StageMat->SetScalarParameterValue(TEXT("HitFlash"), 0.f);
+				StageMat->SetScalarParameterValue(TEXT("DetailAlbedoStrength"), 0.f);
+				StageMat->SetScalarParameterValue(TEXT("DetailNormalStrength"), 0.f);
+				StageMat->SetScalarParameterValue(TEXT("DetailRoughnessStrength"), 0.f);
+				StageDisc->SetMaterial(0, StageMat);
+			}
+		}
+		StageDisc->SetupAttachment(RootComponent);
+		StageDisc->RegisterComponent();
+
+		StageLight = NewObject<USpotLightComponent>(this, TEXT("StageLight"), RF_Transient);
+		StageLight->SetMobility(EComponentMobility::Movable);
+		StageLight->SetRelativeLocation(FVector(0., 0., 2600.));
+		StageLight->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+		StageLight->SetOuterConeAngle(44.f);
+		StageLight->SetInnerConeAngle(34.f);
+		StageLight->SetAttenuationRadius(4600.f);
+		StageLight->SetCastShadows(true);
+		StageLight->bUseInverseSquaredFalloff = false;
+		StageLight->LightFalloffExponent = 1.6f;
+		StageLight->SetIntensityUnits(ELightUnits::Unitless);
+		StageLight->SetLightColor(FLinearColor(1.f, .90f, .74f));
+		StageLight->SetIntensity(StageLightIntensity);
+		StageLight->SetupAttachment(RootComponent);
+		StageLight->RegisterComponent();
+	}
 	Draw();
 }
 
@@ -169,8 +236,8 @@ void ADuckFoxMark::Put(UInstancedStaticMeshComponent* Mesh, int32& Used, const F
 
 void ADuckFoxMark::Draw()
 {
-	const float Done = FMath::Clamp(GetAge() / Duration, 0.f, 1.f);
-	if (Glow)
+	const float Done = FMath::Clamp(GetAge() / FMath::Max(KINDA_SMALL_NUMBER, Duration), 0.f, 1.f);
+	if (Glow && Shape != EDuckFoxMarkShape::Stage)
 	{
 		// Turns white-hot in the last moments, whatever the shape.
 		const float Heat = Shape == EDuckFoxMarkShape::Lane || Shape == EDuckFoxMarkShape::Fan ? FMath::Clamp((Done - .7f) / .25f, 0.f, 1.f) : 0.f;
@@ -222,11 +289,33 @@ void ADuckFoxMark::Draw()
 		}
 		Arc(Fill, Bars, FMath::Max(20.f, Radius * Done), .05f + .1f * Done);
 	}
+	else if (Shape == EDuckFoxMarkShape::Stage)
+	{
+		const float Rise = FMath::Clamp(.25f + Seen / .25f, 0.f, 1.f);
+		if (Glow)
+		{
+			Glow->SetVectorParameterValue(TEXT("Color"), MoonGold);
+			Glow->SetVectorParameterValue(TEXT("EmissiveColor"), MoonGold * (1.15f * Rise));
+		}
+		if (StageLight)
+		{
+			StageLight->SetIntensity(StageLightIntensity * Rise);
+		}
+		const float Gap = 2.f * PI * Radius / RingPieces;
+		for (int32 I = 0; I < RingPieces; ++I)
+		{
+			const FRotator Way(0.f, 360.f * I / RingPieces, 0.f);
+			const FVector Place = Middle + Way.Vector() * Radius;
+			Put(Outline, Lines, Place + FVector(0., 0., 5.), Way + FRotator(0.f, 90.f, 0.f), FVector(Gap / 100.f + .03f, .16f, .05f));
+		}
+	}
 	else
 	{
 		// Flames lean and flicker, each out of step with the next.
 		const bool bWall = Shape == EDuckFoxMarkShape::FireRing;
-		const float Rise = FMath::Clamp(Seen / .35f, 0.f, 1.f) * FMath::Clamp((Duration + Hold + .1f - GetAge()) / .3f, 0.f, 1.f);
+		const float RiseIn = bWall ? .35f : .14f;
+		const float FadeOut = bWall ? .3f : .12f;
+		const float Rise = FMath::Clamp(Seen / RiseIn, 0.f, 1.f) * FMath::Clamp((Duration + Hold + .1f - GetAge()) / FadeOut, 0.f, 1.f);
 		for (int32 I = 0; I < RingPieces; ++I)
 		{
 			const FRotator Way(0.f, 360.f * I / RingPieces, 0.f);
@@ -234,8 +323,8 @@ void ADuckFoxMark::Draw()
 			const float Flick = .8f + .2f * FMath::Sin(Seen * 13.f + I * 2.4f);
 			const float Gap = 2.f * PI * Radius / RingPieces;
 			const float Fat = FMath::Clamp(Gap / 42.f, .8f, 4.2f);
-			const float Tall = (bWall ? 5.6f : 1.5f) * Flick * Rise;
-			Put(Flames, Fires, Place + FVector(0., 0., bWall ? 60. : 22.), FRotator(-90.f, Way.Yaw, 0.f), FVector(FMath::Max(.05f, Tall), Fat, Fat));
+			const float Tall = (bWall ? 3.8f : 1.5f) * Flick * Rise;
+			Put(Flames, Fires, Place + FVector(0., 0., bWall ? 42. : 22.), FRotator(-90.f, Way.Yaw, 0.f), FVector(FMath::Max(.05f, Tall), Fat, Fat));
 			Put(Outline, Lines, Place + FVector(0., 0., 5.), Way + FRotator(0.f, 90.f, 0.f), FVector(Gap / 100.f + .03f, .14f, .05f));
 		}
 	}

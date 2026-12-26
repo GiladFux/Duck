@@ -101,7 +101,10 @@ protected:
 	float HaloRoll = 0.f;
 	float OrbitAngle = 0.f;
 	float BossAnimTime = 0.f;
+	double NextBossFlinch = 0.;
+	float PreHitHealth = 0.f;
 
+	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;
 	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const override;
 
 	UFUNCTION(NetMulticast, Unreliable)

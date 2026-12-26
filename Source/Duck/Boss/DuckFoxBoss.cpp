@@ -136,11 +136,13 @@ void ADuckFoxBoss::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float K
 
 void ADuckFoxBoss::ClearFight(bool bEverything)
 {
+	for (FDash& Dash : Dashes) EndDash(Dash);
+	Dashes.Reset();
 	for (TActorIterator<ADuckFoxMark> It(GetWorld()); It; ++It)
 	{
 		if (It->GetOwner() == this) It->Destroy();
 	}
-	Dashes.Reset();
+	StageMark.Reset();
 	Waves.Reset();
 	WispsLeft = 0;
 	if (!bEverything) return;
@@ -182,14 +184,16 @@ bool ADuckFoxBoss::IsFloor(const FVector& Point, FVector& OutFloor) const
 
 double ADuckFoxBoss::ClearPath(const FVector& From, const FVector& Direction, double Wanted) const
 {
-	// Low rubble is no obstacle: the sweep runs above it.
-	const FVector Lift(0., 0., 150.);
+	// Sweep Sorrel's real body capsule above shallow floor rune grooves while catching plinths, bowls, pillars and piers.
+	const FVector Lift(0., 0., UDuckFoxBody::HalfHeight + 18.);
 	FHitResult Wall;
-	if (GetWorld()->SweepSingleByObjectType(Wall, From + Lift, From + Lift + Direction * Wanted, FQuat::Identity, Walls, FCollisionShape::MakeSphere(100.f)))
+	if (GetWorld()->SweepSingleByObjectType(Wall, From + Lift, From + Lift + Direction * Wanted, FQuat::Identity, Walls,
+		FCollisionShape::MakeCapsule(UDuckFoxBody::Radius + 4.f, UDuckFoxBody::HalfHeight - 15.f)))
 	{
-		Wanted = Wall.bStartPenetrating ? 0. : Wall.Distance - 40.;
+		Wanted = Wall.bStartPenetrating ? 0. : FMath::Max(0., Wall.Distance - 40.);
 	}
 	double Run = 0.;
+	FVector EndFloor = From;
 	while (Run < Wanted)
 	{
 		const double Next = FMath::Min(Run + 150., Wanted);
@@ -199,6 +203,16 @@ double ADuckFoxBoss::ClearPath(const FVector& From, const FVector& Direction, do
 		if (FVector::Dist2D(Point, ArenaCenter) > ArenaReach && FVector::Dist2D(Point, ArenaCenter) > FVector::Dist2D(From, ArenaCenter)) break;
 		if (!IsFloor(Point, Floor)) break;
 		Run = Next;
+		EndFloor = Floor;
+	}
+	const FCollisionShape Stand = FCollisionShape::MakeCapsule(UDuckFoxBody::Radius, UDuckFoxBody::HalfHeight - 12.f);
+	const FVector StandLift(0., 0., UDuckFoxBody::HalfHeight + 14.);
+	while (Run > 0. && GetWorld()->OverlapAnyTestByObjectType(EndFloor + StandLift, FQuat::Identity, Walls, Stand))
+	{
+		Run = FMath::Max(0., Run - 40.);
+		if (Run <= 0.) break;
+		FVector Floor;
+		EndFloor = IsFloor(From + Direction * Run, Floor) ? Floor : From + Direction * Run;
 	}
 	return Run;
 }
@@ -210,7 +224,7 @@ bool ADuckFoxBoss::HasSight(const FVector& From, const ADuckPlayerCharacter& Pla
 
 void ADuckFoxBoss::PutOnFloor(ADuckEnemyCharacter& Fox, const FVector& Floor) const
 {
-	Fox.SetActorLocation(Floor + FVector(0., 0., Fox.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.), false, nullptr, ETeleportType::TeleportPhysics);
+	Fox.SetActorLocation(Floor + FVector(0., 0., Fox.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 TArray<ADuckPlayerCharacter*> ADuckFoxBoss::LivingPlayers() const
@@ -319,7 +333,7 @@ bool ADuckFoxBoss::StartAttack(EDuckFoxAttack Next)
 	case EDuckFoxAttack::EmberDash:
 	{
 		const float Windup = .74f - .06f * BossPhase;
-		if (!StartDash(*this, PredictTargetLocation(Target, DashSpeed, .4f), Windup, 560., DashDamage, true)) return false;
+		if (!StartDashInternal(*this, PredictTargetLocation(Target, DashSpeed, .4f), Windup, 560., DashDamage, true, true)) return false;
 		break;
 	}
 	case EDuckFoxAttack::ClawCombo:
@@ -337,7 +351,7 @@ bool ADuckFoxBoss::StartAttack(EDuckFoxAttack Next)
 		Cry(TEXT("SFX_LanternCast"), .8f);
 		break;
 	case EDuckFoxAttack::TailSlam:
-		AimSlam(FMath::FRandRange(0.f, 40.f), .95f - .05f * BossPhase);
+		AimSlam((FeetOf(*Target) - Feet()).Rotation().Yaw, .95f - .05f * BossPhase);
 		break;
 	case EDuckFoxAttack::WildfireHunt:
 		if (!LightRing()) return false;
@@ -429,7 +443,7 @@ void ADuckFoxBoss::TickAttack(float DeltaTime)
 		{
 			AdvanceFocus();
 			Target = GetFocusTarget();
-			if (Target && StartDash(*this, PredictTargetLocation(Target, DashSpeed, .4f), .66f - .06f * BossPhase, 560., DashDamage, true)) return;
+			if (Target && StartDashInternal(*this, PredictTargetLocation(Target, DashSpeed, .4f), .68f - .04f * BossPhase, 560., DashDamage, true, true)) return;
 		}
 		FinishAttack();
 		return;
@@ -496,18 +510,31 @@ void ADuckFoxBoss::TickAttack(float DeltaTime)
 
 	case EDuckFoxAttack::TailSlam:
 		if (Timer > 0.f) return;
-		if (Beat % 2 == 0) StrikeSlam();
-		if (IsDead()) return;
-		++Beat;
-		if (Beat == 1)
+		if (Beat == 0)
 		{
-			// The second set falls exactly where the first one left room.
-			AimSlam((SlamEnds[0] - Feet()).Rotation().Yaw + 20.f, .74f - .04f * BossPhase);
-			Beat = 2;
+			StrikeSlam();
+			if (IsDead()) return;
+			Beat = 1;
+			Timer = .20f;
 			return;
 		}
-		if (Beat == 3) Timer = .35f;
-		else FinishAttack();
+		if (Beat == 1)
+		{
+			Beat = 2;
+			// The second set falls exactly where the first one left room.
+			const float FirstYaw = SlamEnds.IsEmpty() ? GetActorRotation().Yaw : (SlamEnds[0] - Feet()).Rotation().Yaw;
+			AimSlam(FirstYaw + 180.f / float(SlamLines), .74f - .04f * BossPhase);
+			return;
+		}
+		if (Beat == 2)
+		{
+			StrikeSlam();
+			if (IsDead()) return;
+			Beat = 3;
+			Timer = .35f;
+			return;
+		}
+		FinishAttack();
 		return;
 
 	case EDuckFoxAttack::WildfireHunt:
@@ -522,7 +549,7 @@ void ADuckFoxBoss::TickAttack(float DeltaTime)
 		// Her last dash must not end in the dark.
 		if (Timer > 0.f || !Target || Ring->GetAge() > Ring->Duration + Ring->Hold - 1.1f) return;
 		if (Beat++ % 2 == 0) AdvanceFocus();
-		Timer = StartDash(*this, PredictTargetLocation(GetFocusTarget(), DashSpeed, .3f), .72f, RingSize, DashDamage, false) ? .5f : .2f;
+		Timer = StartDashInternal(*this, PredictTargetLocation(GetFocusTarget(), DashSpeed, .3f), .72f, RingSize, DashDamage, false, true) ? .5f : .2f;
 		return;
 
 	case EDuckFoxAttack::Masquerade:
@@ -543,14 +570,59 @@ bool ADuckFoxBoss::IsDashing(const ADuckEnemyCharacter* Runner) const
 
 bool ADuckFoxBoss::StartDash(ADuckEnemyCharacter& Runner, const FVector& Through, float Windup, double Overshoot, float Damage, bool bTrail)
 {
+	return StartDashInternal(Runner, Through, Windup, Overshoot, Damage, bTrail, false);
+}
+
+bool ADuckFoxBoss::StartDashInternal(ADuckEnemyCharacter& Runner, const FVector& Through, float Windup, double Overshoot, float Damage, bool bTrail, bool bSteerAround)
+{
 	const FVector From = FeetOf(Runner);
-	const FVector Way = (Through - From).GetSafeNormal2D();
+	const FVector ToTarget = Through - From;
+	const double TargetDist = ToTarget.Size2D();
+	FVector Way = ToTarget.GetSafeNormal2D();
 	if (Way.IsNearlyZero()) return false;
-	const double Length = ClearPath(From, Way, FMath::Min(FVector::Dist2D(Through, From) + Overshoot, 2700.));
+	const double Wanted = FMath::Min(TargetDist + Overshoot, 2700.);
+	double Length = ClearPath(From, Way, Wanted);
+
+	if (bSteerAround && Length < FMath::Min(Wanted, TargetDist + 160.))
+	{
+		static constexpr float Deflections[] = {10.f, 18.f, 26.f, 34.f};
+		const double NeedLen = FMath::Max(Length + 240., TargetDist - 80.);
+		const double MaxMiss = double(DashHalfWidth) + 150.;
+		const double BaseYaw = Way.Rotation().Yaw;
+		const FVector FlatTo(ToTarget.X, ToTarget.Y, 0.);
+		for (float Deg : Deflections)
+		{
+			FVector BestWay = FVector::ZeroVector;
+			double BestLen = 0.;
+			for (float Sign : {1.f, -1.f})
+			{
+				const FVector CandWay = FRotator(0., BaseYaw + Sign * Deg, 0.).Vector();
+				const double Along = FVector::DotProduct(FlatTo, CandWay);
+				if (Along <= 0.) continue;
+				if (FVector::Dist2D(From + CandWay * Along, Through) > MaxMiss) continue;
+				const double CandLen = ClearPath(From, CandWay, Wanted);
+				if (CandLen >= NeedLen && CandLen > BestLen)
+				{
+					BestLen = CandLen;
+					BestWay = CandWay;
+				}
+			}
+			if (BestLen > 0.)
+			{
+				Way = BestWay;
+				Length = BestLen;
+				break;
+			}
+		}
+	}
 	if (Length < 380.) return false;
 
 	FDash& Dash = Dashes.AddDefaulted_GetRef();
 	Dash.Runner = &Runner;
+	Dash.Start = From;
+	Dash.Dir = Way;
+	Dash.Length = Length;
+	Dash.Traveled = 0.;
 	Dash.End = From + Way * Length;
 	Dash.LastTrail = From;
 	Dash.Windup = Windup;
@@ -564,6 +636,25 @@ bool ADuckFoxBoss::StartDash(ADuckEnemyCharacter& Runner, const FVector& Through
 	return true;
 }
 
+void ADuckFoxBoss::EndDash(FDash& Dash)
+{
+	if (!Dash.bCollisionSwapped) return;
+	Dash.bCollisionSwapped = false;
+	ADuckEnemyCharacter* Runner = Dash.Runner.Get();
+	if (!Runner) return;
+	if (UCapsuleComponent* Capsule = Runner->GetCapsuleComponent())
+	{
+		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	}
+	if (!Runner->IsBurrowed() && !Runner->IsDead())
+	{
+		if (UCharacterMovementComponent* Movement = Runner->GetCharacterMovement())
+		{
+			Movement->SetMovementMode(MOVE_Walking);
+		}
+	}
+}
+
 void ADuckFoxBoss::TickDashes(float DeltaTime)
 {
 	const TArray<ADuckPlayerCharacter*> Players = LivingPlayers();
@@ -571,10 +662,11 @@ void ADuckFoxBoss::TickDashes(float DeltaTime)
 	{
 		FDash& Dash = Dashes[I];
 		ADuckEnemyCharacter* Runner = Dash.Runner.Get();
-		if (!Runner || Runner->IsBurrowed())
+		if (!Runner || Runner->IsBurrowed() || Runner->IsDead())
 		{
 			// An illusion that was struck takes its warning along.
 			if (Dash.Mark.IsValid()) Dash.Mark->Destroy();
+			EndDash(Dash);
 			Dashes.RemoveAt(I);
 			continue;
 		}
@@ -583,16 +675,19 @@ void ADuckFoxBoss::TickDashes(float DeltaTime)
 			Dash.Windup -= DeltaTime;
 			if (Dash.Windup > 0.f) continue;
 			Dash.bRunning = true;
-			BodyOf(Runner)->Strike(EDuckFoxPose::Dash, FVector::Dist2D(FeetOf(*Runner), Dash.End) / DashSpeed);
+			Runner->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+			Runner->GetCharacterMovement()->SetMovementMode(MOVE_None);
+			Dash.bCollisionSwapped = true;
+			BodyOf(Runner)->Strike(EDuckFoxPose::Dash, float(Dash.Length / double(DashSpeed)));
 			Runner->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), Runner->GetActorLocation(), 1.f, .82f);
 		}
 
 		const FVector From = FeetOf(*Runner);
-		const FVector Flat = FMath::VInterpConstantTo(From, FVector(Dash.End.X, Dash.End.Y, From.Z), DeltaTime, DashSpeed);
+		Dash.Traveled = FMath::Min(Dash.Length, Dash.Traveled + double(DashSpeed) * DeltaTime);
+		const FVector Flat = Dash.Start + Dash.Dir * Dash.Traveled;
 		FVector To;
 		if (!IsFloor(Flat, To)) To = Flat;
 		PutOnFloor(*Runner, To);
-		const FVector Way = (Dash.End - From).GetSafeNormal2D();
 		for (ADuckPlayerCharacter* Player : Players)
 		{
 			if (Player->IsDead() || Dash.Passed.Contains(Player)) continue;
@@ -601,7 +696,7 @@ void ADuckFoxBoss::TickDashes(float DeltaTime)
 			// Whoever dodges while she passes has dodged it for good.
 			Dash.Passed.Add(Player);
 			FVector Aside = (Player->GetActorLocation() - From).GetSafeNormal2D();
-			Aside = (Aside - Way * FVector::DotProduct(Aside, Way) * .6).GetSafeNormal2D();
+			Aside = (Aside - Dash.Dir * FVector::DotProduct(Aside, Dash.Dir) * .6).GetSafeNormal2D();
 			Hurt(*Player, Dash.Damage, Aside * 620. + FVector(0., 0., 260.));
 			if (IsDead()) return;
 		}
@@ -612,9 +707,10 @@ void ADuckFoxBoss::TickDashes(float DeltaTime)
 		}
 		// The windup keeps counting below zero, so a dash that something holds up still ends.
 		Dash.Windup -= DeltaTime;
-		if (FVector::Dist2D(To, Dash.End) < 5. || Dash.Windup < -1.f)
+		if (Dash.Traveled >= Dash.Length - KINDA_SMALL_NUMBER || Dash.Windup < -1.f)
 		{
 			if (Dash.Windup < -1.f) UE_LOG(LogTemp, Warning, TEXT("Fox dash held up at %s, bound for %s"), *To.ToCompactString(), *Dash.End.ToCompactString());
+			EndDash(Dash);
 			BodyOf(Runner)->Strike(EDuckFoxPose::Prowl);
 			Dashes.RemoveAt(I);
 		}
@@ -625,8 +721,8 @@ void ADuckFoxBoss::TickDashes(float DeltaTime)
 
 void ADuckFoxBoss::AimClaw()
 {
-	static constexpr float Windups[] = {.5f, .4f, .92f};
-	static constexpr double Slides[] = {330., 190., 330.};
+	static constexpr float Windups[] = {.60f, .54f, .92f};
+	static constexpr double Slides[] = {280., 150., 300.};
 	const ADuckPlayerCharacter* Target = GetFocusTarget();
 	ClawFrom = Feet();
 	ClawWindup = Timer = Windups[Beat] - .02f * (BossPhase - 1);
@@ -655,7 +751,7 @@ void ADuckFoxBoss::StrikeClaw()
 		const FVector To = FeetOf(*Player) - ClawSpot;
 		if (To.Size2D() > Radius + 20. || FMath::Abs(To.Z) > 210. || !HasSight(Middle, *Player)) continue;
 		// Right under her belly counts as in front.
-		if (To.Size2D() > 120. && FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < FMath::Cos(FMath::DegreesToRadians(ClawHalfAngle))) continue;
+		if (To.Size2D() > 70. && FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < FMath::Cos(FMath::DegreesToRadians(ClawHalfAngle))) continue;
 		Hurt(*Player, bHeavy ? HeavyClawDamage : ClawDamage, bHeavy ? To.GetSafeNormal2D() * 950. + FVector(0., 0., 300.) : FVector::ZeroVector);
 		if (IsDead()) return;
 	}
@@ -680,7 +776,8 @@ bool ADuckFoxBoss::AimPounce()
 	{
 		const FVector Spot = Aim + (From - Aim).GetSafeNormal2D() * 170. * Try;
 		if (!IsFloor(Spot, PounceSpot)) continue;
-		if (GetWorld()->OverlapAnyTestByObjectType(PounceSpot + FVector(0., 0., 180.), FQuat::Identity, Walls, FCollisionShape::MakeSphere(125.f))) continue;
+		if (GetWorld()->OverlapAnyTestByObjectType(PounceSpot + FVector(0., 0., UDuckFoxBody::HalfHeight + 15.), FQuat::Identity, Walls,
+			FCollisionShape::MakeCapsule(UDuckFoxBody::Radius, UDuckFoxBody::HalfHeight - 15.f))) continue;
 		bFits = true;
 		FVector Previous = From + FVector(0., 0., 190.);
 		for (float Part : {.25f, .5f, .75f, 1.f})
@@ -739,6 +836,7 @@ void ADuckFoxBoss::Landed(const FHitResult& Hit)
 		}
 	}
 	Waves.Add({Ground, WaveDelay, PounceRadius, {}});
+	ADuckFoxMark::Wave(*this, Ground, PounceRadius, PounceRadius, WaveDelay);
 }
 
 void ADuckFoxBoss::TickWaves(float DeltaTime)
@@ -835,7 +933,7 @@ void ADuckFoxBoss::StrikeSlam()
 	Cry(TEXT("SFX_FireBurst"), .75f);
 	for (int32 I = 0; I < SlamEnds.Num(); ++I)
 	{
-		MulticastSpawnBeam(From + FVector(0., 0., 45.), SlamEnds[I] + FVector(0., 0., 45.), GetSpellColor() * 2.4f, SlamHalfWidth * 1.7f, .3f);
+		MulticastSpawnBeam(From + FVector(0., 0., 45.), SlamEnds[I] + FVector(0., 0., 45.), GetSpellColor() * 2.4f, SlamHalfWidth * 1.7f, .20f);
 	}
 	for (ADuckPlayerCharacter* Player : LivingPlayers())
 	{
@@ -937,7 +1035,8 @@ void ADuckFoxBoss::TakeTheStage()
 				const FVector Out = FRotator(0., Turn + 360. * I / Wanted + Try.X, 0.).Vector();
 				FVector Floor;
 				if (!IsFloor(Center + Out * Try.Y, Floor)) continue;
-				if (GetWorld()->OverlapAnyTestByObjectType(Floor + FVector(0., 0., 190.), FQuat::Identity, Walls, FCollisionShape::MakeCapsule(UDuckFoxBody::Radius, UDuckFoxBody::HalfHeight - 10.f))) continue;
+				if (GetWorld()->OverlapAnyTestByObjectType(Floor + FVector(0., 0., UDuckFoxBody::HalfHeight + 12.), FQuat::Identity, Walls,
+					FCollisionShape::MakeCapsule(UDuckFoxBody::Radius, UDuckFoxBody::HalfHeight - 12.f))) continue;
 				if (ClearPath(Floor, -Out, Try.Y) < Try.Y - 200.) continue;
 				if (Spots.ContainsByPredicate([&](const FVector& Spot) { return FVector::Dist2D(Spot, Floor) < 380.; })) continue;
 				Spots.Add(Floor);
@@ -953,6 +1052,10 @@ void ADuckFoxBoss::TakeTheStage()
 		Center = ArenaCenter - FVector(0., 0., 140.);
 		Collect();
 	}
+	FVector CenterFloor;
+	if (IsFloor(Center, CenterFloor)) Center.Z = CenterFloor.Z;
+	if (StageMark.IsValid()) StageMark->Destroy();
+	StageMark = ADuckFoxMark::Stage(*this, Center, 1650.f, 16.f);
 
 	Troupe.Reset();
 	const int32 Real = Spots.IsEmpty() ? 0 : FMath::RandHelper(Spots.Num());
@@ -966,7 +1069,7 @@ void ADuckFoxBoss::TakeTheStage()
 			Troupe.Add(this);
 			continue;
 		}
-		const FTransform Place(Inward, Spots[I] + FVector(0., 0., UDuckFoxBody::HalfHeight + 3.));
+		const FTransform Place(Inward, Spots[I] + FVector(0., 0., UDuckFoxBody::HalfHeight + 2.));
 		auto* Mirage = GetWorld()->SpawnActorDeferred<ADuckFoxMirage>(ADuckFoxMirage::StaticClass(), Place, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		Mirage->Conjure(*this);
 		Mirage->FinishSpawning(Place);
@@ -978,7 +1081,7 @@ void ADuckFoxBoss::TakeTheStage()
 	Body->Strike(EDuckFoxPose::Prowl);
 	Body->SetGone(false);
 	Cry(TEXT("SFX_ShadowCast"), 1.1f);
-	Timer = .9f;		// Time to look around
+	Timer = 1.35f;		// Time to look around
 	TrickTime = 0.f;
 }
 
@@ -1015,7 +1118,7 @@ void ADuckFoxBoss::TickMasquerade(float DeltaTime)
 	if (Timer > 0.f) return;
 	Troupe.RemoveAll([](const TWeakObjectPtr<ADuckEnemyCharacter>& Fox) { return !Fox.IsValid() || Fox->IsBurrowed(); });
 	// Two rounds, then the smoke clears by itself.
-	const bool bOver = Performance >= 2 * (MirageCount(BossPhase, DuckParty::Size(GetWorld())) + 1) || TrickTime > 13.f || Troupe.Num() < 2;
+	const bool bOver = Performance >= 2 * (MirageCount(BossPhase, DuckParty::Size(GetWorld())) + 1) || TrickTime > 12.f || Troupe.Num() < 2;
 	if (bOver)
 	{
 		if (!Dashes.IsEmpty()) return;
@@ -1027,7 +1130,7 @@ void ADuckFoxBoss::TickMasquerade(float DeltaTime)
 	Troupe.RemoveAt(0);
 	Troupe.Add(Fox);
 	++Performance;
-	Timer = 1.2f - .1f * BossPhase;
+	Timer = 1.30f - .1f * BossPhase;
 	const ADuckPlayerCharacter* Prey = GetFocusTarget();
 	AdvanceFocus();
 	for (const ADuckPlayerCharacter* Player : LivingPlayers())
@@ -1035,14 +1138,17 @@ void ADuckFoxBoss::TickMasquerade(float DeltaTime)
 		if (FVector::Dist2D(Prey->GetActorLocation(), Fox->GetActorLocation()) > 2100. &&
 			FVector::Dist2D(Player->GetActorLocation(), Fox->GetActorLocation()) < FVector::Dist2D(Prey->GetActorLocation(), Fox->GetActorLocation())) Prey = Player;
 	}
-	if (!IsDashing(Fox) && !StartDash(*Fox, Prey->GetActorLocation(), .85f, 750., MirageDashDamage, false)) Timer = .15f;
+	if (!IsDashing(Fox) && !StartDashInternal(*Fox, Prey->GetActorLocation(), .85f, 750., MirageDashDamage, false, true)) Timer = .15f;
 }
 
 void ADuckFoxBoss::EndMasquerade()
 {
-	for (const FDash& Dash : Dashes)
+	if (StageMark.IsValid()) StageMark->Destroy();
+	StageMark.Reset();
+	for (FDash& Dash : Dashes)
 	{
 		if (Dash.Mark.IsValid()) Dash.Mark->Destroy();
+		EndDash(Dash);
 	}
 	Dashes.Reset();
 	for (TActorIterator<ADuckFoxMirage> It(GetWorld()); It; ++It)

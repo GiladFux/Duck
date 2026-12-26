@@ -1,5 +1,6 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
+#include <type_traits>
 #include "Misc/AutomationTest.h"
 #include "Boss/DuckFoxBody.h"
 #include "Boss/DuckFoxBoss.h"
@@ -7,6 +8,7 @@
 #include "Boss/DuckFoxMirage.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "CollisionShape.h"
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckProjectile.h"
 #include "Core/DuckContentRegistry.h"
@@ -38,10 +40,22 @@ namespace
 		FOX_PEEK(Timer) FOX_PEEK(Beat) FOX_PEEK(Attack) FOX_PEEK(Wisps) FOX_PEEK(Waves) FOX_PEEK(Ring) FOX_PEEK(SlamEnds)
 		FOX_PEEK(bChained) FOX_PEEK(bResting) FOX_PEEK(ClawSpot) FOX_PEEK(ClawWindup) FOX_PEEK(PounceSpot) FOX_PEEK(Troupe) FOX_PEEK(TricksDone) FOX_PEEK(Performance)
 #undef FOX_PEEK
+		template <typename F>
+		static bool InvokeDash(ADuckFoxBoss& Fox, F Fn, const FVector& To)
+		{
+			if constexpr (std::is_invocable_v<F, ADuckFoxBoss&, ADuckEnemyCharacter&, const FVector&, float, double, float, bool>)
+			{
+				return (Fox.*Fn)(Fox, To, .1f, 0., 0.f, false);
+			}
+			else
+			{
+				return (Fox.*Fn)(Fox, To, .1f, 0., 0.f, false, false);
+			}
+		}
 		static double DashDistance(ADuckFoxBoss& Fox, const FVector& From, const FVector& To)
 		{
 			(Fox.*(&FFox::PutOnFloor))(Fox, From);
-			if (!(Fox.*(&FFox::StartDash))(Fox, To, .1f, 0., 0.f, false)) return 0.;
+			if (!InvokeDash(Fox, &FFox::StartDash, To)) return 0.;
 			for (int32 Frame = 0; Frame < 72; ++Frame) (Fox.*(&FFox::TickDashes))(1.f / 60.f);
 			return FVector::Dist2D(From, Fox.GetActorLocation());
 		}
@@ -330,6 +344,16 @@ bool FDuckFoxBossTest::RunTest(const FString& Parameters)
 		// each brazier. The warning and the dash must stop before the tower.
 		const FVector Middle = World->GetAuthGameMode<ADuckGameMode>()->GetWorldBuilder()->BossArenaCenter - FVector(0., 0., 140.);
 		const FTransform Before = Fox->GetActorTransform();
+		auto HasStaticOverlap = [World](const ADuckFoxBoss& InFox) -> bool
+		{
+			const FVector Feet = FeetOf(InFox);
+			const FCollisionShape Capsule = FCollisionShape::MakeCapsule(UDuckFoxBody::Radius - 2.f, UDuckFoxBody::HalfHeight - 15.f);
+			return World->OverlapAnyTestByObjectType(
+				Feet + FVector(0., 0., UDuckFoxBody::HalfHeight + 14.),
+				FQuat::Identity,
+				FCollisionObjectQueryParams(ECC_WorldStatic),
+				Capsule);
+		};
 		for (const double X : {-2450., -3550., 4450.})
 		{
 			const double Direction = X == -3550. ? 1. : FMath::Sign(X);
@@ -340,6 +364,35 @@ bool FDuckFoxBossTest::RunTest(const FString& Parameters)
 				const FString Label = FString::Printf(TEXT("Brazier row %.0f side %.0f dash %.0f cm"), X, Side, Travel);
 				AddInfo(Label);
 				TestTrue(Label, Side == 0. ? Travel > 1330. : Travel > 380. && Travel < 800.);
+				TestFalse(Label + TEXT(" ends clear of static collision"), HasStaticOverlap(*Fox));
+			}
+		}
+		// Grazing dashes past processional and inner sanctum braziers must stop or clear with zero WorldStatic overlap.
+		static const FVector2D GrazingBraziers[] = {
+			{-2450.,   860.},
+			{ 4450.,  1050.},
+			{ 2990.,  1320.},
+			{-2990., -1320.}
+		};
+		for (const FVector2D& Brazier : GrazingBraziers)
+		{
+			const double Direction = FMath::Sign(Brazier.X);
+			const FVector Tower = Middle + FVector(Brazier.X, Brazier.Y, 0.);
+			for (const double Offset : {170., 230.})
+			{
+				for (const double SideSign : {-1., 1.})
+				{
+					const FVector Lateral(0., SideSign * Offset, 0.);
+					const double Travel = FFox::DashDistance(
+						*Fox,
+						Tower - FVector(900. * Direction, 0., 0.) + Lateral,
+						Tower + FVector(450. * Direction, 0., 0.) + Lateral);
+					const FString Label = FString::Printf(
+						TEXT("Brazier graze (%.0f, %.0f) offset %+.0f cm dash %.0f cm"),
+						Brazier.X, Brazier.Y, SideSign * Offset, Travel);
+					AddInfo(Label);
+					TestFalse(Label + TEXT(" ends clear of static collision"), HasStaticOverlap(*Fox));
+				}
 			}
 		}
 		Fox->SetActorTransform(Before, false, nullptr, ETeleportType::TeleportPhysics);

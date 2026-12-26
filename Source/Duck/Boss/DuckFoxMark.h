@@ -5,6 +5,8 @@
 #include "DuckFoxMark.generated.h"
 
 class UInstancedStaticMeshComponent;
+class USpotLightComponent;
+class UStaticMeshComponent;
 
 UENUM()
 enum class EDuckFoxMarkShape : uint8
@@ -12,7 +14,8 @@ enum class EDuckFoxMarkShape : uint8
 	Lane,		// From the actor along its forward axis
 	Fan,		// Part of a circle around the forward axis, or all of it
 	Wave,		// Ring of low flames that runs outward. Jump over it.
-	FireRing	// Ring of tall flames that closes in and wanders off. Stay inside.
+	FireRing,	// Ring of tall flames that closes in and wanders off. Stay inside.
+	Stage		// Pale moonlit ritual disc & overhead spotlight for Masquerade shadow contrast.
 };
 
 /** Foxfire drawn on the ground: where an attack will land, or where the fire is. It only shows; Sorrel deals the damage. */
@@ -39,6 +42,7 @@ public:
 	static ADuckFoxMark* Fan(AActor& Caster, const FVector& Center, const FVector& Facing, float Radius, float HalfAngle, float Windup);
 	static ADuckFoxMark* Wave(AActor& Caster, const FVector& Center, float From, float To, float Seconds);
 	static ADuckFoxMark* FireRing(AActor& Caster, const FVector& Center, const FVector& Goal, float From, float To, float Closing, float Holding);
+	static ADuckFoxMark* Stage(AActor& Caster, const FVector& Center, float Radius, float Seconds);
 
 	float GetAge() const;
 	float GetRadius() const;
@@ -55,6 +59,8 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Outline;
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Fill;
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Flames;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StageDisc;
+	UPROPERTY(Transient) TObjectPtr<USpotLightComponent> StageLight;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Glow;
 	TArray<float> Floors;
 	float Seen = 0.f;
