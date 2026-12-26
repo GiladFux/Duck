@@ -735,6 +735,47 @@ def _(m):
 
 
 # --- Output ------------------------------------------------------------------
+# --- Sorrel the fox: import with Tools/unreal/import_fox.py -------------------
+@sound("FoxHowl", 2.4)
+def _(m):
+    # A vixen's scream that opens into a howl, with a ghost of it above
+    def call(seconds, low, high, rough):
+        t = clock(seconds)
+        n = len(t)
+        f = np.concatenate([glide(seconds * .16, low, high, 2.), glide(seconds * .5, high, high * .94), glide(seconds * .34 + .1, high * .94, low * .8, .7)])[:n]
+        f = f * (1 + .012 * np.sin(2 * np.pi * 5.3 * t) * np.minimum(1, t / .5)) * (1 + .02 * band(m.noise(seconds), 4, 14) * 10)
+        voice = tone(f, (1, .75, .55, .30, .18, .10, .06))
+        rasp = 1 + rough * np.exp(-t / .45) * np.sin(2 * np.pi * 61 * t + 3 * np.sin(2 * np.pi * 23 * t))
+        return voice * rasp * np.minimum(1, t / .05) * swell(seconds, .3, .8)
+    m.add(band(call(1.8, 330, 690, .7), 260, 3400, 1.2), 0, .55)
+    m.add(band(call(1.55, 495, 1035, .4), 500, 4200, 1.2), .16, .17)
+    m.add(moving_band(m.noise(1.6), glide(1.6, 1500, 800), .5) * swell(1.6, .2, 1.), 0, .5)
+    m.add(growl(m, .5, 180, 120, 31, (520, 1150)) * swell(.5, .3), 0, .5)
+    return room(drive(m.tape, 1.5), 2.4, .34)
+
+
+@sound("FoxFire", 1.1, .85)
+def _(m):
+    t = clock(.95)
+    m.add(moving_band(m.noise(.95), np.concatenate([glide(.18, 260, 1700), glide(.77, 1700, 320)]), .8) * swell(.95, .2, 1.3), 0, 2.2)
+    m.add(band(m.noise(.95), 90, 700, 1.2) * swell(.95, .3, 1.2) * (.75 + .25 * np.sin(2 * np.pi * 19 * t)), 0, 1.3)
+    m.add(thump(.35, 170, 60, .09), .02, .7).add(crackle(m, .9, 90) * swell(.9, .3, 1.), .08, .7)
+    # The spirit in it: a short glassy breath
+    m.add(tone(glide(.7, 880, 1320, 2.), (1, .3, .12)) * swell(.7, .25, 1.6), .06, .16)
+    m.add(tone(glide(.7, 1110, 1660, 2.), (1, .2)) * swell(.7, .3, 1.6), .08, .09)
+    return drive(m.tape, 1.2)
+
+
+@sound("FoxVanish", 1.2, .75)
+def _(m):
+    m.add(moving_band(m.noise(.34), glide(.34, 400, 3200, .6), .6) * np.linspace(0, 1, int(.34 * RATE)) ** 2.5, 0, 1.5)
+    m.add(thump(.3, 190, 55, .08), .32, 1.).add(band(m.noise(.7), 180, 2200, 1.2) * fall(.7, .16, .008), .32, 1.7)
+    m.add(moving_band(m.noise(.75), glide(.75, 2600, 700), .5) * swell(.75, .15, 1.6), .34, .9)
+    m.add(shards(m, .7, 16, 1400, 5200, .09, 0, .3), .36, .28)
+    m.add(tone(glide(.5, 990, 520), (1, .4, .2)) * swell(.5, .15, 1.6), .33, .14)
+    return room(m.tape, 1.2, .25)
+
+
 def loudness(x):
     """RMS of the loudest 120 ms, without the rumble that small speakers drop."""
     y = band(x, 110, 9000) ** 2
