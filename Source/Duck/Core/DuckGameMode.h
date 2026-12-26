@@ -107,6 +107,8 @@ protected:
 	void LeaveWithoutBoss();
 	bool bHasFreshMenuWorld = false;
 	bool bSandbox = false;
+	/** The sandbox always plays on Normal. */
+	EDuckDifficulty DifficultyBeforeSandbox = EDuckDifficulty::Normal;
 	bool bAssistedRun = false;
 
 	// --- Run summary (DuckRunSummary.cpp) ---

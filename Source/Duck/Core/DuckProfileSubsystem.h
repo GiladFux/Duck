@@ -36,6 +36,8 @@ class DUCK_API UDuckProfileSubsystem : public UGameInstanceSubsystem
 
 public:
 	static UDuckProfileSubsystem* Get(const UObject* WorldContextObject);
+	/** Tests neither read nor write what the player saved. */
+	static bool IsAutomatedRun();
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
