@@ -229,7 +229,8 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 
 			U.Text(Def.Name, X + 74.f, Y + 20.f, 19.f, 510.f, Entry.bFound || bLit ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 			U.Text(Def.Description, X + 74.f, Y + 43.f, 15.f, 566.f, BodyInk);
-			U.Progress(Profile->GetProgress(Def.Id), Def.Target, X + 660.f, Y + 31.f, 210.f, Entry.bFound);
+			U.Progress(Profile->GetProgress(Def.Id), Def.Target, X + 660.f, Y + 21.f, 210.f, Entry.bFound);
+			U.Text(DuckAchievements::GetScope(Def), X + 660.f, Y + 43.f, 14.f, 210.f, MutedStone());
 			const float RewardX = X + CellW - 18.f;
 			if (Reward)
 			{
@@ -331,7 +332,8 @@ void ADuckHUD::DrawSkinDetail(const FMenuSpace& U, ADuckPlayerController* PC, co
 	if (const FDuckAchievementDef* Def = DuckAchievements::Find(Skin.AchievementId))
 	{
 		const bool bEarned = Profile->IsAchieved(Def->Id);
-		U.Text(bEarned ? TEXT("EARNED WITH") : TEXT("HOW TO EARN IT"), TX, Y + 176.f, 13.f, TW, bEarned ? DoneGreen : BurnishedGold(), EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
+		U.Text(bEarned ? TEXT("EARNED WITH") : TEXT("HOW TO EARN IT"), TX, Y + 176.f, 13.f, 110.f, bEarned ? DoneGreen : BurnishedGold(), EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
+		if (!bEarned) U.Text(DuckAchievements::GetScope(*Def), TX + TW, Y + 176.f, 13.5f, TW - 116.f, MutedStone(), EDuckTextAlign::Right);
 		U.Text(Def->Name, TX, Y + 199.f, 19.f, TW, ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		U.Paragraph(Def->Description, TX, Y + 223.f, 15.f, 19.f, TW, 3, BodyInk);
 		U.Progress(Profile->GetProgress(Def->Id), Def->Target, TX, Y + 283.f, TW, bEarned);
@@ -460,7 +462,7 @@ void ADuckHUD::DrawSkinPicker(ADuckPlayerController* PC, const UDuckCharacterCla
 	}
 	else if (const FDuckAchievementDef* Def = DuckAchievements::Find(Focus->AchievementId))
 	{
-		U.Paragraph(Def->Description, TX, IY + 40.f, 13.5f, 16.5f, TW, 4, BodyInk);
+		U.Paragraph(Def->Description, TX, IY + 38.f, 13.5f, 16.f, TW, 5, BodyInk);
 		U.Progress(Profile->GetProgress(Def->Id), Def->Target, TX, IY + H - 14.f, TW);
 	}
 }

@@ -9,6 +9,7 @@
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckProgression.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -174,8 +175,11 @@ bool FDuckRunSummaryStep::Update()
 		// Damage taken: barrier and health, never more than there was
 		ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Invulnerable));
 		ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 10.f);
+		// Every hit lands as a whole number.
+		const float Blow = FMath::RoundToFloat(25.f * DuckScaling::Get().DamageToPlayersMultiplier);
+		Test->TestTrue(TEXT("The blow breaks the barrier and reaches health"), Blow > 10.f);
 		Foe->GetDuckASC()->ApplyDamageToTarget(Hero, 25.f, 0.f, Tag, 0.f);
-		Same(TEXT("Damage taken counts barrier and health"), Stats.DamageTaken, 25.f);
+		Test->TestEqual(TEXT("Damage taken counts barrier and health"), Stats.DamageTaken, Blow, 0.1f);
 		PS->GetInventoryComponent()->AddGold(100);
 		Test->TestEqual(TEXT("Gold is counted as it is earned"), Stats.GoldEarned, PS->GetInventoryComponent()->Gold);
 		PS->GetInventoryComponent()->SpendGold(50);

@@ -2313,6 +2313,7 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		if (ADuckPlayerState* PS = PlayerKiller->GetPlayerState<ADuckPlayerState>())
 		{
 			PS->AddKill(EliteAffix != EDuckEliteAffix::None);
+			if (IsMiniboss()) for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CountFeat(EDuckFeat::Minibosses);
 			if (!bSandbox) PS->ShareKillXP(bIsBoss, EliteAffix != EDuckEliteAffix::None);
 		}
 	}

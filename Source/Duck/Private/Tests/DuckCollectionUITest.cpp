@@ -42,6 +42,21 @@ namespace
 		return nullptr;
 	}
 
+	/** Enough runs with this result to reach any target. */
+	void ReportRuns(UDuckProfileSubsystem* Profile, int32 Runs, EDuckFeat Feat, int32 Value, FName ClassId, int32 Param = 0)
+	{
+		for (int32 I = 0; I < Runs; ++I)
+		{
+			FDuckFeatReport Report;
+			Report.Run = FGuid::NewGuid();
+			Report.Feat = Feat;
+			Report.ClassId = ClassId;
+			Report.Param = Param;
+			Report.Value = Value;
+			Profile->Report(Report);
+		}
+	}
+
 	/** No drawn string may contain the name or text of something locked. */
 	void CheckSecrets(FAutomationTestBase* Test, ADuckHUD* HUD, const FString& Shot)
 	{
@@ -49,6 +64,11 @@ namespace
 		const FString Drawn = FString::Join(HUD->DrawnTextForTest.GetValue(), TEXT("\n"));
 		HUD->DrawnTextForTest.Reset();
 		Test->TestFalse(Shot + TEXT(" drew some text"), Drawn.IsEmpty());
+		Test->TestFalse(Shot + TEXT(" cuts no text short"), Drawn.Contains(TEXT("…")));
+		if (Shot == TEXT("10-achievements-open"))
+		{
+			for (const TCHAR* Needed : { TEXT("1,840 / 3,000"), TEXT("Counts across all runs"), TEXT("Counts different runs") }) Test->TestTrue(FString(TEXT("Shown: ")) + Needed, Drawn.Contains(Needed));
+		}
 		auto Hidden = [&](const FString& Secret)
 		{
 			if (!Secret.IsEmpty()) Test->TestFalse(FString::Printf(TEXT("%s gives away \"%s\""), *Shot, *Secret), Drawn.Contains(Secret, ESearchCase::CaseSensitive));
@@ -134,12 +154,14 @@ bool FDuckCollectionUIStep::Update()
 		Profile->Discover(Registry->GetSacrifice(EDuckRarity::Common));
 		I = 0;
 		for (const UDuckItemData* Item : Registry->GetAllItems()) if (Item->Category == EDuckItemCategory::Consumable && I++ % 2 == 0) Profile->Discover(Item);
-		Profile->Report(EDuckFeat::DefeatCommander, 1, "Aegis", 2);
-		Profile->Report(EDuckFeat::DefeatCommander, 1, "Aegis", 5);
-		Profile->Report(EDuckFeat::MultiKill, 10000, "PyreSeer");
-		Profile->Report(EDuckFeat::VisitHaven, 1, "Aegis");
-		Profile->Report(EDuckFeat::RunChests, 7, "Aegis");
-		Profile->Report(EDuckFeat::GoldHeld, 640, "Strider");
+		ReportRuns(Profile, 3, EDuckFeat::DefeatCommander, 1, "Aegis", 2);
+		ReportRuns(Profile, 5, EDuckFeat::HardCommander, 1, "Aegis", 5);
+		ReportRuns(Profile, 6, EDuckFeat::MultiKill, 12, "PyreSeer");
+		ReportRuns(Profile, 25, EDuckFeat::VisitHaven, 1, NAME_None, 1);
+		ReportRuns(Profile, 1, EDuckFeat::Chests, 340, "Aegis");
+		ReportRuns(Profile, 1, EDuckFeat::GoldEarned, 212640, "Strider");
+		ReportRuns(Profile, 1, EDuckFeat::FlawlessCommander, 4, "UmbraBlade", 1);
+		ReportRuns(Profile, 1, EDuckFeat::Kills, 1840, "VerdantWarden");
 		Test->TestTrue(TEXT("Unlocks are marked as new"), Profile->HasUnseen());
 		Test->TestTrue(TEXT("An unlock raises a toast"), HUD->IsToastShownForTest());
 		PC->OpenMainMenu();
@@ -196,8 +218,16 @@ bool FDuckCollectionUIStep::Update()
 		PC->PreviewMenuClass(3);
 		return Shoot(TEXT("13-select-vex"), 1.4);
 	case 17:
-	{
 		Test->TestTrue(TEXT("Changing champion drops the skin focus"), PC->FocusedSkinId.IsNone());
+		// The longest rule and the largest numbers, in the narrowest place
+		PC->FocusedSkinId = "UmbraBlade_SnowFox";
+		return Shoot(TEXT("18-select-long-rule"));
+	case 18:
+		PC->PreviewMenuClass(1);
+		PC->FocusedSkinId = "Strider_Corsair";
+		return Shoot(TEXT("19-select-large-numbers"), 1.4);
+	case 19:
+	{
 		const TCHAR* Names[] = { TEXT("Mira"), TEXT("Ash") };
 		const FName Skins[] = { "Aegis_CalderaTitan", "PyreSeer_Tidecaller" };
 		PS->SetPlayerName(TEXT("Gilad"));
@@ -215,7 +245,7 @@ bool FDuckCollectionUIStep::Update()
 		PC->PreviewMenuClass(4);
 		return Shoot(TEXT("14-lobby"), 1.4);
 	}
-	case 18:
+	case 20:
 		PC->PreviewMenuClass(0);
 		PS->SetReady(true);
 		DuckCollection::FocusSkin(*PC, "Aegis_Frostforged");
@@ -225,7 +255,7 @@ bool FDuckCollectionUIStep::Update()
 		View.bChoosingChampion = true;
 		HUD->PartyPreview = View;
 		return Shoot(TEXT("15-late-join"), 1.0);
-	case 19:
+	case 21:
 		HUD->PartyPreview.Reset();
 		PS->SetPartyHost(false);
 		Mode->StartSinglePlayerRun(0);
@@ -233,7 +263,7 @@ bool FDuckCollectionUIStep::Update()
 		GS->BannerExpireServerTime = 0.f;
 		GS->UpdateBossHudState(true, TEXT("Sorrel, the Nine-Tailed Fox"), TEXT("Leave the lane"), 0.62f, false);
 		HUD->EnqueueRelicReveal(Registry->GetAllRelics()[0], 1);
-		Profile->Report(EDuckFeat::RunElites, 10000, "UmbraBlade");
+		ReportRuns(Profile, 1, EDuckFeat::Minibosses, 10000, "UmbraBlade");
 		return Shoot(TEXT("16-run-toast"), 1.2);
 	default:
 		return true;

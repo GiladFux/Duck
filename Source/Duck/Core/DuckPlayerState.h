@@ -25,6 +25,7 @@ public:
 	ADuckPlayerState();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PostInitializeComponents() override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
@@ -92,9 +93,12 @@ public:
 	void SetChoosingChampion(bool bNewChoosing) { if (HasAuthority()) bChoosingChampion = bNewChoosing; }
 
 	// --- Achievements. Counted here on the server; the owning client keeps the profile. ---
-	/** Raises a best-so-far value for the champion in play. */
-	void ReportFeat(EDuckFeat Feat, int32 Value);
-	void CountFeat(EDuckFeat Feat);
+	/** Raises a value of this run for the champion in play. */
+	void ReportFeat(EDuckFeat Feat, int32 Value, int32 Param = 0);
+	void CountFeat(EDuckFeat Feat, int32 Amount = 1, int32 Param = 0);
+	/** Coming back during the same visit does not count again. */
+	void CountHavenVisit();
+	void CountRelic(FName RelicId);
 	void BeginBossFight() { bFlawlessFight = true; }
 	void LoseFlawless() { bFlawlessFight = false; }
 	void CreditBoss(int32 Chapter, bool bParty);
@@ -120,12 +124,12 @@ public:
 protected:
 	/** False in menus, the sandbox, playtests and runs helped by debug keys. */
 	bool CountsFeats() const;
-	void SendFeat(EDuckFeat Feat, int32 Value, int32 Param = 0);
+	/** Sends every counter that rose since the last time. */
 	void FlushFeats();
 
-	struct FFeats { int32 Best[int32(EDuckFeat::RelicsDiscovered) + 1] = {}; };
-	TMap<FName, FFeats> RunFeats;	// Per champion, so a swap keeps each one's own count
-	uint32 PendingFeats = 0;		// Bit per feat of the current champion not sent yet
+	struct FFeatCount { int32 Value = 0; bool bPending = false; };
+	TMap<TTuple<EDuckFeat, FName, int32>, FFeatCount> RunFeats;	// Feat, champion, param. A swap keeps each champion's own count
+	TSet<FName> RunRelics;			// Collected in this run. F6 keeps older ones in the bag
 	TArray<double> KillTimes;
 	TSet<FName> AnnouncedLoot;
 	bool bFlawlessFight = false;

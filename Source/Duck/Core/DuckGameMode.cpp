@@ -258,7 +258,7 @@ void ADuckGameMode::SpawnLateJoiner(APlayerController* Joiner)
 	{
 		// Their friend may be out on the race track, so newcomers start in the nest like everyone else.
 		PS->GetHaven()->BeginVisit(StageChestPrice);
-		PS->ReportFeat(EDuckFeat::VisitHaven, 1);
+		PS->CountHavenVisit();
 		MoveToHaven(Cast<ADuckPlayerCharacter>(Joiner->GetPawn()), GS->PlayerArray.IndexOfByKey(PS));
 	}
 	GetGameState<ADuckGameState>()->SetStageBanner(PS->GetPlayerName() + TEXT(" joined the party"), TEXT(""), 3.f);
@@ -431,6 +431,9 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 			PS->SelectCharacterClass(PartyClass);
 		}
 	}
+
+	// Only now: the resets above still sent what belongs to the last run.
+	RunId = FGuid::NewGuid();
 
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
@@ -898,7 +901,7 @@ void ADuckGameMode::EnterHaven()
 
 	GS->StagePhase = EDuckStagePhase::Haven;
 	GS->EndingServerTime = 0.f;
-	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->ReportFeat(EDuckFeat::VisitHaven, 1);
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CountHavenVisit();
 	GS->ActiveThemeName = TEXT("DUCK HAVEN");
 	GS->ActiveThemeDesc = TEXT("A quiet island between the stages");
 	GS->ActiveThemeColor = FLinearColor(1.f, 0.78f, 0.25f);
@@ -1033,6 +1036,7 @@ void ADuckGameMode::RestartRun()
 			}
 		}
 	}
+	RunId = FGuid::NewGuid();
 
 	if (ActiveBoss.IsValid())
 	{
