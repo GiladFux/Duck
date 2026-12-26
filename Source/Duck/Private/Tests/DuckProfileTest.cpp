@@ -83,8 +83,8 @@ namespace
 				for (const F Kind : { F::DefeatCommander, F::HardCommander, F::FlawlessCommander, F::PartyCommander }) SendFeat(Profile, Own, Kind, 1, Heroes[I], Chapter);
 				SendFeat(Profile, Own, F::VisitHaven, 1, NAME_None, Chapter, 0);
 			}
-			for (const F Kind : { F::Kills, F::Elites, F::Minibosses, F::Chests, F::GoldEarned, F::ReachStage }) SendFeat(Profile, Own, Kind, DuckAchievements::GetNormalRunMax(Kind, 0), Heroes[I]);
-			for (const F Kind : { F::Crits, F::RelicKinds, F::MultiKill }) SendFeat(Profile, Own, Kind, 100000, Heroes[I]);
+			for (const F Kind : { F::Kills, F::Elites, F::Minibosses, F::Chests, F::GoldEarned }) SendFeat(Profile, Own, Kind, DuckAchievements::GetNormalRunMax(Kind, 0), Heroes[I]);
+			for (const F Kind : { F::Crits, F::RelicKinds, F::MultiKill, F::ReachStage }) SendFeat(Profile, Own, Kind, 100000, Heroes[I]);
 			for (const FDuckAchievementDef& Def : DuckAchievements::GetAll()) Test.TestFalse(Def.Id.ToString() + TEXT(" stays open after a perfect run"), Profile.IsAchieved(Def.Id));
 		}
 		Test.TestEqual(TEXT("A perfect run raises no toast"), State.Unlocks, 0);
@@ -158,7 +158,15 @@ namespace
 		// Best in one run
 		SendFeat(Profile, First, F::ReachStage, 7, "Aegis");
 		SendFeat(Profile, Second, F::ReachStage, 5, "Strider");
-		Test.TestEqual(TEXT("The furthest stage is not a sum"), Profile.GetProgress("Loop"), 7);
+		Test.TestTrue(TEXT("The furthest stage is not a sum"), Profile.GetStat(F::ReachStage) == 7 && Profile.GetStat(F::ReachStage, "Strider") == 5);
+		const FDuckAchievementDef& Loop = Feat("Loop");
+		Test.TestEqual(TEXT("Short runs never add up to a long one"), Profile.GetProgress("Loop"), 0);
+		for (int32 I = 1; I <= Loop.Target; ++I)
+		{
+			const FGuid Run = FGuid::NewGuid();
+			for (int32 Stage = 1; Stage <= Loop.PerRun * 3; ++Stage) SendFeat(Profile, Run, F::ReachStage, Stage, "Aegis");
+			Test.TestTrue(TEXT("However far it goes, a run counts once"), Profile.GetProgress("Loop") == I && Profile.IsAchieved("Loop") == (I == Loop.Target));
+		}
 
 		const auto& Relics = Registry.GetAllRelics();
 		if (!Test.TestTrue(TEXT("Enough relics"), Relics.Num() > 1)) return;
@@ -173,8 +181,7 @@ namespace
 		Old->Version = 0;
 		Old->Achieved = { "Aegis_Crown", "Curious" };
 		Old->EquippedSkins.Add("Aegis", "Aegis_CalderaTitan");
-		for (const FDuckAchievementDef& Def : DuckAchievements::GetAll()) if (Def.Id != FName("Loop")) Old->Progress.Add(Def.Id, 1000000);
-		Old->Progress.Add("Loop", 5);
+		for (const FDuckAchievementDef& Def : DuckAchievements::GetAll()) Old->Progress.Add(Def.Id, 1000000);
 		TArray<uint8> Body;
 		UGameplayStatics::SaveGameToMemory(Old, Body);
 		const uint32 Header[2] = { 0x4B435544, FCrc::MemCrc32(Body.GetData(), Body.Num()) };
@@ -189,10 +196,10 @@ namespace
 			// The second pass reads the upgraded file.
 			Profile.UseSlot(OldSlot);
 			Test.TestTrue(TEXT("Old unlocks and skin stay"), Profile.IsAchieved("Aegis_Crown") && Profile.IsAchieved("Curious") && Profile.GetEquippedSkin("Aegis") == "Aegis_CalderaTitan");
-			Test.TestEqual(TEXT("The furthest stage carries over"), Profile.GetProgress("Loop"), 5);
+			Test.TestEqual(TEXT("The furthest stage stays on record"), Profile.GetStat(EDuckFeat::ReachStage), 1000000);
 			for (const FDuckAchievementDef& Def : DuckAchievements::GetAll())
 			{
-				if (Def.Id == FName("Aegis_Crown") || Def.Id == FName("Curious") || Def.Id == FName("Loop")) continue;
+				if (Def.Id == FName("Aegis_Crown") || Def.Id == FName("Curious")) continue;
 				Test.TestTrue(Def.Id.ToString() + TEXT(" starts from zero"), !Profile.IsAchieved(Def.Id) && Profile.GetProgress(Def.Id) == 0);
 			}
 		}

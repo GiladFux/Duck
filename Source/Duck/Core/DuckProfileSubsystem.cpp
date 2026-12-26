@@ -108,7 +108,8 @@ void UDuckProfileSubsystem::UseSlot(const FString& NewSlot)
 void UDuckProfileSubsystem::Upgrade()
 {
 	if (Save->Version >= UDuckProfileSave::CurrentVersion) return;
-	// Old values are bests of a single run and must not pass for totals. Only the furthest stage still means the same.
+	// Old values are bests of a single run and must not pass for totals. The furthest stage stays on
+	// record, but nothing tells how many runs got there, so it counts for no achievement.
 	if (const int32 Stage = Save->Progress.FindRef("Loop"); Stage > 0) Save->Stats.Add(StatKey(EDuckFeat::ReachStage, NAME_None, 0), Stage);
 	Save->Progress.Empty();
 	Save->Version = UDuckProfileSave::CurrentVersion;

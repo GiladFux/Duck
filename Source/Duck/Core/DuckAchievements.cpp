@@ -28,7 +28,7 @@ namespace DuckAchievements
 			{ "FirstCommander", TEXT("First Feather"), TEXT("Defeat Sorrel, the Nine-Tailed Fox, {0} times in total."), F::DefeatCommander, 1, 10 },
 			{ "Haven", TEXT("Still Waters"), TEXT("Visit Duck Haven {0} times in total."), F::VisitHaven, 0, 25 },
 			{ "Party", TEXT("Birds of a Feather"), TEXT("Defeat {0} commanders in total in a party of two or more."), F::PartyCommander, 0, 20 },
-			{ "Loop", TEXT("Again, From the Top"), TEXT("Reach stage {0} in one run."), F::ReachStage, 0, 11 },
+			{ "Loop", TEXT("Again, From the Top"), TEXT("Reach stage {1} in one run, in {0} different runs."), F::ReachStage, 0, 3, 11 },
 			{ "Curious", TEXT("Magpie"), TEXT("Open {0} chests in total with any champion."), F::Chests, 0, 1000 },
 			{ "Curator", TEXT("Curator"), TEXT("Collect {1} different relics in one run, in {0} different runs."), F::RelicKinds, 0, 10, 25 },
 		};
@@ -60,7 +60,7 @@ namespace DuckAchievements
 
 	FString GetScope(const FDuckAchievementDef& Def)
 	{
-		return Def.PerRun > 0 ? TEXT("Counts different runs") : IsTotal(Def.Feat) ? TEXT("Counts across all runs") : TEXT("Best in one run");
+		return Def.PerRun > 0 ? TEXT("Counts different runs") : TEXT("Counts across all runs");
 	}
 
 	int32 GetNormalRunMax(EDuckFeat Feat, int32 Param)
@@ -74,13 +74,12 @@ namespace DuckAchievements
 		case EDuckFeat::LoopCommander: return 0;
 		case EDuckFeat::RunsFinished: return 1;
 		case EDuckFeat::VisitHaven: return 5;
-		case EDuckFeat::ReachStage: return 6;	// Walking on after Malcor
 		case EDuckFeat::Kills: return 1350;
 		case EDuckFeat::Elites: return 440;
 		case EDuckFeat::Minibosses: return 25;
 		case EDuckFeat::Chests: return 130;
 		case EDuckFeat::GoldEarned: return 260000;
-		default: return MAX_int32;	// No known limit, so only a number of runs will do
+		default: return MAX_int32;	// Bests and crits: only a number of runs will do
 		}
 	}
 }

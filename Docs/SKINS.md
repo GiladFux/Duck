@@ -3,7 +3,7 @@
 ## Players
 - **Equip:** **SKINS** column (or Up/Down) on Champion Select or main menu **COLLECTION**; saved per champion, visible in co-op.
 - **Unlocks:** Rare/Epic/Legendary per champion (1 achievement each; locked shows rule, hides model). Collection hides relics/equipment until first pickup (drops unchanged).
-- **Achievements:** none fits in one normal run. Most add up over all runs, some count the runs that reached an amount, one is a best in one run; COLLECTION says which. F6 and Embark both start a new run.
+- **Achievements:** none fits in one normal run. Most add up over all runs, the others count the runs that reached an amount; COLLECTION says which. F6 and Embark both start a new run.
 - **Rules & save:** Sandbox, Duck Playtest, and F7/F8 runs (until Embark) don't count. Saved in `Saved/SaveGames/DuckProfile.sav` (delete to reset).
 - **Dev preview:** `U` or **DEV: UNLOCK ALL** in COLLECTION (session-only, never writes save, omitted in Shipping).
 
@@ -35,7 +35,7 @@ A **good run** is one that beats Malcor: about 28 min, 5 stages. The **normal ma
 | Chests | 75 | 130 | 22-26 per stage |
 | Minibosses | 10 | 25 | One every 75-110 s, first after 60 s |
 | Commanders / Malcor / Haven visits | 5 / 1 / 4 | 5 / 1 / 5 | Campaign |
-| Critical hits, relic kinds, multikills | - | no limit assumed | Always "in N different runs" |
+| Critical hits, relic kinds, multikills, stages reached | - | no limit assumed | Always "in N different runs" |
 
 Runs needed are estimates from this table, not measured play.
 
@@ -59,9 +59,9 @@ Runs needed are estimates from this table, not measured play.
 | FirstCommander | any | Sorrel x10 | 10 |
 | Haven | any | 25 visits | 6 |
 | Party | any | 20 commanders with 2+ players | 4-5 |
-| Loop | any | Stage 11 in one run | One run of two full loops |
+| Loop | any | Stage 11 in a run, 3 runs | 3 runs of two full loops |
 | Curious | any | 1,000 chests | 13 |
 | Curator | any | 25 relic kinds in a run, 10 runs | 10 |
 
 **Counting:** the server sends each counter's value so far with the run's id (`ADuckGameMode::GetRunId`) and the player's session. The profile keeps what it already counted for the last 16 runs and adds only the difference, so repeats, rejoining and loading never count twice. A guest whose connection drops can lose the last second.
-**Old saves** (`Version` 0) keep unlocks and skins; their best-of-one-run values are dropped, except the furthest stage.
+**Old saves** (`Version` 0) keep unlocks and skins; their best-of-one-run values are dropped. The furthest stage stays on record but counts for no achievement.
