@@ -49,10 +49,17 @@ bool FDuckScalingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Enemies keep their attack rate"), ComputeEnemyAttackCooldownScale(Late), 1.f);
 
 	// 3. Economy
+	const FDuckProgression XP;
+	TestEqual(TEXT("XP of the first kill"), XP.KillXP(false, false, 1.f), 2);
+	TestEqual(TEXT("A party starts with the same"), XP.KillXP(false, false, ClimbedThreat(StartThreat(4), 4)), 2);
+	TestEqual(TEXT("XP of an elite at threat 4"), XP.KillXP(false, true, 4.f), 160);
+	TestEqual(TEXT("XP of a late boss"), XP.KillXP(true, false, 9.f), 9720);
 	TestEqual(TEXT("First chest price"), ComputeChestCost(45, Early), 45);
 	TestEqual(TEXT("Late chest price"), ComputeChestCost(45, Late), RoundToGoldStep(45.f * FMath::Pow(Late, 1.25f)));
 	TestTrue(TEXT("Chests cost more with a party"), ComputeChestCost(45, StartThreat(4)) == 100);
 	TestEqual(TEXT("Gold follows threat"), ComputeGoldReward(100, Late, false), FMath::RoundToInt(100.f * Late));
+	TestEqual(TEXT("Early enemies drop half their gold"), EnemyGoldShare(1.f), .5f, .001f);
+	TestEqual(TEXT("Later all of it"), EnemyGoldShare(3.5f), 1.f, .001f);
 	TestEqual(TEXT("First weapon upgrade"), ComputeWeaponUpgradeCost(75, 0, Early), 75);
 	TestTrue(TEXT("Repeat upgrades cost more"), ComputeWeaponUpgradeCost(75, 2, Early) > ComputeWeaponUpgradeCost(75, 1, Early));
 	TestEqual(TEXT("First relic forge"), ComputeAnvilCost(135, Early, 0, Get().AnvilUseStepBase), 135);

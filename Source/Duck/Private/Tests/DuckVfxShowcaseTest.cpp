@@ -156,7 +156,7 @@ bool FDuckVfxShowcaseCommand::Update()
 			}
 			else if (C.bHealer)
 			{
-				Zone->ConfigureHealingToxicPool(PC->GetPawn(), C.Radius, C.Telegraph, C.Active, 0.f, 0.f, 0.f, C.Color);
+				Zone->ConfigureHealingToxicPool(PC->GetPawn(), C.Radius, C.Telegraph, C.Active, 0.f, 0.f, C.Color);
 			}
 			else
 			{

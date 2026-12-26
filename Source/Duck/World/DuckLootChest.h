@@ -5,6 +5,7 @@
 #include "World/DuckInteractableInterface.h"
 #include "DuckLootChest.generated.h"
 
+class UPointLightComponent;
 class USphereComponent;
 class UDuckRelicData;
 
@@ -81,6 +82,8 @@ public:
 	UDuckRelicData* GetStackOffer(ADuckPlayerCharacter* Interactor) const;
 	/** The rival duck emptied it. Opens without paying anyone. */
 	void Rob();
+	/** The lid rattles for this long, then it bursts open and the loot flies out. */
+	float GetBurstSeconds() const { return bGuaranteedRareOrBetter ? 1.1f : 0.7f; }
 	void TryStackRelic(ADuckPlayerCharacter* Interactor, FName RelicId, int32 ExpectedStacks, int32 ExpectedCost);
 
 protected:
@@ -91,10 +94,21 @@ protected:
 	void OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData* SelectedRelic);
 	int32 RollRelicCount() const;
 
-	bool bUsingCustomMesh = false;
-	bool bUsingSplitCustomMesh = false;
 	bool bAnimatingOpen = false;
+	bool bBurst = false;
 	float OpenAnimElapsed = 0.f;
+	FTransform BaseRest, HingeRest;
+	FLinearColor TrimColor = FLinearColor::White;
+
+	/** The light inside, only there while it opens */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> OpenGlow;
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> OpenLight;
+
+	void AnimateOpening();
+	void BurstOpen();
+	void PoseLid(const FRotator& Lean, float Hop, float Stretch, float LidPitch);
 	float CostRefreshTimer = 0.f;
 	float BaseMeshScale = 1.02f;
 

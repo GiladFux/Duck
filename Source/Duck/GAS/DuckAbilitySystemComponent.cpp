@@ -123,7 +123,8 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	const FHitResult* OptionalHit,
 	const FDuckProcChain* ProcChain,
 	FName SourceRelic,
-	bool bMainAttack)
+	bool bMainAttack,
+	EDuckCrit Crit)
 {
 	if (!TargetActor || !GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -170,6 +171,7 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	{
 		Spec.AddDynamicAssetTag(ElementTag);
 	}
+	if (Crit != EDuckCrit::Chance) Spec.AddDynamicAssetTag(Crit == EDuckCrit::Always ? DuckTags::Damage_AlwaysCrits : DuckTags::Damage_NeverCrits);
 
 	// Effects of this hit may deal damage of their own, so restore the outer hit afterwards.
 	TGuardValue<FDuckProcInfo> Guard(CurrentHit, FDuckProcInfo{ProcCoefficient, ProcChain ? *ProcChain : FDuckProcChain(), SourceRelic, bMainAttack});

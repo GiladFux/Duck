@@ -35,6 +35,7 @@ private:
 	// No deferred timer callbacks. Pause, restart and boss travel cancel a pack immediately.
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ADuckPlayerCharacter> PackTarget;
+	TWeakObjectPtr<ADuckEnemyCharacter> PackLeader;
 	FVector PackOrigin = FVector::ZeroVector;
 	int32 PackSize = 0;
 	int32 MembersSpawned = 0;

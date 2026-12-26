@@ -268,7 +268,6 @@ void ADuckHazardZone::ConfigureHealingToxicPool(
 	float InRadius,
 	float InTelegraphDuration,
 	float InActiveDuration,
-	float InEnemyDamagePerTick,
 	float InAllyHealPerTick,
 	float InAllyShieldPerTick,
 	FLinearColor InColor)
@@ -287,7 +286,7 @@ void ADuckHazardZone::ConfigureHealingToxicPool(
 		InRadius,
 		InTelegraphDuration,
 		InActiveDuration,
-		InEnemyDamagePerTick,
+		0.f,
 		false,
 		true,
 		InColor,
@@ -1299,12 +1298,13 @@ void ADuckHazardZone::TriggerImpactDamage(float Amount, bool bInitialDetonation)
 		UDuckAbilitySystemComponent* TargetASC = Cast<UDuckAbilitySystemComponent>(
 			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor));
 
-		if (SourceASC)
+		// A healing bloom only slows them.
+		if (SourceASC && Amount > 0.f)
 		{
 			SourceASC->ApplyDamageToTarget(Actor, bAttackPowerDamage ? 0.f : Amount, bAttackPowerDamage ? Amount : 0.f, ElementTag,
 				Proc.Coefficient, this, nullptr, &Proc.Chain);
 		}
-		else if (TargetASC)
+		else if (TargetASC && Amount > 0.f)
 		{
 			// Environmental hazard (e.g. Meteor Storm / Lightning Tempest) self-applies damage through GAS
 			TargetASC->ApplyDamageToTarget(Actor, Amount, 0.f, ElementTag, 0.f, this, nullptr);

@@ -190,6 +190,26 @@ void ADuckCharacterBase::PlayAttackPulseWithSound(FLinearColor PulseColor, const
 	}
 }
 
+void ADuckCharacterBase::SetShine(float Strength, const FLinearColor& Color)
+{
+	const bool bShow = Strength > 0.02f;
+	if (!bShow && !bShining) return;
+	bShining = bShow;
+	if (!ShineMID)
+	{
+		ShineMID = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield")), this);
+		if (!ShineMID) return;
+		ShineMID->SetScalarParameterValue(TEXT("PulseSpeed"), 6.f);
+		ShineMID->SetScalarParameterValue(TEXT("RimPower"), 2.f);
+	}
+	ShineMID->SetVectorParameterValue(TEXT("ShieldColor"), Color);
+	ShineMID->SetScalarParameterValue(TEXT("OpacityScale"), Strength * 2.2f);
+	for (UStaticMeshComponent* Part : {BodyMesh.Get(), HeadMesh.Get(), VisorMesh.Get(), WeaponMesh.Get(), CustomStylizedMesh.Get(), AnimPartL1.Get(), AnimPartR1.Get(), AnimPartL2.Get(), AnimPartR2.Get()})
+	{
+		if (Part) Part->SetOverlayMaterial(bShow ? ShineMID.Get() : nullptr);
+	}
+}
+
 void ADuckCharacterBase::PlaySpellImpact(const FVector& Location, bool bBurst)
 {
 	// A fan of bolts can land in the same frame. Keep one chime per caster.

@@ -13,6 +13,7 @@
 #include "Stage/DuckRegion.h"
 #include "Haven/DuckHaven.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "GAS/DuckAbilities.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -120,6 +121,7 @@ void ADuckPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, ReplicatedMove, COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, ReplicatedHookPoint, COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, bReplicatedHover, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, ReplicatedPunchScore, COND_SkipOwner);
 	DOREPLIFETIME(ADuckPlayerCharacter, RollShots);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashCharges);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashRechargeTimer);
@@ -312,7 +314,10 @@ float ADuckPlayerCharacter::GetDashRechargeDuration() const
 	{
 		CDR = FMath::Clamp(AS->GetCooldownReduction(), 0.f, 0.75f);
 	}
-	return FMath::Max(0.45f, BaseDashRechargeSeconds * (1.0f - CDR));
+	const auto* PS = GetPlayerState<ADuckPlayerState>();
+	const UDuckCharacterClassData* Class = PS ? PS->GetSelectedClass() : nullptr;
+	const auto* Dash = Class && Class->UtilityAbility ? Cast<UGA_DuckDash>(Class->UtilityAbility->GetDefaultObject()) : nullptr;
+	return FMath::Max(0.45f, (Dash ? Dash->RechargeSeconds : 2.f) * (1.0f - CDR));
 }
 
 bool ADuckPlayerCharacter::ConsumeDashCharge()
@@ -358,6 +363,11 @@ EDuckMove ADuckPlayerCharacter::GetShownMove() const
 FVector ADuckPlayerCharacter::GetShownHookPoint() const
 {
 	return HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->GetHookPoint() : FVector(ReplicatedHookPoint);
+}
+
+float ADuckPlayerCharacter::GetShownPunchScore() const
+{
+	return HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->GetPunchScore() : ReplicatedPunchScore / 255.f;
 }
 
 bool ADuckPlayerCharacter::IsShownHovering() const
@@ -445,6 +455,7 @@ void ADuckPlayerCharacter::ServerTickMoves()
 	ReplicatedMove = Move;
 	bReplicatedHover = Movement->IsHovering();
 	if (Move == EDuckMove::Hook) ReplicatedHookPoint = Movement->GetHookPoint();
+	if (Move == EDuckMove::PunchCharge) ReplicatedPunchScore = uint8(FMath::RoundToInt(Movement->GetPunchScore() * 255.f));
 }
 
 void ADuckPlayerCharacter::AddMovePose(float DeltaTime, FVector& RigLoc, FRotator& RigRot, FVector& WepLoc, FRotator& WepRot, FRotator& LeftWing, FRotator& RightWing)

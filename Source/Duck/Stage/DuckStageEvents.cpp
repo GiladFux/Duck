@@ -765,14 +765,6 @@ void UDuckStageEventComponent::DropRelics(const FVector& From, const TArray<UDuc
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const int32 Total = Relics.Num() + Items;
-	if (Relics.ContainsByPredicate([](const UDuckRelicData* Relic) { return Relic && Relic->IsSacrifice(); }))
-	{
-		// Any hero can carry the sound to everyone.
-		if (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It)
-		{
-			It->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_SacrificeRise.SFX_SacrificeRise"), From, 1.f, 1.f);
-		}
-	}
 	const float Turn = FMath::FRandRange(0.f, 360.f);
 	for (int32 I = 0; I < Total; ++I)
 	{
@@ -781,7 +773,7 @@ void UDuckStageEventComponent::DropRelics(const FVector& From, const TArray<UDuc
 		if (I < Relics.Num()) Pickup->InitAsRelic(Relics[I]);
 		else Pickup->InitAsActiveItem(UDuckContentRegistry::Get(this)->GetRandomActiveItem(nullptr));
 		// Far enough apart to take one at a time.
-		Pickup->SetLaunchVelocity(FRotator(0.f, Turn + I * 360.f / Total, 0.f).Vector() * (Total > 4 ? 290.f : 210.f) + FVector(0.f, 0.f, 430.f));
+		Pickup->SetLaunchVelocity(FRotator(0.f, Turn + I * 360.f / Total, 0.f).Vector() * (Total > 4 ? 250.f : 180.f) + FVector(0.f, 0.f, 560.f));
 	}
 	if (Gold <= 0) return;
 	if (auto* Coins = GetWorld()->SpawnActor<ADuckLootPickup>(From, FRotator::ZeroRotator, Params))

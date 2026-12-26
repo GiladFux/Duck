@@ -18,7 +18,7 @@ SOUNDS = """PunchHit DiveFlip DiveLand HookFire PunchCharge PunchThrow RevolverS
 ScytheCut ScytheThrow PhantomStep SporeSpit FlaskThrow FlaskBreak EpidemicBloom ChargerSnort ChargerRush BoulderHeave BoulderThrow
 ObsidianShatter RubbleHit PrismShot PrismHit LanternCast ClawSwipe JackalBark EmberBreath FrostBreath PounceLand MothlingCall HexRitual
 MagmaSpit MagmaSplash BorerDig BorerErupt TenguDive SentinelLeap MirrorReflect ShellOpen ShardFan BellSwing BellToll BellBreak WardChime
-PufferFuse PufferBoom ChestUnlock BigChestOpen LootCommon LootRare LootEpic LootLegendary ChestEmpty SacrificeRise SacrificeClaim""".split()
+PufferFuse PufferBoom ChestUnlock BigChestOpen LargeChestOpen LootFallCommon LootFallRare LootFallEpic LootFallLegendary LootCommon LootRare LootEpic LootLegendary ChestEmpty SacrificeRise SacrificeClaim""".split()
 
 
 def import_sounds():

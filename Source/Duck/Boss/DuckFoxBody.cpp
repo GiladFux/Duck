@@ -56,11 +56,11 @@ void UDuckFoxBody::Strike(EDuckFoxPose InPose, float Duration)
 	Changed(Old);
 }
 
-void UDuckFoxBody::Light(int32 Tails)
+void UDuckFoxBody::Light(int32 Count)
 {
-	if (Look.LitTails == Tails) return;
+	if (Look.LitTails == Count) return;
 	const FDuckFoxLook Old = Look;
-	Look.LitTails = Tails;
+	Look.LitTails = Count;
 	Changed(Old);
 }
 

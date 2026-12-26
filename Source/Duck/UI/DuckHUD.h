@@ -231,7 +231,7 @@ protected:
 	// --- Stylized Dark-Mythic Drawing Primitives ---
 	void DrawRelicIconOrEmblem(const UDuckRelicData* Relic, float X, float Y, float Size);
 	void DrawItemEmblem(const UDuckItemData* Item, float X, float Y, float Size);
-	void DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac = 0.f);
+	void DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac = 0.f, bool bBlocked = false);
 
 	void DrawGradientRect(
 		float X,

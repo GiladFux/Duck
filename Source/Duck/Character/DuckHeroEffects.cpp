@@ -18,7 +18,7 @@ namespace DuckHeroParts
 
 	const FLinearColor Plasma(0.20f, 0.92f, 1.f);
 	const FLinearColor Furnace(1.f, 0.56f, 0.12f);
-	const FLinearColor Aegis(1.f, 0.80f, 0.28f);
+	const FLinearColor Aegis(1.f, 0.5f, 0.03f);
 }
 
 UDuckHeroEffects::UDuckHeroEffects()
@@ -62,7 +62,7 @@ void UDuckHeroEffects::SetPart(UStaticMeshComponent* Part, bool bShow)
 void UDuckHeroEffects::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
-	const ADuckPlayerCharacter* Duck = Cast<ADuckPlayerCharacter>(GetOwner());
+	ADuckPlayerCharacter* Duck = Cast<ADuckPlayerCharacter>(GetOwner());
 	if (!Duck || GetNetMode() == NM_DedicatedServer) return;
 
 	const EDuckMove Move = Duck->IsDead() ? EDuckMove::None : Duck->GetShownMove();
@@ -70,7 +70,7 @@ void UDuckHeroEffects::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	UpdateHook(*Duck, Move == EDuckMove::Hook);
 	UpdateGlow(*Duck, Move);
 	UpdateTrail(*Duck, Move, DeltaTime);
-	UpdateBubble(*Duck, DeltaTime);
+	UpdateShine(*Duck, DeltaTime);
 	LastMove = Move;
 }
 
@@ -110,9 +110,8 @@ void UDuckHeroEffects::UpdateGlow(const ADuckPlayerCharacter& Duck, EDuckMove Mo
 	const FVector Ahead = bFlying ? Duck.GetVelocity().GetSafeNormal() : Duck.GetActorForwardVector();
 	const FVector Fist = Duck.GetActorLocation() + Duck.GetActorQuat().RotateVector(bFlying ? FVector(0.f, 14.f, 4.f) : FVector(-26.f, 46.f, 14.f))
 		+ (bFlying ? Ahead * 74.f : FVector::ZeroVector);
-	const float Charge = FMath::Clamp(MoveAge / UDuckPlayerMovement::PunchChargeSeconds, 0.f, 1.f);
-	const float Beat = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * FMath::Lerp(18.f, 46.f, Charge));
-	const float Size = bFlying ? 0.95f : FMath::Lerp(0.22f, 0.72f, Charge) + 0.06f * Beat;
+	// As big as the blow will be, from the first moment to the last.
+	const float Size = FMath::Lerp(0.48f, 1.25f, Duck.GetShownPunchScore()) * (1.f + 0.04f * FMath::Sin(GetWorld()->GetTimeSeconds() * 30.f));
 	const FQuat Turn = FQuat::FindBetweenNormals(FVector::UpVector, Ahead.IsNearlyZero() ? FVector::UpVector : Ahead);
 	Glow->SetWorldTransform(FTransform(Turn, Fist, bFlying ? FVector(Size, Size, Size * 1.7f) : FVector(Size)));
 }
@@ -145,24 +144,10 @@ void UDuckHeroEffects::UpdateTrail(const ADuckPlayerCharacter& Duck, EDuckMove M
 	}
 }
 
-void UDuckHeroEffects::UpdateBubble(const ADuckPlayerCharacter& Duck, float DeltaTime)
+void UDuckHeroEffects::UpdateShine(ADuckPlayerCharacter& Duck, float DeltaTime)
 {
 	const UDuckAbilitySystemComponent* ASC = Duck.GetDuckASC();
 	const bool bSafe = ASC && !Duck.IsDead() && !Duck.IsHidden() && ASC->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
-	BubbleAlpha = FMath::FInterpTo(BubbleAlpha, bSafe ? 1.f : 0.f, DeltaTime, bSafe ? 26.f : 9.f);
-	const bool bShow = BubbleAlpha > 0.02f;
-	if (bShow && !Bubble) Bubble = MakePart(DuckHeroParts::Sphere, DuckHeroParts::ShieldMaterial, DuckHeroParts::Aegis, 1.f);
-	SetPart(Bubble, bShow);
-	if (!bShow) return;
-
-	const float Time = GetWorld()->GetTimeSeconds();
-	// Swells in with a small overshoot, so it is noticed at once.
-	const float Size = FMath::Lerp(0.7f, 1.f, BubbleAlpha) + 0.02f * FMath::Sin(Time * 9.f);
-	Bubble->SetWorldTransform(FTransform(FRotator(0.f, Time * 90.f, 0.f), Duck.GetActorLocation() + FVector(0.f, 0.f, 4.f), FVector(1.75f, 1.75f, 2.35f) * Size));
-	if (UMaterialInstanceDynamic* Paint = Cast<UMaterialInstanceDynamic>(Bubble->GetMaterial(0)))
-	{
-		// Seen from inside its own camera a full bubble would hide the fight.
-		const float Strength = Duck.IsLocallyControlled() ? 0.75f : 1.1f;
-		Paint->SetScalarParameterValue(TEXT("OpacityScale"), BubbleAlpha * Strength);
-	}
+	ShineAlpha = FMath::FInterpTo(ShineAlpha, bSafe ? 1.f : 0.f, DeltaTime, bSafe ? 26.f : 9.f);
+	Duck.SetShine(ShineAlpha, DuckHeroParts::Aegis);
 }

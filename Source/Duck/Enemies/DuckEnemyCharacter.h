@@ -101,6 +101,9 @@ public:
 	/** How far away it can start an attack. */
 	float GetAttackReach() const;
 
+	/** Its attack goes over trees and walls, so it needs no line of sight. */
+	bool LeapsOverCover() const;
+
 	/** Mirrorback Beetle: true when its raised mirror is between it and Origin. The mirror is down while it attacks. */
 	bool IsBehindMirror(const FVector& Origin) const;
 
@@ -182,7 +185,11 @@ protected:
 	FVector SentinelSlamCenter = FVector::ZeroVector;
 	int32 SentinelAttackCounter = 0;
 	float SentinelFlight = 0.f;
+	float SentinelArch = 0.f;	// How far the leap rises above both ends. 0 is the usual low leap.
+	float SentinelAirTime = 0.f;	// Left of a high leap
 	FVector GetLeapVelocity(const FVector& Landing, float Flight, float MinRise, float MaxRise) const;
+	/** Launch speed of a sentinel's leap. A high one also falls faster, so it is not in the air much longer. */
+	FVector GetSentinelLaunch(const FVector& Landing, float Flight, float Arch, float& OutGravityScale) const;
 	void BeginLeap(const FVector& Velocity);
 	/** Picks the landing ahead of the player. False when there is no way to reach them. */
 	bool AimSentinelLeap(const AActor& Target);

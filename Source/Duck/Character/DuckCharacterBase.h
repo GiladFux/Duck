@@ -73,6 +73,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
 	void PlayHitFlash(FLinearColor FlashColor = FLinearColor(1.0f, 0.78f, 0.32f, 1.f));
 
+	/** A glowing layer over the whole body and the weapon. 0 turns it off. Local and cosmetic. */
+	void SetShine(float Strength, const FLinearColor& Color);
+
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
 	void PlayAttackPulse(FLinearColor PulseColor);
 
@@ -210,6 +213,10 @@ protected:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> CustomMeshMIDs;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ShineMID;
+	bool bShining = false;
 
 	FLinearColor StoredPrimaryColor = FLinearColor(0.2f, 0.72f, 1.f, 1.f);
 	FLinearColor StoredAccentColor = FLinearColor(1.f, 0.8f, 0.2f, 1.f);

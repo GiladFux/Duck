@@ -45,6 +45,19 @@ namespace
 		ReadFloat(TEXT("BossMoveSpeedMaxBonus"), Out.BossMoveSpeedMaxBonus, 0.f, 2.f);
 
 		ReadFloat(TEXT("EnemyGoldExponent"), Out.EnemyGoldExponent, 0.f, 3.f);
+		ReadFloat(TEXT("EarlyGoldShare"), Out.EarlyGoldShare, 0.f, 1.f);
+		ReadFloat(TEXT("FullGoldThreat"), Out.FullGoldThreat, 1.f, 100.f);
+
+		auto Awareness = [&](const TCHAR* Key, float& Value, float MaxVal)
+		{
+			float Number = 0.f;
+			if (Config.GetFloat(TEXT("Awareness"), Key, Number) && FMath::IsFinite(Number) && Number >= 0.f && Number <= MaxVal) Value = Number;
+		};
+		Awareness(TEXT("NoticeDistance"), Out.EnemyNoticeDistance, 100000.f);
+		Awareness(TEXT("HearDistance"), Out.EnemyHearDistance, 100000.f);
+		Awareness(TEXT("ForgetDistance"), Out.EnemyForgetDistance, 100000.f);
+		Awareness(TEXT("ForgetSeconds"), Out.EnemyForgetSeconds, 600.f);
+		Awareness(TEXT("StrollSpeed"), Out.EnemyStrollSpeed, 1.f);
 
 		auto PartyFloat = [&](const TCHAR* Key, float& Value, float MaxVal)
 		{
@@ -103,6 +116,8 @@ void FDuckProgression::Load()
 	Experience(TEXT("EliteXP"), EliteXP);
 	Experience(TEXT("BossXP"), BossXP);
 	Experience(TEXT("FirstLevelXP"), FirstLevelXP, 1);
+	float XPExponent;
+	if (Config.GetFloat(TEXT("Experience"), TEXT("XPThreatExponent"), XPExponent) && XPExponent >= 0.f && XPExponent <= 6.f) XPThreatExponent = XPExponent;
 	float XPGrowth;
 	if (Config.GetFloat(TEXT("Experience"), TEXT("XPGrowthPerLevel"), XPGrowth) && XPGrowth >= 1.01f && XPGrowth <= 10.f) XPGrowthPerLevel = XPGrowth;
 	Growth(TEXT("MaxHealthPercent"), MaxHealthPercent);
@@ -118,6 +133,12 @@ int32 FDuckProgression::XPToLeave(int32 Level) const
 {
 	// 1.55 is stored slightly low, so halves need the small push to round up.
 	return static_cast<int32>(FMath::Min<double>(MAX_int32, FMath::RoundToDouble(0.001 + FirstLevelXP * FMath::Pow(double(XPGrowthPerLevel), FMath::Max(0, Level - 1)))));
+}
+
+int32 FDuckProgression::KillXP(bool bBoss, bool bElite, float Climbed) const
+{
+	const double Base = bBoss ? BossXP : bElite ? EliteXP : EnemyXP;
+	return static_cast<int32>(FMath::Clamp(FMath::RoundToDouble(Base * FMath::Pow(FMath::Max(1., double(Climbed)), double(XPThreatExponent))), 0., 1e9));
 }
 
 namespace DuckScaling
@@ -250,5 +271,12 @@ namespace DuckScaling
 		const float SafeThreat = FMath::Max(1.f, ThreatLevel);
 		const float Raw = static_cast<float>(FMath::Max(1, BaseGold)) * (bIsElite ? 3.f : 1.f) * FMath::Pow(SafeThreat, C.EnemyGoldExponent);
 		return FMath::Max(1, FMath::RoundToInt(FMath::Clamp(Raw, 1.f, 250000.f)));
+	}
+
+	float EnemyGoldShare(float Climbed)
+	{
+		const FDuckScalingConfig& C = Get();
+		const float Way = C.FullGoldThreat > 1.f ? FMath::Clamp((Climbed - 1.f) / (C.FullGoldThreat - 1.f), 0.f, 1.f) : 1.f;
+		return FMath::Lerp(C.EarlyGoldShare, 1.f, Way);
 	}
 }

@@ -878,8 +878,8 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 					const FString Name = CDO->AbilityDisplayName.ToString();
 					const FString Text = FString::Join(DuckDetails::ForAbility(CDO, HeroState), TEXT(" | "));
 					Test.TestFalse(Name + TEXT(" hides its proc coefficient until Alt"), CDO->GetFormattedDescription().ToString().Contains(TEXT("Proc coefficient")));
-					// Only the roll deals no damage, so it has nothing to list.
-					const bool bHurts = !CDO->IsA<UGA_DuckSmokebombVanish>();
+					// The roll and the healing flask deal no damage, so they have nothing to list.
+					const bool bHurts = !CDO->IsA<UGA_DuckSmokebombVanish>() && !CDO->IsA<UGA_DuckGaleCyclone>();
 					Test.TestTrue(Name + TEXT(" details damage and proc coefficient"),
 						CDO->GetDamageParts(1.f).IsEmpty() != bHurts && Text.Contains(TEXT("Proc coefficient: ")) == bHurts && !Text.Contains(TEXT("{")));
 					Test.TestFalse(Name + TEXT(" fills in its description"), CDO->GetFormattedDescription(1.2f).ToString().Contains(TEXT("{")));
@@ -1081,7 +1081,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		// XP follows threat, which has climbed a little by now. The checks below run in this frame.
 		PS->GetWorld()->GetGameState<ADuckGameState>()->ThreatLevel = 1.f;
 		Strike(4.f, true, true, 0.f, TEXT("Fang kills no longer heal"));
-		Test.TestEqual(TEXT("Standard enemy awards 10 XP"), PS->GetRunXP(), 10);
+		Test.TestEqual(TEXT("Standard enemy awards 2 XP"), PS->GetRunXP(), 2);
 		Relics->ClearRelics();
 		// These two heal through a proc, unlike the plain stat relics above.
 		auto HealRelic = [&](FName Id) -> UDuckRelicData*
@@ -1126,10 +1126,12 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Two Downy Nests add 132% regeneration"), PS->GetHealthRegenPerSecond(), InitialMaxHP * 0.015f * 2.32f, 0.001f);
 			Relics->ClearRelics();
 		}
-		Test.TestEqual(TEXT("Four kills are short of level two"), PS->GetRunXP(), 40);
+		Test.TestEqual(TEXT("An early kill gives 2 XP"), PS->GetRunXP(), 8);
 		Test.TestEqual(TEXT("Still level one"), PS->GetRunLevel(), 1);
 		Strike(1.f, false, true, 0.f, TEXT("A kill without relics does not heal"));
-		Test.TestEqual(TEXT("Fifth kill grants a level"), PS->GetRunLevel(), 2);
+		Test.TestEqual(TEXT("Fifth kill counts as well"), PS->GetRunXP(), 10);
+		PS->AddRunXP(40);
+		Test.TestEqual(TEXT("50 XP grant a level"), PS->GetRunLevel(), 2);
 		Test.TestEqual(TEXT("Exact threshold consumes earned XP"), PS->GetRunXP(), 0);
 		Test.TestEqual(TEXT("Next threshold is 1.55 times as high"), PS->GetXPToNextLevel(), 78);
 		Test.TestTrue(TEXT("Level adds 30% of class HP"), FMath::IsNearlyEqual(Stats->GetMaxHealth(), InitialMaxHP + Class->BaseMaxHealth * 0.30f, 0.01f));

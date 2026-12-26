@@ -152,6 +152,9 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 		}
 	}
 
+	const FGameplayTagContainer& HitTags = Spec.GetDynamicAssetTags();
+	if (HitTags.HasTagExact(DuckTags::Damage_AlwaysCrits)) CritChance = 1.f;
+	else if (HitTags.HasTagExact(DuckTags::Damage_NeverCrits)) CritChance = 0.f;
 	const bool bIsCrit = bSourceIsPlayer && (CritChance > 0.f) && (FMath::FRand() < FMath::Clamp(CritChance, 0.f, 1.f));
 	if (bIsCrit)
 	{

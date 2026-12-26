@@ -39,7 +39,7 @@ public:
 
 	// Server only
 	void Strike(EDuckFoxPose InPose, float Duration = 0.f);
-	void Light(int32 Tails);
+	void Light(int32 Count);
 	void SetGone(bool bGone);
 	void MakeMirage();
 

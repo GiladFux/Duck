@@ -171,7 +171,6 @@ public:
 		float InRadius,
 		float InTelegraphDuration,
 		float InActiveDuration,
-		float InEnemyDamagePerTick,
 		float InAllyHealPerTick,
 		float InAllyShieldPerTick,
 		FLinearColor InColor);

@@ -10,6 +10,7 @@
 #include "Core/DuckPlaytestSettings.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyCharacter.h"
+#include "Enemies/DuckEnemyAIController.h"
 #include "Enemies/DuckEnemyData.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/CapsuleComponent.h"
@@ -262,10 +263,13 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 	{
 		ADuckEnemyCharacter* Enemy = Weak.Get();
 		if (!Enemy || Enemy->IsDead()) return true;
+		const auto* Brain = Cast<ADuckEnemyAIController>(Enemy->GetController());
+		// One that strolls about makes room sooner, so there is always somebody around the players.
+		const double Range = Brain && !Brain->IsAlert() ? 6500. : 9000.;
 		for (const ADuckPlayerCharacter* Player : Party)
 		{
 			const double Gap = FVector::Dist2D(Player->GetActorLocation(), Enemy->GetActorLocation());
-			bool bNear = Gap < 9000.;
+			bool bNear = Gap < Range;
 			if (bNear && Gap > 4000. && !Enemy->IsFlyer())
 			{
 				const auto* Field = Paths ? Paths->FindField(Player->GetActorLocation()) : nullptr;
@@ -403,7 +407,12 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 		RoamingEnemies.Add(Enemy);
 		LastEnemyId = Pick->EnemyId;
 		DirectorCredits -= Pick->DirectorCreditCost * (Affix == EDuckEliteAffix::None || bFixedElites ? 1.f : EliteCostMultiplier);
-		if (MembersSpawned == 0) PackOrigin = Entry;
+		if (MembersSpawned == 0)
+		{
+			PackOrigin = Entry;
+			PackLeader = Enemy;
+		}
+		if (auto* Brain = Cast<ADuckEnemyAIController>(Enemy->GetController())) Brain->StartRoaming(PackLeader.Get());
 		++MembersSpawned;
 		if (MembersSpawned < PackSize && Slots > 1)
 		{

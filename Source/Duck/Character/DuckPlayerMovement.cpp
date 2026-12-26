@@ -222,11 +222,10 @@ void UDuckPlayerMovement::StartPunchCharge()
 {
 	const FVector Look = GetLookDirection();
 	const float Speed = Velocity.Size();
-	const float Angle = Speed > 80.f ? FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Look, Velocity / Speed), -1.0, 1.0))) : 0.f;
 	StopMove();
 	CutPhaseDash();
 	SetMove(EDuckMove::PunchCharge);
-	PunchScore = FMath::Clamp(Angle / 120.f, 0.f, 1.f);
+	PunchScore = FMath::Clamp(Speed / PunchTopSpeed, 0.f, 1.f);
 	PunchDirection = Look;
 	Velocity = Look * Speed;
 }
@@ -321,7 +320,8 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 		if (!IsFalling() || MoveTime > 4.f) StopMove();
 		break;
 	case EDuckMove::PunchCharge:
-		if (MoveTime >= PunchChargeSeconds || (!IsHeld(EDuckHeld::Punch) && MoveTime >= 0.1f)) StartPunch();
+		// Landing lets it go as well. The first moment does not count: the server may not have heard of the jump yet.
+		if (MoveTime >= PunchChargeSeconds || (MoveTime >= 0.1f && (!IsHeld(EDuckHeld::Punch) || !IsFalling()))) StartPunch();
 		break;
 	case EDuckMove::Punch:
 		TickPunch(DeltaTime);

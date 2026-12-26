@@ -127,6 +127,7 @@ bool UDuckCommsComponent::Classify(const AActor* Actor, EDuckPing& OutKind, FStr
 	}
 	else if (const auto* Pickup = Cast<ADuckLootPickup>(Actor))
 	{
+		if (!Pickup->IsShown()) return false;
 		OutKind = EDuckPing::Loot;
 		if (Pickup->PickupKind == EDuckPickupKind::Gold) NameIt(TEXT("Gold"));
 		else if (Pickup->RelicData) NameIt(Pickup->RelicData->DisplayName.ToString());

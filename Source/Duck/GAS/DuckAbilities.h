@@ -145,6 +145,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.05", Units = "s"))
 	float DashDuration = 0.18f;
 
+	/** Seconds until one charge is back, before Cooldown Reduction */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash", meta = (Units = "s"))
+	float RechargeSeconds = 2.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash")
 	float InvulnDuration = 0.35f;
 
@@ -166,6 +170,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pilebunker")
 	float SweepRadius = 165.f;
+
+	/** Share of the dash speed that is added in the air */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pilebunker")
+	float AirPush = 0.75f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pilebunker")
 	float StunDuration = 1.0f;
@@ -218,7 +226,7 @@ public:
 	float BlastDamageScale = 1.40f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IonAscent")
-	float UpwardVelocity = 1250.f;
+	float UpwardVelocity = 1600.f;
 
 	/** Extra speed toward the held movement keys */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IonAscent")
@@ -336,7 +344,7 @@ protected:
 	void HandleMoveEnded(EDuckMove Ended);
 };
 
-/** Comet Punch — Wind up in the air, then fly with the fist. Stronger the further you turned away from your flight (Ironbeak Special) */
+/** Comet Punch — Wind up in the air, then fly with the fist. Stronger the faster you were when it began (Ironbeak Special) */
 UCLASS()
 class DUCK_API UGA_DuckLeapSlam : public UDuckGameplayAbility
 {
@@ -354,6 +362,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Punch")
 	float PunchRadius = 185.f;
 
+	virtual bool IsBlockedFor(const ADuckCharacterBase& Hero) const override;
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
@@ -373,7 +382,7 @@ protected:
 	void HandleMoveEnded(EDuckMove Ended);
 };
 
-/** Deadeye Mark — One guaranteed-crit execution shot that a kill makes ready again (Ricochet Special) */
+/** Deadeye Mark — One shot that grows against a nearly dead foe, crits only after a roll, and is ready again after a kill (Ricochet Special) */
 UCLASS()
 class DUCK_API UGA_DuckDeployTurret : public UDuckGameplayAbility
 {
@@ -386,10 +395,20 @@ public:
 	float BeamRange = 5500.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
-	float BaseDamageScale = 3.80f;
+	float BaseDamageScale = 2.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
-	float MaxMissingHpBonusScale = 1.20f;
+	float FinisherDamageScale = 10.f;
+
+	/** The damage starts to grow below this share of the foe's HP and is at its highest at the other. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
+	float GrowsBelow = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
+	float FullAt = 0.05f;
+
+	/** Share of Attack Power dealt to a foe with this share of its HP left */
+	float GetScaleAt(float HealthLeft) const;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
@@ -672,9 +691,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
 	float BloomDuration = 5.5f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
-	float AttackPowerScale = 0.75f;
-
 	// Shares of each ally's max health
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
 	float FirstHeal = 0.05f;
@@ -692,7 +708,6 @@ public:
 
 protected:
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
-	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 	void OpenBloom(ADuckCharacterBase& Char, const FVector& Where) const;
 };
 

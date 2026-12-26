@@ -760,7 +760,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Aegis->ClassId = TEXT("Aegis");
 		Aegis->DisplayName = FText::FromString(TEXT("IRONBEAK"));
 		Aegis->RoleTitle = FText::FromString(TEXT("Juggernaut Grappler"));
-		Aegis->Description = FText::FromString(TEXT("Swing from a hook, dive with a fist first and come down with a Comet Punch that hits harder the further you turn away while charging."));
+		Aegis->Description = FText::FromString(TEXT("Swing from a hook, dive with a fist first and come down with a Comet Punch that hits harder the faster you fly."));
 		Aegis->PrimaryColor = FLinearColor(0.88f, 0.46f, 0.14f, 1.f);
 		Aegis->AccentColor = FLinearColor(0.20f, 0.88f, 1.0f, 1.f);
 		Aegis->CharacterScale = 1.16f;
@@ -846,7 +846,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Verdant->ClassId = TEXT("VerdantWarden");
 		Verdant->DisplayName = FText::FromString(TEXT("BRAMBLE"));
 		Verdant->RoleTitle = FText::FromString(TEXT("Bio-Alchemist Beast"));
-		Verdant->Description = FText::FromString(TEXT("Spit seeking spores, throw a flask that heals allies and burns foes, leap in with a stunning slam and heal the whole team at once."));
+		Verdant->Description = FText::FromString(TEXT("Spit seeking spores, throw a flask that heals allies and slows foes, leap in with a stunning slam and heal the whole team at once."));
 		Verdant->PrimaryColor = FLinearColor(0.18f, 0.86f, 0.42f, 1.f);
 		Verdant->AccentColor = FLinearColor(0.72f, 1.0f, 0.22f, 1.f);
 		Verdant->CharacterScale = 1.10f;

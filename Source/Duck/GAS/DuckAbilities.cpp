@@ -252,7 +252,7 @@ UGA_DuckProjectileAttack::UGA_DuckProjectileAttack()
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
-	BaseCooldown = 0.8f;
+	BaseCooldown = 0.6f;
 	bScaleCooldownWithAttackSpeed = true;
 	AttackPowerScale = 1.6f;
 	ProjectileSpeed = 8500.f;
@@ -715,11 +715,11 @@ UGA_DuckOverdrivePilebunker::UGA_DuckOverdrivePilebunker()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Overdrive Pilebunker"));
 	AbilityHudLabel = FText::FromString(TEXT("Bunker"));
-	AbilityDescription = FText::FromString(TEXT("Ram through foes for {Damage} AP and a 1 s stun. In the air it adds to the speed you already have. Jump during the dash while holding {Key} to flip up and dive, hitting everyone you touch for {Dive} AP."));
+	AbilityDescription = FText::FromString(TEXT("Ram through foes for {Damage} AP and a 1 s stun. In the air it pushes with {Air} of the strength and adds to the speed you already have. Jump during the dash while holding {Key} to flip up and dive, hitting everyone you touch for {Dive} AP."));
 	ProcCoefficient = 1.f;
-	DashSpeed = 3050.f;
-	DashDuration = 0.24f;
-	InvulnDuration = 0.42f;
+	DashSpeed = 1525.f;
+	DashDuration = 0.48f;
+	InvulnDuration = 0.5f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.62f, 0.14f, 1.f);
 }
 
@@ -727,6 +727,7 @@ void UGA_DuckOverdrivePilebunker::AddDescriptionArguments(FFormatNamedArguments&
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(BaseDamageScale));
 	Args.Add(TEXT("Dive"), FText::AsPercent(ADuckPlayerCharacter::DiveDamageScale));
+	Args.Add(TEXT("Air"), FText::AsPercent(AirPush));
 	Args.Add(TEXT("Key"), FText::FromString(ShortKeyLabel));
 }
 
@@ -754,7 +755,7 @@ void UGA_DuckOverdrivePilebunker::ActivateAbility(
 	UDuckPlayerMovement* Movement = Char->GetDuckMovement();
 	if (Movement->IsFalling())
 	{
-		Movement->StartBurst(DashDir, DashSpeed, DashDuration);
+		Movement->StartBurst(DashDir, DashSpeed * AirPush, DashDuration);
 		Char->LastDashDirection = DashDir;
 		if (Char->IsLocallyControlled())
 		{
@@ -982,6 +983,7 @@ UGA_DuckIonAscent::UGA_DuckIonAscent()
 	AbilityHudLabel = FText::FromString(TEXT("Ascent"));
 	AbilityDescription = FText::FromString(TEXT("Shoot a sun bolt below you that explodes for {Damage} AP and bounces you high into the air, invulnerable for {Safe}s. Hold Space on the way down to hover. Uses Dash charges."));
 	ProcCoefficient = 0.f;
+	RechargeSeconds = 6.f;
 	DashDuration = 0.25f;
 	InvulnDuration = 0.45f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.58f, 0.16f, 1.f);
@@ -1507,7 +1509,7 @@ UGA_DuckLeapSlam::UGA_DuckLeapSlam()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Comet Punch"));
 	AbilityHudLabel = FText::FromString(TEXT("Punch"));
-	AbilityDescription = FText::FromString(TEXT("Only in the air. All your speed turns to where you look while you wind up for up to {Charge} s. Release {Key} early to punch sooner, at no loss. The punch flies where you look and hits everyone on the way for {Weak} to {Strong} AP. Jump to cancel."));
+	AbilityDescription = FText::FromString(TEXT("Only in the air. All your speed turns to where you look while you wind up for up to {Charge} s. Release {Key} early or touch the ground to punch sooner, at no loss. The punch flies where you look and hits everyone on the way. The faster you are when you press it, the harder and further it goes: {Weak} AP standing still, up to {Strong} AP at {Speed} speed. Jump to cancel."));
 	ProcCoefficient = 1.f;
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
@@ -1521,12 +1523,18 @@ void UGA_DuckLeapSlam::AddDescriptionArguments(FFormatNamedArguments& Args, floa
 	Args.Add(TEXT("Weak"), FText::AsPercent(WeakestScale));
 	Args.Add(TEXT("Strong"), FText::AsPercent(StrongestScale));
 	Args.Add(TEXT("Charge"), FMath::RoundToInt(UDuckPlayerMovement::PunchChargeSeconds));
+	Args.Add(TEXT("Speed"), FMath::RoundToInt(UDuckPlayerMovement::PunchTopSpeed));
 	Args.Add(TEXT("Key"), FText::FromString(ShortKeyLabel));
 }
 
 TArray<FDuckDamagePart> UGA_DuckLeapSlam::GetDamageParts(float DurationScale) const
 {
-	return {{.Label = TEXT("Weakest punch"), .Scales = {WeakestScale}}, {.Label = TEXT("Strongest punch"), .Scales = {StrongestScale}}};
+	return {{.Label = TEXT("Standing still"), .Scales = {WeakestScale}}, {.Label = TEXT("Full speed"), .Scales = {StrongestScale}}};
+}
+
+bool UGA_DuckLeapSlam::IsBlockedFor(const ADuckCharacterBase& Hero) const
+{
+	return !Hero.GetCharacterMovement()->IsFalling();
 }
 
 bool UGA_DuckLeapSlam::CanActivateAbility(
@@ -1540,7 +1548,7 @@ bool UGA_DuckLeapSlam::CanActivateAbility(
 	const ADuckPlayerCharacter* Char = ActorInfo ? Cast<ADuckPlayerCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
 	if (!Char) return false;
 	// The server may hear about the punch a moment before it hears about the jump, so there the owner is believed.
-	return Char->GetCharacterMovement()->IsFalling() || (Char->HasAuthority() && !Char->IsLocallyControlled());
+	return !IsBlockedFor(*Char) || (Char->HasAuthority() && !Char->IsLocallyControlled());
 }
 
 void UGA_DuckLeapSlam::ActivateAbility(
@@ -1636,26 +1644,34 @@ UGA_DuckDeployTurret::UGA_DuckDeployTurret()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Deadeye Mark"));
 	AbilityHudLabel = FText::FromString(TEXT("Deadeye"));
-	AbilityDescription = FText::FromString(TEXT("Shoot the first foe in line within 55 m for {Damage} AP, plus up to {Exec} AP the more HP it is missing. Always crits. A kill makes Deadeye Mark ready again."));
+	AbilityDescription = FText::FromString(TEXT("Shoot the first foe in line within 55 m for {Damage} AP. Against a foe below {Half} HP it grows, up to {Exec} AP at {Low} HP or less. Your crit chance does not count here. After a roll it always crits, but uses up the loaded rounds. A kill makes Deadeye Mark ready again."));
 	ProcCoefficient = 1.f;
 	ShortKeyLabel = TEXT("R");
 	AbilityInputTag = DuckTags::Ability_Special;
 	CooldownTag = DuckTags::Cooldown_Special;
-	BaseCooldown = 9.0f;
+	BaseCooldown = 5.0f;
 	AbilityAccentColor = FLinearColor(1.0f, 0.78f, 0.16f, 1.f);
 }
 
 void UGA_DuckDeployTurret::AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const
 {
 	Args.Add(TEXT("Damage"), FText::AsPercent(BaseDamageScale));
-	Args.Add(TEXT("Exec"), FText::AsPercent(MaxMissingHpBonusScale));
+	Args.Add(TEXT("Exec"), FText::AsPercent(FinisherDamageScale));
+	Args.Add(TEXT("Half"), FText::AsPercent(GrowsBelow));
+	Args.Add(TEXT("Low"), FText::AsPercent(FullAt));
+}
+
+float UGA_DuckDeployTurret::GetScaleAt(float HealthLeft) const
+{
+	return FMath::GetMappedRangeValueClamped(FVector2f(FullAt, GrowsBelow), FVector2f(FinisherDamageScale, BaseDamageScale), HealthLeft);
 }
 
 TArray<FDuckDamagePart> UGA_DuckDeployTurret::GetDamageParts(float DurationScale) const
 {
 	return {
-		{.Label = TEXT("Beam"), .Scales = {BaseDamageScale}, .BonusCrit = 1.f},
-		{.Label = TEXT("Nearly dead foe"), .Scales = {BaseDamageScale + MaxMissingHpBonusScale}, .BonusCrit = 1.f}};
+		{.Label = TEXT("Healthy foe"), .Scales = {BaseDamageScale}, .BonusCrit = FDuckDamagePart::NoCrit},
+		{.Label = TEXT("Nearly dead foe"), .Scales = {FinisherDamageScale}, .BonusCrit = FDuckDamagePart::NoCrit},
+		{.Label = TEXT("Nearly dead foe, after a roll"), .Scales = {FinisherDamageScale}, .BonusCrit = 1.f}};
 }
 
 void UGA_DuckDeployTurret::ActivateAbility(
@@ -1687,9 +1703,9 @@ void UGA_DuckDeployTurret::ActivateAbility(
 			BeamEnd = WallHit.ImpactPoint;
 		}
 
-		FDuckStatBonus GuaranteedCrit;
-		GuaranteedCrit.CritChance = 1.0f;
-		const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(GuaranteedCrit, 1.0f, -1.f);
+		// The rounds a roll loaded go into this one shot.
+		const bool bLoaded = Char->GetRollShots() > 0;
+		Char->LoadRollShots(0);
 
 		bool bGotKill = false;
 		bool bHitAny = false;
@@ -1717,19 +1733,20 @@ void UGA_DuckDeployTurret::ActivateAbility(
 				if (HitSet.Num() >= MaxFoes) BeamEnd = StartLoc + AimDir * FVector::DotProduct(Target->GetActorLocation() - StartLoc, AimDir);
 
 				const bool bWasAlive = !IsTargetDeadOrInactive(Target);
-				float MissingHpFrac = 0.f;
+				float HealthLeft = 1.f;
 				if (const ADuckCharacterBase* TargetChar = Cast<ADuckCharacterBase>(Target))
 				{
 					if (const UDuckAttributeSet* TargetAS = TargetChar->GetDuckAttributeSet())
 					{
-						const float MaxHP = FMath::Max(1.f, TargetAS->GetMaxHealth());
-						MissingHpFrac = FMath::Clamp(1.f - (TargetAS->GetHealth() / MaxHP), 0.f, 1.f);
+						HealthLeft = TargetAS->GetHealth() / FMath::Max(1.f, TargetAS->GetMaxHealth());
 					}
 				}
-				const float FinalScale = BaseDamageScale + (MissingHpFrac * MaxMissingHpBonusScale);
+				const float FinalScale = GetScaleAt(HealthLeft);
 
-				ASC->ApplyDamageToTarget(Target, 0.f, FinalScale, DuckTags::Damage_Lightning, ProcCoefficient, Char, &Hit);
-				Char->MulticastSpawnNiagara(Target->GetActorLocation() + FVector(0.f, 0.f, 45.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.35f);
+				ASC->ApplyDamageToTarget(Target, 0.f, FinalScale, DuckTags::Damage_Lightning, ProcCoefficient, Char, &Hit, nullptr, NAME_None, false,
+					bLoaded ? EDuckCrit::Always : EDuckCrit::Never);
+				Char->MulticastSpawnNiagara(Target->GetActorLocation() + FVector(0.f, 0.f, 45.f), FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")),
+					FMath::GetMappedRangeValueClamped(FVector2f(BaseDamageScale, FinisherDamageScale), FVector2f(1.f, 1.9f), FinalScale));
 
 				if (bWasAlive && IsTargetDeadOrInactive(Target))
 				{
@@ -1739,13 +1756,8 @@ void UGA_DuckDeployTurret::ActivateAbility(
 			}
 		}
 
-		if (CritHandle.IsValid())
-		{
-			ASC->RemoveActiveGameplayEffect(CritHandle);
-		}
-
 		Char->MulticastPlayAnimAction(EDuckAnimAction::RangedShot, 0.36f, AbilityAccentColor);
-		Char->MulticastSpawnBeam(StartLoc, BeamEnd, FLinearColor(1.0f, 0.78f, 0.16f, 1.f), 26.f, 0.38f);
+		Char->MulticastSpawnBeam(StartLoc, BeamEnd, bLoaded ? FLinearColor(1.0f, 0.36f, 0.10f, 1.f) : FLinearColor(1.0f, 0.78f, 0.16f, 1.f), bLoaded ? 40.f : 26.f, 0.38f);
 		Char->MulticastSpawnBeam(StartLoc, BeamEnd, FLinearColor(1.0f, 0.98f, 0.88f, 1.f), 10.f, 0.24f);
 		Char->MulticastSpawnNiagara(BeamEnd, AimDir.Rotation(), FName(TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion")), 1.25f);
 		Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_DeadeyeShot.SFX_DeadeyeShot")), StartLoc, 1.0f, 1.f);
@@ -2818,8 +2830,7 @@ UGA_DuckGaleCyclone::UGA_DuckGaleCyclone()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Lotus Flask"));
 	AbilityHudLabel = FText::FromString(TEXT("Flask"));
-	AbilityDescription = FText::FromString(TEXT("Throw a flask that breaks where it lands. Allies in the {Radius} m bloom instantly gain {FirstHeal} max HP and {FirstBarrier} Barrier, then {Heal} HP and {Barrier} Barrier every 0.5s for {Time}s. Foes inside take {Damage} AP every 0.5s and are slowed."));
-	ProcCoefficient = 0.f;
+	AbilityDescription = FText::FromString(TEXT("Throw a flask that breaks where it lands. Allies in the {Radius} m bloom instantly gain {FirstHeal} max HP and {FirstBarrier} Barrier, then {Heal} HP and {Barrier} Barrier every 0.5s for {Time}s. Foes inside are slowed."));
 	ShortKeyLabel = TEXT("RMB");
 	AbilityInputTag = DuckTags::Ability_Secondary;
 	CooldownTag = DuckTags::Cooldown_Secondary;
@@ -2829,18 +2840,12 @@ UGA_DuckGaleCyclone::UGA_DuckGaleCyclone()
 
 void UGA_DuckGaleCyclone::AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const
 {
-	Args.Add(TEXT("Damage"), FText::AsPercent(AttackPowerScale));
 	Args.Add(TEXT("Radius"), FText::AsNumber(BloomRadius / 100.f));
 	Args.Add(TEXT("FirstHeal"), FText::AsPercent(FirstHeal));
 	Args.Add(TEXT("FirstBarrier"), FText::AsPercent(FirstBarrier));
 	Args.Add(TEXT("Heal"), FText::AsPercent(HealPerTick));
 	Args.Add(TEXT("Barrier"), FText::AsPercent(BarrierPerTick));
 	Args.Add(TEXT("Time"), FText::AsNumber(BloomDuration * DurationScale));
-}
-
-TArray<FDuckDamagePart> UGA_DuckGaleCyclone::GetDamageParts(float DurationScale) const
-{
-	return {{.Label = TEXT("Bloom"), .Scales = {AttackPowerScale}, .Suffix = TEXT(" every 0.5s")}};
 }
 
 void UGA_DuckGaleCyclone::ActivateAbility(
@@ -2902,7 +2907,7 @@ void UGA_DuckGaleCyclone::OpenBloom(ADuckCharacterBase& Char, const FVector& Whe
 		Bloom->AllyFirstHeal = FirstHeal;
 		Bloom->AllyFirstShield = FirstBarrier;
 		Bloom->ConfigureHealingToxicPool(&Char, Reach(BloomRadius), 0.05f, BloomDuration * UDuckRelicComponent::GetDurationScale(&Char),
-			GetCharacterAttackPower(Char.GetDuckASC(), 25.f) * AttackPowerScale, HealPerTick, BarrierPerTick, AbilityAccentColor);
+			HealPerTick, BarrierPerTick, AbilityAccentColor);
 	}
 }
 

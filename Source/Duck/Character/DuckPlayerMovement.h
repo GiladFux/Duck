@@ -47,10 +47,12 @@ public:
 	static constexpr float PunchMinSeconds = 0.2f;
 	static constexpr float PunchMaxSeconds = 1.f;
 	static constexpr float PunchChargeSeconds = 1.f;
+	/** The strongest punch needs this much speed when it begins. The weakest begins at a standstill. */
+	static constexpr float PunchTopSpeed = 2000.f;
 	/** How far the camera may turn left or right of the punch. */
 	static constexpr float PunchLookDegrees = 30.f;
 	/** Fall speed while hovering. */
-	static constexpr float HoverFallSpeed = 95.f;
+	static constexpr float HoverFallSpeed = 190.f;
 
 	void SetHeld(EDuckHeld Button, bool bHeld);
 	bool IsHeld(EDuckHeld Button) const { return (HeldButtons & static_cast<uint8>(Button)) != 0; }
@@ -75,11 +77,11 @@ public:
 	/** True when the next jump press belongs to a special move: it starts a dive or cancels the punch. */
 	bool TakesJumpPress() const;
 
-	/** 0 when the punch began looking along the flight, 1 when it began looking at least 120 degrees away. */
+	/** 0 when the punch began at a standstill, 1 when it began at PunchTopSpeed or faster. */
 	float GetPunchScore() const { return PunchScore; }
 	FVector GetPunchDirection() const { return PunchDirection; }
 	float GetPunchCharge() const { return Move == EDuckMove::PunchCharge ? FMath::Clamp(MoveTime / PunchChargeSeconds, 0.f, 1.f) : 0.f; }
-	/** The owner's own reading of the turn, which is what the player saw. */
+	/** The owner's own reading of the speed, which is what the player felt. */
 	void ConfirmPunchScore(float Score) { PunchScore = FMath::Clamp(Score, 0.f, 1.f); }
 
 	bool bCanHover = false;

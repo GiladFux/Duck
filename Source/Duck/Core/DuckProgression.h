@@ -33,17 +33,28 @@ struct FDuckScalingConfig
 	float BossMoveSpeedLogSlope = 0.f;
 	float BossMoveSpeedMaxBonus = 0.24f;
 
+	// Patrols stroll about until a player is this close and in view, or this close at all, or hurts one of them.
+	float EnemyNoticeDistance = 2200.f;
+	float EnemyHearDistance = 900.f;
+	float EnemyForgetDistance = 5000.f;
+	float EnemyForgetSeconds = 5.f;
+	float EnemyStrollSpeed = 0.5f;	// Share of their speed
+
 	// Below the cost exponents, so a chest takes more kills as the run goes on
 	float EnemyGoldExponent = 1.f;
+	// Early enemies drop only this share of it. It grows to all of it at FullGoldThreat, the threat shown on screen.
+	float EarlyGoldShare = 0.5f;
+	float FullGoldThreat = 3.f;
 
 	FDuckPartyConfig Party;
 };
 
 struct FDuckProgression
 {
-	int32 EnemyXP = 10;
-	int32 EliteXP = 25;
-	int32 BossXP = 100;
+	int32 EnemyXP = 2;
+	int32 EliteXP = 5;
+	int32 BossXP = 40;
+	float XPThreatExponent = 2.5f;
 	int32 FirstLevelXP = 50;
 	float XPGrowthPerLevel = 1.55f;
 	float MaxHealthPercent = 30.f;
@@ -54,6 +65,8 @@ struct FDuckProgression
 	void Load();
 	/** XP from Level to the next. Every step costs XPGrowthPerLevel times the one before. */
 	int32 XPToLeave(int32 Level) const;
+	/** XP of one kill. Climbed is DuckScaling::ClimbedThreat, so a party does not start with more. */
+	int32 KillXP(bool bBoss, bool bElite, float Climbed) const;
 };
 
 namespace DuckScaling
@@ -83,4 +96,6 @@ namespace DuckScaling
 	DUCK_API float ComputeBossMoveSpeedMult(float ThreatLevel);
 
 	DUCK_API int32 ComputeGoldReward(int32 BaseGold, float ThreatLevel, bool bIsElite);
+	/** Share of its gold an enemy drops. Climbed is ClimbedThreat, so a party starts with the same share. */
+	DUCK_API float EnemyGoldShare(float Climbed);
 }

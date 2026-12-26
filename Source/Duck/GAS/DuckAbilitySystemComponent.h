@@ -7,6 +7,9 @@
 #include "DuckTypes.h"
 #include "DuckAbilitySystemComponent.generated.h"
 
+/** Whether a hit rolls for a crit with the attacker's chance or ignores it */
+enum class EDuckCrit : uint8 { Chance, Never, Always };
+
 /**
  * Grants tags for a while (cooldowns, invulnerability). Duration and tags are set per spec.
  * Being a class, clients can resolve it; effects built at runtime with NewObject reach them without a definition.
@@ -73,7 +76,8 @@ public:
 		const FHitResult* OptionalHit = nullptr,
 		const FDuckProcChain* ProcChain = nullptr,
 		FName SourceRelic = NAME_None,
-		bool bMainAttack = false);
+		bool bMainAttack = false,
+		EDuckCrit Crit = EDuckCrit::Chance);
 
 	/** The hit ApplyDamageToTarget is resolving right now. On-hit and on-crit effects read it during their event. */
 	const FDuckProcInfo& GetCurrentHit() const { return CurrentHit; }

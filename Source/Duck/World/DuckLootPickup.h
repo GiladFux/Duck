@@ -6,6 +6,7 @@
 #include "DuckTypes.h"
 #include "DuckLootPickup.generated.h"
 
+class UPointLightComponent;
 class USphereComponent;
 class UDuckItemData;
 class UDuckRelicData;
@@ -16,6 +17,15 @@ enum class EDuckPickupKind : uint8
 	Gold,
 	ActiveItem,
 	Relic
+};
+
+/** Relics and equipment fall as a light in the colour of their rarity. What they are shows when they land. */
+UENUM()
+enum class EDuckLootState : uint8
+{
+	Held,	// Still inside the chest
+	Falling,
+	Shown
 };
 
 UCLASS()
@@ -58,6 +68,9 @@ public:
 	UPROPERTY(Replicated)
 	double InteractableTime = 0.0;
 
+	UPROPERTY(Replicated)
+	EDuckLootState LootState = EDuckLootState::Shown;
+
 	/** The world model that belongs to a HUD icon, or the missing marker */
 	static UStaticMesh* LoadModel(const TCHAR* IconPath);
 
@@ -65,6 +78,11 @@ public:
 	void InitAsActiveItem(UDuckItemData* InItem);
 	void InitAsRelic(UDuckRelicData* InRelic);
 	void SetLaunchVelocity(const FVector& InVelocity);
+	/** Waits inside the chest first. */
+	void LaunchAfter(float Seconds, const FVector& InVelocity);
+	/** For something the players have already seen, such as swapped equipment. */
+	void ShowAtOnce() { LootState = EDuckLootState::Shown; }
+	bool IsShown() const { return LootState == EDuckLootState::Shown; }
 
 	virtual bool CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const override;
 	virtual FText GetInteractPrompt_Implementation(ADuckPlayerCharacter* Interactor) const override;
@@ -76,6 +94,31 @@ protected:
 	FVector BaseLocation = FVector::ZeroVector;
 	FVector LaunchVelocity = FVector::ZeroVector;
 	bool bSettled = false;
+	float HeldSeconds = 0.f;
+	float FallAge = 0.f;
+
+	// What this machine has shown so far
+	TOptional<EDuckLootState> SeenState;
+	float ShownAge = 10.f;
+	FVector CoreScale = FVector::OneVector;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> FallOrb;
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> FallLight;
+	/** Ever smaller sparks where the light has just been */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> FallTail;
+	TArray<FVector> FallPath;
+
+	EDuckRarity GetRarity() const;
+	bool IsSacrifice() const;
+	void StartFall();
+	void PlayState();
+	void HideUntilShown();
+	void PlayLanding() const;
+	UStaticMeshComponent* AddSpark(float Scale, float Glow);
+	void MoveTail(float DeltaTime);
 
 	UFUNCTION()
 	void OnRep_PickupData();

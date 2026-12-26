@@ -5,6 +5,7 @@
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
+#include "Enemies/DuckEnemyAIController.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
 #include "Engine/Engine.h"
@@ -57,6 +58,8 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 	{
 		TArray<FHunter> Hunters;
 		TSet<TWeakObjectPtr<ADuckEnemyCharacter>> Seen;
+		// Where unaware patrols were last frame, and how far each has walked
+		TMap<TWeakObjectPtr<ADuckEnemyCharacter>, TPair<FVector, double>> Strolls;
 		TWeakObjectPtr<ADuckLootPickup> Loot;
 		FVector Pit = FVector::ZeroVector;
 		FVector Fall = FVector::ZeroVector;
@@ -181,6 +184,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 			AddInfo(FString::Printf(TEXT("Stage %d: %d hunters done after %.1f s"), Stage, Data->Hunters.Num(), World->GetTimeSeconds() - Data->Started));
 			Mode->ThreatDirector->ClearAllNonBossEnemies();
 			Data->Seen.Reset();
+			Data->Strolls.Reset();
 			Mode->ThreatDirector->ResetForNewStage(Stage);
 			Data->Started = World->GetTimeSeconds();
 			return true;
@@ -190,6 +194,22 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=, this]()
 		{
 			const auto* Land = Mode->GetWorldBuilder();
+			double Strolled = 0.;
+			for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
+			{
+				const auto* Brain = Cast<ADuckEnemyAIController>(It->GetController());
+				if (It->IsDead() || !Brain || Brain->IsAlert()) continue;
+				const FVector At = It->GetActorLocation();
+				auto& Way = Data->Strolls.FindOrAdd(*It, TPair<FVector, double>(At, 0.));
+				Way.Value += FVector::Dist2D(Way.Key, At);
+				Way.Key = At;
+				Strolled = FMath::Max(Strolled, Way.Value);
+				if (Land->SampleGroundZ(FVector2D(At), -1000.f) < ADuckWorldBuilder::MinLandZ)
+				{
+					AddError(FString::Printf(TEXT("Stage %d: %s strolled off the land at %s"), Stage, *It->EnemyId.ToString(), *At.ToCompactString()));
+					It->Destroy();
+				}
+			}
 			for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
 			{
 				if (It->IsDead() || !It->EnemyData || Data->Seen.Contains(*It)) continue;
@@ -205,7 +225,9 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 				TestTrue(FString::Printf(TEXT("Stage %d: %s enters on the hero's side (%.0f on foot)"), Stage, *It->EnemyData->EnemyId.ToString(), Walk),
 					Land->IsReachable(FVector2D(At)) && Walk >= 0. && Walk < 7600.);
 			}
-			if (Data->Seen.Num() < 6 && World->GetTimeSeconds() - Data->Started < 26.) return false;
+			if ((Data->Seen.Num() < 6 || Strolled < 800.) && World->GetTimeSeconds() - Data->Started < 26.) return false;
+			AddInfo(FString::Printf(TEXT("Stage %d: strolled %.0f, %d patrol members"), Stage, Strolled, Data->Seen.Num()));
+			TestTrue(FString::Printf(TEXT("Stage %d: patrols stroll about (%.0f)"), Stage, Strolled), Strolled > 300.);
 			TestTrue(FString::Printf(TEXT("Stage %d: patrols enter (%d in %.1f s)"), Stage, Data->Seen.Num(), World->GetTimeSeconds() - Data->Started), Data->Seen.Num() >= 3);
 			Mode->ThreatDirector->SetDirectorPaused(true);
 			Mode->ThreatDirector->ClearAllNonBossEnemies();

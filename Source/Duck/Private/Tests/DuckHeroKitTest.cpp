@@ -3,6 +3,7 @@
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Character/DuckCharacterClassData.h"
+#include "Character/DuckHeroEffects.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckProjectile.h"
@@ -20,13 +21,21 @@
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
+#include "Items/DuckInventoryComponent.h"
+#include "Items/DuckItemData.h"
 #include "Items/DuckRelicComponent.h"
+#include "Items/DuckRelicData.h"
 #include "HAL/IConsoleManager.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "UnrealClient.h"
+#include "World/DuckLootChest.h"
+#include "World/DuckLootPickup.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckHeroKitTest, "Duck.HeroKits",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+/** Chests and what falls out of them, played the same way as the kits. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckLootTest, "Duck.Loot",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
 
 namespace DuckHeroKitTest
@@ -46,10 +55,13 @@ namespace DuckHeroKitTest
 		FVector Last = FVector::ZeroVector;	// Free for a case to use
 		TArray<ADuckEnemyCharacter*> Foes;
 		TArray<float> Dealt;	// Attack Power lost by each foe since the case began
+		FString Blows;	// Each loss and when it came, for the log
 		// Free for a case to use
 		int32 Stage = 0;
 		float A = 0.f, B = 0.f, C = 0.f;
 		FVector Mark = FVector::ZeroVector;
+		ADuckLootChest* Chest = nullptr;
+		TArray<ADuckLootPickup*> Loot;
 
 		UDuckPlayerMovement* Move() const { return Hero->GetDuckMovement(); }
 		float Speed() const { return Move()->Velocity.Size(); }
@@ -72,6 +84,26 @@ namespace DuckHeroKitTest
 			Hero->SetActorLocation(Home + Offset, false, nullptr, ETeleportType::TeleportPhysics);
 			Move()->SetMovementMode(MOVE_Falling);
 			Move()->Velocity = Velocity;
+		}
+		FVector GroundAt(float Ahead, float Side) const
+		{
+			const FVector Spot = Home + Forward * Ahead + Right * Side;
+			FHitResult Ground;
+			return Hero->GetWorld()->LineTraceSingleByObjectType(Ground, Spot + FVector(0, 0, 500), Spot - FVector(0, 0, 900), FCollisionObjectQueryParams(ECC_WorldStatic)) ? Ground.ImpactPoint : Spot;
+		}
+		void AddChest(bool bLarge, EDuckChestKind Kind, float SacrificeChance)
+		{
+			const FTransform Place((-Forward).Rotation(), GroundAt(240.f, 0.f));
+			Chest = Hero->GetWorld()->SpawnActorDeferred<ADuckLootChest>(ADuckLootChest::StaticClass(), Place, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			Chest->bGuaranteedRareOrBetter = bLarge;
+			Chest->Kind = Kind;
+			Chest->SacrificeChance = SacrificeChance;
+			Chest->FinishSpawning(Place);
+			Hero->GetPlayerState<ADuckPlayerState>()->GetInventoryComponent()->AddGold(Chest->GoldCost);
+		}
+		void FindLoot()
+		{
+			for (TActorIterator<ADuckLootPickup> It(Hero->GetWorld()); It; ++It) if (It->PickupKind != EDuckPickupKind::Gold) Loot.AddUnique(*It);
 		}
 		ADuckEnemyCharacter* AddFoe(float Ahead, float Side = 0.f)
 		{
@@ -194,6 +226,7 @@ namespace DuckHeroKitTest
 				for (TActorIterator<ADuckEnemyCharacter> It(Game); It; ++It) It->Destroy();
 				for (TActorIterator<ADuckProjectile> It(Game); It; ++It) It->Destroy();
 				for (TActorIterator<ADuckHazardZone> It(Game); It; ++It) It->Destroy();
+				for (TActorIterator<ADuckLootPickup> It(Game); It; ++It) It->Destroy();
 				Run = MakeUnique<FRun>(FRun{*Test});
 				Run->Hero = Hero;
 				Run->PC = PC;
@@ -231,9 +264,17 @@ namespace DuckHeroKitTest
 
 			if (Began == 0.) Began = Now;
 			Run->Age = Now - Began;
+			// The weather of the stage hurts foes as well and would spoil the numbers.
+			for (TActorIterator<ADuckHazardZone> It(Game); It; ++It) if (It->GetOwner() != Hero && It->GetInstigator() != Hero) It->Destroy();
 			Run->Delta = Game->GetDeltaSeconds();
 			const float Power = FMath::Max(1.f, Run->Stats->GetAttackPower());
-			for (int32 I = 0; I < Run->Foes.Num(); ++I) if (IsValid(Run->Foes[I])) Run->Dealt[I] = (1.e6f - Run->Foes[I]->GetDuckAttributeSet()->GetHealth()) / Power;
+			for (int32 I = 0; I < Run->Foes.Num(); ++I)
+			{
+				if (!IsValid(Run->Foes[I])) continue;
+				const float Lost = (1.e6f - Run->Foes[I]->GetDuckAttributeSet()->GetHealth()) / Power;
+				if (Lost > Run->Dealt[I] + .01f) Run->Blows += FString::Printf(TEXT(" %.2f at %.2f s"), Lost - Run->Dealt[I], Run->Age);
+				Run->Dealt[I] = Lost;
+			}
 			if (Case.Each) Case.Each(*Run);
 			if (Case.Pictures.IsValidIndex(Picture) && Run->Age >= Case.Pictures[Picture])
 			{
@@ -243,7 +284,7 @@ namespace DuckHeroKitTest
 
 			FString Damage;
 			for (const float Loss : Run->Dealt) Damage += FString::Printf(TEXT(" %.2f"), Loss);
-			Test->AddInfo(FString::Printf(TEXT("%s: damage in AP%s, moved %.0f, a %.2f b %.2f c %.2f"), Case.Name, *Damage, FVector::Dist2D(Hero->GetActorLocation(), Home), Run->A, Run->B, Run->C));
+			Test->AddInfo(FString::Printf(TEXT("%s: damage in AP%s, moved %.0f, a %.2f b %.2f c %.2f, blows%s"), Case.Name, *Damage, FVector::Dist2D(Hero->GetActorLocation(), Home), Run->A, Run->B, Run->C, *Run->Blows));
 			Case.Check(*Run);
 			Run.Reset();
 			++Index;
@@ -264,24 +305,39 @@ namespace DuckHeroKitTest
 	};
 }
 
+namespace DuckHeroKitTest
+{
+	bool Play(FAutomationTestBase& Test, const TCHAR* Folder, TArray<FCase> Cases)
+	{
+		UWorld* World = nullptr;
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			if (Context.World() && Context.WorldType == EWorldType::Game && Context.World()->GetNetMode() == NM_Standalone) World = Context.World();
+		}
+		if (!World || !World->GetAuthGameMode<ADuckGameMode>())
+		{
+			Test.AddError(TEXT("Run this in a standalone -game session"));
+			return false;
+		}
+		FString Tag;
+		FParse::Value(FCommandLine::Get(), TEXT("DuckQA="), Tag);
+		const FString Output = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / (Tag.IsEmpty() ? Folder : *Tag));
+		IFileManager::Get().MakeDirectory(*Output, true);
+
+		// The same ground every time. A random start has a rock or a chest in the way now and then.
+		constexpr int32 Layout = 32;
+		if (auto* Seed = IConsoleManager::Get().FindConsoleVariable(TEXT("Duck.LayoutSeed"))) Seed->Set(Layout);
+		for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->GenerateCampaignLayout(1, Layout);
+		// -DuckCase=punch plays only the cases with that in their name.
+		if (FString Only; FParse::Value(FCommandLine::Get(), TEXT("DuckCase="), Only)) Cases.RemoveAll([&Only](const FCase& Case) { return !FString(Case.Name).Contains(Only); });
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FPlay(&Test, World, Output, MoveTemp(Cases))));
+		return true;
+	}
+}
+
 bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 {
 	using namespace DuckHeroKitTest;
-	UWorld* World = nullptr;
-	for (const FWorldContext& Context : GEngine->GetWorldContexts())
-	{
-		if (Context.World() && Context.WorldType == EWorldType::Game && Context.World()->GetNetMode() == NM_Standalone) World = Context.World();
-	}
-	if (!World || !World->GetAuthGameMode<ADuckGameMode>())
-	{
-		AddError(TEXT("Run Duck.HeroKits in a standalone -game session"));
-		return false;
-	}
-	FString Tag;
-	FParse::Value(FCommandLine::Get(), TEXT("DuckQA="), Tag);
-	const FString Output = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / (Tag.IsEmpty() ? TEXT("herokits") : *Tag));
-	IFileManager::Get().MakeDirectory(*Output, true);
-
 	enum { Ironbeak, Ricochet, Solaris, Vex, Bramble };
 	auto Once = [](FRun& R, TFunctionRef<void()> Act, int32 At = 0) { if (R.Stage == At) { ++R.Stage; Act(); } };
 	const FVector Up = FVector::UpVector;
@@ -327,13 +383,18 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		Once(R, [&] { R.Fly(Up * 420.f, R.Forward * 1200.f); R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); });
 		R.Hero->AddMovementInput(R.Forward, 1.f);
 		R.A = FMath::Max(R.A, float(R.Move()->Velocity.Size2D()));
-		if (R.Age > .35f) Once(R, [&] { R.B = R.Move()->Velocity.Size2D(); }, 1);
+		if (R.Age > .55f) Once(R, [&] { R.B = R.Move()->Velocity.Size2D(); }, 1);
 	}, [](FRun& R)
 	{
-		R.Near(TEXT("An air dash adds to the speed"), R.A, 4250.f, 120.f);
-		R.T.TestTrue(TEXT("Part of it stays"), R.B > 1900.f);
+		R.Near(TEXT("An air dash adds three quarters of a dash to the speed"), R.A, 2344.f, 120.f);
+		R.T.TestTrue(TEXT("Part of it stays"), R.B > 1380.f && R.B < 1800.f);
 	}, {.1f}});
-	Cases.Add({Ironbeak, TEXT("dive"), 1.6f, [](FRun& R) { R.AddFoe(1050.f); R.AddFoe(1050.f, 700.f); }, [=](FRun& R)
+	Cases.Add({Ironbeak, TEXT("dash-length"), 1.f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); });
+		if (R.Age > .5f) Once(R, [&] { R.A = FVector::Dist2D(R.Hero->GetActorLocation(), R.Home); }, 1);
+	}, [](FRun& R) { R.Near(TEXT("The dash is as long as before"), R.A, 745.f, 70.f); }, {}});
+	Cases.Add({Ironbeak, TEXT("dive"), 1.6f, [](FRun& R) { R.AddFoe(780.f); R.AddFoe(780.f, 700.f); }, [=](FRun& R)
 	{
 		Once(R, [&] { R.Hold(EDuckHeld::Dash); R.Use(Utility); });
 		if (R.Age > .12f) Once(R, [&] { R.Jump(); }, 1);
@@ -360,7 +421,8 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		R.B = FMath::Min(R.B, float(R.Move()->Velocity.Z));
 	}, [](FRun& R)
 	{
-		R.T.TestTrue(TEXT("The dive keeps going forward"), R.A > 1300.f);
+		// 600 to begin with, and what stays of the air dash
+		R.Near(TEXT("The dive keeps the speed of the dash"), R.A, 1080.f, 40.f);
 		R.T.TestTrue(TEXT("It drops like a stone"), R.B < -2000.f);
 	}, {.4f, .55f, .65f}});
 	Cases.Add({Ironbeak, TEXT("dash-jump"), 1.f, nullptr, [=](FRun& R)
@@ -375,24 +437,42 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		R.T.TestEqual(TEXT("Without Shift it is a normal jump"), R.A, 0.f);
 		R.T.TestTrue(TEXT("The jump works"), R.B > 400.f);
 	}, {}});
-	Cases.Add({Ironbeak, TEXT("punch-ground"), .3f, nullptr, [=](FRun& R) { Once(R, [&] { R.T.TestFalse(TEXT("No punch from the ground"), R.Use(Special)); }); }, [](FRun&) {}, {}});
-	// Look decides the score: along the flight, or away from it.
-	for (const bool bTurned : {false, true})
+	Cases.Add({Ironbeak, TEXT("punch-ground"), .3f, nullptr, [=](FRun& R) { Once(R, [&] { R.T.TestFalse(TEXT("No punch from the ground"), R.Use(Special)); }); }, [](FRun&) {}, {.1f}});
+	Cases.Add({Ironbeak, TEXT("punch-landing"), 1.6f, nullptr, [=](FRun& R)
 	{
-		Cases.Add({Ironbeak, bTurned ? TEXT("punch-turned") : TEXT("punch-straight"), 2.8f, [bTurned](FRun& R) { R.AddFoe(bTurned ? 1500.f : 110.f); }, [=](FRun& R)
+		Once(R, [&]
+		{
+			R.Fly(Up * 45.f - R.Forward * 130.f, R.Forward * 1000.f - Up * 200.f);
+			R.Look(R.Forward);
+			R.Hold(EDuckHeld::Punch);
+			R.T.TestTrue(TEXT("The punch starts just above the ground"), R.Use(Special));
+		});
+		if (R.Move()->GetMove() == EDuckMove::PunchCharge) R.C = R.Age;
+		if (R.Move()->GetMove() == EDuckMove::Punch) R.A = FMath::Max(R.A, R.Speed());
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(TEXT("Touching the ground lets the punch go although the key is held"), R.C > .05f && R.C < .5f && R.A > 1000.f);
+	}, {.15f, .4f}});
+	// The speed when it starts decides how strong it is.
+	for (const float Pace : {0.f, 1000.f, 2000.f})
+	{
+		const float Score = Pace / 2000.f;
+		// The slow one lets the charge run out, the others release early.
+		const bool bFull = Pace == 0.f;
+		const float Way = FMath::Lerp(600.f, 3000.f, Score) * FMath::Lerp(.2f, 1.f, Score);
+		Cases.Add({Ironbeak, Pace == 0.f ? TEXT("punch-still") : Pace < 1500.f ? TEXT("punch-half") : TEXT("punch-fast"), 2.8f, [=](FRun& R) { R.AddFoe(bFull ? 110.f : 900.f); }, [=](FRun& R)
 		{
 			Once(R, [&]
 			{
-				R.Fly(Up * (bTurned ? 260.f : 420.f) - R.Forward * (bTurned ? 100.f : 420.f), R.Forward * (bTurned ? -900.f : 900.f));
+				R.Fly(Up * (bFull ? 330.f : 260.f) - R.Forward * 130.f, R.Forward * Pace);
 				R.Look(R.Forward);
 				R.Hold(EDuckHeld::Punch);
 				R.T.TestTrue(TEXT("The punch starts in the air"), R.Use(Special));
-				R.T.TestTrue(TEXT("The speed turns towards the look"), FVector::DotProduct(R.Move()->Velocity.GetSafeNormal(), R.Forward) > .9f);
 			});
 			if (R.Foes.Num() && R.Move()->GetMove() == EDuckMove::PunchCharge)
 			{
 				R.LookAt(R.Foes[0]->GetActorLocation());
-				if (!bTurned && R.Age > .3f) R.Hold(EDuckHeld::Punch, false);
+				if (!bFull && R.Age > .2f) R.Hold(EDuckHeld::Punch, false);
 				R.C = R.Age;
 			}
 			if (R.Move()->GetMove() == EDuckMove::Punch)
@@ -403,12 +483,12 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 			R.Last = R.Hero->GetActorLocation();
 		}, [=](FRun& R)
 		{
-			R.Near(TEXT("Charge time"), R.C, bTurned ? 1.f : .32f, .13f);
-			R.Near(TEXT("Punch speed"), R.A, bTurned ? 3000.f : 600.f, bTurned ? 90.f : 180.f);
-			// 600 for .2 s or 3000 for 1 s. The freeze on impact makes the clock useless here.
-			R.Near(TEXT("Punch distance"), R.B, bTurned ? 3000.f : 120.f, bTurned ? 200.f : 25.f);
-			R.Near(TEXT("Punch damage"), R.Dealt[0], bTurned ? 6.f : 2.f, .35f);
-		}, {.25f, bTurned ? .6f : .45f, bTurned ? 1.2f : .5f, bTurned ? 1.4f : .7f}});
+			R.Near(TEXT("Charge time"), R.C, bFull ? 1.f : .22f, .13f);
+			R.Near(TEXT("Punch speed"), R.A, FMath::Lerp(600.f, 3000.f, Score), bFull ? 60.f : 150.f);
+			// The freeze on impact makes the clock useless here, so measure the way.
+			R.Near(TEXT("Punch distance"), R.B, Way, FMath::Max(25.f, Way * .08f));
+			R.Near(TEXT("Punch damage"), R.Dealt[0], FMath::Lerp(2.f, 6.f, Score), .15f);
+		}, {.18f, bFull ? .6f : .3f}});
 	}
 	Cases.Add({Ironbeak, TEXT("punch-cancel"), 1.6f, nullptr, [=](FRun& R)
 	{
@@ -440,15 +520,41 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
 		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Secondary); }, 1);
 	}, [](FRun& R) { R.T.TestTrue(TEXT("The glaive bounces"), R.Dealt[0] > 0.f && R.Dealt[1] > 0.f); }, {.3f, .6f}});
-	Cases.Add({Ricochet, TEXT("deadeye"), 1.4f, [](FRun& R) { R.AddFoe(900.f); R.AddFoe(1250.f); }, [=](FRun& R)
+	// Share of its health the foe has left, and what the shot is worth then
+	struct FDeadeye { const TCHAR* Name; float Left, Scale; bool bRoll; };
+	for (const FDeadeye Shot : {FDeadeye{TEXT("deadeye-healthy"), 1.f, 2.f, false}, {TEXT("deadeye-half"), .275f, 6.f, false}, {TEXT("deadeye-dying"), .04f, 10.f, false}, {TEXT("deadeye-rolled"), 1.f, 2.f, true}})
 	{
-		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
-		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Special); }, 1);
-	}, [](FRun& R)
-	{
-		R.T.TestTrue(TEXT("Deadeye crits the first foe"), R.Dealt[0] > 3.9f);
-		R.T.TestTrue(TEXT("It does not go through"), R.Dealt[1] <= 0.f);
-	}, {.2f, .5f}});
+		Cases.Add({Ricochet, Shot.Name, 1.4f, [=](FRun& R)
+		{
+			R.AddFoe(900.f);
+			R.AddFoe(1250.f);
+			// The health stays at a million, so the damage can be read off it.
+			for (auto* Foe : R.Foes) if (Foe) Foe->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 1.e6f / Shot.Left);
+		}, [=](FRun& R)
+		{
+			Once(R, [&]
+			{
+				// Luck must not matter.
+				R.ASC->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), 5.f);
+				if (Shot.bRoll) R.Hero->LoadRollShots(6);
+				R.LookAt(R.Foes[0]->GetActorLocation());
+			});
+			if (R.Age > .1f) Once(R, [&]
+			{
+				R.LookAt(R.Foes[0]->GetActorLocation());
+				R.Use(Special);
+				R.T.TestEqual(TEXT("The loaded rounds are gone"), R.Hero->GetRollShots(), 0);
+				float Whole = 0.f;
+				R.ASC->GetCooldownRemainingForTag(DuckTags::Cooldown_Special, R.C, Whole);
+			}, 1);
+		}, [=](FRun& R)
+		{
+			if (Shot.bRoll) R.T.TestTrue(TEXT("Deadeye crits after a roll"), R.Dealt[0] > Shot.Scale * 1.4f);
+			else R.Near(TEXT("Deadeye damage without a crit"), R.Dealt[0], Shot.Scale, Shot.Scale * .03f);
+			R.T.TestTrue(TEXT("It does not go through"), R.Dealt[1] <= 0.f);
+			R.Near(TEXT("Cooldown"), R.C, 5.f, .1f);
+		}, {.2f, .5f}});
+	}
 
 	// --- Solaris
 	Cases.Add({Solaris, TEXT("stars"), 1.1f, [](FRun& R) { R.AddFoe(650.f); }, [=](FRun& R)
@@ -463,14 +569,15 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 	}, {.18f, .3f}});
 	Cases.Add({Solaris, TEXT("ascent-hover"), 2.2f, [](FRun& R) { R.AddFoe(170.f); }, [=](FRun& R)
 	{
-		Once(R, [&] { R.Use(Utility); R.Hold(EDuckHeld::Jump); });
+		Once(R, [&] { R.C = R.Hero->GetDashRechargeDuration(); R.Use(Utility); R.Hold(EDuckHeld::Jump); });
 		R.A = FMath::Max(R.A, float(R.Hero->GetActorLocation().Z - R.Home.Z));
 		if (R.Age > 1.9f) Once(R, [&] { R.B = R.Move()->Velocity.Z; R.T.TestTrue(TEXT("Hovers"), R.Move()->IsHovering()); }, 1);
 	}, [](FRun& R)
 	{
 		R.Near(TEXT("The bolt below"), R.Dealt[0], 1.4f, .05f);
-		R.T.TestTrue(TEXT("It bounces up"), R.A > 280.f);
-		R.Near(TEXT("Hover fall speed"), R.B, -95.f, 10.f);
+		R.T.TestTrue(TEXT("It bounces up"), R.A > 750.f);
+		R.Near(TEXT("Hover fall speed"), R.B, -190.f, 12.f);
+		R.Near(TEXT("Seconds for a charge"), R.C, 6.f, .05f);
 	}, {.12f, .4f, 1.7f}});
 	Cases.Add({Solaris, TEXT("starfall"), 4.5f, [](FRun& R) { R.AddFoe(900.f); }, [=](FRun& R)
 	{
@@ -479,6 +586,13 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 	}, [](FRun& R) { R.T.TestTrue(TEXT("Starfall hits"), R.Dealt[0] > 2.f); }, {1.f, 2.2f}});
 
 	// --- Vex
+	Cases.Add({Vex, TEXT("shine"), 1.6f, nullptr, [=](FRun& R)
+	{
+		const auto* Effects = R.Hero->FindComponentByClass<UDuckHeroEffects>();
+		Once(R, [&] { R.Look(-R.Forward); R.ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 0.9f, 1.f); });
+		if (R.Age > .5f) Once(R, [&] { R.T.TestTrue(TEXT("An invulnerable duck shines"), Effects->IsShining()); }, 1);
+		if (R.Age > 1.5f) Once(R, [&] { R.T.TestFalse(TEXT("Then it stops"), Effects->IsShining()); }, 2);
+	}, [](FRun&) {}, {.5f, .75f, 1.55f}});
 	Cases.Add({Vex, TEXT("scythe"), 4.f, [](FRun& R) { R.AddFoe(800.f, 200.f); }, [=](FRun& R)
 	{
 		Once(R, [&] { R.Use(Secondary); });
@@ -517,12 +631,13 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Secondary); }, 1);
 		if (R.B == 0.f && R.Stats->GetHealth() > R.A + 100.f) R.B = (R.Stats->GetHealth() - R.A) / R.Stats->GetMaxHealth();
 		R.C = FMath::Max(R.C, R.Stats->GetShield());
+		if (R.Foes[0]->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Chilled)) R.Mark.X = 1.;
 	}, [](FRun& R)
 	{
 		R.T.TestTrue(TEXT("The flask heals at once, then slowly"), R.B >= .045f && R.B < .13f);
 		R.T.TestTrue(TEXT("More follows"), (R.Stats->GetHealth() - R.A) / R.Stats->GetMaxHealth() > R.B + .05f);
 		R.T.TestTrue(TEXT("It gives barrier"), R.C > 0.f);
-		R.T.TestTrue(TEXT("It burns foes"), R.Dealt[0] > .6f);
+		R.T.TestTrue(TEXT("It slows foes without hurting them"), R.Dealt[0] <= 0.f && R.Mark.X > 0.);
 	}, {.2f, .4f, 1.4f}});
 	Cases.Add({Bramble, TEXT("leap"), 1.6f, [](FRun& R) { R.AddFoe(750.f); }, [=](FRun& R)
 	{
@@ -551,12 +666,95 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		R.Near(TEXT("Heals half of max HP"), R.B, .5f, .005f);
 	}, {.4f, 1.f}});
 
-	// The same ground every time. A random start has a rock or a chest in the way now and then.
-	constexpr int32 Layout = 32;
-	if (auto* Seed = IConsoleManager::Get().FindConsoleVariable(TEXT("Duck.LayoutSeed"))) Seed->Set(Layout);
-	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->GenerateCampaignLayout(1, Layout);
-	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FPlay(this, World, Output, MoveTemp(Cases))));
-	return true;
+	return Play(*this, TEXT("herokits"), MoveTemp(Cases));
+}
+
+bool FDuckLootTest::RunTest(const FString& Parameters)
+{
+	using namespace DuckHeroKitTest;
+	auto Once = [](FRun& R, TFunctionRef<void()> Act, int32 At = 0) { if (R.Stage == At) { ++R.Stage; Act(); } };
+	TArray<FCase> Cases;
+
+	struct FKind { const TCHAR* Name; bool bLarge; EDuckChestKind Kind; float Sacrifice; int32 Count; };
+	for (const FKind Kind : {FKind{TEXT("chest"), false, EDuckChestKind::Relic, 0.f, 1}, FKind{TEXT("large"), true, EDuckChestKind::Relic, 0.f, 1},
+		FKind{TEXT("twin"), false, EDuckChestKind::Twin, 0.f, 2}, FKind{TEXT("sacrifice"), false, EDuckChestKind::Relic, 1.f, 1}})
+	{
+		// A is when the loot leaves the chest, B when it shows what it is.
+		const float Burst = Kind.bLarge ? 1.1f : .7f;
+		Cases.Add({0, Kind.Name, Burst + 2.7f, [=](FRun& R) { R.AddChest(Kind.bLarge, Kind.Kind, Kind.Sacrifice); }, [=](FRun& R)
+		{
+			// Beside the chest, so the hero does not hide it.
+			R.LookAt(R.Chest->GetActorLocation() + FVector(0, 0, 60));
+			Once(R, [&]
+			{
+				IDuckInteractableInterface::Execute_Interact(R.Chest, R.Hero);
+				R.FindLoot();
+				R.T.TestTrue(TEXT("It opens at once"), R.Chest->bIsOpened);
+				R.T.TestEqual(TEXT("The loot waits inside"), R.Loot.Num(), Kind.Count);
+			});
+			const float Lid = R.Chest->LidHinge->GetRelativeRotation().Quaternion().AngularDistance(FQuat::Identity) * 180.f / PI;
+			if (R.Age < Burst - .05f) R.C = FMath::Max(R.C, Lid);
+			for (const ADuckLootPickup* Item : R.Loot)
+			{
+				if (Item->LootState == EDuckLootState::Falling && R.A == 0.f) R.A = R.Age;
+				if (Item->IsShown() && R.B == 0.f) R.B = R.Age;
+				if (Item->IsShown()) continue;
+				if (Item->CanInteract_Implementation(R.Hero) || Item->CoreMesh->IsVisible()) R.Mark.X = 1.;
+			}
+		}, [=](FRun& R)
+		{
+			R.T.TestTrue(FString::Printf(TEXT("The lid only rattles at first (%.0f degrees)"), R.C), R.C > 3.f && R.C < 25.f);
+			R.Near(TEXT("Loot flies out as the lid bursts open"), R.A, Burst + .05f, .06f);
+			R.Near(TEXT("Seconds in the air"), R.B - R.A, 1.36f, .25f);
+			R.T.TestEqual(TEXT("Nobody can see or take it before it lands"), R.Mark.X, 0.);
+			for (const ADuckLootPickup* Item : R.Loot)
+			{
+				R.T.TestTrue(TEXT("Then it shows"), Item->IsShown() && Item->CoreMesh->IsVisible() && Item->CanInteract_Implementation(R.Hero));
+				const double Away = FVector::Dist2D(Item->GetActorLocation(), R.Chest->GetActorLocation());
+				R.T.TestTrue(FString::Printf(TEXT("It lies in front of the chest (%.0f)"), Away), Away > 140. && Away < 260.);
+				R.T.TestTrue(TEXT("It does not lie on the hero"), FVector::Dist2D(Item->GetActorLocation(), R.Hero->GetActorLocation()) > 90.);
+				R.T.TestEqual(TEXT("A Sacrifice only when it should"), Item->RelicData->IsSacrifice(), Kind.Sacrifice > 0.f);
+			}
+			R.T.TestTrue(TEXT("The lid rests open"), FMath::Abs(R.Chest->LidHinge->GetRelativeRotation().Quaternion().AngularDistance(FQuat::Identity) * 180.f / PI - 108.f) < 1.f);
+			R.T.TestFalse(TEXT("The light is gone"), R.Chest->RarityBeamMesh->IsVisible());
+			R.Chest->Destroy();
+		}, {.1f, Burst * .55f, Burst + .03f, Burst + .1f, Burst + .3f, Burst + .7f, Burst + 1.25f, Burst + 1.5f, Burst + 1.75f, Burst + 2.4f}});
+	}
+	// One of each rarity side by side, to compare the lights and the landings.
+	Cases.Add({0, TEXT("rarities"), 2.4f, [](FRun& R)
+	{
+		for (int32 I = 0; I < 4; ++I)
+		{
+			UDuckRelicData* Relic = nullptr;
+			for (auto* Candidate : UDuckContentRegistry::Get(R.Hero->GetWorld())->GetAllRelics()) if (Candidate->Rarity == EDuckRarity(I) && !Candidate->IsSacrifice()) Relic = Candidate;
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			auto* Item = R.Hero->GetWorld()->SpawnActor<ADuckLootPickup>(R.GroundAt(520.f, (I - 1.5f) * 190.f) + FVector(0, 0, 40), FRotator::ZeroRotator, Params);
+			Item->InitAsRelic(Relic);
+			Item->LaunchAfter(.75f, FVector(0, 0, 560));
+			R.Loot.Add(Item);
+		}
+	}, [](FRun& R) { R.LookAt(R.GroundAt(520.f, 0.f) + FVector(0, 0, 130)); }, [](FRun& R)
+	{
+		for (const ADuckLootPickup* Item : R.Loot) R.T.TestTrue(TEXT("Shown after the fall"), Item->IsShown());
+	}, {.25f, .6f, 1.f, 1.2f, 1.3f, 1.45f, 2.f}});
+	// Equipment that is swapped out is no surprise.
+	Cases.Add({0, TEXT("swap"), 1.f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&]
+		{
+			auto* Registry = UDuckContentRegistry::Get(R.Hero->GetWorld());
+			auto* Bag = R.Hero->GetPlayerState<ADuckPlayerState>()->GetInventoryComponent();
+			UDuckItemData* Old = Registry->GetRandomActiveItem(nullptr);
+			Bag->SetActiveItem(Old);
+			auto* Item = R.Hero->GetWorld()->SpawnActor<ADuckLootPickup>(R.GroundAt(150.f, 0.f), FRotator::ZeroRotator);
+			Item->InitAsActiveItem(Registry->GetRandomActiveItem(Old));
+			Item->Interact_Implementation(R.Hero);
+			for (TActorIterator<ADuckLootPickup> It(R.Hero->GetWorld()); It; ++It) if (It->ItemData == Old) R.Loot.Add(*It);
+			R.T.TestTrue(TEXT("The old one shows at once"), R.Loot.Num() == 1 && R.Loot[0]->IsShown() && R.Loot[0]->CoreMesh->IsVisible());
+		});
+	}, [](FRun& R) {}, {.4f}});
+	return Play(*this, TEXT("loot"), MoveTemp(Cases));
 }
 
 #endif

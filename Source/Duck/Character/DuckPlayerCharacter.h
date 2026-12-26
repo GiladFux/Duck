@@ -88,6 +88,8 @@ public:
 	// The special move everyone sees: the owner's own at once, the server's for the others
 	EDuckMove GetShownMove() const;
 	FVector GetShownHookPoint() const;
+	/** How strong the punch is that everyone sees, 0 to 1 */
+	float GetShownPunchScore() const;
 	bool IsShownHovering() const;
 
 	/** Server: hits every foe between two points once. Returns how many were hit. */
@@ -96,7 +98,6 @@ public:
 	static constexpr int32 MaxDashCharges = 2;
 	/** Attack Power dealt to each foe a dive touches */
 	static constexpr float DiveDamageScale = 2.5f;
-	static constexpr float BaseDashRechargeSeconds = 2.0f;
 
 	UFUNCTION(BlueprintCallable, Category = "Movement")
 	int32 GetDashCharges() const { return DashCharges; }
@@ -172,6 +173,8 @@ protected:
 	FVector_NetQuantize ReplicatedHookPoint;
 	UPROPERTY(Replicated)
 	bool bReplicatedHover = false;
+	UPROPERTY(Replicated)
+	uint8 ReplicatedPunchScore = 0;	// 0 to 255
 	UPROPERTY(Replicated)
 	int32 RollShots = 0;
 

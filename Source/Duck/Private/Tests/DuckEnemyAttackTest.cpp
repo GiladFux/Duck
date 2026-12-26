@@ -12,6 +12,9 @@
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
 #include "Engine/Engine.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -21,12 +24,16 @@
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckRelicComponent.h"
 #include "HAL/IConsoleManager.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckEnemyAttackTest, "Duck.Enemies",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+
+// In DuckHeroKitTest.cpp: the flattest open lane of the map
+namespace DuckHeroKitTest { void FindLevelLane(const ADuckWorldBuilder& Land, FVector& Home, FVector& Forward); }
 
 namespace DuckEnemyAttackTest
 {
@@ -62,6 +69,44 @@ namespace DuckEnemyAttackTest
 				if (auto* AI = Ally->GetController()) AI->SetActorTickEnabled(false);
 			}
 			return Ally;
+		}
+
+		TArray<AActor*> Props;
+		float Peak = 0.f, PeakAt = 0.f, Landed = -1.f;	// The highest the enemy flew, and how far from the start of the player that was, and how close it landed
+
+		// Runs away from the enemy and around whatever stands in the way.
+		void Flee() const
+		{
+			auto* Paths = UDuckPathfinder::Get(Hero->GetWorld());
+			const FVector Here = Hero->GetActorLocation();
+			for (const float Turn : {0.f, 25.f, -25.f, 50.f, -50.f, 75.f, -75.f})
+			{
+				const FVector Way = (Here - Enemy->GetActorLocation()).GetSafeNormal2D().RotateAngleAxis(Turn, FVector::UpVector);
+				if (!Paths || !Paths->Covers(Here) || Paths->IsLineOpen(FVector2D(Here), FVector2D(Here + Way * 700.)))
+				{
+					Hero->AddMovementInput(Way, 1.f);
+					return;
+				}
+			}
+		}
+
+		void PlantTree(float Ahead, float Side, float Size)
+		{
+			UWorld* World = Hero->GetWorld();
+			FVector Spot = Home + Forward * Ahead + Right * Side;
+			// Level with the player's feet. A trace could find the crown of another tree.
+			Spot.Z = Hero->GetCharacterMovement()->GetActorFeetLocation().Z;
+			// Finished only once it has its mesh, or it would have no body.
+			const FTransform Place(FRotator::ZeroRotator, Spot, FVector(Size));
+			auto* Tree = World->SpawnActorDeferred<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Place, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			Tree->SetMobility(EComponentMobility::Movable);
+			auto* Mesh = Tree->GetStaticMeshComponent();
+			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_BlackPine.SM_BlackPine")));
+			Mesh->SetCollisionObjectType(ECC_WorldStatic);
+			Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Mesh->SetCollisionResponseToAllChannels(ECR_Block);
+			Tree->FinishSpawning(Place);
+			Props.Add(Tree);
 		}
 
 		// A plain shot of the player, straight at the enemy.
@@ -129,6 +174,7 @@ namespace DuckEnemyAttackTest
 				{
 					Home = Hero->GetActorLocation();
 					Forward = Hero->GetActorForwardVector().GetSafeNormal2D();
+					if (const auto* Mode = Game->GetAuthGameMode<ADuckGameMode>()) DuckHeroKitTest::FindLevelLane(*Mode->GetWorldBuilder(), Home, Forward);
 					Stats->GetRelicComponent()->ClearRelics();
 					// A shot can hit in the frame it appears, so count the spawns. Nobody else shoots here.
 					SpawnListener = Game->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateLambda([this](AActor* Actor)
@@ -314,8 +360,10 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 			FMath::IsNearlyEqual(R.Paces[1], 740.f, 1.f) && FMath::IsNearlyEqual(R.Paces[2], 962.f, 1.f));
 		T.TestTrue(TEXT("Mothlings find a standing player"), R.Hits.Num() >= 2 && R.Hits.Num() <= 3);
 	}, {.4f, 1.1f, 1.6f, 2.1f}});
-	Cases.Add({TEXT("moth-outrun"), TEXT("MoonMoth"), 0, 900.f, 7.f, [](FRun& R) { R.Hero->AddMovementInput(-R.Forward, 1.f); }, [](FAutomationTestBase& T, FRun& R)
+	// Behind the player, so the whole open lane lies ahead.
+	Cases.Add({TEXT("moth-outrun"), TEXT("MoonMoth"), 0, -900.f, 7.f, [](FRun& R) { R.Flee(); }, [](FAutomationTestBase& T, FRun& R)
 	{
+		T.AddInfo(FString::Printf(TEXT("Ran %.0f"), FVector::Dist2D(R.Home, R.Hero->GetActorLocation())));
 		T.TestEqual(TEXT("A running player escapes the mothlings"), R.Hits.Num(), 0);
 	}, {2.f}});
 	Cases.Add({TEXT("charger-rush"), TEXT("ObsidianCharger"), 0, 800.f, 2.4f, nullptr, [=](FAutomationTestBase& T, FRun& R)
@@ -489,6 +537,44 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 		OneHit(T, R, TEXT("The far leap hits once"));
 		T.TestTrue(TEXT("It crosses the whole distance"), FVector::Dist2D(R.Start, R.Enemy->GetActorLocation()) > 2600.);
 	}, {.9f, 1.3f, 1.7f}});
+	// Trees between the two, or right in front of the player, do not stop it.
+	for (const bool bClose : {false, true})
+	{
+		for (const bool bAlone : {false, true})
+		{
+			auto Watch = [](FRun& R)
+			{
+				const FVector At = R.Enemy->GetActorLocation() - R.Home;
+				if (R.Peak < At.Z) R.PeakAt = At | R.Forward;
+				R.Peak = FMath::Max(R.Peak, float(At.Z));
+				// Before the wave throws the player back
+				if (R.Peak > 300.f && At.Z < 100. && R.Landed < 0.f) R.Landed = FVector::Dist2D(R.Enemy->GetActorLocation(), R.Hero->GetActorLocation());
+			};
+			auto Plant = [=](FRun& R)
+			{
+				Watch(R);
+				if (R.Props.Num()) return;
+				for (const float Side : {-210.f, 0.f, 210.f}) R.PlantTree(bClose ? 200.f : 480.f, Side, bClose ? 1.f : 1.6f);
+				// One that walks would find its way around a short row and leap low from there.
+				if (bAlone && !bClose) for (const float Side : {-630.f, -420.f, 420.f, 630.f}) R.PlantTree(480.f, Side, 1.6f);
+			};
+			Cases.Add({bClose ? bAlone ? TEXT("sentinel-tree-close-ai") : TEXT("sentinel-tree-close") : bAlone ? TEXT("sentinel-trees-ai") : TEXT("sentinel-trees"),
+				TEXT("StoneSentinel"), bAlone ? Thinking : 0, 950.f, bAlone ? 4.5f : 2.8f, Watch, [=](FAutomationTestBase& T, FRun& R)
+			{
+				T.TestTrue(FString::Printf(TEXT("It leaps over the trees (%.0f high, %.0f away)"), R.Peak, R.PeakAt), R.Peak > 300.f);
+				T.TestTrue(FString::Printf(TEXT("It comes down at the player (%.0f away)"), R.Landed), R.Landed >= 0.f && R.Landed < 260.f);
+				T.TestTrue(TEXT("The landing hits the player"), R.Hits.Num() >= 1);
+				for (AActor* Tree : R.Props)
+				{
+					const FVector Trunk = Tree->GetActorLocation() + FVector(0, 0, 150);
+					TArray<FOverlapResult> Found;
+					R.Hero->GetWorld()->OverlapMultiByObjectType(Found, Trunk, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(20.f));
+					T.TestTrue(TEXT("The trunk is solid"), Found.ContainsByPredicate([Tree](const FOverlapResult& Hit) { return Hit.GetActor() == Tree; }));
+					Tree->Destroy();
+				}
+			}, {.5f, .9f, 1.2f, 1.6f}, Plant});
+		}
+	}
 	Cases.Add({TEXT("sentinel-jump"), TEXT("StoneSentinel"), 0, 900.f, 2.4f, [](FRun& R)
 	{
 		if (R.Age > .95f && !R.bMark)
@@ -518,6 +604,8 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 		}, {.4f, .85f, 1.2f, 1.4f, 1.52f}});
 	}
 
+	// -DuckCase=sentinel plays only the cases with that in their name.
+	if (FString Only; FParse::Value(FCommandLine::Get(), TEXT("DuckCase="), Only)) Cases.RemoveAll([&Only](const FCase& Case) { return !FString(Case.Name).Contains(Only); });
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FPlay(this, World, Output, MoveTemp(Cases))));
 	return true;
 }

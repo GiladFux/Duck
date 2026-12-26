@@ -143,7 +143,7 @@ TArray<FString> DuckDetails::ForAbility(const UDuckGameplayAbility* Ability, con
 	for (const FDuckDamagePart& Part : Parts)
 	{
 		const bool bAlwaysCrit = Part.BonusCrit >= 1.f;
-		bCanCrit |= !bAlwaysCrit;
+		bCanCrit |= !bAlwaysCrit && Part.BonusCrit >= 0.f;
 		FString Line = Part.Label + TEXT(": ") + View.Hits(Part.Scales, Part.Count, bAlwaysCrit) + Part.Suffix;
 		if (bAlwaysCrit) Line += TEXT(" (always crits)");
 		else if (Part.BonusCrit > 0.f) Line += FString::Printf(TEXT(" (+%.0f%% crit chance)"), Part.BonusCrit * 100.f);

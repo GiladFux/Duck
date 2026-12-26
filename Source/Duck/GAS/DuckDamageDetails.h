@@ -14,10 +14,11 @@ struct FDuckDamagePart
 	TArray<float> Scales;		// One entry per combo step
 	int32 Count = 1;
 	int32 SplitVolley = 0;		// Briar Mirror: 0 = cannot split, MeleeHit = extra slash, otherwise the number of shots fired together
-	float BonusCrit = 0.f;		// Added to the crit chance. 1 = always crits
+	float BonusCrit = 0.f;		// Added to the crit chance. 1 = always crits, NoCrit = never does
 	FString Suffix;
 
 	static constexpr int32 MeleeHit = -1;
+	static constexpr float NoCrit = -1.f;
 };
 
 /** Text lines shown while Alt is held: current damage with the player's stats and relics, then the proc coefficient. */

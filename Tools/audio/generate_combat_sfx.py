@@ -326,15 +326,39 @@ def _(m):
     return m.tape
 
 
-@sound("FlaskBreak", 1.3, .9)
+@sound("FlaskBreak", 1.6, .95)
 def _(m):
-    m.add(band(m.noise(.05), 1800, 12000) * fall(.05, .009), 0, 1.4).add(thump(.2, 260, 90, .04), 0, .7)
-    m.add(shards(m, .8, 46, 2100, 9000, .022, 0, .09), 0, .42)
-    m.add(moving_band(m.noise(.5), glide(.5, 1500, 500), .7) * fall(.5, .12, .02), .02, .9)
-    # The remedy opens up
-    for i, f in enumerate((392, 523.3, 659.3, 784)):
-        m.add(pluck(1., f, .4), .1 + i * .055, .32)
-    return room(m.tape, .6, .3, 6000)
+    # The crack: a dry snap, then the whole flask ringing for a moment before it is in pieces
+    m.add(band(m.noise(.012), 2500, 15000, 1) * fall(.012, .0025, .0002), 0, 2.2)
+    m.add(band(m.noise(.05), 3800, 14000) * fall(.05, .011, .0004), .001, 1.5)
+    m.add(ring(.3, [(1370, .8, .03), (1392, .5, .026), (2290, 1, .036), (3480, .8, .03), (5120, .7, .024), (7050, .5, .018)], .0004), .001, .55)
+    m.add(thump(.12, 210, 95, .022), 0, .5)
+    # Shards fly apart, big ones first
+    for i in range(34):
+        at = .006 + m.rng.exponential(.055)
+        f = m.rng.uniform(2300, 4300) if i < 10 else m.rng.uniform(4000, 9500)
+        life = m.rng.uniform(.018, .05)
+        piece = ring(life * 6, [(f, 1, life), (f * m.rng.uniform(1.31, 1.62), .6, life * .7), (f * m.rng.uniform(2.05, 2.6), .35, life * .45)], .0004)
+        m.add(piece, at, m.rng.uniform(.1, .32) * np.exp(-at * 5))
+    # Some of them bounce over the stones, quicker and softer each time
+    for _ in range(9):
+        f, life, at, gap = m.rng.uniform(3000, 7800), m.rng.uniform(.025, .06), m.rng.uniform(.07, .22), m.rng.uniform(.09, .17)
+        gain = m.rng.uniform(.1, .2)
+        for hop in range(6):
+            wobble = f * m.rng.uniform(.985, 1.015)
+            m.add(ring(life * 6, [(wobble, 1, life), (wobble * 1.47, .55, life * .7), (wobble * 2.32, .3, life * .4)], .0004), at, gain)
+            at, gap, gain = at + gap, gap * .66, gain * .62
+    # The brew splashes out and bubbles
+    m.add(moving_band(m.noise(.42), glide(.42, 2600, 520, 2.), .7) * fall(.42, .085, .008), .012, 1.1)
+    for _ in range(16):
+        f = m.rng.uniform(360, 900)
+        m.add(tone(glide(.055, f, f * m.rng.uniform(1.5, 2.1))) * fall(.055, .015, .003), m.rng.uniform(.05, .5), m.rng.uniform(.08, .22))
+    # The remedy opens up: a warm, soft chord that breathes in
+    for i, f in enumerate((293.7, 440, 587.3, 740, 880)):
+        t = clock(1.4)
+        m.add(tone(np.full(len(t), f) * (1 + .003 * np.sin(2 * np.pi * 5 * t + i)), (1, .22, .07)) * swell(1.4, .22, 1.6), .1 + i * .03, .11)
+    m.add(moving_band(m.noise(1.2), glide(1.2, 1800, 6500), .5) * swell(1.2, .3), .12, .22)
+    return room(m.tape, .8, .26, 7500)
 
 
 @sound("EpidemicBloom", 1.3, .9)
@@ -630,18 +654,54 @@ def latch(m, at, pitch=1., gain=1.):
     m.add(band(m.noise(.05), 800, 7000) * fall(.05, .007), at, .8 * gain).add(thump(.13, 240 * pitch, 85 * pitch, .03), at, gain)
 
 
-@sound("ChestUnlock", 1.35, .95)
+def rattle(m, at, pitch, gain):
+    # The lid jumps against a latch and clatters back
+    latch(m, at, pitch, gain)
+    for i in range(4):
+        m.add(ring(.09, [(p * pitch, g, .012) for p, g in ((420, 1), (980, .6), (1730, .3))]), at + .05 + i * .034, .5 * gain * .72 ** i)
+
+
+def pressure(m, seconds, root, gain):
+    """Light gathers under the lid: a rising hum and a breath drawn in."""
+    x = np.linspace(0, 1, int(seconds * RATE))
+    m.add(tone(glide(seconds, root, root * 2, .7), (1, .5, .3, .15)) * x ** 2.2, 0, .3 * gain)
+    m.add(moving_band(m.noise(seconds), glide(seconds, 420, 4200, .7), .5) * x ** 3, 0, 1.1 * gain)
+
+
+# ADuckLootChest::GetBurstSeconds holds the moment the lid flies open: .7 here and 1.1 for the large one.
+@sound("ChestUnlock", 2.1, .95)
 def _(m):
-    # Two latches, a creaking hinge, a puff of old air and the light rushing out
-    latch(m, 0, 1.12, .8)
-    latch(m, .085, .82, 1.25)
-    creak = tone(glide(.3, 240, 410) * (1 + .1 * np.sin(2 * np.pi * 52 * clock(.3))), (1, .8, .6, .4))
-    m.add(band(creak, 250, 1800) * swell(.3, .5), .11, .24)
-    m.add(thump(.5, 118, 42, .13), .19, 1.1)
-    m.add(moving_band(m.noise(.7), np.concatenate([glide(.2, 300, 1500), glide(.5, 1500, 5200)]), .7) * swell(.7, .25, 1.3), .16, 1.2)
+    for i in range(3):
+        rattle(m, i * .7 / 3, 1.12 - .12 * i, .45 + .22 * i)
+    pressure(m, .7, 147, .8)
+    creak = tone(glide(.24, 230, 430) * (1 + .1 * np.sin(2 * np.pi * 52 * clock(.24))), (1, .8, .6, .4))
+    m.add(band(creak, 250, 1800) * swell(.24, .7), .5, .22)
+    latch(m, .7, .8, 1.2)
+    m.add(thump(.6, 125, 40, .16), .7, 1.4)
+    m.add(moving_band(m.noise(.9), np.concatenate([glide(.12, 700, 2600), glide(.78, 2600, 6500)]), .8) * fall(.9, .24, .02), .7, 1.5)
+    m.add(ring(.3, [(330, 1, .05), (512, .7, .04), (890, .4, .03)]), .94, .4)
     for i, f in enumerate((587.3, 880, 1174.7, 1480, 1760, 2349.3)):
-        m.add(pluck(.8, f, .22, .8), .25 + i * .042, .2)
-    return room(m.tape, .6, .3, 6500)
+        m.add(pluck(1., f, .3, .8), .72 + i * .036, .24)
+    return room(m.tape, .7, .3, 6500)
+
+
+@sound("LargeChestOpen", 3.1)
+def _(m):
+    for i in range(3):
+        rattle(m, i * 1.1 / 3, .86 - .13 * i, .7 + .25 * i)
+        m.add(thump(.3, 95, 45, .08), i * 1.1 / 3, .5 + .2 * i)
+    grind = band(m.noise(.9), 80, 700) * (.35 + np.abs(band(m.noise(.9), 6, 26)) * 8)
+    m.add(grind * swell(.9, .8, 1.3), .2, .8)
+    pressure(m, 1.1, 73.4, 1.2)
+    rise = choir(1.1, (146.8, 220, 293.7), (430, 850, 2300), .06)
+    m.add(rise * np.linspace(0, 1, len(rise)) ** 2, 0, .8)
+    m.add(thump(1.1, 112, 30, .34), 1.1, 1.9)
+    m.add(moving_band(m.noise(1.4), np.concatenate([glide(.15, 500, 2200), glide(1.25, 2200, 5600)]), .9) * fall(1.4, .36, .02), 1.1, 1.8)
+    m.add(ring(.5, [(210, 1, .09), (337, .7, .07), (586, .4, .04)]), 1.38, .5)
+    m.add(choir(1.9, (146.8, 220, 293.7, 440, 587.3)) * swell(1.9, .1, 1.3), 1.1, 1.6)
+    for i, f in enumerate((293.7, 440, 587.3, 740, 880, 1174.7, 1480, 1760)):
+        m.add(pluck(1.6, f, .55, .8), 1.13 + i * .048, .26)
+    return room(m.tape, 1., .36, 5500)
 
 
 @sound("BigChestOpen", 2.2)
@@ -658,10 +718,64 @@ def _(m):
     return room(m.tape, .9, .35, 5500)
 
 
-def reward(m, notes, step, decay, gain=.42, at=.2):
-    # The item shoots out of the chest first
-    m.add(moving_band(m.noise(.28), glide(.28, 600, 2600), .5) * swell(.28, .3), max(0, at - .16), .8)
-    m.add(tone(glide(.14, 260, 620)) * swell(.14, .5), max(0, at - .13), .35)
+def flight(m, root, voices, gain=.5):
+    """The item is thrown out of the chest. The pitch follows it up and down again."""
+    m.add(moving_band(m.noise(.3), glide(.3, 500, 2800), .5) * swell(.3, .25), 0, .9)
+    m.add(tone(glide(.14, 240, 640)) * swell(.14, .5), 0, .4)
+    n = int(1.36 * RATE)
+    t = np.arange(n) / RATE
+    height = np.clip(1 - ((t - .63) / .74) ** 2, 0, 1)
+    wobble = 1 + .008 * np.sin(2 * np.pi * 9 * t)
+    shape = np.minimum(1, t / .08) * (.35 + .65 * (t / t[-1]) ** 1.2)
+    for ratio, share in voices:
+        m.add(tone(root * ratio * 2 ** (1.15 * height) * wobble, (1, .22, .08)) * shape, 0, gain * share)
+    m.add(moving_band(m.noise(1.36), 900 * 2 ** (1.6 * height), .35) * shape, 0, .55)
+
+
+@sound("LootFallCommon", 1.45, .5)
+def _(m):
+    flight(m, 392, ((1, 1),))
+    return room(m.tape, .4, .2, 5500)
+
+
+@sound("LootFallRare", 1.45, .6)
+def _(m):
+    flight(m, 392, ((1, 1), (1.5, .6)))
+    for i in range(7):
+        m.add(pluck(.5, 1568 * (1, 1.25, 1.5, 2)[i % 4], .12, .9), .25 + i * .15, .1 + .015 * i)
+    return room(m.tape, .5, .26, 6500)
+
+
+@sound("LootFallEpic", 1.5, .72)
+def _(m):
+    flight(m, 330, ((1, 1), (1.26, .6), (1.5, .7), (2, .35)), .42)
+    m.add(shards(m, 1.4, 34, 2600, 6500, .05, .2, .5), 0, .14)
+    voices = choir(1.4, (165, 247, 330, 415))
+    m.add(voices * np.linspace(0, 1, len(voices)) ** 1.6, 0, 1.)
+    m.add(thump(.3, 100, 50, .08), 0, .7)
+    return room(m.tape, .7, .32, 6500)
+
+
+@sound("LootFallLegendary", 1.55, .9)
+def _(m):
+    # Everything holds its breath: a drum that beats faster and faster under a swelling choir
+    flight(m, 294, ((1, 1), (1.26, .7), (1.5, .8), (2, .6), (2.52, .3)), .36)
+    voices = choir(1.42, (147, 220, 294, 370, 440))
+    m.add(voices * np.linspace(0, 1, len(voices)) ** 1.8, 0, 2.)
+    beat, step = 0., .24
+    while beat < 1.32:
+        m.add(thump(.24, 105, 42, .07), beat, .6 + .7 * beat)
+        beat += step
+        step = max(.07, step * .82)
+    m.add(shards(m, 1.4, 70, 2300, 7500, .05, .1, .7), 0, .2)
+    m.add(moving_band(m.noise(1.4), glide(1.4, 300, 5200, .6), .6) * np.linspace(0, 1, int(1.4 * RATE)) ** 2.5, 0, 1.5)
+    return room(m.tape, .9, .38, 6500)
+
+
+def reward(m, notes, step, decay, gain=.42, at=.05):
+    # It hits the ground, then shows what it is
+    m.add(thump(.25, 150, 55, .05), 0, .9)
+    m.add(band(m.noise(.12), 300, 3500) * fall(.12, .025), 0, .7)
     for i, f in enumerate(notes):
         m.add(pluck(decay * 3.2, f, decay, .8), at + i * step, gain)
 
@@ -681,21 +795,21 @@ def _(m):
 @sound("LootEpic", 1.9, .8)
 def _(m):
     reward(m, (440, 554.4, 659.3, 880, 1108.7, 1318.5), .068, .4)
-    m.add(choir(1.3, (220, 277.2, 329.6, 440)) * swell(1.3, .3, 1.4), .3, .8)
-    m.add(shards(m, 1.4, 22, 2600, 6500, .05, .5, .25), 0, .1)
+    m.add(choir(1.3, (220, 277.2, 329.6, 440)) * swell(1.3, .3, 1.4), .12, .8)
+    m.add(shards(m, 1.4, 22, 2600, 6500, .05, .3, .25), 0, .1)
     return room(m.tape, .8, .35, 6500)
 
 
-@sound("LootLegendary", 3.2, .95)
+@sound("LootLegendary", 3., .95)
 def _(m):
-    reward(m, (293.7, 440, 587.3), .11, .6, .5)
+    reward(m, (293.7, 440, 587.3), .1, .6, .5)
     for f in (293.7, 440, 587.3, 740, 880, 1174.7):
-        m.add(pluck(2.4, f, .85, .9), .56, .36)
-    m.add(thump(.8, 110, 36, .24), .55, 1.2)
+        m.add(pluck(2.4, f, .85, .9), .36, .36)
+    m.add(thump(.8, 110, 36, .24), .35, 1.2)
     brass = sum(tone(np.full(int(2. * RATE), f), (1, .75, .55, .38, .25, .15)) for f in (146.8, 220, 293.7, 370))
-    m.add(band(brass, 100, 1700) * swell(2., .12, 1.2), .55, .16)
-    m.add(choir(2.4, (293.7, 370, 440, 587.3)) * swell(2.4, .18, 1.2), .55, 1.2)
-    m.add(shards(m, 2.4, 60, 2300, 7000, .06, .6, .6), 0, .12)
+    m.add(band(brass, 100, 1700) * swell(2., .12, 1.2), .35, .16)
+    m.add(choir(2.4, (293.7, 370, 440, 587.3)) * swell(2.4, .18, 1.2), .35, 1.2)
+    m.add(shards(m, 2.4, 60, 2300, 7000, .06, .4, .6), 0, .12)
     return room(m.tape, 1.2, .4, 6500)
 
 

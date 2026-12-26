@@ -34,6 +34,8 @@ namespace DuckTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_True);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Critical);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_FullHealth);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_NeverCrits);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_AlwaysCrits);
 
 	// Combat Events (for Roguelike Relics & Mechanics)
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_OnHit);

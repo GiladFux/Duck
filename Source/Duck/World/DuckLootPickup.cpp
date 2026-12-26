@@ -7,19 +7,33 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckParty.h"
 #include "Core/DuckPlayerController.h"
+#include "Combat/DuckCombatJuiceComponent.h"
 #include "Combat/DuckVfxBurst.h"
 #include "UI/DuckIconPaths.h"
 #include "Components/MaterialBillboardComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Misc/PackageName.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/ScopeExit.h"
 #include "Net/UnrealNetwork.h"
 #include "EngineUtils.h"
 #include "Stage/DuckPathfinder.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "GameFramework/GameStateBase.h"
+
+namespace
+{
+	/** The bell in the sound of a Sacrifice strikes this long after it began to rise. */
+	constexpr float SacrificeBell = 1.25f;
+	constexpr float RiseSeconds = 0.55f;
+	constexpr float HoverZ = 108.f;
+	constexpr float OrbZ = 22.f;
+	constexpr int32 TailSparks = 16;
+	constexpr float TailSeconds = 0.26f;
+}
 
 ADuckLootPickup::ADuckLootPickup()
 {
@@ -71,6 +85,7 @@ void ADuckLootPickup::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADuckLootPickup, ItemData);
 	DOREPLIFETIME(ADuckLootPickup, RelicData);
 	DOREPLIFETIME(ADuckLootPickup, InteractableTime);
+	DOREPLIFETIME(ADuckLootPickup, LootState);
 }
 
 void ADuckLootPickup::BeginPlay()
@@ -98,6 +113,7 @@ void ADuckLootPickup::InitAsActiveItem(UDuckItemData* InItem)
 	PickupKind = EDuckPickupKind::ActiveItem;
 	ItemData = InItem;
 	Amount = 1;
+	StartFall();
 	RefreshVisuals();
 }
 
@@ -106,6 +122,7 @@ void ADuckLootPickup::InitAsRelic(UDuckRelicData* InRelic)
 	PickupKind = EDuckPickupKind::Relic;
 	RelicData = InRelic;
 	Amount = 1;
+	StartFall();
 	RefreshVisuals();
 }
 
@@ -113,6 +130,140 @@ void ADuckLootPickup::SetLaunchVelocity(const FVector& InVelocity)
 {
 	LaunchVelocity = InVelocity;
 	bSettled = false;
+}
+
+void ADuckLootPickup::LaunchAfter(float Seconds, const FVector& InVelocity)
+{
+	SetLaunchVelocity(InVelocity);
+	HeldSeconds = Seconds;
+	LootState = EDuckLootState::Held;
+	RefreshVisuals();
+}
+
+void ADuckLootPickup::StartFall()
+{
+	LootState = EDuckLootState::Falling;
+	// High enough to follow with the eyes
+	LaunchVelocity.Z += 200.f;
+}
+
+EDuckRarity ADuckLootPickup::GetRarity() const
+{
+	return ItemData ? ItemData->Rarity : RelicData ? RelicData->Rarity : EDuckRarity::Common;
+}
+
+bool ADuckLootPickup::IsSacrifice() const
+{
+	return RelicData && RelicData->IsSacrifice();
+}
+
+void ADuckLootPickup::HideUntilShown()
+{
+	CoreScale = CoreMesh->GetRelativeScale3D();
+	if (LootState == EDuckLootState::Shown) return;
+	CoreMesh->SetVisibility(false);
+	PedestalMesh->SetVisibility(false);
+	RarityBeamMesh->SetVisibility(false);
+	// Its halo already flies along in the colour of the rarity.
+	if (auto* Aura = FindComponentByClass<UMaterialBillboardComponent>()) Aura->SetVisibility(LootState == EDuckLootState::Falling);
+}
+
+UStaticMeshComponent* ADuckLootPickup::AddSpark(float Scale, float Glow)
+{
+	auto* Spark = NewObject<UStaticMeshComponent>(this);
+	Spark->SetupAttachment(InteractSphere);
+	Spark->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+	Spark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Spark->SetCastShadow(false);
+	Spark->SetRelativeLocation(FVector(0.f, 0.f, OrbZ));
+	Spark->SetRelativeScale3D(FVector(Scale));
+	if (auto* Light = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive")))
+	{
+		const FLinearColor Color = DuckColors::GetRarityColor(GetRarity()) * Glow;
+		auto* MID = UMaterialInstanceDynamic::Create(Light, this);
+		MID->SetVectorParameterValue(TEXT("Color"), Color);
+		MID->SetVectorParameterValue(TEXT("EmissiveColor"), Color);
+		Spark->SetMaterial(0, MID);
+	}
+	Spark->RegisterComponent();
+	return Spark;
+}
+
+void ADuckLootPickup::MoveTail(float DeltaTime)
+{
+	// The path is kept at an even pace, so the tail is as long at 30 frames a second as at 200.
+	const FVector Head = GetActorLocation() + FVector(0.f, 0.f, OrbZ);
+	if (FallPath.IsEmpty()) FallPath.Init(Head, TailSparks + 1);
+	const float Step = FMath::Min(1.f, DeltaTime * TailSparks / TailSeconds);
+	FVector Before = Head;
+	for (int32 I = 0; I < FallPath.Num(); ++I)
+	{
+		const FVector Old = FallPath[I];
+		FallPath[I] = I == 0 ? Head : FMath::Lerp(Old, Before, Step);
+		Before = I == 0 ? Head : Old;
+	}
+	for (int32 I = 0; I < FallTail.Num(); ++I) FallTail[I]->SetWorldLocation(FallPath[I + 1]);
+}
+
+void ADuckLootPickup::PlayState()
+{
+	// Whoever joins later finds it lying there.
+	const EDuckLootState Before = SeenState.Get(EDuckLootState::Shown);
+	SeenState = LootState;
+	if (Before != LootState) RefreshVisuals();
+	if (LootState == EDuckLootState::Falling)
+	{
+		const EDuckRarity Rarity = GetRarity();
+		const float Tier = static_cast<float>(Rarity);
+		const FLinearColor Color = DuckColors::GetRarityColor(Rarity);
+		FallOrb = AddSpark(0.17f + 0.025f * Tier, 2.f);
+		for (int32 I = 0; I < TailSparks; ++I) FallTail.Add(AddSpark((0.15f + 0.02f * Tier) * (1.f - (I + 0.5f) / TailSparks), 0.9f));
+
+		FallLight = NewObject<UPointLightComponent>(this);
+		FallLight->SetupAttachment(FallOrb);
+		FallLight->SetCastShadows(false);
+		FallLight->SetLightColor(Color);
+		FallLight->SetAttenuationRadius(420.f);
+		FallLight->SetIntensity(3500.f + 2500.f * Tier);
+		FallLight->RegisterComponent();
+
+		constexpr const TCHAR* Falls[] = {TEXT("/Game/Duck/Audio/SFX_LootFallCommon.SFX_LootFallCommon"), TEXT("/Game/Duck/Audio/SFX_LootFallRare.SFX_LootFallRare"),
+			TEXT("/Game/Duck/Audio/SFX_LootFallEpic.SFX_LootFallEpic"), TEXT("/Game/Duck/Audio/SFX_LootFallLegendary.SFX_LootFallLegendary")};
+		UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), IsSacrifice() ? TEXT("/Game/Duck/Audio/SFX_SacrificeRise.SFX_SacrificeRise") : Falls[static_cast<uint8>(Rarity)],
+			GetActorLocation(), 1.f, 1.f, 0.02f);
+	}
+	else if (LootState == EDuckLootState::Shown && Before != EDuckLootState::Shown)
+	{
+		ShownAge = 0.f;
+		PlayLanding();
+		if (FallOrb) FallOrb->DestroyComponent();
+		if (FallLight) FallLight->DestroyComponent();
+		for (auto& Spark : FallTail) Spark->DestroyComponent();
+		FallTail.Reset();
+		FallOrb = nullptr;
+		FallLight = nullptr;
+	}
+}
+
+void ADuckLootPickup::PlayLanding() const
+{
+	const EDuckRarity Rarity = GetRarity();
+	const float Tier = static_cast<float>(Rarity);
+	const FLinearColor Color = DuckColors::GetRarityColor(Rarity);
+	const FVector Ground = GetActorLocation() + FVector(0.f, 0.f, 12.f);
+	const FVector Middle = GetActorLocation() + FVector(0.f, 0.f, 70.f);
+	if (IsSacrifice())
+	{
+		ADuckVfxBurst::SpawnBurst(GetWorld(), Ground, Color, 30.f, 420.f, 0.6f, EDuckVfxShape::ShockwaveRing);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), Middle, Color, 20.f, 240.f, 0.45f, EDuckVfxShape::SphereBurst);
+		return;
+	}
+	ADuckVfxBurst::SpawnBurst(GetWorld(), Ground, Color, 15.f, 120.f + 55.f * Tier, 0.35f + 0.05f * Tier, EDuckVfxShape::ShockwaveRing);
+	ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"), Middle, FRotator::ZeroRotator, FVector(0.6f + 0.2f * Tier), Color);
+	// The better the loot, the bigger the fanfare.
+	constexpr const TCHAR* Fanfares[] = {TEXT("/Game/Duck/Audio/SFX_LootCommon.SFX_LootCommon"), TEXT("/Game/Duck/Audio/SFX_LootRare.SFX_LootRare"),
+		TEXT("/Game/Duck/Audio/SFX_LootEpic.SFX_LootEpic"), TEXT("/Game/Duck/Audio/SFX_LootLegendary.SFX_LootLegendary")};
+	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), Fanfares[static_cast<uint8>(Rarity)], Middle, 0.9f, 1.f, 0.f);
 }
 
 UStaticMesh* ADuckLootPickup::LoadModel(const TCHAR* IconPath)
@@ -128,6 +279,7 @@ UStaticMesh* ADuckLootPickup::LoadModel(const TCHAR* IconPath)
 void ADuckLootPickup::RefreshVisuals()
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
+	ON_SCOPE_EXIT { HideUntilShown(); };
 
 	// Only the aura faces the camera. The mesh and HUD icon share a single asset key.
 	UMaterialBillboardComponent* Aura = FindComponentByClass<UMaterialBillboardComponent>();
@@ -287,16 +439,45 @@ void ADuckLootPickup::Tick(float DeltaTime)
 
 	BobTime += DeltaTime;
 	const bool bEquipment = PickupKind == EDuckPickupKind::ActiveItem || PickupKind == EDuckPickupKind::Relic;
-	const float HoverBaseZ = bEquipment ? 108.f : 32.f;
+	float HoverBaseZ = bEquipment ? HoverZ : 32.f;
 
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		if (!SeenState.IsSet() || *SeenState != LootState) PlayState();
+		if (ShownAge < RiseSeconds)
+		{
+			// It grows out of the light on the ground and swings past its size once.
+			ShownAge += DeltaTime;
+			const float Left = 1.f - FMath::Clamp(ShownAge / RiseSeconds, 0.f, 1.f);
+			const float Grown = 1.f - FMath::Pow(Left, 2.f) * FMath::Cos((1.f - Left) * PI * 1.6f);
+			CoreMesh->SetRelativeScale3D(CoreScale * FMath::Max(0.05f, Grown));
+			HoverBaseZ = FMath::Lerp(30.f, HoverZ, Grown);
+		}
+		if (FallOrb)
+		{
+			FallOrb->SetRelativeScale3D(FVector((0.17f + 0.025f * static_cast<float>(GetRarity())) * (1.f + 0.14f * FMath::Sin(BobTime * 24.f))));
+			MoveTail(DeltaTime);
+		}
+	}
 	if (CoreMesh)
 	{
 		const float CenterZ = bEquipment && CoreMesh->GetStaticMesh() ? CoreMesh->GetStaticMesh()->GetBounds().Origin.Z : 0.f;
 		CoreMesh->AddLocalRotation(FRotator(0.f, (bEquipment ? 62.f : 115.f) * DeltaTime, 0.f));
-		CoreMesh->SetRelativeLocation(FVector(0.f, 0.f, HoverBaseZ - CenterZ + FMath::Sin(BobTime * 3.4f) * 10.f));
+		if (LootState != EDuckLootState::Shown) HoverBaseZ = OrbZ;	// The halo hangs on the hidden model.
+		CoreMesh->SetRelativeLocation(FVector(0.f, 0.f, HoverBaseZ - CenterZ + (IsShown() ? FMath::Sin(BobTime * 3.4f) * 10.f : 0.f)));
 	}
 
 	if (!HasAuthority()) return;
+
+	if (LootState == EDuckLootState::Held)
+	{
+		HeldSeconds -= DeltaTime;
+		if (HeldSeconds > 0.f) return;
+		LootState = EDuckLootState::Falling;
+		ForceNetUpdate();
+		return;
+	}
+	FallAge += DeltaTime;
 
 	// Pop-out bounce physics settling flush onto rolling terrain
 	if (!bSettled)
@@ -309,6 +490,8 @@ void ADuckLootPickup::Tick(float DeltaTime)
 		FHitResult Hit;
 		FCollisionQueryParams Params;
 		Params.AddIgnoredActor(this);
+		// It must not come to rest on a hero's head.
+		for (TActorIterator<ADuckCharacterBase> It(GetWorld()); It; ++It) Params.AddIgnoredActor(*It);
 		if (LaunchVelocity.Z < 0.f && GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation() + FVector(0.f, 0.f, 40.f), NextLoc - FVector(0.f, 0.f, 45.f), ECC_WorldStatic, Params))
 		{
 			// SM_LootPedestal has min_z = 0.0 so flush with terrain; loose Gold/Shards sit slightly above ground
@@ -316,7 +499,7 @@ void ADuckLootPickup::Tick(float DeltaTime)
 			NextLoc = Hit.ImpactPoint + FVector(0.f, 0.f, GroundOffset);
 			bSettled = true;
 		}
-		else if (BobTime > (Paths ? 4.f : 1.8f))
+		else if (FallAge > (Paths ? 4.f : 1.8f))
 		{
 			bSettled = true;
 		}
@@ -329,6 +512,11 @@ void ADuckLootPickup::Tick(float DeltaTime)
 			bSettled = true;
 		}
 		SetActorLocation(NextLoc);
+	}
+	if (bSettled && LootState == EDuckLootState::Falling && (!IsSacrifice() || FallAge >= SacrificeBell))
+	{
+		LootState = EDuckLootState::Shown;
+		ForceNetUpdate();
 	}
 
 	// Auto-collect Gold from any distance: brief pop-up, then fast accelerating homing to nearest living player
@@ -368,7 +556,7 @@ void ADuckLootPickup::Tick(float DeltaTime)
 
 bool ADuckLootPickup::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
 {
-	if (PickupKind == EDuckPickupKind::Gold) return false;
+	if (PickupKind == EDuckPickupKind::Gold || !IsShown()) return false;
 	const AGameStateBase* GS = GetWorld()->GetGameState();
 	return Interactor && !Interactor->IsDead() && (!GS || GS->GetServerWorldTimeSeconds() >= InteractableTime);
 }
@@ -443,6 +631,8 @@ void ADuckLootPickup::Interact_Implementation(ADuckPlayerCharacter* Interactor)
 					if (ADuckLootPickup* Dropped = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 0.f, 60.f), FRotator::ZeroRotator, Params))
 					{
 						Dropped->InitAsActiveItem(Replaced);
+						Dropped->ShowAtOnce();
+						Dropped->RefreshVisuals();
 						FVector TossDir = (GetActorLocation() - Interactor->GetActorLocation()).GetSafeNormal2D();
 						if (TossDir.IsNearlyZero()) TossDir = Interactor->GetActorForwardVector();
 						Dropped->SetLaunchVelocity(TossDir * 190.f + FVector(0.f, 0.f, 260.f));

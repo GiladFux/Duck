@@ -1124,9 +1124,9 @@ void ADuckHUD::DrawItemEmblem(const UDuckItemData* Item, float X, float Y, float
 	DrawForgedSlot(X, Y, Size, RarityCol, Item != nullptr, GetIconForItem(Item), Tag);
 }
 
-void ADuckHUD::DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac)
+void ADuckHUD::DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac, bool bBlocked)
 {
-	const bool bOnCD = (CooldownFrac > 0.001f);
+	const bool bOnCD = CooldownFrac > 0.001f || bBlocked;
 	const FLinearColor BorderCol = bOnCD ? WeatheredSlate(0.75f) : AccentColor;
 
 	DrawRect(SRGB(0, 0, 0, 0.58f), X + 3.f, Y + 4.f, Size, Size);
@@ -1155,7 +1155,8 @@ void ADuckHUD::DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float
 		DrawStyledText(Short, AccentColor, X + Size * 0.5f, Y + (Size - M.Y) * 0.5f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 14.f);
 	}
 
-	if (bOnCD)
+	if (bBlocked) DrawRect(SRGB(20, 23, 30, 0.62f), X + 2.f, Y + 2.f, Size - 4.f, Size - 4.f);
+	if (CooldownFrac > 0.001f)
 	{
 		const float Frac = FMath::Clamp(CooldownFrac, 0.f, 1.f);
 		const float FillH = (Size - 4.f) * Frac;
@@ -1784,7 +1785,10 @@ void ADuckHUD::DrawBottomCenterAbilities()
 			CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
 		}
 
-		DrawAbilityIconTile(CDO, X, TileY, TileSize, Accent, CdFrac);
+		// Grey as well where it does not work, like Comet Punch on the ground
+		const bool bBlocked = CDO && PlayerChar && CDO->IsBlockedFor(*PlayerChar);
+		const bool bGrey = bOnCD || bBlocked;
+		DrawAbilityIconTile(CDO, X, TileY, TileSize, Accent, CdFrac, bBlocked);
 
 		// Subtle recharge progress bar along bottom edge when partially recharging (e.g. 1/2 Utility charges)
 		if (bIsDashSlot && DashCharges > 0 && DashCharges < MaxDashCharges && DashRechDur > 0.f)
@@ -1819,6 +1823,12 @@ void ADuckHUD::DrawBottomCenterAbilities()
 				InkDeep(0.95f), BurnishedGold(), BurnishedGold(), 13.f);
 		}
 
+		// The same rounds make Deadeye crit.
+		if (Slots[i].CdTag == DuckTags::Cooldown_Special && PlayerChar && PlayerChar->GetRollShots() > 0)
+		{
+			DrawPillBadge(X + TileSize - 42.f, TileY + TileSize - 24.f, 40.f, 22.f, TEXT("CRIT"), InkDeep(0.95f), BurnishedGold(), BurnishedGold(), 11.f);
+		}
+
 		// Keybind pill centered straddling the TOP border outside the icon art
 		const FVector2D KeyM = MeasureStyledText(Slots[i].Key, EDuckTextStyle::BadgeCompact, 13.f);
 		const float KeyW = FMath::Max(28.f, KeyM.X + 14.f);
@@ -1844,8 +1854,8 @@ void ADuckHUD::DrawBottomCenterAbilities()
 			X + (TileSize - KeyW) * 0.5f, TileY - KeyH * 0.5f, KeyW, KeyH,
 			Slots[i].Key,
 			InkDeep(0.96f),
-			bOnCD ? WeatheredSlate(0.75f) : AgedGold(0.92f),
-			bOnCD ? MutedStone(0.85f) : BurnishedGold(1.f),
+			bGrey ? WeatheredSlate(0.75f) : AgedGold(0.92f),
+			bGrey ? MutedStone(0.85f) : BurnishedGold(1.f),
 			13.f);
 
 		// Big 24pt cooldown numeral centered in tile
@@ -1870,7 +1880,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		{
 			DrawFittedText(
 				GetAbilityDockLabel(CDO),
-				bOnCD ? WeatheredSlate(0.90f) : ParchmentIvory(0.96f),
+				bGrey ? WeatheredSlate(0.90f) : ParchmentIvory(0.96f),
 				X + TileSize * 0.5f,
 				TileY + TileSize + 5.f,
 				TileSize + 10.f,

@@ -1,6 +1,7 @@
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
 #include "Enemies/DuckEnemyAIController.h"
+#include "Enemies/DuckRivalDuck.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -76,6 +77,9 @@ namespace DuckEnemyTuning
 	constexpr float SentinelLongFlight = 1.4f;
 	constexpr float SentinelLeapSpeed = 2400.f;
 	constexpr float SentinelReach = 4025.f;
+	// Tried in this order: a low leap, then higher and higher over whatever is in the way.
+	struct FArch { float Rise; float Flight; };
+	constexpr FArch SentinelArches[] = {{0.f, SentinelFlight}, {450.f, 1.f}, {660.f, 1.1f}, {950.f, 1.24f}, {1400.f, 1.45f}};
 
 	/** The fastest walk that aimed attacks look ahead for. */
 	constexpr float MaxLeadSpeed = 750.f;
@@ -710,9 +714,25 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 		if (SentinelSlamTimer <= 0.f)
 		{
 			bSentinelSlamming = false;
-			BeginLeap(GetLeapVelocity(SentinelSlamCenter, SentinelFlight, 250.f, 1300.f));
+			float Gravity = 1.f;
+			const FVector Launch = GetSentinelLaunch(SentinelSlamCenter, SentinelFlight, SentinelArch, Gravity);
+			GetCharacterMovement()->GravityScale = Gravity;
+			SentinelAirTime = SentinelArch > 0.f ? SentinelFlight : 0.f;
+			BeginLeap(Launch);
 			MulticastSpawnNiagara(GetCharacterMovement()->GetActorFeetLocation(), GetActorRotation(), FName(TEXT("/Game/Duck/VFX/NS_FootstepDust.NS_FootstepDust")), 2.6f);
 			Cry(TEXT("SFX_SentinelLeap"), GetActorLocation(), .9f);
+		}
+	}
+	// A trunk grazed on the way up must not end a high leap short, so it keeps heading for the mark.
+	else if (SentinelAirTime > 0.f)
+	{
+		SentinelAirTime -= DeltaTime;
+		if (bPouncing && SentinelAirTime > .08f && GetCharacterMovement()->IsFalling())
+		{
+			const FVector Way = SentinelSlamCenter - GetActorLocation();
+			const FVector2D Pace = (FVector2D(Way) / SentinelAirTime).ClampAxes(-3000., 3000.);
+			GetCharacterMovement()->Velocity.X = Pace.X;
+			GetCharacterMovement()->Velocity.Y = Pace.Y;
 		}
 	}
 
@@ -1379,49 +1399,94 @@ void ADuckEnemyCharacter::BeginLeap(const FVector& Velocity)
 	LaunchCharacter(Velocity, true, true);
 }
 
+FVector ADuckEnemyCharacter::GetSentinelLaunch(const FVector& Landing, float Flight, float Arch, float& OutGravityScale) const
+{
+	OutGravityScale = 1.f;
+	if (Arch <= 0.f) return GetLeapVelocity(Landing, Flight, 250.f, 1300.f);
+	const FVector Delta = Landing - GetCharacterMovement()->GetActorFeetLocation();
+	const double Up = Arch + FMath::Max(0., Delta.Z), Down = Up - Delta.Z;
+	// The gravity with which going up and coming down take exactly this long
+	const double Gravity = FMath::Square((FMath::Sqrt(2. * Up) + FMath::Sqrt(2. * Down)) / Flight);
+	OutGravityScale = Gravity / FMath::Max(1., -GetWorld()->GetGravityZ());
+	return FVector(Delta.X / Flight, Delta.Y / Flight, FMath::Sqrt(2. * Gravity * Up));
+}
+
 bool ADuckEnemyCharacter::AimSentinelLeap(const AActor& Target)
 {
 	const FVector Here = GetActorLocation();
 	const FVector Walk = DuckEnemyTuning::WalkVelocity(Target);
 	const FCollisionObjectQueryParams Scenery(ECC_WorldStatic);
-	const FCollisionShape Body = FCollisionShape::MakeSphere(GetCapsuleComponent()->GetScaledCapsuleRadius() * .8f);
-	const FVector Gravity(0.f, 0.f, GetCharacterMovement()->GetGravityZ());
+	// What a body bumps into. The default would count every branch and leaf of a tree.
+	const FCollisionQueryParams Solid(SCENE_QUERY_STAT(DuckLeap), false, this);
+	const float Radius = GetCapsuleComponent()->GetScaledCapsuleRadius(), HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FCollisionShape Core = FCollisionShape::MakeSphere(Radius * .8f);
+	const FCollisionShape Body = FCollisionShape::MakeCapsule(Radius * 1.06f, HalfHeight);
+	// Close to the ground without its legs, or every bump would count.
+	const FCollisionShape Chest = FCollisionShape::MakeCapsule(Radius * .98f, FMath::Max(Radius * .98f, HalfHeight * .65f));
+	const FVector ChestUp(0., 0., HalfHeight * .25);
+	const float NaturalGravity = -GetWorld()->GetGravityZ();
+	const auto* Duck = Cast<ACharacter>(&Target);
+	const double TargetFeet = Duck ? Duck->GetCharacterMovement()->GetActorFeetLocation().Z : Target.GetActorLocation().Z;
+
+	auto TryLanding = [&](const FVector& Goal, float Flight, float Arch)
+	{
+		FHitResult Floor;
+		if (!GetWorld()->LineTraceSingleByObjectType(Floor, Goal + FVector(0, 0, 260), Goal - FVector(0, 0, 520), Scenery, Solid) ||
+			Floor.bStartPenetrating || !GetCharacterMovement()->IsWalkable(Floor) || Floor.ImpactPoint.Z < ADuckWorldBuilder::MinLandZ) return false;
+		// Not between a trunk and a rock where it does not fit
+		if (GetWorld()->OverlapAnyTestByObjectType(Floor.ImpactPoint + FVector(0, 0, HalfHeight + 25.), FQuat::Identity, Scenery, Core, Solid)) return false;
+
+		// Follow the arc. A tree or a wall in the way would end the leap early.
+		float GravityScale = 1.f;
+		const FVector Velocity = GetSentinelLaunch(Floor.ImpactPoint, Flight, Arch, GravityScale);
+		const FVector Gravity(0., 0., -NaturalGravity * GravityScale);
+		constexpr int32 Steps = 14;
+		FVector From = Here;
+		for (int32 I = 1; I < Steps; ++I)
+		{
+			const float Time = Flight * I / Steps;
+			const FVector To = Here + Velocity * Time + Gravity * (.5f * Time * Time);
+			const bool bInAir = I > 2 && I < Steps - 2;
+			const FVector Up = bInAir ? FVector::ZeroVector : ChestUp;
+			if (GetWorld()->SweepTestByObjectType(From + Up, To + Up, FQuat::Identity, Scenery, bInAir ? Body : Chest, Solid)) return false;
+			From = To;
+		}
+		SentinelFlight = Flight;
+		SentinelArch = Arch;
+		SentinelSlamCenter = Floor.ImpactPoint;
+		return true;
+	};
+
 	// Where the player will be, or as far that way as there is a clear landing.
 	for (const float Lead : {1.f, .5f, 0.f})
 	{
-		SentinelFlight = DuckEnemyTuning::SentinelFlight;
-		FVector Way;
-		// A further landing takes longer to reach, which moves the landing again.
-		for (int32 Pass = 0; Pass < 3; ++Pass)
+		for (const DuckEnemyTuning::FArch& Arch : DuckEnemyTuning::SentinelArches)
 		{
-			Way = (Target.GetActorLocation() + Walk * (Lead * (DuckEnemyTuning::SentinelWindup + SentinelFlight)) - Here) * FVector(1, 1, 0);
-			// Lands just short of the player.
-			Way = Way.GetSafeNormal() * FMath::Clamp(Way.Size() - 95., 0., double(DuckEnemyTuning::SentinelReach));
-			SentinelFlight = FMath::Clamp(Way.Size() / DuckEnemyTuning::SentinelLeapSpeed, DuckEnemyTuning::SentinelFlight, DuckEnemyTuning::SentinelLongFlight);
+			float Flight = Arch.Flight;
+			FVector Aim, Way;
+			// A further landing takes longer to reach, which moves the landing again.
+			for (int32 Pass = 0; Pass < 3; ++Pass)
+			{
+				Aim = (Target.GetActorLocation() + Walk * (Lead * (DuckEnemyTuning::SentinelWindup + Flight)) - Here) * FVector(1, 1, 0);
+				// Lands just short of the player.
+				Way = Aim.GetSafeNormal() * FMath::Clamp(Aim.Size() - 95., 0., double(DuckEnemyTuning::SentinelReach));
+				Flight = FMath::Clamp(Way.Size() / DuckEnemyTuning::SentinelLeapSpeed, Arch.Flight, FMath::Max(Arch.Flight, DuckEnemyTuning::SentinelLongFlight));
+			}
+			const double Far = FMath::Min(1., Way.Size() / FMath::Max(1., FVector::Dist2D(Here, Target.GetActorLocation())));
+			const double GoalZ = FMath::Lerp(Here.Z, Target.GetActorLocation().Z, Far);
+			// Beside or past the player when something stands right in front of them
+			for (const float Side : {0.f, 55.f, -55.f, 110.f, -110.f})
+			{
+				const FVector Off = (Way - Aim).RotateAngleAxis(Side, FVector::UpVector) * (Side == 0.f ? 1. : 1.9);
+				const FVector Spot = Way.Size() < DuckEnemyTuning::SentinelReach - 1. ? Aim + Off : Way;
+				if (TryLanding(FVector(Here.X + Spot.X, Here.Y + Spot.Y, GoalZ), Flight, Arch.Rise) &&
+					(Side == 0.f || FMath::Abs(SentinelSlamCenter.Z - TargetFeet) < 250.)) return true;
+			}
 		}
-		const FVector Goal(Here.X + Way.X, Here.Y + Way.Y, FMath::Lerp(Here.Z, Target.GetActorLocation().Z, FMath::Min(1., Way.Size() / FMath::Max(1., FVector::Dist2D(Here, Target.GetActorLocation())))));
-		FHitResult Floor;
-		if (!GetWorld()->LineTraceSingleByObjectType(Floor, Goal + FVector(0, 0, 260), Goal - FVector(0, 0, 520), Scenery) ||
-			Floor.bStartPenetrating || !GetCharacterMovement()->IsWalkable(Floor) || Floor.ImpactPoint.Z < ADuckWorldBuilder::MinLandZ) continue;
-
-		// Follow the arc. A tree or a wall in the way would end the leap early.
-		const FVector Velocity = GetLeapVelocity(Floor.ImpactPoint, SentinelFlight, 250.f, 1300.f);
-		constexpr int32 Steps = 10;
-		bool bClear = true;
-		FVector From = Here;
-		for (int32 I = 1; bClear && I < Steps; ++I)
-		{
-			const float Time = SentinelFlight * I / Steps;
-			const FVector To = Here + Velocity * Time + Gravity * (.5f * Time * Time);
-			bClear = !GetWorld()->SweepTestByObjectType(From, To, FQuat::Identity, Scenery, Body);
-			From = To;
-		}
-		if (!bClear) continue;
-		SentinelSlamCenter = Floor.ImpactPoint;
-		return true;
 	}
 	// No way there. Up close the wave still reaches the player from here.
 	SentinelFlight = DuckEnemyTuning::SentinelFlight;
+	SentinelArch = 0.f;
 	SentinelSlamCenter = GetCharacterMovement()->GetActorFeetLocation();
 	return FVector::Dist2D(Here, Target.GetActorLocation()) < DuckEnemyTuning::SentinelRadius;
 }
@@ -1559,6 +1624,8 @@ void ADuckEnemyCharacter::Landed(const FHitResult& Hit)
 	Super::Landed(Hit);
 	if (!HasAuthority() || !bPouncing) return;
 	bPouncing = false;
+	SentinelAirTime = 0.f;
+	GetCharacterMovement()->GravityScale = 1.f;
 	RecoveryTime = .54f;
 	if (IsDead() || !EnemyData || AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned)) return;
 
@@ -2022,6 +2089,11 @@ float ADuckEnemyCharacter::GetDamageTakenScale(const AActor* Attacker, const AAc
 	return Scale;
 }
 
+bool ADuckEnemyCharacter::LeapsOverCover() const
+{
+	return EnemyData && EnemyData->BehaviorType == EDuckEnemyBehavior::TerracottaSentinel;
+}
+
 float ADuckEnemyCharacter::GetAttackReach() const
 {
 	if (!EnemyData) return 0.f;
@@ -2269,6 +2341,7 @@ void ADuckEnemyCharacter::ApplyRelicSlow(float Duration, float SlowFraction)
 void ADuckEnemyCharacter::HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation)
 {
 	MulticastDamageNumber(HitLocation, Damage, bWasCrit, false);
+	if (auto* Brain = Cast<ADuckPlayerCharacter>(InstigatorActor) ? Cast<ADuckEnemyAIController>(GetController()) : nullptr) Brain->Alert(true);
 	if (!bIsBoss && !IsDead() && !IsAttackCommitted())
 	{
 		MulticastPlayAnimAction(EDuckAnimAction::HitStagger, 0.22f, FLinearColor(1.0f, 0.78f, 0.32f, 1.f));
@@ -2341,7 +2414,9 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		{
 			const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 			const float DropThreat = GS ? FMath::Max(SpawnThreatLevel, GS->ThreatLevel) : SpawnThreatLevel;
-			GoldDrop->InitAsGold(DuckScaling::ComputeGoldReward(EnemyData->GoldReward, DropThreat, bIsElite));
+			// The rival's gold is the prize of an event.
+			const float Share = GS && !IsA<ADuckRivalDuck>() ? DuckScaling::EnemyGoldShare(GS->GetShownThreat()) : 1.f;
+			GoldDrop->InitAsGold(FMath::Max(1, FMath::RoundToInt(DuckScaling::ComputeGoldReward(EnemyData->GoldReward, DropThreat, bIsElite) * Share)));
 		}
 
 		if (FMath::FRand() < (EnemyData->RelicDropChance * (bIsElite ? 3.5f : 1.0f)))

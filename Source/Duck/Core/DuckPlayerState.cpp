@@ -329,7 +329,7 @@ void ADuckPlayerState::ShareKillXP(bool bBoss, bool bElite)
 {
 	const auto* State = GetWorld()->GetGameState<ADuckGameState>();
 	if (!HasAuthority() || !IsRunActive(State)) return;
-	const int32 Award = FMath::RoundToInt(FMath::Max(1.f, State->ThreatLevel) * (bBoss ? Progression.BossXP : (bElite ? Progression.EliteXP : Progression.EnemyXP)));
+	const int32 Award = Progression.KillXP(bBoss, bElite, State->GetShownThreat());
 	for (APlayerState* Member : State->PlayerArray)
 	{
 		auto* Player = Cast<ADuckPlayerState>(Member);

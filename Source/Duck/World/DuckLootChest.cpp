@@ -16,6 +16,7 @@
 #include "Items/DuckRelicData.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Combat/DuckVfxBurst.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -35,6 +36,9 @@ namespace
 		};
 		return Looks[static_cast<uint8>(Kind)];
 	}
+
+	constexpr float OpenLidPitch = 108.f;
+	constexpr float SettleSeconds = 0.9f;
 }
 
 ADuckLootChest::ADuckLootChest()
@@ -112,7 +116,7 @@ void ADuckLootChest::BeginPlay()
 	}
 
 	const FChestLook& Look = ChestLook(Kind);
-	const FLinearColor TrimColor = bGuaranteedRareOrBetter
+	TrimColor = bGuaranteedRareOrBetter
 		? FLinearColor(0.86f, 0.36f, 1.0f, 1.f)
 		: bEquipmentChest ? FLinearColor(0.03f, 0.95f, 1.f) : Look.Color;
 
@@ -129,8 +133,6 @@ void ADuckLootChest::BeginPlay()
 
 	if (SplitBase && SplitLid)
 	{
-		bUsingSplitCustomMesh = true;
-		bUsingCustomMesh = true;
 		BaseMesh->SetStaticMesh(SplitBase);
 		BaseMesh->SetRelativeLocation(FVector::ZeroVector);
 		BaseMesh->SetRelativeScale3D(FVector(BaseMeshScale));
@@ -152,8 +154,6 @@ void ADuckLootChest::BeginPlay()
 	}
 	else if (UStaticMesh* CustomChest = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_LootChest.SM_LootChest")))
 	{
-		bUsingCustomMesh = true;
-		bUsingSplitCustomMesh = false;
 		BaseMesh->SetStaticMesh(CustomChest);
 		BaseMesh->SetRelativeLocation(FVector::ZeroVector);
 		BaseMesh->SetRelativeScale3D(FVector(BaseMeshScale));
@@ -210,33 +210,131 @@ void ADuckLootChest::BeginPlay()
 		RarityBeamMesh->SetRelativeScale3D(bGuaranteedRareOrBetter ? FVector(0.16f, 0.16f, 3.0f) : FVector(0.10f, 0.10f, 2.0f));
 		RarityBeamMesh->SetVisibility(!bIsOpened);
 	}
+
+	BaseRest = BaseMesh->GetRelativeTransform();
+	HingeRest = LidHinge->GetRelativeTransform();
+	// Someone joining late receives old chests already open.
+	if (bIsOpened) PoseLid(FRotator::ZeroRotator, 0.f, 0.f, OpenLidPitch);
 }
 
 void ADuckLootChest::OnRep_Opened()
 {
-	if (!bIsOpened) return;
-
-	if (RarityBeamMesh)
-	{
-		RarityBeamMesh->SetVisibility(false);
-	}
+	if (!bIsOpened || !HasActorBegunPlay() || GetNetMode() == NM_DedicatedServer) return;
 
 	bAnimatingOpen = true;
+	bBurst = false;
 	OpenAnimElapsed = 0.f;
 
-	// Someone joining late receives old chests already open.
-	if (!HasActorBegunPlay()) return;
+	OpenGlow = NewObject<UStaticMeshComponent>(this);
+	OpenGlow->SetupAttachment(InteractSphere);
+	OpenGlow->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+	OpenGlow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OpenGlow->SetCastShadow(false);
+	if (auto* Light = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEmissive.M_DuckEmissive")))
+	{
+		auto* MID = UMaterialInstanceDynamic::Create(Light, this);
+		MID->SetVectorParameterValue(TEXT("Color"), TrimColor * 2.f);
+		MID->SetVectorParameterValue(TEXT("EmissiveColor"), TrimColor * 2.f);
+		OpenGlow->SetMaterial(0, MID);
+	}
+	OpenGlow->RegisterComponent();
 
-	// Light shaft VFX bursting out of the opened chest
-	ADuckVfxBurst::SpawnNiagaraEffect(
-		GetWorld(),
-		TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"),
-		GetActorLocation() + FVector(0.f, 0.f, 62.f),
-		FRotator::ZeroRotator,
-		FVector(bGuaranteedRareOrBetter ? 1.25f : 0.95f));
+	OpenLight = NewObject<UPointLightComponent>(this);
+	OpenLight->SetupAttachment(InteractSphere);
+	OpenLight->SetRelativeLocation(FVector(20.f, 0.f, 85.f) * BaseMeshScale);
+	OpenLight->SetCastShadows(false);
+	OpenLight->SetLightColor(TrimColor);
+	OpenLight->SetAttenuationRadius(650.f * BaseMeshScale);
+	OpenLight->SetIntensity(0.f);
+	OpenLight->RegisterComponent();
+
+	// The burst sits at GetBurstSeconds in both sounds.
 	UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), bGuaranteedRareOrBetter
-		? TEXT("/Game/Duck/Audio/SFX_BigChestOpen.SFX_BigChestOpen") : TEXT("/Game/Duck/Audio/SFX_ChestUnlock.SFX_ChestUnlock"),
-		GetActorLocation() + FVector(0.f, 0.f, 60.f), 1.f, 1.f, 0.03f);
+		? TEXT("/Game/Duck/Audio/SFX_LargeChestOpen.SFX_LargeChestOpen") : TEXT("/Game/Duck/Audio/SFX_ChestUnlock.SFX_ChestUnlock"),
+		GetActorLocation() + FVector(0.f, 0.f, 60.f), 1.f, 1.f, 0.f);
+	AnimateOpening();
+}
+
+void ADuckLootChest::PoseLid(const FRotator& Lean, float Hop, float Stretch, float LidPitch)
+{
+	const FVector Size(1.f - 0.5f * Stretch, 1.f - 0.5f * Stretch, 1.f + Stretch);
+	const FVector Lift(0.f, 0.f, Hop);
+	BaseMesh->SetRelativeLocationAndRotation(Lean.RotateVector(BaseRest.GetLocation() * Size) + Lift, Lean);
+	BaseMesh->SetRelativeScale3D(BaseRest.GetScale3D() * Size);
+	// Positive pitch lifts the front of the lid up and back around the hinge.
+	LidHinge->SetRelativeLocationAndRotation(Lean.RotateVector(HingeRest.GetLocation() * Size) + Lift, Lean.Quaternion() * FRotator(LidPitch, 0.f, 0.f).Quaternion());
+}
+
+void ADuckLootChest::BurstOpen()
+{
+	bBurst = true;
+	const FVector Mouth = GetActorLocation() + FVector(0.f, 0.f, 62.f * BaseMeshScale);
+	const float Size = bGuaranteedRareOrBetter ? 1.6f : 1.f;
+	ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"), Mouth, FRotator::ZeroRotator, FVector(1.1f * Size), TrimColor);
+	ADuckVfxBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 15.f), TrimColor, 30.f, 230.f * Size, 0.45f, EDuckVfxShape::ShockwaveRing);
+	ADuckVfxBurst::SpawnBurst(GetWorld(), Mouth, TrimColor, 15.f, 110.f * Size, 0.28f, EDuckVfxShape::SphereBurst);
+	// The thin beam above the chest shoots up as a wide shaft of light.
+	if (auto* Shaft = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/M_DuckEnergyShield.M_DuckEnergyShield")))
+	{
+		auto* MID = UMaterialInstanceDynamic::Create(Shaft, this);
+		MID->SetVectorParameterValue(TEXT("ShieldColor"), TrimColor);
+		MID->SetVectorParameterValue(TEXT("Color"), TrimColor * 1.4f);
+		MID->SetVectorParameterValue(TEXT("EmissiveColor"), TrimColor * 3.f);
+		MID->SetScalarParameterValue(TEXT("RimPower"), 1.2f);
+		RarityBeamMesh->SetMaterial(0, MID);
+	}
+}
+
+void ADuckLootChest::AnimateOpening()
+{
+	const float Burst = GetBurstSeconds();
+	const float Size = BaseMeshScale;
+	const float BeamZ = 56.f * Size;
+	const float BeamHeight = bGuaranteedRareOrBetter ? 3.f : 2.f;
+	if (OpenAnimElapsed < Burst)
+	{
+		// Three jolts against the latches, each one stronger, while the light above is drawn into the chest.
+		const float Way = OpenAnimElapsed / Burst;
+		const int32 Jolt = FMath::Min(2, FMath::FloorToInt(Way * 3.f));
+		const float Since = (Way * 3.f - Jolt) * Burst / 3.f;
+		const float Kick = (0.45f + 0.275f * Jolt) * FMath::Exp(-Since * 9.f);
+		const float Shake = FMath::Sin(OpenAnimElapsed * 58.f);
+		PoseLid(FRotator(0.f, 2.4f * Kick * Shake, 3.4f * Kick * FMath::Cos(OpenAnimElapsed * 47.f)),
+			9.f * Kick * FMath::Abs(FMath::Sin(Since * 22.f)), -0.09f * Way * Way,
+			11.f * Kick * FMath::Abs(FMath::Cos(Since * 26.f)) + 5.f * Way * Way);
+		const float Beam = FMath::Square(1.f - FMath::Min(1.f, Way * 1.25f));
+		RarityBeamMesh->SetRelativeScale3D(FVector(0.1f * Size * (0.4f + 0.6f * Beam), 0.1f * Size * (0.4f + 0.6f * Beam), FMath::Max(0.01f, BeamHeight * Beam)));
+		RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, BeamZ + 50.f * BeamHeight * Beam));
+		OpenGlow->SetRelativeLocation(FVector(0.f, 0.f, 50.f * Size));
+		OpenGlow->SetRelativeScale3D(FVector(0.58f, 0.8f, 0.1f) * Size);
+		OpenLight->SetIntensity(7000.f * (Way * Way + 0.5f * Kick));
+		return;
+	}
+	if (!bBurst) BurstOpen();
+	const float Since = OpenAnimElapsed - Burst;
+	const float Left = FMath::Max(0.f, 1.f - Since / SettleSeconds);
+	// The lid flies past its rest, swings back and settles.
+	const float Swing = FMath::Exp(-7.f * Since) * FMath::Cos(12.f * Since) * FMath::Min(1.f, Left * 5.f);
+	const float Bounce = FMath::Exp(-6.5f * Since) * FMath::Min(1.f, Left * 5.f);
+	PoseLid(FRotator(2.5f * Bounce * FMath::Sin(Since * 24.f), 0.f, 0.f), 16.f * Bounce * FMath::Abs(FMath::Sin(Since * 11.f)),
+		0.2f * Bounce * FMath::Cos(Since * 19.f), OpenLidPitch - (OpenLidPitch - 5.f) * Swing);
+	const float Rise = 1.f - FMath::Exp(-11.f * Since);
+	const float Wide = 0.62f * Size * (0.35f + 0.65f * Rise);
+	RarityBeamMesh->SetRelativeScale3D(FVector(Wide * 0.75f, Wide, (BeamHeight + 1.6f) * Rise + 0.01f));
+	RarityBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, BeamZ + 50.f * (BeamHeight + 1.6f) * Rise));
+	if (auto* MID = Cast<UMaterialInstanceDynamic>(RarityBeamMesh->GetMaterial(0))) MID->SetScalarParameterValue(TEXT("OpacityScale"), 0.8f * Left * Left);
+	// The glow sinks back to the bottom of the chest.
+	OpenGlow->SetRelativeLocation(FVector(0.f, 0.f, FMath::Lerp(8.f, 50.f, Left) * Size));
+	OpenGlow->SetRelativeScale3D(FVector(0.58f, 0.8f, 0.1f) * Size * FMath::Max(0.01f, Left));
+	OpenLight->SetIntensity(20000.f * Left * Left);
+	if (Left > 0.f) return;
+
+	bAnimatingOpen = false;
+	RarityBeamMesh->SetVisibility(false);
+	OpenGlow->DestroyComponent();
+	OpenLight->DestroyComponent();
+	OpenGlow = nullptr;
+	OpenLight = nullptr;
 }
 
 void ADuckLootChest::RefreshScaledGoldCost()
@@ -290,51 +388,8 @@ void ADuckLootChest::Tick(float DeltaTime)
 
 	if (!bAnimatingOpen) return;
 
-	constexpr float OpenAnimDuration = 0.48f;
 	OpenAnimElapsed += DeltaTime;
-	const float Alpha = FMath::Clamp(OpenAnimElapsed / OpenAnimDuration, 0.f, 1.f);
-
-	// Elastic back-out curve for crisp lid pop (0 -> -108 deg)
-	const float Overshoot = 1.f - FMath::Pow(1.f - Alpha, 3.f) * FMath::Cos(Alpha * PI * 1.5f);
-	const float ClampedEase = FMath::Clamp(Overshoot, 0.f, 1.12f);
-
-	// Base pop squash-and-stretch settling smoothly back to rest scale
-	const float SquashWave = FMath::Sin(Alpha * PI) * (1.f - Alpha * 0.4f);
-	if (BaseMesh)
-	{
-		const float Sx = BaseMeshScale * (1.f + 0.14f * SquashWave);
-		const float Sz = BaseMeshScale * (1.f - 0.16f * SquashWave);
-		if (bUsingCustomMesh)
-		{
-			BaseMesh->SetRelativeScale3D(FVector(Sx, Sx, Sz));
-		}
-	}
-
-	if (bUsingSplitCustomMesh || !bUsingCustomMesh)
-	{
-		if (LidHinge)
-		{
-			// Positive Pitch lifts +X forward lid UP and BACKWARD around rear hinge
-			LidHinge->SetRelativeRotation(FRotator(108.f * ClampedEase, 0.f, 0.f));
-		}
-	}
-	else if (BaseMesh)
-	{
-		BaseMesh->SetRelativeRotation(FRotator(-8.f * Alpha, 0.f, 0.f));
-	}
-
-	if (Alpha >= 1.f)
-	{
-		bAnimatingOpen = false;
-		if (BaseMesh && bUsingCustomMesh)
-		{
-			BaseMesh->SetRelativeScale3D(FVector(BaseMeshScale));
-		}
-		if ((bUsingSplitCustomMesh || !bUsingCustomMesh) && LidHinge)
-		{
-			LidHinge->SetRelativeRotation(FRotator(108.f, 0.f, 0.f));
-		}
-	}
+	AnimateOpening();
 }
 
 bool ADuckLootChest::CanInteract_Implementation(ADuckPlayerCharacter* Interactor) const
@@ -425,10 +480,9 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 	if (HealthCost > 0.f && Health <= HealthCost) return;
 
 	const bool bEquipment = bEquipmentChest && !bGuaranteedRareOrBetter;
-	const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
+	const float Burst = GetBurstSeconds();
+	const FVector SpawnLoc = GetActorLocation() + FVector(0.f, 0.f, 60.f * BaseMeshScale);
 	TArray<ADuckLootPickup*> Pickups;
-	EDuckRarity BestLoot = EDuckRarity::Common;
-	bool bSacrifice = false;
 	UDuckRelicComponent* Recipient = SelectedRelic ? PS->GetRelicComponent() : nullptr;
 	if (SelectedRelic)
 	{
@@ -457,8 +511,6 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 			if (Equipment) Pickup->InitAsActiveItem(Equipment);
 			else Pickup->InitAsRelic(Relic);
 			Pickups.Add(Pickup);
-			BestLoot = FMath::Max(BestLoot, Equipment ? Equipment->Rarity : Relic->Rarity);
-			bSacrifice |= Relic && Relic->IsSacrifice();
 		}
 	}
 	if (!Inv->SpendGold(GoldCost))
@@ -484,53 +536,43 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 		Event.Target = this;
 		ASC->HandleGameplayEvent(Event.EventTag, &Event);
 	}
+	auto AfterBurst = [this, Burst, Interactor](float Later, TFunction<void(ADuckPlayerCharacter&)> Act)
+	{
+		FTimerHandle Timer;
+		GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [Hero = TWeakObjectPtr<ADuckPlayerCharacter>(Interactor), Act = MoveTemp(Act)]()
+		{
+			if (Hero.IsValid()) Act(*Hero);
+		}), Burst + Later, false);
+	};
 	if (Recipient)
 	{
 		// Count the copy immediately so it cannot be stockpiled on the ground or passed to a teammate.
 		Recipient->AddRelic(SelectedRelic, 1);
-		if (auto* PC = Cast<ADuckPlayerController>(Interactor->GetController()))
+		AfterBurst(0.f, [SelectedRelic, SpawnLoc](ADuckPlayerCharacter& Hero)
 		{
-			PC->ClientNotifyRelicAcquired(SelectedRelic, Recipient->GetRelicStacks(SelectedRelic));
-		}
-		Interactor->MulticastPlayItemReceive(SpawnLoc, DuckColors::GetRarityColor(SelectedRelic->Rarity));
+			const auto* Owner = Hero.GetPlayerState<ADuckPlayerState>();
+			if (auto* PC = Cast<ADuckPlayerController>(Hero.GetController()); PC && Owner)
+			{
+				PC->ClientNotifyRelicAcquired(SelectedRelic, Owner->GetRelicComponent()->GetRelicStacks(SelectedRelic));
+			}
+			Hero.MulticastPlayItemReceive(SpawnLoc, DuckColors::GetRarityColor(SelectedRelic->Rarity));
+		});
 	}
 	else if (Pickups.IsEmpty())
 	{
 		// The gamble lost: a dull thud tells the player it was not a bug.
-		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_ChestEmpty.SFX_ChestEmpty"), SpawnLoc, 0.9f, 1.f);
-		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DuckQuack.SFX_DuckQuack"), SpawnLoc, 0.7f, 0.6f);
-	}
-	else if (bSacrifice)
-	{
-		Interactor->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_SacrificeRise.SFX_SacrificeRise"), SpawnLoc, 1.f, 1.f);
-		// The light breaks out when the bell in the sound strikes.
-		const FLinearColor Glow = DuckColors::GetRarityColor(BestLoot);
-		FTimerHandle Strike;
-		GetWorldTimerManager().SetTimer(Strike, FTimerDelegate::CreateWeakLambda(this,
-			[this, SpawnLoc, Glow, Hero = TWeakObjectPtr<ADuckPlayerCharacter>(Interactor)]()
-			{
-				if (!Hero.IsValid()) return;
-				Hero->MulticastSpawnVfx(SpawnLoc, Glow, 30.f, 420.f, 0.6f, EDuckVfxShape::ShockwaveRing);
-				Hero->MulticastSpawnVfx(SpawnLoc + FVector(0.f, 0.f, 60.f), Glow, 20.f, 240.f, 0.45f, EDuckVfxShape::SphereBurst);
-			}), 1.25f, false);
-	}
-	else
-	{
-		// The better the loot, the bigger the fanfare.
-		const TCHAR* Fanfare = BestLoot == EDuckRarity::Legendary ? TEXT("/Game/Duck/Audio/SFX_LootLegendary.SFX_LootLegendary")
-			: BestLoot == EDuckRarity::Epic ? TEXT("/Game/Duck/Audio/SFX_LootEpic.SFX_LootEpic")
-			: BestLoot == EDuckRarity::Common ? TEXT("/Game/Duck/Audio/SFX_LootCommon.SFX_LootCommon")
-			: TEXT("/Game/Duck/Audio/SFX_LootRare.SFX_LootRare");
-		Interactor->MulticastWorldSfx(Fanfare, SpawnLoc, 0.9f, 1.f);
+		AfterBurst(0.25f, [SpawnLoc](ADuckPlayerCharacter& Hero)
+		{
+			Hero.MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_ChestEmpty.SFX_ChestEmpty"), SpawnLoc, 0.9f, 1.f);
+			Hero.MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DuckQuack.SFX_DuckQuack"), SpawnLoc, 0.7f, 0.6f);
+		});
 	}
 	const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 	for (int32 I = 0; I < Pickups.Num(); ++I)
 	{
-		// Two relics part to either side of the hero.
-		const FVector Toss = Pickups.Num() > 1 ? TowardPlayer.RotateAngleAxis(I ? 42.f : -42.f, FVector::UpVector) : TowardPlayer;
-		Pickups[I]->SetLaunchVelocity(Toss * 240.f + FVector(0.f, 0.f, 440.f));
+		// Beside the hero, not on top. A second one goes to the other side.
+		const FVector Toss = TowardPlayer.RotateAngleAxis(I ? 38.f : -38.f, FVector::UpVector);
+		// A second one follows a moment later, so both can be seen and heard.
+		Pickups[I]->LaunchAfter(Burst + 0.04f + 0.22f * I, Toss * 140.f + FVector(0.f, 0.f, 620.f));
 	}
-
-	const FLinearColor Burst = bEquipment ? FLinearColor(0.03f, 0.95f, 1.f) : ChestLook(Kind).Color;
-	Interactor->MulticastSpawnVfx(GetActorLocation() + FVector(0.f, 0.f, 65.f), Burst, 20.f, 190.f, 0.35f, EDuckVfxShape::ShockwaveRing);
 }

@@ -264,7 +264,7 @@ void ADuckCraftingStation::Interact_Implementation(ADuckPlayerCharacter* Interac
 				{
 					Pickup->InitAsRelic(Relic);
 					const FVector TowardPlayer = (Interactor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-					Pickup->SetLaunchVelocity(TowardPlayer * 220.f + FVector(0.f, 0.f, 420.f));
+					Pickup->SetLaunchVelocity(TowardPlayer * 180.f + FVector(0.f, 0.f, 560.f));
 					++ForgeUseCount;
 					bSuccess = true;
 				}

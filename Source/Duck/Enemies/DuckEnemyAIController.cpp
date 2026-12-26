@@ -6,6 +6,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "EngineUtils.h"
 #include "Core/DuckGameMode.h"
+#include "Core/DuckProgression.h"
 #include "Stage/DuckPathfinder.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Components/CapsuleComponent.h"
@@ -130,6 +131,164 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 	AvoidanceYaw = bOnPath ? 0.f : PreferredSide * 152.f;
 }
 
+void ADuckEnemyAIController::StartRoaming(ADuckEnemyCharacter* Leader)
+{
+	bRoams = true;
+	bAlert = false;
+	PatrolLeader = Leader;
+	StrollOffset = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * FMath::FRandRange(220.f, 480.f);
+	StrollRest = FMath::FRandRange(0.f, .6f);
+	NoticeIn = FMath::FRandRange(0.f, .2f);
+	// They arrive facing the players. Without this every patrol would walk straight to them.
+	if (GetPawn()) GetPawn()->SetActorRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
+}
+
+void ADuckEnemyAIController::Alert(bool bHurt)
+{
+	// Whoever is shot from afar has a long way to go.
+	if (bHurt) LostFor = -8.f;
+	if (bAlert) return;
+	bAlert = true;
+	ProbeIn = 0.f;
+	AvoidanceYaw = 0.f;
+	StrollFor = StrollRest = 0.f;
+	if (!bHurt) LostFor = 0.f;
+	// A moment to turn around before the first attack
+	const auto* Enemy = Cast<ADuckEnemyCharacter>(GetPawn());
+	if (Enemy) AttackTimer = FMath::Min(AttackTimer, Enemy->GetEffectiveAttackCooldown() - FMath::FRandRange(.35f, .8f));
+}
+
+bool ADuckEnemyAIController::UpdateAwareness(float DeltaTime, const ADuckEnemyCharacter& Enemy, const AActor* Nearest)
+{
+	const FDuckScalingConfig& Rules = DuckScaling::Get();
+	const FVector Here = Enemy.GetActorLocation();
+	if (bAlert)
+	{
+		const bool bFar = !Nearest || FVector::Dist2D(Here, Nearest->GetActorLocation()) > Rules.EnemyForgetDistance;
+		LostFor = bFar ? LostFor + DeltaTime : FMath::Min(LostFor, 0.f);
+		bAlert = LostFor < Rules.EnemyForgetSeconds;
+		return bAlert;
+	}
+
+	NoticeIn -= DeltaTime;
+	if (NoticeIn > 0.f) return false;
+	NoticeIn = FMath::FRandRange(.16f, .24f);
+	const FCollisionQueryParams Solid(SCENE_QUERY_STAT(DuckNotice), false);
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) continue;
+		const FVector There = It->GetActorLocation();
+		const double Gap = FVector::Dist2D(Here, There), Climb = FMath::Abs(Here.Z - There.Z);
+		const bool bHears = Gap < Rules.EnemyHearDistance && Climb < 400.;
+		if (bHears || (Gap < Rules.EnemyNoticeDistance && Climb < 1400. &&
+			!GetWorld()->LineTraceTestByObjectType(Here + FVector(0., 0., 40.), There + FVector(0., 0., 30.), FCollisionObjectQueryParams(ECC_WorldStatic), Solid)))
+		{
+			Alert();
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ADuckEnemyAIController::CanStroll(const ADuckEnemyCharacter& Enemy, const FVector& Spot) const
+{
+	const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>();
+	const ADuckWorldBuilder* Land = Mode ? Mode->GetWorldBuilder() : nullptr;
+	if (!Land || Spot.Size2D() > Land->GetPlayableStageRadius()) return false;
+	const FVector Here = Enemy.GetActorLocation();
+	const FVector2D From(Here), To(Spot);
+	auto* Paths = UDuckPathfinder::Get(GetWorld());
+	if (!Enemy.IsFlyer() && Paths && Paths->Covers(Here)) return Paths->IsLineOpen(From, To);
+
+	// Follow the ground all the way: no cliffs, no gaps and nothing in between.
+	const double Start = Land->SampleGroundZ(From, Here.Z);
+	double Last = Start;
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(From, To) / 150.));
+	for (int32 I = 1; I <= Steps; ++I)
+	{
+		const double Ground = Land->SampleGroundZ(FMath::Lerp(From, To, double(I) / Steps), -1000.f);
+		if (Ground < ADuckWorldBuilder::MinLandZ || FMath::Abs(Ground - Last) > (Enemy.IsFlyer() ? 240. : 100.)) return false;
+		Last = Ground;
+	}
+	return !GetWorld()->LineTraceTestByObjectType(Here, FVector(To, Last + Here.Z - Start), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(DuckStroll), false));
+}
+
+bool ADuckEnemyAIController::PickStroll(const ADuckEnemyCharacter& Enemy)
+{
+	const FVector Here = Enemy.GetActorLocation();
+	auto Take = [&](const FVector& Spot)
+	{
+		if (!CanStroll(Enemy, Spot)) return false;
+		StrollGoal = Spot;
+		// Stuck behind something? Then somewhere else is just as good.
+		const float Speed = FMath::Max(60.f, Enemy.GetCharacterMovement()->GetMaxSpeed() * DuckScaling::Get().EnemyStrollSpeed);
+		StrollFor = 1.5f + 1.4f * FVector::Dist2D(Here, Spot) / Speed;
+		return true;
+	};
+
+	const ADuckEnemyCharacter* Leader = PatrolLeader.Get();
+	const auto* Lead = Leader && Leader != &Enemy && !Leader->IsDead() ? Cast<ADuckEnemyAIController>(Leader->GetController()) : nullptr;
+	if (Lead && !Lead->bAlert)
+	{
+		const FVector Heading = Lead->StrollFor > 0.f ? Lead->StrollGoal : Leader->GetActorLocation();
+		if (FVector::Dist2D(Here, Heading + StrollOffset) < 260.) return false;
+		if (Take(Heading + StrollOffset) || Take(Heading) || Take(Leader->GetActorLocation())) return true;
+	}
+	// Mostly onwards. Turns around only when there is no other way.
+	for (int32 Attempt = 0; Attempt < 12; ++Attempt)
+	{
+		const float Turn = FMath::FRandRange(-1.f, 1.f) * FMath::Min(180.f, 30.f + Attempt * 18.f);
+		const double Reach = FMath::FRandRange(900., 2400.) * (1. - Attempt * .06);
+		if (Take(Here + Enemy.GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Turn, FVector::UpVector) * Reach)) return true;
+	}
+	return false;
+}
+
+void ADuckEnemyAIController::Stroll(float DeltaTime, ADuckEnemyCharacter& Enemy)
+{
+	if (StrollRest > 0.f)
+	{
+		StrollRest -= DeltaTime;
+		return;
+	}
+	if (StrollFor <= 0.f)
+	{
+		if (!PickStroll(Enemy))
+		{
+			StrollRest = FMath::FRandRange(.5f, 1.f);
+			return;
+		}
+		ProbeIn = 0.f;
+	}
+	StrollFor -= DeltaTime;
+
+	const FVector Here = Enemy.GetActorLocation();
+	const FVector Goal(StrollGoal.X, StrollGoal.Y, Here.Z);
+	if (FVector::Dist2D(Here, Goal) < 140.)
+	{
+		StrollFor = 0.f;
+		StrollRest = FMath::FRandRange(.4f, 2.2f);
+		return;
+	}
+	FVector Way = (Goal - Here).GetSafeNormal2D();
+	ProbeIn -= DeltaTime;
+	if (ProbeIn <= 0.f)
+	{
+		ProbeIn = FMath::FRandRange(.18f, .26f);
+		CrossingHeading = FVector::ZeroVector;
+		ProbeRoute(Here, Goal, Way, FCollisionShape::MakeSphere(Enemy.GetCapsuleComponent()->GetScaledCapsuleRadius() * .92f));
+		if (AvoidanceYaw != 0.f && !CanStroll(Enemy, Here + Way.RotateAngleAxis(AvoidanceYaw, FVector::UpVector) * 220.))
+		{
+			// Around the tree goes over an edge.
+			StrollFor = AvoidanceYaw = 0.f;
+			return;
+		}
+	}
+	Way = Way.RotateAngleAxis(AvoidanceYaw, FVector::UpVector);
+	Enemy.AddMovementInput(Way, DuckScaling::Get().EnemyStrollSpeed);
+	Enemy.SetActorRotation(FMath::RInterpTo(Enemy.GetActorRotation(), FRotator(0.f, Way.Rotation().Yaw, 0.f), DeltaTime, 4.f));
+}
+
 void ADuckEnemyAIController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -148,6 +307,11 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 	if (Enemy->IsAttackCommitted()) return;
 
 	AActor* Target = FindNearestLivingPlayer(Enemy->GetActorLocation());
+	if (bRoams && !UpdateAwareness(DeltaTime, *Enemy, Target))
+	{
+		Stroll(DeltaTime, *Enemy);
+		return;
+	}
 	if (!Target) return;
 
 	const FVector MyLoc = Enemy->GetActorLocation();
@@ -281,14 +445,17 @@ void ADuckEnemyAIController::Tick(float DeltaTime)
 	// The beetle has to turn towards the player first, which takes it a while.
 	const bool bBeetle = Data->BehaviorType == EDuckEnemyBehavior::MirrorBeetle;
 	const bool bFacing = !bBeetle || FVector::DotProduct(Enemy->GetActorForwardVector(), Dir2D) > .9f;
-	if (bHasClearSight && bFacing && AttackTimer >= Enemy->GetEffectiveAttackCooldown() && Dist <= Enemy->GetAttackReach() &&
+	const bool bOverCover = Enemy->LeapsOverCover();
+	if ((bHasClearSight || bOverCover) && bFacing && AttackTimer >= Enemy->GetEffectiveAttackCooldown() && Dist <= Enemy->GetAttackReach() &&
 		!Enemy->GetCharacterMovement()->IsFalling() &&
-		!GetWorld()->LineTraceTestByObjectType(MyLoc, TargetLoc, FCollisionObjectQueryParams(ECC_WorldStatic)))
+		(bOverCover || !GetWorld()->LineTraceTestByObjectType(MyLoc, TargetLoc, FCollisionObjectQueryParams(ECC_WorldStatic))))
 	{
 		AttackTimer = 0.f;
 		ProbeIn = 0.f;
 		Enemy->PerformPrimaryEnemyAction(Target);
-		return;
+		// Nowhere to land from here: walk on and look again soon.
+		if (!bOverCover || Enemy->IsAttackCommitted()) return;
+		AttackTimer = Enemy->GetEffectiveAttackCooldown() - .5f;
 	}
 	if (!DesiredMove.IsNearlyZero())
 	{
