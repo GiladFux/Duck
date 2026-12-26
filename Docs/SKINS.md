@@ -31,7 +31,7 @@ A **good run** is one that beats Malcor: about 28 min, 5 stages. The **normal ma
 | One player, one run | Good run | Normal maximum | Where from |
 |---|---|---|---|
 | Kills / elites | 450 / 110 | 1,350 / 440 | Simulated patrol director (income, pack size, pace, elite chance) plus shrine guards |
-| Gold earned | 60,000 | 260,000 | Same simulation: enemy gold x threat, elites x3 |
+| Gold earned | 30,000 | 130,000 | Same simulation: enemy gold x threat, elites x3, half of it since `GoldGain=0.5` (Progression.ini). The code still checks against 260,000 |
 | Chests | 75 | 130 | 22-26 per stage |
 | Minibosses | 10 | 25 | One every 75-110 s, first after 60 s |
 | Commanders / Malcor / Haven visits | 5 / 1 / 4 | 5 / 1 / 5 | Campaign |
@@ -45,7 +45,7 @@ Runs needed are estimates from this table, not measured play.
 | Aegis_Chests | Ironbeak, Epic | 500 chests | 7 |
 | Aegis_Crown | Ironbeak, Legendary | Malcor on Hard x5 | 5 wins on Hard, 10+ tries |
 | Strider_Crits | Ricochet, Rare | 600 crits in a run, 3 runs | 3 |
-| Strider_Gold | Ricochet, Epic | 400,000 gold | 7 |
+| Strider_Gold | Ricochet, Epic | 400,000 gold | 14 |
 | Strider_Crown | Ricochet, Legendary | 25 commanders on Hard | 5 full Hard runs, 8-12 likely |
 | PyreSeer_Veil | Solaris, Rare | Veil of the Eclipse x3 | 3 |
 | PyreSeer_Multi | Solaris, Epic | 10 kills in 4 s, 6 runs | 6-8 |

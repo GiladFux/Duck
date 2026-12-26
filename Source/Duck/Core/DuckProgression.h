@@ -52,6 +52,8 @@ struct FDuckScalingConfig
 
 	// Below the cost exponents, so a chest takes more kills as the run goes on
 	float EnemyGoldExponent = 1.f;
+	// Scales every gold drop: enemies, bosses, events and risk shrines
+	float GoldGain = 0.5f;
 	// Early enemies drop only this share of it. It grows to all of it at FullGoldThreat, the threat shown on screen.
 	float EarlyGoldShare = 0.5f;
 	float FullGoldThreat = 3.f;

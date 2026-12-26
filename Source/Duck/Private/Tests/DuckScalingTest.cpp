@@ -82,7 +82,8 @@ bool FDuckScalingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("First chest price"), ComputeChestCost(45, Early), 45);
 	TestEqual(TEXT("Late chest price"), ComputeChestCost(45, Late), RoundToGoldStep(45.f * FMath::Pow(Late, 1.25f)));
 	TestTrue(TEXT("Chests cost more with a party"), ComputeChestCost(45, StartThreat(4)) == 100);
-	TestEqual(TEXT("Gold follows threat"), ComputeGoldReward(100, Late, false), FMath::RoundToInt(100.f * Late));
+	TestEqual(TEXT("Gold follows threat"), ComputeGoldReward(100, Late, false), FMath::RoundToInt(100.f * Late * Get().GoldGain));
+	TestEqual(TEXT("Half of the old gold"), ComputeGoldReward(100, Early, false), 50);
 	TestEqual(TEXT("Early enemies drop half their gold"), EnemyGoldShare(1.f), .5f, .001f);
 	TestEqual(TEXT("Later all of it"), EnemyGoldShare(3.5f), 1.f, .001f);
 	TestEqual(TEXT("First weapon upgrade"), ComputeWeaponUpgradeCost(75, 0, Early), 75);

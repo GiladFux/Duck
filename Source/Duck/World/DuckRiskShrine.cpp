@@ -4,6 +4,7 @@
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckContentRegistry.h"
+#include "Core/DuckProgression.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -172,7 +173,7 @@ void ADuckRiskShrine::Tick(float DeltaTime)
 			}
 			if (ADuckLootPickup* BonusGold = GetWorld()->SpawnActor<ADuckLootPickup>(GetActorLocation() + FVector(0.f, 50.f, 120.f), FRotator::ZeroRotator, Params))
 			{
-				BonusGold->InitAsGold(60);
+				BonusGold->InitAsGold(DuckScaling::ComputeGoldReward(60, 1.f, false));
 			}
 		}
 	}

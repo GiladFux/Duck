@@ -47,6 +47,7 @@ namespace
 		ReadFloat(TEXT("BossMoveSpeedMaxBonus"), Out.BossMoveSpeedMaxBonus, 0.f, 2.f);
 
 		ReadFloat(TEXT("EnemyGoldExponent"), Out.EnemyGoldExponent, 0.f, 3.f);
+		ReadFloat(TEXT("GoldGain"), Out.GoldGain, 0.f, 10.f);
 		ReadFloat(TEXT("EarlyGoldShare"), Out.EarlyGoldShare, 0.f, 1.f);
 		ReadFloat(TEXT("FullGoldThreat"), Out.FullGoldThreat, 1.f, 100.f);
 
@@ -309,7 +310,7 @@ namespace DuckScaling
 	{
 		const FDuckScalingConfig& C = Get();
 		const float SafeThreat = FMath::Max(1.f, ThreatLevel);
-		const float Raw = static_cast<float>(FMath::Max(1, BaseGold)) * (bIsElite ? 3.f : 1.f) * FMath::Pow(SafeThreat, C.EnemyGoldExponent);
+		const float Raw = static_cast<float>(FMath::Max(1, BaseGold)) * (bIsElite ? 3.f : 1.f) * FMath::Pow(SafeThreat, C.EnemyGoldExponent) * C.GoldGain;
 		return FMath::Max(1, FMath::RoundToInt(FMath::Clamp(Raw, 1.f, 250000.f)));
 	}
 
