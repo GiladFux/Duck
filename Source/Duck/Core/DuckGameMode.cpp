@@ -258,7 +258,7 @@ void ADuckGameMode::SpawnLateJoiner(APlayerController* Joiner)
 	{
 		// Their friend may be out on the race track, so newcomers start in the nest like everyone else.
 		PS->GetHaven()->BeginVisit(StageChestPrice);
-		PS->ReportFeat(EDuckFeat::VisitHaven, 1);
+		PS->CountHavenVisit();
 		MoveToHaven(Cast<ADuckPlayerCharacter>(Joiner->GetPawn()), GS->PlayerArray.IndexOfByKey(PS));
 	}
 	GetGameState<ADuckGameState>()->SetStageBanner(PS->GetPlayerName() + TEXT(" joined the party"), TEXT(""), 3.f);
@@ -432,6 +432,9 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 		}
 	}
 
+	// Only now: the resets above still sent what belongs to the last run.
+	RunId = FGuid::NewGuid();
+
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		if (ADuckPlayerCharacter* Player = *It)
@@ -487,6 +490,8 @@ bool ADuckGameMode::StartSandbox(int32 ClassIndex)
 	if (GetNetMode() != NM_Standalone || !GS || GS->PlayerArray.Num() != 1 ||
 		GS->StagePhase != EDuckStagePhase::MainMenu || !Registry || !Registry->GetClassByIndex(ClassIndex)) return false;
 
+	DifficultyBeforeSandbox = GS->Difficulty;
+	GS->Difficulty = EDuckDifficulty::Normal;
 	StartPartyRun(ClassIndex, nullptr, true);
 	bSandbox = true;
 	StageEvents->EndStage();
@@ -517,6 +522,7 @@ void ADuckGameMode::ReturnToMainMenu()
 			}
 		}
 		bSandbox = false;
+		if (auto* GS = GetGameState<ADuckGameState>()) GS->Difficulty = DifficultyBeforeSandbox;
 		ThreatDirector->SetComponentTickEnabled(true);
 		StageThemeComponent->SetComponentTickEnabled(true);
 	}
@@ -565,7 +571,7 @@ void ADuckGameMode::Tick(float DeltaTime)
 	{
 		GS->RunElapsedSeconds += DeltaTime;
 		// Risk of Rain 2 difficulty: steady over time, multiplied by each stage
-		GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize);
+		GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize, GS->Difficulty);
 		if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
 		{
 			GS->ThreatLevel = Playtest->Difficulty;
@@ -596,7 +602,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	GS->StagePhase = EDuckStagePhase::Exploring;
 	GS->EndingServerTime = 0.f;
 	// Refresh ThreatLevel immediately so newly spawned chests & anvils use this stage's prices
-	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize);
+	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize, GS->Difficulty);
 	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
 	{
 		GS->ThreatLevel = Playtest->Difficulty;
@@ -895,7 +901,7 @@ void ADuckGameMode::EnterHaven()
 
 	GS->StagePhase = EDuckStagePhase::Haven;
 	GS->EndingServerTime = 0.f;
-	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->ReportFeat(EDuckFeat::VisitHaven, 1);
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CountHavenVisit();
 	GS->ActiveThemeName = TEXT("DUCK HAVEN");
 	GS->ActiveThemeDesc = TEXT("A quiet island between the stages");
 	GS->ActiveThemeColor = FLinearColor(1.f, 0.78f, 0.25f);
@@ -1030,6 +1036,7 @@ void ADuckGameMode::RestartRun()
 			}
 		}
 	}
+	RunId = FGuid::NewGuid();
 
 	if (ActiveBoss.IsValid())
 	{

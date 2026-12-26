@@ -526,7 +526,7 @@ void ADuckLootChest::OpenChest(ADuckPlayerCharacter* Interactor, UDuckRelicData*
 
 	bIsOpened = true;
 	OnRep_Opened();
-	PS->CountFeat(EDuckFeat::RunChests);
+	PS->CountFeat(EDuckFeat::Chests);
 	++PS->RunStats.Chests;
 	if (auto* ASC = PS->GetDuckASC())
 	{

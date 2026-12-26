@@ -2,6 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "Core/DuckParty.h"
+#include "DuckTypes.h"
+
+/** What a difficulty changes. All 1 on Normal. Values are in [Difficulty.*] of Progression.ini. */
+struct FDuckDifficultyRules
+{
+	float TimeScale = 1.f;		// How fast threat climbs
+	float DamageTaken = 1.f;	// By players
+	float Regen = 1.f;
+	float MinibossRate = 1.f;
+};
 
 struct FDuckScalingConfig
 {
@@ -47,6 +57,9 @@ struct FDuckScalingConfig
 	float FullGoldThreat = 3.f;
 
 	FDuckPartyConfig Party;
+
+	/** By EDuckDifficulty */
+	FDuckDifficultyRules Difficulties[3] = { { 0.5f, 0.7f, 1.5f, 0.7f }, {}, { 1.5f, 1.2f, 0.6f, 1.4f } };
 };
 
 struct FDuckProgression
@@ -74,7 +87,12 @@ namespace DuckScaling
 	DUCK_API const FDuckScalingConfig& Get();
 	DUCK_API void Reload();
 
-	DUCK_API float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds, int32 Players = 1);
+	DUCK_API float ComputeThreatLevel(int32 StageIndex, float RunElapsedSeconds, int32 Players = 1, EDuckDifficulty Difficulty = EDuckDifficulty::Normal);
+	/** An unknown value reads as Normal. */
+	DUCK_API const FDuckDifficultyRules& DifficultyRules(EDuckDifficulty Difficulty);
+	/** The rules of the current run. Normal without a run. */
+	DUCK_API const FDuckDifficultyRules& DifficultyRules(const UWorld* World);
+	DUCK_API const TCHAR* DifficultyName(EDuckDifficulty Difficulty);
 	/** Threat at the start of a run: 1 when solo. */
 	DUCK_API float StartThreat(int32 Players);
 	/** Threat without the head start of a party. Starts at 1 for any party size. */

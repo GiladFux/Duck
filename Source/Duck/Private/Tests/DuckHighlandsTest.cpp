@@ -1778,6 +1778,11 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 			!TActorIterator<ADuckEnemyCharacter>(Game) && !PS->IsDowned() && Relics->GetTotalRelicCount() == 5);
 		TestEqual(TEXT("Reset restores HP"), PS->GetDuckAttributeSet()->GetHealth(), PS->GetDuckAttributeSet()->GetMaxHealth());
 		PC->ToggleSandboxPanel();
+		PC->SpawnSandboxMiniboss();
+		TActorIterator<ADuckEnemyCharacter> Miniboss(Game);
+		TestTrue(TEXT("Sandbox miniboss resumes action"), Miniboss && Miniboss->IsMiniboss() && !PC->bSandboxPanelOpen);
+		PC->ServerRestartRun();
+		PC->ToggleSandboxPanel();
 		PC->ClearSandboxRelics();
 		TestEqual(TEXT("Sandbox clears passives"), PS->GetDuckAttributeSet()->GetDamageBonus(), 0.f);
 		auto* Sample = UDuckContentRegistry::Get(PC)->GetAllRelics()[0];

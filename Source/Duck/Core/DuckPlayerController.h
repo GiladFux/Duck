@@ -6,6 +6,7 @@
 #include "InputCoreTypes.h"
 #include "GameplayTagContainer.h"
 #include "DuckTypes.h"
+#include "Core/DuckAchievements.h"
 #include "Haven/DuckHaven.h"
 #include "UI/DuckSandboxCatalog.h"
 #include "DuckPlayerController.generated.h"
@@ -114,6 +115,9 @@ public:
 	void ClearSandboxRelics();
 	void ResetSandboxCombat();
 	void SpawnSandboxPack();
+	/** One after another, each press brings the next kind. */
+	void SpawnSandboxMiniboss();
+	int32 NextSandboxMiniboss = 0;
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -180,6 +184,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
 	bool OptionInvertLook = false;
 
+	/** The last difficulty this player chose for their own runs. ADuckGameState::Difficulty is the one in force. */
+	UPROPERTY(BlueprintReadWrite, Category = "UI|Options")
+	EDuckDifficulty OptionDifficulty = EDuckDifficulty::Normal;
+
 	// --- Multiplayer. The HUD draws from these and calls them; the controller owns every rule. ---
 	/** Host/join screen, reached from CO-OP on the title screen. Starts a LAN search. */
 	void OpenMultiplayer();
@@ -198,6 +206,10 @@ public:
 	bool IsChoosingChampion() const;
 	bool IsLocalReady() const;
 	void ToggleReady();
+	/** Solo player or host, before a run. The server asks the same. */
+	bool MayChooseDifficulty() const;
+	/** Sets it for the coming run and remembers it. Does nothing when this player may not choose. */
+	void ChooseDifficulty(EDuckDifficulty NewDifficulty);
 	/** Host only: everyone else is ready. */
 	bool CanStartRun() const;
 	/** What the main lobby button does now: host starts, guest toggles ready, late joiner enters the run, solo embarks. */
@@ -262,9 +274,9 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerSetSkin(FName SkinId);
 
-	/** Achievement progress (an EDuckFeat) and new loot for this player's own profile. */
+	/** Achievement progress and new loot for this player's own profile. */
 	UFUNCTION(Client, Reliable)
-	void ClientReportFeat(uint8 Feat, int32 Value, FName ClassId, int32 Param);
+	void ClientReportFeat(const FDuckFeatReport& Report);
 
 	UFUNCTION(Client, Reliable)
 	void ClientDiscover(FName Id, bool bRelic);
@@ -314,6 +326,9 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerStartSinglePlayerRun(int32 ClassIndex);
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetDifficulty(EDuckDifficulty NewDifficulty);
 
 	UFUNCTION(Server, Reliable)
 	void ServerReturnToMainMenu();
@@ -366,6 +381,8 @@ public:
 protected:
 	/** Server check: solo player or party host. */
 	bool MayCommandRun() const;
+	/** Puts the remembered difficulty in force when this player hosts or plays alone. */
+	void ApplySavedDifficulty();
 	void HandleMultiplayerNavigation();
 	void HandleCollectionNavigation();
 	bool HandleTextFieldKey(const FInputKeyEventArgs& Params);

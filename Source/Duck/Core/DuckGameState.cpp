@@ -16,6 +16,7 @@ void ADuckGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckGameState, RunElapsedSeconds);
 	DOREPLIFETIME(ADuckGameState, StageIndex);
 	DOREPLIFETIME(ADuckGameState, ThreatLevel);
+	DOREPLIFETIME(ADuckGameState, Difficulty);
 	DOREPLIFETIME(ADuckGameState, StagePhase);
 	DOREPLIFETIME(ADuckGameState, ActiveThemeName);
 	DOREPLIFETIME(ADuckGameState, ActiveThemeDesc);

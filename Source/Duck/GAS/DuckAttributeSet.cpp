@@ -149,7 +149,7 @@ void UDuckAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallba
 
 			if (auto* Attacker = bIsCrit && SourceASC && SourceAvatar != TargetAvatar ? Cast<ADuckPlayerState>(SourceASC->GetOwnerActor()) : nullptr)
 			{
-				Attacker->CountFeat(EDuckFeat::RunCrits);
+				Attacker->CountFeat(EDuckFeat::Crits);
 			}
 			OnDamageTaken.Broadcast(SourceAvatar, DamageDone, bIsCrit, HitLoc);
 

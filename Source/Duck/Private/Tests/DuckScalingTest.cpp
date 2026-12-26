@@ -33,6 +33,31 @@ bool FDuckScalingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Stage 5 at 25 minutes solo"), Late, 6.174f, .01f);
 	TestEqual(TEXT("Stage 5 at 25 minutes with four"), ComputeThreatLevel(5, 1500.f, 4), 9.162f, .01f);
 
+	// Difficulty only changes how fast threat climbs. Normal is every number above.
+	for (const float Seconds : { 0.f, 61.f, 600.f, 1500.f })
+	{
+		for (int32 P = 1; P <= DuckParty::MaxPlayers; ++P)
+		{
+			TestTrue(TEXT("Normal is the default"), ComputeThreatLevel(3, Seconds, P, EDuckDifficulty::Normal) == ComputeThreatLevel(3, Seconds, P));
+		}
+	}
+	TestEqual(TEXT("Easy starts at 1"), ComputeThreatLevel(1, 0.f, 1, EDuckDifficulty::Easy), 1.f, .001f);
+	TestEqual(TEXT("Hard starts at 1.9 with four"), ComputeThreatLevel(1, 0.f, 4, EDuckDifficulty::Hard), 1.9f, .001f);
+	TestEqual(TEXT("Ten minutes on Easy"), ComputeThreatLevel(1, 600.f, 1, EDuckDifficulty::Easy), 1.506f, .001f);
+	TestEqual(TEXT("Ten minutes on Hard"), ComputeThreatLevel(1, 600.f, 1, EDuckDifficulty::Hard), 2.518f, .001f);
+	auto Rules = [&](EDuckDifficulty Difficulty, float Time, float Damage, float Regen, float Minibosses)
+	{
+		const FDuckDifficultyRules& Got = DifficultyRules(Difficulty);
+		TestEqual(FString(DifficultyName(Difficulty)) + TEXT(" time"), Got.TimeScale, Time);
+		TestEqual(FString(DifficultyName(Difficulty)) + TEXT(" damage taken"), Got.DamageTaken, Damage);
+		TestEqual(FString(DifficultyName(Difficulty)) + TEXT(" regen"), Got.Regen, Regen);
+		TestEqual(FString(DifficultyName(Difficulty)) + TEXT(" minibosses"), Got.MinibossRate, Minibosses);
+	};
+	Rules(EDuckDifficulty::Easy, .5f, .7f, 1.5f, .7f);
+	Rules(EDuckDifficulty::Normal, 1.f, 1.f, 1.f, 1.f);
+	Rules(EDuckDifficulty::Hard, 1.5f, 1.2f, .6f, 1.4f);
+	TestTrue(TEXT("An unknown difficulty plays as Normal"), &DifficultyRules(EDuckDifficulty(9)) == &DifficultyRules(EDuckDifficulty::Normal));
+
 	// 2. Enemy levels
 	for (int32 P = 1; P <= DuckParty::MaxPlayers; ++P)
 	{

@@ -2,7 +2,10 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Core/DuckGameMode.h"
 #include "Core/DuckGameState.h"
+#include "Core/DuckMusicSubsystem.h"
 #include "Core/DuckPlayerState.h"
+#include "Core/DuckPlaytestSettings.h"
+#include "Core/DuckProfileSubsystem.h"
 #include "Core/DuckSessionSubsystem.h"
 #include "Camera/CameraActor.h"
 #include "Engine/NetDriver.h"
@@ -10,6 +13,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputKeyEventArgs.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -63,6 +67,38 @@ bool ADuckPlayerController::MayCommandRun() const
 {
 	// Runs on the server, where only the host's controller is local.
 	return !IsInParty() || IsLocalController();
+}
+
+bool ADuckPlayerController::MayChooseDifficulty() const
+{
+	const auto* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+	return GS && GS->StagePhase == EDuckStagePhase::MainMenu && (!IsInParty() || IsPartyHost());
+}
+
+void ADuckPlayerController::ServerSetDifficulty_Implementation(EDuckDifficulty NewDifficulty)
+{
+	if (!MayCommandRun() || !MayChooseDifficulty() || NewDifficulty > EDuckDifficulty::Hard) return;
+	auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	GS->Difficulty = NewDifficulty;
+	GS->ForceNetUpdate();
+}
+
+void ADuckPlayerController::ChooseDifficulty(EDuckDifficulty NewDifficulty)
+{
+	if (!MayChooseDifficulty() || NewDifficulty == GetWorld()->GetGameState<ADuckGameState>()->Difficulty) return;
+	ServerSetDifficulty(NewDifficulty);
+	OptionDifficulty = NewDifficulty;
+	if (!UDuckProfileSubsystem::IsAutomatedRun()) SaveOptions();
+	if (USoundBase* ClickSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RelicPickup.SFX_RelicPickup")))
+	{
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, ClickSfx, 0.50f, 0.90f + int32(NewDifficulty) * 0.12f);
+	}
+}
+
+void ADuckPlayerController::ApplySavedDifficulty()
+{
+	// Tests and editor playtests start on Normal, whatever was picked last.
+	if (HasAuthority() && !UDuckProfileSubsystem::IsAutomatedRun() && !UDuckPlaytestSettings::GetActive()) ServerSetDifficulty(OptionDifficulty);
 }
 
 // ---------------------------------------------------------------- Menu actions

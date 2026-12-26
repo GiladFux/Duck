@@ -183,12 +183,16 @@ struct ADuckHUD::FMenuSpace
 	{
 		const FString Label = bDone ? FString(TEXT("Done")) : FText::AsNumber(Value).ToString() + TEXT(" / ") + FText::AsNumber(Target).ToString();
 		const float LabelW = FMath::Max(48.f, Width(Label, 14.f, EDuckTextStyle::BadgeCompact) + 2.f);
-		const float BarW = RW - LabelW - 10.f;
+		// Six-digit numbers leave no room beside them in the narrow skin picker, so the bar goes underneath.
+		const bool bStacked = RW - LabelW < 44.f;
+		const float LabelY = bStacked ? CY - 8.f : CY;
+		if (bStacked) CY += 7.f;
+		const float BarW = bStacked ? RW : RW - LabelW - 10.f;
 		Fill(AgedGold(0.5f), RX, CY - 5.f, BarW, 10.f);
 		Fill(InkRecessed(1.f), RX + 1.f, CY - 4.f, BarW - 2.f, 8.f);
 		const float Part = bDone ? 1.f : FMath::Clamp(float(Value) / FMath::Max(1, Target), 0.f, 1.f);
 		if (Part > 0.f) Down(bDone ? SRGB(128, 232, 164) : BurnishedGold(), bDone ? JadeVital() : AgedGold(), RX + 1.f, CY - 4.f, (BarW - 2.f) * Part, 8.f);
-		Text(Label, RX + RW, CY, 14.f, LabelW, bDone ? SRGB(128, 232, 164) : ParchmentIvory(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+		Text(Label, RX + RW, LabelY, 14.f, FMath::Min(LabelW, RW), bDone ? SRGB(128, 232, 164) : ParchmentIvory(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 	}
 	/** Wrapped copy from its first line's centre. Returns the centre of the line after it. */
 	float Paragraph(const FString& In, float TX, float CY, float Size, float LineH, float MaxW, int32 MaxLines, FLinearColor C, EDuckTextAlign Align = EDuckTextAlign::Left) const

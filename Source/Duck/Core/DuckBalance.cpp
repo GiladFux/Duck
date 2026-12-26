@@ -3,6 +3,7 @@
 #include "Core/DuckContentRegistry.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Enemies/DuckEnemyData.h"
+#include "Enemies/DuckMiniboss.h"
 #include "Items/DuckItemData.h"
 #include "Items/DuckRelicData.h"
 #include "Misc/ConfigCacheIni.h"
@@ -15,6 +16,8 @@ namespace
 {
 TUniquePtr<FConfigFile> EnemyConfig;
 TArray<TArray<FName>> StageRosters;
+TArray<TArray<FName>> StageMinibossRosters;
+FMinibossRules Minibosses;
 FRelicRules Rules;
 FRewardRules Rewards;
 FEventRules Events;
@@ -50,8 +53,18 @@ void LoadStageRosters(const UDuckContentRegistry& Registry, const FConfigFile& F
 		{TEXT("StoneSentinel"), TEXT("StormTengu"), TEXT("ObsidianCharger"), TEXT("HexWeaver"), TEXT("PrismSpitter"), TEXT("MirrorbackBeetle"), TEXT("BellKeeper")}
 	};
 	TSet<FName> Known;
-	for (const auto* Enemy : Registry.GetAllEnemies()) Known.Add(Enemy->EnemyId);
+	const TArray<TArray<FName>> MinibossDefaults = {
+		{TEXT("EmberscaleElder"), TEXT("ThunderToad")},
+		{TEXT("GlacierTortoise"), TEXT("ThunderToad")},
+		{TEXT("MoonbladeMantis"), TEXT("ThunderToad")},
+		{TEXT("EmberscaleElder")},
+		{TEXT("EmberscaleElder"), TEXT("GlacierTortoise"), TEXT("MoonbladeMantis")}
+	};
+	// A miniboss in an ordinary roster counts as an unknown name.
+	TSet<FName> KnownMinibosses;
+	for (const auto* Enemy : Registry.GetAllEnemies()) (ADuckMiniboss::IsKind(Enemy->BehaviorType) ? KnownMinibosses : Known).Add(Enemy->EnemyId);
 	StageRosters.Reset();
+	StageMinibossRosters.Reset();
 	for (int32 Index = 0; Index < DuckCampaign::Length; ++Index)
 	{
 		const FString Section = FString::Printf(TEXT("Stage.%d"), Index + 1);
@@ -71,6 +84,21 @@ void LoadStageRosters(const UDuckContentRegistry& Registry, const FConfigFile& F
 			Roster = Defaults[Index % Defaults.Num()];
 		}
 		StageRosters.Add(MoveTemp(Roster));
+
+		// A missing key keeps the usual ones. An empty one means none on this stage.
+		TArray<FName> Big = MinibossDefaults[Index % MinibossDefaults.Num()];
+		if (File.GetString(*Section, TEXT("Minibosses"), Raw))
+		{
+			Big.Reset();
+			Raw.ParseIntoArray(Names, TEXT(","), true);
+			for (const FString& Name : Names)
+			{
+				const FName Id(*Name.TrimStartAndEnd());
+				if (KnownMinibosses.Contains(Id)) Big.AddUnique(Id);
+				else UE_LOG(LogTemp, Warning, TEXT("DuckBalance: [%s] lists %s, which is not a miniboss."), *Section, *Name);
+			}
+		}
+		StageMinibossRosters.Add(MoveTemp(Big));
 	}
 }
 
@@ -278,6 +306,21 @@ void LoadRewardRules(const FConfigFile& Stages, const FConfigFile& Haven)
 	Rewards.Race.StableSort([](const auto& A, const auto& B) { return A.Seconds > B.Seconds; });
 }
 
+void LoadMinibossRules(const FConfigFile& File)
+{
+	Minibosses = FMinibossRules{};
+	const FRow Row{File, TEXT("Minibosses")};
+	Row.Number(TEXT("FirstSeconds"), Minibosses.FirstSeconds, 0.f, 3600.f);
+	Row.Number(TEXT("FirstExtraSeconds"), Minibosses.FirstExtraSeconds, 0.f, 3600.f);
+	Row.Number(TEXT("MinSeconds"), Minibosses.MinSeconds, 1.f, 3600.f);
+	Row.Number(TEXT("MaxSeconds"), Minibosses.MaxSeconds, 1.f, 3600.f);
+	Row.Integer(TEXT("MaxAlive"), Minibosses.MaxAlive);
+	Row.Integer(TEXT("MaxAliveLater"), Minibosses.MaxAliveLater);
+	Row.Integer(TEXT("BigPartyPlayers"), Minibosses.BigPartyPlayers, 1);
+	Row.Number(TEXT("EliteFromThreat"), Minibosses.EliteFromThreat);
+	Row.Number(TEXT("EliteChancePercent"), Minibosses.EliteChancePercent, 0.f, 100.f);
+}
+
 void LoadEventRules(const FConfigFile& File)
 {
 	Events = FEventRules{};
@@ -403,6 +446,17 @@ TConstArrayView<FName> StageEnemies(int32 StageIndex)
 	return StageRosters[(FMath::Max(1, StageIndex) - 1) % StageRosters.Num()];
 }
 
+TConstArrayView<FName> StageMinibosses(int32 StageIndex)
+{
+	if (StageMinibossRosters.IsEmpty()) return {};
+	return StageMinibossRosters[(FMath::Max(1, StageIndex) - 1) % StageMinibossRosters.Num()];
+}
+
+const FMinibossRules& MinibossRules()
+{
+	return Minibosses;
+}
+
 const FRelicRules& RelicRules()
 {
 	return Rules;
@@ -422,6 +476,7 @@ void Apply(const UDuckContentRegistry& Registry)
 {
 	const auto Stages = Read(TEXT("Stages.ini"));
 	LoadStageRosters(Registry, *Stages);
+	LoadMinibossRules(*Stages);
 	LoadRewardRules(*Stages, *Read(TEXT("Haven.ini")));
 	LoadEventRules(*Read(TEXT("Events.ini")));
 	const auto Characters = Read(TEXT("Characters.ini"));
@@ -597,7 +652,9 @@ void RestoreEditorValues()
 	Rules = FRelicRules{};
 	Rewards = FRewardRules{};
 	Events = FEventRules{};
+	Minibosses = FMinibossRules{};
 	StageRosters.Reset();
+	StageMinibossRosters.Reset();
 }
 #endif
 }

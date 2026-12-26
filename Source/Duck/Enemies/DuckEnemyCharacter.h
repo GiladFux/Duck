@@ -60,13 +60,13 @@ public:
 
 	void InitializeEnemy(UDuckEnemyData* InData, float ThreatLevel, EDuckEliteAffix InAffix = EDuckEliteAffix::None, uint8 InEncounterStage = 1);
 
-	float GetEffectiveAttackCooldown() const;
+	virtual float GetEffectiveAttackCooldown() const;
 
 	/** Attack 0 is the usual attack and 1 the second one of the kinds that have two. -1 picks one. */
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
-	void PerformPrimaryEnemyAction(AActor* Target, int32 Attack = -1);
+	virtual void PerformPrimaryEnemyAction(AActor* Target, int32 Attack = -1);
 
-	bool IsAttackCommitted() const;
+	virtual bool IsAttackCommitted() const;
 	/** Out of reach: nothing may aim at it, name it or hit it. */
 	virtual bool IsBurrowed() const { return BurrowEndTime > 0.; }
 	/** Fights like a foe, but killing it is worth nothing. */
@@ -84,6 +84,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	bool IsBoss() const { return bIsBoss; }
+	/** Bigger than an elite, smaller than a boss. IsBoss() stays false for these. */
+	virtual bool IsMiniboss() const { return false; }
 
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	float GetHealthPercent() const;
@@ -96,7 +98,7 @@ public:
 	float GetBonusDamageTaken() const;
 
 	/** What is left of a hit after marks, bell wards and mirrors. 1 is normal damage. */
-	float GetDamageTakenScale(const AActor* Attacker, const AActor* Causer) const;
+	virtual float GetDamageTakenScale(const AActor* Attacker, const AActor* Causer) const;
 
 	/** How far away it can start an attack. */
 	float GetAttackReach() const;
@@ -138,8 +140,8 @@ protected:
 	TSet<TWeakObjectPtr<AActor>> RushHits;
 	void BeginRush(const FVector& Velocity, float Duration);
 	void TickRush(float DeltaTime);
-	void EndRush(bool bBlocked);
-	void HitPlayersInRush();
+	virtual void EndRush(bool bBlocked);
+	virtual void HitPlayersInRush();
 
 	// While submerged the capsule stays at the entry until a safe exit is found.
 	UPROPERTY(Replicated)
@@ -263,6 +265,12 @@ protected:
 	void OnRep_EnemyConfig();
 
 	virtual void RefreshEnemyVisuals();
+	/** Puts on the meshes of a kind that has its own class. RefreshEnemyVisuals does the rest. */
+	virtual void MountBody(FString& AuraPath) {}
+	/** On top of the archetype and elite scale */
+	virtual float GetBodyScale() const { return 1.f; }
+	/** Fell off the island. False when it is lost. */
+	virtual bool ReturnFromFall() { return false; }
 	virtual void HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation);
 	virtual void HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage);
 };

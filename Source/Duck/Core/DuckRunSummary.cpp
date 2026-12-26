@@ -9,6 +9,7 @@
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckSkins.h"
 #include "Enemies/DuckEnemyData.h"
+#include "EngineUtils.h"
 
 // ---------------------------------------------------------------- Counting
 
@@ -73,8 +74,11 @@ void ADuckGameMode::FinishRun(bool bVictory)
 	Run.Serial = GS->LastRun.Serial + 1;
 	Run.bVictory = bVictory;
 	Run.Stage = GS->StageIndex;
+	Run.Difficulty = GS->Difficulty;
 	Run.Seconds = GS->RunElapsedSeconds;
 	if (!bVictory) Run.EndedBy = LastBlow;
+
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CountFeat(EDuckFeat::RunsFinished);
 
 	auto ByDamage = [](const FDuckRunSummaryRow& A, const FDuckRunSummaryRow& B) { return A.Stats.DamageDealt > B.Stats.DamageDealt; };
 	for (const APlayerState* Member : GS->PlayerArray)

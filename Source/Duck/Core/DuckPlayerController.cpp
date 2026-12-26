@@ -494,6 +494,7 @@ void ADuckPlayerController::BeginPlay()
 	if (IsLocalController())
 	{
 		LoadOptions();
+		ApplySavedDifficulty();
 		if (ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr)
 		{
 			UDuckMusicSubsystem::SyncForPhase(GetWorld(), GS->StagePhase, GS->StageIndex);
@@ -908,6 +909,11 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 			|| WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down) || WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Down))
 		{
 			DuckCollection::CycleSkin(*this, 1);
+		}
+		else if (WasInputKeyJustPressed(EKeys::G) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))
+		{
+			const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+			if (GS) ChooseDifficulty(EDuckDifficulty((int32(GS->Difficulty) + 1) % (int32(EDuckDifficulty::Hard) + 1)));
 		}
 		else if (WasInputKeyJustPressed(EKeys::One))   PreviewMenuClass(0);
 		else if (WasInputKeyJustPressed(EKeys::Two))   PreviewMenuClass(1);
@@ -1346,6 +1352,9 @@ void ADuckPlayerController::LoadOptions()
 	GConfig->GetBool(DuckOptionsSection, TEXT("CameraShake"), OptionCameraShake, GGameUserSettingsIni);
 	GConfig->GetBool(DuckOptionsSection, TEXT("MotionBlur"), OptionMotionBlur, GGameUserSettingsIni);
 	GConfig->GetBool(DuckOptionsSection, TEXT("InvertLook"), OptionInvertLook, GGameUserSettingsIni);
+	int32 SavedDifficulty = int32(OptionDifficulty);
+	GConfig->GetInt(DuckOptionsSection, TEXT("Difficulty"), SavedDifficulty, GGameUserSettingsIni);
+	OptionDifficulty = SavedDifficulty >= 0 && SavedDifficulty <= int32(EDuckDifficulty::Hard) ? EDuckDifficulty(SavedDifficulty) : EDuckDifficulty::Normal;
 
 	OptionMouseSensitivity = FMath::Clamp(OptionMouseSensitivity, 0.2f, 1.6f);
 	OptionFieldOfView = FMath::Clamp(OptionFieldOfView, 75.f, 110.f);
@@ -1389,6 +1398,7 @@ void ADuckPlayerController::SaveOptions() const
 	GConfig->SetBool(DuckOptionsSection, TEXT("CameraShake"), OptionCameraShake, GGameUserSettingsIni);
 	GConfig->SetBool(DuckOptionsSection, TEXT("MotionBlur"), OptionMotionBlur, GGameUserSettingsIni);
 	GConfig->SetBool(DuckOptionsSection, TEXT("InvertLook"), OptionInvertLook, GGameUserSettingsIni);
+	GConfig->SetInt(DuckOptionsSection, TEXT("Difficulty"), int32(OptionDifficulty), GGameUserSettingsIni);
 
 	for (uint8 Idx = 0; Idx < static_cast<uint8>(EDuckBindableAction::MAX); ++Idx)
 	{
@@ -2018,9 +2028,9 @@ void ADuckPlayerController::ServerGrantTestLootDebug_Implementation()
 	}
 }
 
-void ADuckPlayerController::ClientReportFeat_Implementation(uint8 Feat, int32 Value, FName ClassId, int32 Param)
+void ADuckPlayerController::ClientReportFeat_Implementation(const FDuckFeatReport& Report)
 {
-	if (auto* Profile = UDuckProfileSubsystem::Get(this)) Profile->Report(EDuckFeat(Feat), Value, ClassId, Param);
+	if (auto* Profile = UDuckProfileSubsystem::Get(this)) Profile->Report(Report);
 }
 
 void ADuckPlayerController::ClientDiscover_Implementation(FName Id, bool bRelic)

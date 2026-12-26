@@ -331,6 +331,18 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 	}
 }
 
+void UDuckPlayerMovement::PerformMovement(float DeltaTime)
+{
+	constexpr float LongestStep = 1.f / 60.f;
+	const bool bSpecial = Move != EDuckMove::None || DiveWindow > 0.f;
+	const int32 Steps = bSpecial ? FMath::Clamp(FMath::CeilToInt32(DeltaTime / LongestStep - 0.01f), 1, 30) : 1;
+	for (int32 Step = 0; Step < Steps && HasValidData(); ++Step)
+	{
+		Super::PerformMovement(DeltaTime / Steps);
+		if (Move != EDuckMove::None) OnMoveStep.Broadcast();
+	}
+}
+
 void UDuckPlayerMovement::UpdateTrust(float DeltaTime)
 {
 	if (!CharacterOwner || !CharacterOwner->HasAuthority() || CharacterOwner->IsLocallyControlled()) return;

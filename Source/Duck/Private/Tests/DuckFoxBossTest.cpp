@@ -610,6 +610,7 @@ bool FDuckFoxDuelTest::RunTest(const FString& Parameters)
 		int32 Hits = 0, Deaths = 0;
 		float Next[3] = {};
 		TMap<FString, int32> By;
+		TMap<FString, FVector2f> Dealt;	// damage and hits by the kind of hit
 		bool bReady = false;
 	};
 	TSharedRef<FDuel> Duel = MakeShared<FDuel>();
@@ -638,6 +639,13 @@ bool FDuckFoxDuelTest::RunTest(const FString& Parameters)
 				++Duel->Hits;
 				if (ADuckFoxBoss* Now = FindFox(World)) ++Duel->By.FindOrAdd(World->GetGameState<ADuckGameState>()->BossGimmickPrompt.Left(26));
 			});
+			Fox->AttributeSet->OnDamageTaken.AddLambda([Duel](AActor* From, float Damage, bool bCrit, FVector)
+			{
+				const auto* Source = Cast<ADuckPlayerCharacter>(From);
+				if (!Source || !Source->GetDuckASC()) return;
+				const FDuckProcInfo& Hit = Source->GetDuckASC()->GetCurrentHit();
+				Duel->Dealt.FindOrAdd(FString::Printf(TEXT("%s proc %.2f%s"), Hit.bMainAttack ? TEXT("main") : TEXT("skill"), Hit.Coefficient, bCrit ? TEXT(" crit") : TEXT(""))) += FVector2f(Damage, 1.f);
+			});
 			UE_LOG(LogTemp, Display, TEXT("FOXDUEL hero %d level %d: health %.0f barrier %.0f attack %.1f; fox health %.0f attack %.1f"), HeroClass, PS->GetRunLevel(),
 				Stats->GetMaxHealth(), Stats->GetMaxShield(), Stats->GetAttackPower(), Fox->AttributeSet->GetMaxHealth(), Fox->AttributeSet->GetAttackPower());
 		}
@@ -647,6 +655,7 @@ bool FDuckFoxDuelTest::RunTest(const FString& Parameters)
 			for (const auto& Pair : Duel->By) Causes += FString::Printf(TEXT(" [%s x%d]"), *Pair.Key, Pair.Value);
 			UE_LOG(LogTemp, Display, TEXT("FOXDUEL hero %d won in %.1f s: %d hits, %.0f damage taken of %.0f life, biggest %.1f, fell %d times.%s"),
 				HeroClass, Duel->Seconds, Duel->Hits, Duel->Taken, Duel->Life, Duel->Biggest, Duel->Deaths, *Causes);
+			for (const auto& Pair : Duel->Dealt) UE_LOG(LogTemp, Display, TEXT("FOXDUEL hero %d dealt %.0f in %.0f hits: %s"), HeroClass, Pair.Value.X, Pair.Value.Y, *Pair.Key);
 			TestTrue(TEXT("The fight ends in reasonable time"), Duel->Seconds > 45.f && Duel->Seconds < 240.f);
 			return true;
 		}

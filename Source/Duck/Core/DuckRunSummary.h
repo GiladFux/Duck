@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DuckTypes.h"
 #include "DuckRunSummary.generated.h"
 
 /** Totals one player builds up in a run. Counted on the server. */
@@ -49,6 +50,7 @@ struct FDuckRunSummary
 	UPROPERTY() int32 Serial = 0;
 	UPROPERTY() bool bVictory = false;
 	UPROPERTY() int32 Stage = 1;
+	UPROPERTY() EDuckDifficulty Difficulty = EDuckDifficulty::Normal;
 	UPROPERTY() float Seconds = 0.f;
 	UPROPERTY() FString EndedBy;		// Who dealt the last blow of a wipe. May be empty.
 	UPROPERTY() TArray<FDuckRunSummaryRow> Rows;

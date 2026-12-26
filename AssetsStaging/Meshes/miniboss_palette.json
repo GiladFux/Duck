@@ -1,0 +1,522 @@
+{
+ "ElderScale": {
+  "BaseColor": [
+   0.56,
+   0.075,
+   0.03
+  ],
+  "AccentColor": [
+   0.95,
+   0.3,
+   0.06
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.45
+ },
+ "ElderScaleDark": {
+  "BaseColor": [
+   0.17,
+   0.03,
+   0.04
+  ],
+  "AccentColor": [
+   0.5,
+   0.09,
+   0.04
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.45
+ },
+ "ElderBelly": {
+  "BaseColor": [
+   0.86,
+   0.45,
+   0.14
+  ],
+  "AccentColor": [
+   1,
+   0.72,
+   0.3
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.45
+ },
+ "ElderFin": {
+  "BaseColor": [
+   1,
+   0.27,
+   0.02
+  ],
+  "AccentColor": [
+   1,
+   0.48,
+   0.05
+  ],
+  "EmissiveColor": [
+   1,
+   0.27,
+   0.02
+  ],
+  "EmissiveIntensity": 0.9,
+  "Metallic": 0.05,
+  "Roughness": 0.45
+ },
+ "ElderHusk": {
+  "BaseColor": [
+   0.62,
+   0.47,
+   0.33
+  ],
+  "AccentColor": [
+   0.86,
+   0.72,
+   0.52
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.8
+ },
+ "ElderHuskDark": {
+  "BaseColor": [
+   0.34,
+   0.23,
+   0.17
+  ],
+  "AccentColor": [
+   0.55,
+   0.4,
+   0.28
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.85
+ },
+ "TortoiseHide": {
+  "BaseColor": [
+   0.09,
+   0.21,
+   0.28
+  ],
+  "AccentColor": [
+   0.17,
+   0.36,
+   0.43
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.65
+ },
+ "TortoiseHideDark": {
+  "BaseColor": [
+   0.075,
+   0.15,
+   0.22
+  ],
+  "AccentColor": [
+   0.18,
+   0.32,
+   0.4
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.65
+ },
+ "TortoiseShell": {
+  "BaseColor": [
+   0.03,
+   0.12,
+   0.34
+  ],
+  "AccentColor": [
+   0.1,
+   0.35,
+   0.7
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.3
+ },
+ "TortoiseShellRim": {
+  "BaseColor": [
+   0.05,
+   0.3,
+   0.58
+  ],
+  "AccentColor": [
+   0.2,
+   0.6,
+   0.9
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.3
+ },
+ "GlacierIce": {
+  "BaseColor": [
+   0.08,
+   0.44,
+   0.88
+  ],
+  "AccentColor": [
+   0.25,
+   0.72,
+   1
+  ],
+  "EmissiveColor": [
+   0.08,
+   0.44,
+   0.88
+  ],
+  "EmissiveIntensity": 0.35,
+  "Metallic": 0.1,
+  "Roughness": 0.12
+ },
+ "GlacierIceCore": {
+  "BaseColor": [
+   0.22,
+   0.78,
+   1
+  ],
+  "AccentColor": [
+   0.5,
+   0.92,
+   1
+  ],
+  "EmissiveColor": [
+   0.22,
+   0.78,
+   1
+  ],
+  "EmissiveIntensity": 2.2,
+  "Metallic": 0.05,
+  "Roughness": 0.1
+ },
+ "GlacierSnow": {
+  "BaseColor": [
+   0.82,
+   0.91,
+   0.97
+  ],
+  "AccentColor": [
+   1,
+   1,
+   1
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.8
+ },
+ "MantisPetal": {
+  "BaseColor": [
+   0.74,
+   0.3,
+   0.54
+  ],
+  "AccentColor": [
+   0.95,
+   0.56,
+   0.76
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.45
+ },
+ "MantisPetalDark": {
+  "BaseColor": [
+   0.4,
+   0.1,
+   0.38
+  ],
+  "AccentColor": [
+   0.75,
+   0.3,
+   0.65
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.45
+ },
+ "MantisPlum": {
+  "BaseColor": [
+   0.13,
+   0.045,
+   0.22
+  ],
+  "AccentColor": [
+   0.36,
+   0.14,
+   0.5
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.3
+ },
+ "MantisMoonsteel": {
+  "BaseColor": [
+   0.68,
+   0.74,
+   0.86
+  ],
+  "AccentColor": [
+   0.95,
+   0.97,
+   1
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.75,
+  "Roughness": 0.2
+ },
+ "MantisMoonlight": {
+  "BaseColor": [
+   0.25,
+   0.62,
+   1
+  ],
+  "AccentColor": [
+   0.55,
+   0.85,
+   1
+  ],
+  "EmissiveColor": [
+   0.25,
+   0.62,
+   1
+  ],
+  "EmissiveIntensity": 4,
+  "Metallic": 0.05,
+  "Roughness": 0.15
+ },
+ "MantisEye": {
+  "BaseColor": [
+   1,
+   0.06,
+   0.28
+  ],
+  "AccentColor": [
+   1,
+   0.25,
+   0.45
+  ],
+  "EmissiveColor": [
+   1,
+   0.06,
+   0.28
+  ],
+  "EmissiveIntensity": 1.6,
+  "Metallic": 0.05,
+  "Roughness": 0.12
+ },
+ "ToadSkin": {
+  "BaseColor": [
+   0.055,
+   0.27,
+   0.22
+  ],
+  "AccentColor": [
+   0.2,
+   0.55,
+   0.36
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.35
+ },
+ "ToadSkinDark": {
+  "BaseColor": [
+   0.025,
+   0.105,
+   0.12
+  ],
+  "AccentColor": [
+   0.08,
+   0.26,
+   0.26
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.35
+ },
+ "ToadLip": {
+  "BaseColor": [
+   0.34,
+   0.5,
+   0.1
+  ],
+  "AccentColor": [
+   0.55,
+   0.7,
+   0.18
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.4
+ },
+ "ToadCloud": {
+  "BaseColor": [
+   0.3,
+   0.27,
+   0.56
+  ],
+  "AccentColor": [
+   0.5,
+   0.46,
+   0.8
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.85
+ },
+ "ToadCloudDark": {
+  "BaseColor": [
+   0.17,
+   0.15,
+   0.32
+  ],
+  "AccentColor": [
+   0.35,
+   0.32,
+   0.55
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.85
+ },
+ "ToadBolt": {
+  "BaseColor": [
+   1,
+   0.6,
+   0.03
+  ],
+  "AccentColor": [
+   1,
+   0.72,
+   0.08
+  ],
+  "EmissiveColor": [
+   1,
+   0.6,
+   0.03
+  ],
+  "EmissiveIntensity": 1.8,
+  "Metallic": 0.05,
+  "Roughness": 0.15
+ },
+ "ToadMouth": {
+  "BaseColor": [
+   0.62,
+   0.1,
+   0.2
+  ],
+  "AccentColor": [
+   0.95,
+   0.35,
+   0.42
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0,
+  "Metallic": 0.05,
+  "Roughness": 0.3
+ }
+}

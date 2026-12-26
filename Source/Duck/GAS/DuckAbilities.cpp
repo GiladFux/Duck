@@ -61,9 +61,9 @@ namespace
 
 	// Shares of Attack Power, used by the hits and by the Alt details.
 	constexpr float KnuckleScales[] = {1.10f, 1.20f, 1.95f};
-	constexpr float ReaveScales[] = {0.95f, 1.10f, 1.65f};
+	constexpr float ReaveScales[] = {0.38f, 0.45f, 0.90f};
 	constexpr float AcidPoolScale = 0.55f;
-	constexpr float OmnislashSideRatio = 0.85f;
+	constexpr float OmnislashSideRatio = 1.f;
 
 	float GetCharacterAttackPower(const UDuckAbilitySystemComponent* ASC, float Fallback = 25.f)
 	{
@@ -1577,7 +1577,8 @@ void UGA_DuckLeapSlam::ActivateAbility(
 	}
 	if (!Char->IsLocallyControlled()) Char->ApplyConfirmedPunch();
 	Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_PunchCharge.SFX_PunchCharge")), Char->GetActorLocation(), 0.85f, 1.f);
-	Char->GetWorldTimerManager().SetTimer(StrikeTimer, this, &UGA_DuckLeapSlam::TickPunch, 0.02f, true);
+	// With every step of the flight: the foe has to be thrown aside before the duck runs into it.
+	MoveStepHandle = Movement->OnMoveStep.AddUObject(this, &UGA_DuckLeapSlam::TickPunch);
 	BroadcastAbilityUsedEvent();
 }
 
@@ -1628,9 +1629,9 @@ void UGA_DuckLeapSlam::EndAbility(
 {
 	if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetDuckCharacter()))
 	{
-		Char->GetWorldTimerManager().ClearTimer(StrikeTimer);
 		UDuckPlayerMovement* Movement = Char->GetDuckMovement();
 		Movement->OnMoveEnded.Remove(MoveEndedHandle);
+		Movement->OnMoveStep.Remove(MoveStepHandle);
 		if (MoveEndedHandle.IsValid() && (Movement->GetMove() == EDuckMove::Punch || Movement->GetMove() == EDuckMove::PunchCharge)) Movement->StopMove();
 	}
 	MoveEndedHandle.Reset();
@@ -2176,7 +2177,7 @@ UGA_DuckShadowFlurry::UGA_DuckShadowFlurry()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Reaper's Reave"));
 	AbilityHudLabel = FText::FromString(TEXT("Reave"));
-	AbilityDescription = FText::FromString(TEXT("Reave for 95%, 110%, then 165% AP (+{Crit} crit). Spin on hit 3, leech {Leech} HP per foe and fire a {Wave} AP wave. Hold back to leap away on the spin."));
+	AbilityDescription = FText::FromString(TEXT("Reave for 38%, 45%, then 90% AP (+{Crit} crit). Spin on hit 3, leech {Leech} HP per foe and fire a {Wave} AP wave at foes out of its reach. Hold back to leap away on the spin."));
 	ProcCoefficient = 0.6f;
 	SecondaryProcCoefficient = 0.3f;
 	ProcDetail = FText::FromString(TEXT("{Proc} per swing, {Proc2} for the wave"));
@@ -2283,10 +2284,10 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 			TArray<FOverlapResult> Overlaps;
 			FCollisionQueryParams QParams;
 			QParams.AddIgnoredActor(Char);
+			TSet<AActor*> HitSet;
 
 			if (Char->GetWorld()->OverlapMultiByChannel(Overlaps, StrikeCenter, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Radius), QParams))
 			{
-				TSet<AActor*> HitSet;
 				for (const FOverlapResult& Res : Overlaps)
 				{
 					AActor* Target = Res.GetActor();
@@ -2301,7 +2302,7 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 
 					if (bFinisher)
 					{
-						// Hit 3 Soul-Leech: +6 HP per enemy hit
+						// Soul leech for every foe
 						ASC->ApplyHealToSelf(FinisherLeechPerHit);
 					}
 
@@ -2341,6 +2342,8 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 					Crescent->bMainAttack = true;
 					Crescent->VisualStyle = EDuckProjectileStyle::CrescentWave;
 					Crescent->VisualScale = 1.15f;
+					// The swing already cut these.
+					for (AActor* Cut : HitSet) Crescent->AddIgnoredAlreadyHitActor(Cut);
 					Crescent->BioLeechHeal = FinisherLeechPerHit;
 					Crescent->BioLeechChilledHeal = FinisherLeechPerHit;
 					if (RelicComp)
@@ -2387,7 +2390,7 @@ UGA_DuckShadowFan::UGA_DuckShadowFan()
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 5.0f;
 	bScaleCooldownWithAttackSpeed = false;
-	AttackPowerScale = 0.9f;
+	AttackPowerScale = 0.45f;
 	ProjectileSpeed = 2250.f;
 	ProjectileCount = 1;
 	SpreadDegrees = 0.f;
@@ -2467,7 +2470,7 @@ UGA_DuckEclipseBlink::UGA_DuckEclipseBlink()
 	BaseCooldown = 12.5f;
 	BlinkDistance = 1500.f;
 	NovaRadius = 210.f;
-	AttackPowerScale = 0.95f;
+	AttackPowerScale = 0.6f;
 	AbilityAccentColor = FLinearColor(0.82f, 0.30f, 1.0f, 1.f);
 }
 
@@ -2612,7 +2615,7 @@ void UGA_DuckEclipseBlink::ExecuteNextOmnislashStrike()
 	Char->MulticastSpawnNiagara(SlashCenter, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), 1.10f);
 	Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), SlashCenter, 0.85f, 1.12f + StrikeIndex * 0.06f);
 
-	// Guaranteed-crit strike (95% AP) hitting primary target + close cleave
+	// Guaranteed-crit strike hitting primary target + close cleave
 	FDuckStatBonus GuaranteedCrit;
 	GuaranteedCrit.CritChance = 1.0f;
 	const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(GuaranteedCrit, 1.0f, -1.f);

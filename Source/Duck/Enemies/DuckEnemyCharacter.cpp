@@ -297,7 +297,7 @@ void ADuckEnemyCharacter::InitializeEnemy(UDuckEnemyData* InData, float ThreatLe
 		default: break;
 		}
 	}
-	else if (EncounterStage == 5)
+	else if (EncounterStage == 5 && !IsMiniboss())
 	{
 		VariantTitle = FString(TEXT("Royal ")) + VariantTitle;
 	}
@@ -334,7 +334,7 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 	if (!EnemyData) return;
 
 	const bool bIsElite = (EliteAffix != EDuckEliteAffix::None);
-	const float FinalScale = EnemyData->Scale * (bIsElite ? 1.28f : 1.0f);
+	const float FinalScale = EnemyData->Scale * (bIsElite ? 1.28f : 1.0f) * GetBodyScale();
 	SetActorScale3D(FVector(FinalScale));
 
 	const bool bFrozen = EncounterStage == 2;
@@ -423,6 +423,7 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 		LocomotionGait = EDuckLocomotionGait::BallRoll;
 		break;
 	default:
+		MountBody(AuraPath);
 		break;
 	}
 	if (!EnemyMeshPath.IsEmpty())
@@ -651,10 +652,10 @@ void ADuckEnemyCharacter::Tick(float DeltaTime)
 
 	if (!HasAuthority()) return;
 
-	// Fell off the island: just remove it, so it stops counting as alive and drops nothing. The boss returns to its arena instead.
+	// Fell off the island: just remove it, so it stops counting as alive and drops nothing. Bosses and minibosses return instead.
 	if (!bIsBoss && GetActorLocation().Z < ADuckWorldBuilder::FallRescueZ)
 	{
-		Destroy();
+		if (!ReturnFromFall()) Destroy();
 		return;
 	}
 
@@ -2315,7 +2316,7 @@ void ADuckEnemyCharacter::Detonate(AActor* Killer)
 	for (ADuckEnemyCharacter* Foe : Pack)
 	{
 		if (!IsValid(Foe) || Foe->IsDead()) continue;
-		const float Share = Foe->IsBoss() ? .03f : Foe->EliteAffix != EDuckEliteAffix::None ? .18f : .45f;
+		const float Share = Foe->IsBoss() ? .03f : Foe->IsMiniboss() ? .05f : Foe->EliteAffix != EDuckEliteAffix::None ? .18f : .45f;
 		Source->ApplyDamageToTarget(Foe, Foe->GetDuckAttributeSet()->GetMaxHealth() * Share, 0.f, DuckTags::Damage_Fire, 0.f, this, nullptr);
 	}
 }
@@ -2386,7 +2387,8 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		if (ADuckPlayerState* PS = PlayerKiller->GetPlayerState<ADuckPlayerState>())
 		{
 			PS->AddKill(EliteAffix != EDuckEliteAffix::None);
-			if (!bSandbox) PS->ShareKillXP(bIsBoss, EliteAffix != EDuckEliteAffix::None);
+			if (IsMiniboss()) for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CountFeat(EDuckFeat::Minibosses);
+			if (!bSandbox) PS->ShareKillXP(bIsBoss, EliteAffix != EDuckEliteAffix::None || IsMiniboss());
 		}
 	}
 

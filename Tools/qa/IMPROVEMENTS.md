@@ -2,6 +2,19 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-26 Minibosses, difficulty, multi-run achievements, older failures
+
+| Area | Before | After |
+|---|---|---|
+| Stage 4 flyer (Traversal) | stuck on a shop cart: probes only saw WorldStatic | probes see everything that blocks the body |
+| Vex vs Sorrel, no relics | 24-28 s (fixed 60 fps) | 57-61 s |
+| Ironbeak moves at 20 fps | up to 7% off | same distance at 60/20/10 fps |
+| Achievements | best of one run | lifetime totals or several runs |
+| Difficulty | one | Easy, Normal (unchanged), Hard |
+| Minibosses | none | 4, each with its own mechanic |
+
+**Rollback.** Revert the merge of `wip/integrate`, or restore Source, Config, Content/Duck and AssetsStaging from f7cdefb. Old profiles load in the new version; the new totals are lost when going back.
+
 ## 2026-12-26 Guest portal and fox visuals
 
 The four default co-op scenarios did not capture the guest's view. The opt-in `python3 -B Tools/qa/coop.py --visuals` checks five stages and both illusion waves with a rendered guest. Run 693c375 caught unsupported references to locally built fox components. To roll back the extra scenario, restore Tools/qa/coop.py and Source/Duck/Private/Tests/DuckCoopTest.cpp from bebb5d4.

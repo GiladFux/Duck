@@ -26,11 +26,22 @@ public:
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> SpawnAmbushPack(const FVector& AroundLocation, float ThreatLevel, bool bForceElites = true);
 	void ClearAllNonBossEnemies();
 
+	/** Brings a miniboss in out of sight. No kind picks one of this stage. Null when there is no good place right now. */
+	ADuckEnemyCharacter* SpawnMiniboss(float ThreatLevel, const UDuckEnemyData* Kind = nullptr);
+	int32 CountMinibosses() const;
+	int32 GetMinibossLimit() const;
+	/** Seconds on the timer. For tests: Wait sets it. */
+	float GetMinibossWait() const { return MinibossIn; }
+	void SetMinibossWait(float Wait) { MinibossIn = Wait; }
+
 private:
 	bool bIsPaused = true;
 	float DirectorCredits = 0.f;
 	float NextEntryTimer = 0.f;
 	float StageGraceTimer = 0.f;
+	float MinibossIn = 60.f;
+	FName LastMinibossId;
+	void TickMinibosses(float DeltaTime, float ThreatLevel);
 
 	// No deferred timer callbacks. Pause, restart and boss travel cancel a pack immediately.
 	UPROPERTY(Transient)
@@ -44,7 +55,7 @@ private:
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> RoamingEnemies;
 
 	void AdvanceEncounter(float ThreatLevel);
-	ADuckEnemyCharacter* SpawnSingleEnemy(UDuckEnemyData* Data, const FVector& Location, const FVector& FaceTowards,
+	ADuckEnemyCharacter* SpawnSingleEnemy(const UDuckEnemyData* Data, const FVector& Location, const FVector& FaceTowards,
 		float ThreatLevel, EDuckEliteAffix Affix);
 	EDuckEliteAffix RollEliteAffix(float ThreatLevel, bool bForceElite) const;
 };

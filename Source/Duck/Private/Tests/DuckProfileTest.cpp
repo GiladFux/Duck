@@ -14,8 +14,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Items/DuckInventoryComponent.h"
+#include "Items/DuckRelicComponent.h"
 #include "Items/DuckRelicData.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/Crc.h"
 #include "Misc/PackageName.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckProfileTest, "Duck.Profile",
@@ -29,10 +31,64 @@ namespace
 		double ReadyAt = 0.0;
 		double Timeout = FPlatformTime::Seconds() + 60.0;
 		int32 Unlocks = 0;
+		int32 Gold = 0;
+		int32 Total = 0;
+		FGuid Run;
 		FString Slot = TEXT("DuckProfileTest_") + FGuid::NewGuid().ToString();
 	};
 
-	int32 Target(FName Id) { return DuckAchievements::Find(Id)->Target; }
+	const FDuckAchievementDef& Feat(FName Id) { return *DuckAchievements::Find(Id); }
+
+	/** What a server sends: the value a counter has reached in its run. */
+	void SendFeat(UDuckProfileSubsystem& Profile, const FGuid& Run, EDuckFeat Kind, int32 Value, FName ClassId, int32 Param = 0, int32 Session = 1)
+	{
+		FDuckFeatReport Report;
+		Report.Run = Run;
+		Report.Session = Session;
+		Report.Feat = Kind;
+		Report.ClassId = ClassId;
+		Report.Param = Param;
+		Report.Value = Value;
+		Profile.Report(Report);
+	}
+
+	/** The user's rule: a normal run, however good, never completes an achievement. */
+	void TestNoneInOneRun(FAutomationTestBase& Test)
+	{
+		Test.TestEqual(TEXT("Achievements"), DuckAchievements::GetAll().Num(), 21);
+		for (const FDuckAchievementDef& Def : DuckAchievements::GetAll())
+		{
+			const bool bSeveralRuns = Def.PerRun > 0 ? Def.Target >= 2 : Def.Target > DuckAchievements::GetNormalRunMax(Def.Feat, Def.Param);
+			Test.TestTrue(Def.Id.ToString() + TEXT(" needs more than one normal run"), bSeveralRuns);
+			Test.TestTrue(Def.Id.ToString() + TEXT(" tells its amounts"), !Def.Description.Contains(TEXT("{")) &&
+				Def.Description.Contains(FText::AsNumber(Def.Target).ToString()) && (Def.PerRun <= 0 || Def.Description.Contains(FText::AsNumber(Def.PerRun).ToString())));
+			Test.TestTrue(Def.Id.ToString() + TEXT(" tells whether runs add up"), Def.Description.Contains(TEXT("in total")) != Def.Description.Contains(TEXT("in one run")) ||
+				(Def.PerRun > 0 && Def.Description.Contains(TEXT("different runs"))));
+		}
+	}
+
+	/** The best normal run anyone could have, as every champion at once, unlocks nothing. */
+	void TestPerfectRun(FAutomationTestBase& Test, UDuckProfileSubsystem& Profile, FDuckProfileState& State)
+	{
+		using F = EDuckFeat;
+		const FGuid Run = FGuid::NewGuid();
+		const FName Heroes[] = { "Aegis", "Strider", "PyreSeer", "UmbraBlade", "VerdantWarden" };
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Heroes); ++I)
+		{
+			// Champions share the general achievements, so only one of them gets the whole haul in one run.
+			const FGuid Own = I == 0 ? Run : FGuid::NewGuid();
+			Profile.UseSlot(FString());
+			for (int32 Chapter = 1; Chapter <= 5; ++Chapter)
+			{
+				for (const F Kind : { F::DefeatCommander, F::HardCommander, F::FlawlessCommander, F::PartyCommander }) SendFeat(Profile, Own, Kind, 1, Heroes[I], Chapter);
+				SendFeat(Profile, Own, F::VisitHaven, 1, NAME_None, Chapter, 0);
+			}
+			for (const F Kind : { F::Kills, F::Elites, F::Minibosses, F::Chests, F::GoldEarned }) SendFeat(Profile, Own, Kind, DuckAchievements::GetNormalRunMax(Kind, 0), Heroes[I]);
+			for (const F Kind : { F::Crits, F::RelicKinds, F::MultiKill, F::ReachStage }) SendFeat(Profile, Own, Kind, 100000, Heroes[I]);
+			for (const FDuckAchievementDef& Def : DuckAchievements::GetAll()) Test.TestFalse(Def.Id.ToString() + TEXT(" stays open after a perfect run"), Profile.IsAchieved(Def.Id));
+		}
+		Test.TestEqual(TEXT("A perfect run raises no toast"), State.Unlocks, 0);
+	}
 
 	void TestRules(FAutomationTestBase& Test, UDuckProfileSubsystem& Profile, const UDuckContentRegistry& Registry, FDuckProfileState& State)
 	{
@@ -48,48 +104,124 @@ namespace
 		Test.TestFalse(TEXT("Unknown skin refused"), Profile.EquipSkin("Aegis_Nonsense"));
 		Test.TestEqual(TEXT("Default worn"), Profile.GetEquippedSkin("Aegis"), FName("Aegis"));
 
-		Profile.Report(F::DefeatCommander, 1, "Strider", 2);
-		Profile.Report(F::DefeatCommander, 1, "Aegis", 3);
-		Test.TestFalse(TEXT("Wrong champion or chapter"), Profile.IsAchieved("Aegis_Rook"));
-		Profile.Report(F::DefeatCommander, 1, "Aegis", 2);
-		Profile.Report(F::DefeatCommander, 1, "Aegis", 2);
-		Test.TestTrue(TEXT("Rook beaten"), Profile.IsAchieved("Aegis_Rook") && Profile.IsSkinUnlocked("Aegis_Frostforged"));
+		// Commanders: the right champion and chapter, once per run
+		const int32 Rooks = Feat("Aegis_Rook").Target;
+		SendFeat(Profile, FGuid::NewGuid(), F::DefeatCommander, 1, "Strider", 2);
+		SendFeat(Profile, FGuid::NewGuid(), F::DefeatCommander, 1, "Aegis", 3);
+		Test.TestEqual(TEXT("Wrong champion or chapter"), Profile.GetProgress("Aegis_Rook"), 0);
+		for (int32 I = 1; I <= Rooks; ++I)
+		{
+			const FGuid Run = FGuid::NewGuid();
+			SendFeat(Profile, Run, F::DefeatCommander, 1, "Aegis", 2);
+			SendFeat(Profile, Run, F::DefeatCommander, 1, "Aegis", 2);
+			Test.TestTrue(TEXT("Each run adds one Rook"), Profile.GetProgress("Aegis_Rook") == I && Profile.IsAchieved("Aegis_Rook") == (I == Rooks));
+		}
+		Test.TestTrue(TEXT("Rook skin"), Profile.IsSkinUnlocked("Aegis_Frostforged"));
 		Test.TestEqual(TEXT("One unlock event"), State.Unlocks, 1);
+		Test.TestEqual(TEXT("Any-commander total"), Profile.GetStat(F::DefeatCommander), Rooks + 2);
 		Test.TestTrue(TEXT("Badges"), Profile.IsUnseen("Aegis_Rook") && Profile.IsUnseen("Aegis_Frostforged"));
 		Profile.MarkSeen("Aegis_Rook");
 		Test.TestFalse(TEXT("Badge cleared"), Profile.IsUnseen("Aegis_Rook"));
 
-		const int32 Crits = Target("Strider_Crits");
-		Profile.Report(F::RunCrits, Crits - 1, "Strider");
-		Profile.Report(F::RunCrits, 1, "Strider");
-		Profile.Report(F::RunCrits, Crits, "Aegis");
-		Test.TestTrue(TEXT("Best run kept, just short"), Profile.GetProgress("Strider_Crits") == Crits - 1 && !Profile.IsAchieved("Strider_Crits"));
-		Profile.Report(F::RunCrits, Crits + 50, "Strider");
-		Test.TestTrue(TEXT("Threshold reached and clamped"), Profile.IsAchieved("Strider_Crits") && Profile.GetProgress("Strider_Crits") == Crits);
+		// Totals over two runs. Repeats, late copies and a second session never count twice.
+		const FGuid First = FGuid::NewGuid(), Second = FGuid::NewGuid();
+		SendFeat(Profile, First, F::Kills, 100, "VerdantWarden");
+		SendFeat(Profile, First, F::Kills, 250, "VerdantWarden");
+		SendFeat(Profile, First, F::Kills, 250, "VerdantWarden");
+		SendFeat(Profile, First, F::Kills, 100, "VerdantWarden");
+		Test.TestEqual(TEXT("One run counts its final value"), Profile.GetProgress("VerdantWarden_Kills"), 250);
+		SendFeat(Profile, Second, F::Kills, 90, "VerdantWarden");
+		SendFeat(Profile, First, F::Kills, 250, "VerdantWarden");
+		Test.TestEqual(TEXT("A second run adds up"), Profile.GetProgress("VerdantWarden_Kills"), 340);
+		SendFeat(Profile, Second, F::Kills, 10, "VerdantWarden", 0, 2);
+		Test.TestEqual(TEXT("Rejoining starts a fresh counter on top"), Profile.GetProgress("VerdantWarden_Kills"), 350);
+		SendFeat(Profile, Second, F::Kills, 40, "Aegis");
+		Test.TestTrue(TEXT("Champions keep their own totals"), Profile.GetProgress("VerdantWarden_Kills") == 350 && Profile.GetStat(F::Kills, "Aegis") == 40 && Profile.GetStat(F::Kills) == 390);
+		SendFeat(Profile, Second, F::VisitHaven, 1, NAME_None, 1, 0);
+		SendFeat(Profile, Second, F::VisitHaven, 1, NAME_None, 1, 0);
+		SendFeat(Profile, Second, F::VisitHaven, 1, NAME_None, 2, 0);
+		Test.TestEqual(TEXT("The same visit counts once"), Profile.GetProgress("Haven"), 2);
 
-		Profile.Discover(Registry.GetSacrifice(EDuckRarity::Common));
-		Test.TestEqual(TEXT("Sacrifices are not collected"), Profile.GetProgress("Curious"), 0);
-		const auto& Relics = Registry.GetAllRelics();
-		const int32 Needed = Target("Curious");
-		if (!Test.TestTrue(TEXT("Enough relics"), Relics.Num() > Needed)) return;
-		for (int32 I = 0; I < Needed - 1; ++I)
+		// Runs that reached an amount: not a sum, and each run once even after rejoining
+		const FDuckAchievementDef& Crits = Feat("Strider_Crits");
+		for (int32 I = 0; I < 4; ++I) SendFeat(Profile, FGuid::NewGuid(), F::Crits, Crits.PerRun - 1, "Strider");
+		Test.TestEqual(TEXT("Runs just short count for nothing"), Profile.GetProgress("Strider_Crits"), 0);
+		for (int32 I = 1; I <= Crits.Target; ++I)
 		{
-			Profile.Discover(Relics[I]);
-			Profile.Discover(Relics[I]);
+			const FGuid Run = FGuid::NewGuid();
+			SendFeat(Profile, Run, F::Crits, Crits.PerRun, "Strider");
+			SendFeat(Profile, Run, F::Crits, Crits.PerRun * 5, "Strider");
+			SendFeat(Profile, Run, F::Crits, Crits.PerRun, "Strider", 0, 2);
+			Test.TestTrue(TEXT("Each good run counts once"), Profile.GetProgress("Strider_Crits") == I && Profile.IsAchieved("Strider_Crits") == (I == Crits.Target));
 		}
-		Test.TestTrue(TEXT("Duplicates do not count"), Profile.GetProgress("Curious") == Needed - 1 && !Profile.IsAchieved("Curious"));
-		Profile.Discover(Relics[Needed - 1]);
-		Test.TestTrue(TEXT("Collection feat"), Profile.IsAchieved("Curious") && Profile.IsDiscovered(Relics[0]) && !Profile.IsDiscovered(Relics[Needed]));
+
+		// Best in one run
+		SendFeat(Profile, First, F::ReachStage, 7, "Aegis");
+		SendFeat(Profile, Second, F::ReachStage, 5, "Strider");
+		Test.TestTrue(TEXT("The furthest stage is not a sum"), Profile.GetStat(F::ReachStage) == 7 && Profile.GetStat(F::ReachStage, "Strider") == 5);
+		const FDuckAchievementDef& Loop = Feat("Loop");
+		Test.TestEqual(TEXT("Short runs never add up to a long one"), Profile.GetProgress("Loop"), 0);
+		for (int32 I = 1; I <= Loop.Target; ++I)
+		{
+			const FGuid Run = FGuid::NewGuid();
+			for (int32 Stage = 1; Stage <= Loop.PerRun * 3; ++Stage) SendFeat(Profile, Run, F::ReachStage, Stage, "Aegis");
+			Test.TestTrue(TEXT("However far it goes, a run counts once"), Profile.GetProgress("Loop") == I && Profile.IsAchieved("Loop") == (I == Loop.Target));
+		}
+
+		const auto& Relics = Registry.GetAllRelics();
+		if (!Test.TestTrue(TEXT("Enough relics"), Relics.Num() > 1)) return;
+		Profile.Discover(Relics[0]);
+		Test.TestTrue(TEXT("Discovery"), Profile.IsDiscovered(Relics[0]) && !Profile.IsDiscovered(Relics[1]));
+	}
+
+	/** A profile from before totals: what was earned stays, best values of one run do not pass for totals. */
+	void TestOldSave(FAutomationTestBase& Test, UDuckProfileSubsystem& Profile, FDuckProfileState& State)
+	{
+		auto* Old = NewObject<UDuckProfileSave>();
+		Old->Version = 0;
+		Old->Achieved = { "Aegis_Crown", "Curious" };
+		Old->EquippedSkins.Add("Aegis", "Aegis_CalderaTitan");
+		for (const FDuckAchievementDef& Def : DuckAchievements::GetAll()) Old->Progress.Add(Def.Id, 1000000);
+		TArray<uint8> Body;
+		UGameplayStatics::SaveGameToMemory(Old, Body);
+		const uint32 Header[2] = { 0x4B435544, FCrc::MemCrc32(Body.GetData(), Body.Num()) };
+		TArray<uint8> File(reinterpret_cast<const uint8*>(Header), sizeof(Header));
+		File.Append(Body);
+		const FString OldSlot = State.Slot + TEXT("_Old");
+		UGameplayStatics::SaveDataToSlot(File, OldSlot, 0);
+
+		const int32 Before = State.Unlocks;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			// The second pass reads the upgraded file.
+			Profile.UseSlot(OldSlot);
+			Test.TestTrue(TEXT("Old unlocks and skin stay"), Profile.IsAchieved("Aegis_Crown") && Profile.IsAchieved("Curious") && Profile.GetEquippedSkin("Aegis") == "Aegis_CalderaTitan");
+			Test.TestEqual(TEXT("The furthest stage stays on record"), Profile.GetStat(EDuckFeat::ReachStage), 1000000);
+			for (const FDuckAchievementDef& Def : DuckAchievements::GetAll())
+			{
+				if (Def.Id == FName("Aegis_Crown") || Def.Id == FName("Curious")) continue;
+				Test.TestTrue(Def.Id.ToString() + TEXT(" starts from zero"), !Profile.IsAchieved(Def.Id) && Profile.GetProgress(Def.Id) == 0);
+			}
+		}
+		Test.TestEqual(TEXT("Loading unlocks nothing"), State.Unlocks, Before);
+		Profile.UseSlot(FString());
+		UGameplayStatics::DeleteGameInSlot(OldSlot, 0);
 	}
 
 	void TestSaving(FAutomationTestBase& Test, UDuckProfileSubsystem& Profile, const UDuckContentRegistry& Registry, const FString& Slot)
 	{
 		Test.TestTrue(TEXT("Earned skin equips"), Profile.EquipSkin("Aegis_Frostforged"));
+		const FGuid Run = FGuid::NewGuid();
+		SendFeat(Profile, Run, EDuckFeat::Chests, 30, "Aegis");
 		Profile.UseSlot(FString());
 		Test.TestFalse(TEXT("Memory profile is empty"), Profile.IsAchieved("Aegis_Rook"));
 		Profile.UseSlot(Slot);
 		Test.TestTrue(TEXT("Round trip"), Profile.IsAchieved("Aegis_Rook") && Profile.GetEquippedSkin("Aegis") == "Aegis_Frostforged" &&
 			Profile.IsDiscovered(Registry.GetAllRelics()[0]) && Profile.IsUnseen("Aegis_Frostforged") && !Profile.IsUnseen("Aegis_Rook"));
+		SendFeat(Profile, Run, EDuckFeat::Chests, 30, "Aegis");
+		Test.TestEqual(TEXT("Loading mid-run counts nothing twice"), Profile.GetProgress("Aegis_Chests"), 30);
+		SendFeat(Profile, Run, EDuckFeat::Chests, 32, "Aegis");
+		Test.TestEqual(TEXT("And the run goes on"), Profile.GetProgress("Aegis_Chests"), 32);
 
 		Profile.UseSlot(FString());
 		TArray<uint8> File;
@@ -158,6 +290,10 @@ bool FDuckProfileCommand::Update()
 		Test->TestFalse(TEXT("Automation starts from an empty in-memory profile"), Profile->HasUnseen());
 		Profile->UseSlot(State->Slot);
 		Profile->OnAchievementUnlocked.AddWeakLambda(PC, [Counter = State](const FDuckAchievementDef&) { ++Counter->Unlocks; });
+		TestNoneInOneRun(*Test);
+		TestPerfectRun(*Test, *Profile, State.Get());
+		TestOldSave(*Test, *Profile, State.Get());
+		Profile->UseSlot(State->Slot);
 		TestRules(*Test, *Profile, *Registry, State.Get());
 		TestSaving(*Test, *Profile, *Registry, State->Slot);
 
@@ -186,6 +322,11 @@ bool FDuckProfileCommand::Update()
 		Test->TestTrue(TEXT("Run keeps the skin"), GS->StagePhase == EDuckStagePhase::Exploring && SkinWorn() == "Aegis_Frostforged");
 		Test->TestTrue(TEXT("Starting weapon discovered"), Profile->IsDiscovered(PS->GetInventoryComponent()->EquippedWeapon));
 
+		// From here on the numbers are the game's own.
+		Profile->UseSlot(FString());
+		PC->EmbarkSelectedClass();
+		State->Run = Mode->GetRunId();
+
 		// Kills stay with the champion that made them.
 		for (int32 I = 0; I < 5; ++I) PS->AddKill(true);
 		PC->ServerSelectClassByIndex(4);
@@ -193,25 +334,72 @@ bool FDuckProfileCommand::Update()
 		PC->ServerSelectClassByIndex(3);
 		PS->AddKill(true);
 		PS->AddKill(true);
+		PS->GetInventoryComponent()->AddGold(100);
+		PS->GetInventoryComponent()->SpendGold(100);
+		PS->GetInventoryComponent()->AddGold(100);
+		State->Gold = PS->RunStats.GoldEarned;
 		State->ReadyAt = World->GetTimeSeconds() + 1.2;
 		break;
 	}
 	case 1:
 		Test->TestEqual(TEXT("Bramble's kills"), Profile->GetProgress("VerdantWarden_Kills"), 1);
-		Test->TestEqual(TEXT("Vex's elites"), Profile->GetProgress("UmbraBlade_Elites"), 2);
+		Test->TestEqual(TEXT("Vex's elites"), Profile->GetStat(EDuckFeat::Elites, "UmbraBlade"), 2);
+		Test->TestEqual(TEXT("Elites of the whole flock"), Profile->GetStat(EDuckFeat::Elites), 7);
+		Test->TestTrue(TEXT("Gold counts as it is earned"), State->Gold >= 200 && Profile->GetStat(EDuckFeat::GoldEarned) == State->Gold);
+		GS->Difficulty = EDuckDifficulty::Hard;
 		Mode->ActivateBossPortal();
 		break;
 	case 2:
+	{
 		if (GS->StagePhase != EDuckStagePhase::BossFight) return false;
+		using F = EDuckFeat;
 		Mode->OnBossDefeated(Hero->GetActorLocation());
-		Test->TestTrue(TEXT("Commander credited"), Profile->IsAchieved("FirstCommander") && Profile->IsAchieved("UmbraBlade_Flawless"));
-		Test->TestFalse(TEXT("Solo is no party"), Profile->IsAchieved("Party"));
+		Mode->OnBossDefeated(Hero->GetActorLocation());
+		Test->TestTrue(TEXT("Commander credited once"), Profile->GetProgress("FirstCommander") == 1 && Profile->GetProgress("UmbraBlade_Flawless") == 1);
+		Test->TestTrue(TEXT("Hard credited, no loop"), Profile->GetStat(F::HardCommander, "UmbraBlade", 1) == 1 && Profile->GetStat(F::LoopCommander) == 0);
+		Test->TestEqual(TEXT("Solo is no party"), Profile->GetProgress("Party"), 0);
+		GS->Difficulty = EDuckDifficulty::Normal;
+
+		// Rejoining during a visit reaches the same call again.
+		Mode->AdvanceToNextStage();
+		PS->CountHavenVisit();
+		Test->TestTrue(TEXT("One Haven visit"), GS->StagePhase == EDuckStagePhase::Haven && Profile->GetProgress("Haven") == 1);
+
+		// F6 sends what is waiting, then counts from zero on top of the total.
+		PS->AddKill(true);
+		Mode->RestartRun();
+		Test->TestNotEqual(TEXT("F6 is another run"), Mode->GetRunId(), State->Run);
+		Test->TestEqual(TEXT("Kills before F6 are kept"), Profile->GetStat(F::Elites, "UmbraBlade"), 3);
+		PS->AddKill(true);
+		State->ReadyAt = World->GetTimeSeconds() + 1.2;
+		break;
+	}
+	case 3:
+	{
+		Test->TestEqual(TEXT("Two runs add up"), Profile->GetStat(EDuckFeat::Elites, "UmbraBlade"), 4);
+		// Relics kept through F6 do not fill the new run's count.
+		const auto& Relics = Registry->GetAllRelics();
+		PS->GetRelicComponent()->AddRelic(Relics[0], 1);
+		PS->GetRelicComponent()->AddRelic(Relics[1], 1);
+		PS->GetRelicComponent()->AddRelic(Relics[1], 1);
+		Mode->RestartRun();
+		PS->GetRelicComponent()->AddRelic(Relics[2], 1);
+		State->ReadyAt = World->GetTimeSeconds() + 1.2;
+		break;
+	}
+	case 4:
+		Test->TestEqual(TEXT("Different relics of the best run"), Profile->GetStat(EDuckFeat::RelicKinds, "UmbraBlade"), 2);
 		Mode->MarkAssistedRun();
 		PS->AddKill(true);
 		State->ReadyAt = World->GetTimeSeconds() + 1.2;
 		break;
-	case 3:
-		Test->TestEqual(TEXT("Debug help stops the count"), Profile->GetProgress("UmbraBlade_Elites"), 2);
+	case 5:
+		Test->TestEqual(TEXT("Debug help stops the count"), Profile->GetStat(EDuckFeat::Elites, "UmbraBlade"), 4);
+		PC->EmbarkSelectedClass();
+		State->Total = Profile->GetStat(EDuckFeat::Kills);
+		PS->AddKill();
+		PS->RouteEndPlay(EEndPlayReason::Quit);
+		Test->TestEqual(TEXT("Quitting keeps the last second"), Profile->GetStat(EDuckFeat::Kills), State->Total + 1);
 		return Finish();
 	}
 	++State->Step;
