@@ -7,6 +7,8 @@
 #include "Character/DuckCharacterClassData.h"
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckProjectile.h"
+#include "Enemies/DuckEnemyData.h"
+#include "Enemies/DuckMiniboss.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "GAS/DuckGameplayTags.h"
@@ -218,5 +220,23 @@ void ADuckPlayerController::SpawnSandboxPack()
 		SandboxFeedback = TEXT("No room for a pack. Reset combat or move to open ground.");
 		return;
 	}
+	ToggleSandboxPanel();
+}
+
+void ADuckPlayerController::SpawnSandboxMiniboss()
+{
+	if (!IsSandbox() || !bSandboxPanelOpen) return;
+	auto* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
+	if (!Hero) return;
+	if (Hero->IsDead()) ResetSandboxCombat();
+	TArray<UDuckEnemyData*> Kinds = UDuckContentRegistry::Get(GetWorld())->GetAllEnemies().FilterByPredicate(
+		[](const UDuckEnemyData* Data) { return Data && ADuckMiniboss::IsKind(Data->BehaviorType); });
+	if (Kinds.IsEmpty()) return;
+	if (!GetWorld()->GetAuthGameMode<ADuckGameMode>()->ThreatDirector->SpawnMiniboss(1.f, Kinds[NextSandboxMiniboss % Kinds.Num()]))
+	{
+		SandboxFeedback = TEXT("No room for a miniboss. Move to open ground.");
+		return;
+	}
+	++NextSandboxMiniboss;
 	ToggleSandboxPanel();
 }

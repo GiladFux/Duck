@@ -293,7 +293,7 @@ void ADuckEnemyCharacter::InitializeEnemy(UDuckEnemyData* InData, float ThreatLe
 		default: break;
 		}
 	}
-	else if (EncounterStage == 5)
+	else if (EncounterStage == 5 && !IsMiniboss())
 	{
 		VariantTitle = FString(TEXT("Royal ")) + VariantTitle;
 	}
@@ -330,7 +330,7 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 	if (!EnemyData) return;
 
 	const bool bIsElite = (EliteAffix != EDuckEliteAffix::None);
-	const float FinalScale = EnemyData->Scale * (bIsElite ? 1.28f : 1.0f);
+	const float FinalScale = EnemyData->Scale * (bIsElite ? 1.28f : 1.0f) * GetBodyScale();
 	SetActorScale3D(FVector(FinalScale));
 
 	const bool bFrozen = EncounterStage == 2;
@@ -419,6 +419,7 @@ void ADuckEnemyCharacter::RefreshEnemyVisuals()
 		LocomotionGait = EDuckLocomotionGait::BallRoll;
 		break;
 	default:
+		MountBody(AuraPath);
 		break;
 	}
 	if (!EnemyMeshPath.IsEmpty())
@@ -2313,7 +2314,7 @@ void ADuckEnemyCharacter::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, 
 		if (ADuckPlayerState* PS = PlayerKiller->GetPlayerState<ADuckPlayerState>())
 		{
 			PS->AddKill(EliteAffix != EDuckEliteAffix::None);
-			if (!bSandbox) PS->ShareKillXP(bIsBoss, EliteAffix != EDuckEliteAffix::None);
+			if (!bSandbox) PS->ShareKillXP(bIsBoss, EliteAffix != EDuckEliteAffix::None || IsMiniboss());
 		}
 	}
 
