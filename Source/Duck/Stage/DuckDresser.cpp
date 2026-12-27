@@ -370,7 +370,7 @@ namespace DuckDressing
 				const double Roll = In(0., 1.), Yaw = Turn();
 				const FVector2D XY = Place.At + FVector2D(X + JX, Y + JY) * Pitch;
 				const double Patch = FMath::PerlinNoise2D(XY / 850. + Off);
-				if (Patch < .02 || Land.PlaceAt(XY) != Index) continue;
+				if (Patch < .02 || Land.PlaceAt(XY) != Index || (Land.Chapter <= 2 && Land.HillPart(XY) != FDuckRegion::EHillPart::None)) continue;	// green hills are dressed apart
 				const double Much = Where(XY) * Ease(.0, .3, Patch);
 				if (Roll < Much) Strew(Kind, XY, Yaw, FMath::Lerp(Small, Big, Much - Roll));
 			}

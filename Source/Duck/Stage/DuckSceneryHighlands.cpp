@@ -68,6 +68,30 @@ namespace DuckScenery
 			return true;
 		}
 
+		/** One old tree that is seen from everywhere, what fell from it, and two bushes in its lee. Takes a smaller site where there is no big one. */
+		bool Lone(FComposer& S, FKind& Tree, FKind& Log, FKind& Bush, double Tall, TFunctionRef<double(const FVector2D&)> Rooted)
+		{
+			FVector2D At;
+			for (const double Wide : {650., 350., 170.})
+			{
+				auto Rise = [&](const FSpot& P) { return -.4 * S.Shelter(FVector2D(P.P), 1500.) - .2 * FVector2D::Distance(FVector2D(P.P), S.Place.At) + 4000. * FMath::Min(Rooted(FVector2D(P.P)), .4); };
+				const bool bSite = S.FindSite(Wide, At, Rise);
+				if (!bSite || Rooted(At) <= 0.) continue;
+				const double Yaw = S.Turn(), Lee = S.Turn();
+				if (!S.Stand(Tree, At, {.Foot = 50. * Tall, .Gap = 220., .Steep = .76, .Uneven = 110., .Bury = 25.}, Yaw, Tall)) continue;
+				for (int32 I = 0; I < 6; ++I) if (S.Lay(Log, At + FVector2D(560., 0.).GetRotated(Lee + 180. + I * 40.), Lee + 90. + I * 40., 290., 72., 1., true)) break;
+				S.Open();
+				for (int32 I = 0; I < 2; ++I)
+				{
+					const double Size = S.In(1.05, 1.35), Turned = S.Turn();
+					S.Stand(Bush, At + FVector2D(600. + 30. * I, 0.).GetRotated(Lee + 15. * I), {.Foot = 85. * Size, .Bury = 8.}, Turned, Size);
+				}
+				S.Close();
+				return true;
+			}
+			return false;
+		}
+
 		/** Direction from here to the closest road */
 		double ToRoad(const FComposer& S, const FVector2D& XY)
 		{
@@ -120,6 +144,9 @@ namespace DuckScenery
 		const bool bRed = IsRed(D, Place);
 		FVector2D At;
 
+		auto Stood = [&]() { return Maple.At.Num() + Stone.At.Num() + Log.At.Num(); };
+		const int32 Before = Stood();
+
 		switch (S.Place.Kind)
 		{
 		case EPlace::Open:
@@ -164,6 +191,7 @@ namespace DuckScenery
 					S.Wear(At + Way * I * 470., 260., .35);
 				}
 			}
+			if (Stood() == Before) Lone(S, bRed ? Maple : Pine, Log, Bush, 2.4, [](const FVector2D&) { return 1.; });
 			Hem(S, bRed ? Maple : Pine, Bush, 3, .6, .95);
 			break;
 
@@ -457,8 +485,15 @@ namespace DuckScenery
 					Shard(S.Place.Heart + X * U + Y * (Off + 300. * FMath::Sin(I * .45)), Size, Yaw + 90. + Askew, 20.);
 				}
 				S.Close();
+				// The boat it closed on, and an old pine on the shore if there is any
+				if (S.FindSite(420., At)) for (int32 I = 0; I < 6; ++I) if (S.Lay(Boat, At, Yaw + I * 30., 300., 135., 1., true, 25.)) break;
+				Lone(S, Pine, Log, Bush, 2.4, Rooted);
 			}
-			else if (Turn == 0 && Camp(S, Tent, Fire, Log, Lamp, 2)) Hem(S, Pine, Bush, 2, .7, 1.);
+			else if (Turn == 0 && Camp(S, Tent, Fire, Log, Lamp, 2))
+			{
+				Lone(S, Pine, Log, Bush, 2.6, Rooted);	// the camp keeps to the road
+				Hem(S, Pine, Bush, 2, .7, 1.);
+			}
 			else
 			{
 				// Cairns show the way over the snow when nothing else does
@@ -470,6 +505,7 @@ namespace DuckScenery
 					const FVector2D XY = S.Place.Heart + X * I * 720. + Y * Bend * (1. - I * I / 8.);
 					if (S.Stand(Cairn, XY, {.Foot = 75. * Size, .Uneven = 80.}, Yaw, Size) && I == 0) S.Stand(Lamp, XY - Y * 330., {.Foot = 65.}, S.Place.Axis, .9);
 				}
+				Lone(S, Pine, Log, Bush, 2.6, Rooted);
 				Hem(S, Pine, Bush, 2, .7, 1.);
 			}
 			break;
