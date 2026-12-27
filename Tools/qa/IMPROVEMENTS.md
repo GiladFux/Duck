@@ -2,6 +2,22 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-27 Maps divided into places, ravines with land bridges
+
+**Hypothesis.** Objects placed by dice, each for itself, look like clutter. If the map is first divided into places that each have a kind, a middle and a reason, and ground and scenery both follow the place, it reads as a landscape. ([MAPS.md](../../Docs/MAPS.md))
+
+| Area | Before (9eaa21e) | After |
+|---|---|---|
+| Scenery | one die per grid spot | places (warped Voronoi) of 5 kinds: open, wood, stone, ruin, hollow, each with composed set pieces |
+| Uneven spread of things, limit 1.2 (`Duck.Places`, 19 maps) | 0.47-0.77, all fail | 1.23-3.98, all pass |
+| Layers | hills, islands, bridges | also ravines with a walkable floor, crossed by land bridges with trees on them |
+| Meshes | shared by all stages | 34 new props (`Tools/blender/build_place_props.py`) |
+| Frame, GPU ms (`Duck.FrameCost`, old best of 3, new best of 6) | st. 1 7.70, st. 2 6.56, st. 4 6.23 | 7.64, 6.57, 6.52 |
+
+**Fixed on the way.** Starting shrine on a road, pocket at collapsed walls that held enemies, chests inside hollow rocks, crags on hill ledges, roots through islands, mixed logical operators that Linux refuses.
+**Changed check.** `Duck.Campaign` sweeps fallen and low scenery at the middle of its body instead of 90 cm above its foot; it still has to be solid.
+**Not measured.** Frame cost of stages 3 and 5 against the old maps, two PCs, a packaged build, play by people. **Rollback.** Restore Source/Duck, Content/Duck, Docs and Tools from 9eaa21e.
+
 ## 2026-12-27 Guest jump pads, Ricochet's six, Bramble's three, golden glow
 
 | Area | Before | After |
