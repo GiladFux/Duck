@@ -759,6 +759,9 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 			FString Text;
 			for (const auto& [What, N] : Faults.Count) Text += FString::Printf(TEXT(", %s %d"), *What, N);
 			AddInfo(TEXT("PLACES faults ") + Tag + Text);
+			// The big ones are 184 wide and know no scenery: leave 260 or close it
+			const int32 Tight = Faults.Of(TEXT("a gap to get stuck in"));
+			TestTrue(Tag + FString::Printf(TEXT("gaps of 90 to 200 between things: %d"), Tight), Tight <= 15);
 			for (const FString& Example : Faults.Examples) AddInfo(TEXT("PLACES fault ") + Tag + Example);
 			return true;
 		}));
@@ -812,16 +815,37 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 		const FVector2D Side = FVector2D(1., 0.).GetRotated(Place.Axis + 35.);
 		const FString Tag = FString::Printf(TEXT("%02d-%s"), I, *Name);
 		Shoot(Tag + TEXT("-air"), Middle - FVector(Side * 3900., -3300.), Middle, .7f);
-		// Where a player first sees it: from its edge
-		FVector2D Edge = Place.At;
-		double Inside;
-		for (int32 Step = 0; Step < 30 && Land->PlaceAt(Edge - Side * 100., &Inside) == I && Inside > 450.; ++Step)
+		// Where a player first sees it: from its edge, on the side with the widest view of its middle
+		FVector Eye = Middle + FVector(0., 0., 300.);
+		double Best = -MAX_dbl;
+		FVector2D Look = Side;
+		for (int32 Turn = 0; Turn < 16; ++Turn)
 		{
-			if (Land->IsReachable(Edge - Side * 100.)) Edge -= Side * 100.;
-			else break;
+			const FVector2D Way = Side.GetRotated(Turn * 22.5);
+			FVector2D Edge = Place.At;
+			double Inside;
+			for (int32 Step = 0; Step < 30 && Land->PlaceAt(Edge - Way * 100., &Inside) == I && Inside > 450. && Land->IsReachable(Edge - Way * 100.); ++Step) Edge -= Way * 100.;
+			const FVector From(Edge, Layout->SampleGroundZ(Edge, 0.f) + 300.);
+			const double Away = FVector2D::Distance(Edge, Place.At);
+			// Inside a trunk or right behind one there is nothing to see
+			if (World->OverlapAnyTestByObjectType(From, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(110.f))) continue;
+			double Score = FMath::Min(Away, 2500.);
+			for (const double Aside : {-25., 0., 25.})
+			{
+				const FVector2D Ray = Way.GetRotated(Aside);
+				double Free = 0.;
+				const double Drop = Aside == 0. && Away > 300. ? (Middle.Z + 120. - From.Z) / Away : 0.;
+				while (Free < 5000. && Layout->SampleGroundZ(Edge + Ray * (Free + 150.), -1.e4f) < From.Z + Drop * FMath::Min(Free + 150., Away)) Free += 150.;
+				Score += Free;
+				if (Aside == 0. && Free < Away - 300.) Score -= 1.e5;	// the middle is hidden
+			}
+			if (Score <= Best) continue;
+			Best = Score;
+			Eye = From;
+			Look = Way;
 		}
-		const FVector Eye(Edge, Layout->SampleGroundZ(Edge, 0.f) + 300.);
-		Shoot(Tag + TEXT("-eye"), Eye, Eye + FVector(Side, -.02) * 1000., .5f);
+		const double Away = FMath::Max(600., FVector2D::Distance(FVector2D(Eye), Place.At));
+		Shoot(Tag + TEXT("-eye"), Eye, Eye + FVector(Look * Away, FMath::Clamp(Middle.Z + 200. - Eye.Z, -.35 * Away, .35 * Away)), .5f);
 	}
 	return true;
 }
