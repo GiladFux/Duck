@@ -162,6 +162,12 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			(bDistrictMap ? !High && Kind != EReward::Starter && !IsOpenPlace(XY, bShrine ? 1150. : 1000.) :
 				FVector2D::Distance(Portal, XY) < (bShrine ? 1400. : 1200.))) return false;
 		if (High ? Paths && !Paths->IsConnected(*High) : bDistrictMap && (!IsReachable(XY) || (Paths && !Paths->IsConnected(XY)))) return false;
+		// Enemies come after whoever stands there, so not where hardly any ground lies within their reach
+		if (High && Paths)
+		{
+			const auto* Around = Paths->FindField(*High);
+			if (!Around || Around->Reached.Num() <= 420) return false;
+		}
 		if (!High && GetRegion() && GetRegion()->IsUnderFlight(XY, bShrine ? 520. : 380.)) return false;
 		// Guards of a shrine must not stand on top of a chest.
 		const double MixedSpacing = FMath::Min(ChestSpacing, 1400.);

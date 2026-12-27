@@ -1227,5 +1227,10 @@ namespace DuckScenery
 			break;
 		}
 		}
+		// What shook loose from the houses lies at the foot of their walls
+		W.Walls([&](const FVector2D& At, const FVector2D& Out, const FVector2D& Along)
+		{
+			for (const double Hand : {-1., 1.}) W.Put(Rubble, At + Out * 130. + Along * (Hand * W.Pick(380., 900.)), 90. + W.Pick(-30., 30.), W.Pick(.7, 1.1));
+		});
 	}
 }

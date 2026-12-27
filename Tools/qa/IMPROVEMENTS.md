@@ -15,7 +15,10 @@ Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPRO
 | Frame, GPU ms (`Duck.FrameCost`, old best of 3, new best of 6) | st. 1 7.70, st. 2 6.56, st. 4 6.23 | 7.64, 6.57, 6.52 |
 
 **Fixed on the way.** Starting shrine on a road, pocket at collapsed walls that held enemies, chests inside hollow rocks, crags on hill ledges, roots through islands, mixed logical operators that Linux refuses.
+**Enemy steering.** On a known way an enemy keeps to one side of a broad obstacle for 5 s before it tries the other. That alone was not enough for the L of two walls on 5-1 (1 of 3 runs); with the corners of the house shells open `Duck.Traversal` stage 5 passes 5 of 5.
 **Changed check.** `Duck.Campaign` sweeps fallen and low scenery at the middle of its body instead of 90 cm above its foot; it still has to be solid.
+**Chests up high** are skipped where hardly any ground (420 cells or fewer) is within an enemy's walk.
+**Still failing at the push (owner asked to wrap up).** (1) `Duck.Terrain`: 5-1 has 495 pieces of scenery, the test wants 500; rubble at house walls did not change the number, cause not found. (2) `Duck.HeroKits` hook cases: `DuckTestLane::Find` finds no free lane and falls back to the start, where a gate stands in front of the target; so the hook is unproven on these maps. (3) `Duck.PartyScaling`: on the last run stage 2 seed 33 and stage 5 seed 98767 have a little too much ground far from any chest, and one stop on stage 5 seed 1234 has 323 cells around it (limit 400). `Duck.Enemies` passed only for the cases charger-far and borer after the lane change; miniboss-lasts failed in the full run and was not rerun. `coop.py --pads` and `--visuals` were stopped before they finished.
 **Not measured.** Frame cost of stages 3 and 5 against the old maps, two PCs, a packaged build, play by people. **Rollback.** Restore Source/Duck, Content/Duck, Docs and Tools from 9eaa21e.
 
 ## 2026-12-27 Guest jump pads, Ricochet's six, Bramble's three, golden glow

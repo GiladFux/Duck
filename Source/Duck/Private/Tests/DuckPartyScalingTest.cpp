@@ -26,6 +26,7 @@
 #include "Items/DuckInventoryComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Stage/DuckPathfinder.h"
+#include "Stage/DuckRegion.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckCraftingStation.h"
@@ -271,7 +272,10 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 				for (int32 I = 0; I < Stops.Num(); ++I)
 				{
 					const FVector& Stop = Stops[I];
-					TestTrue(Label + TEXT(" stop is on the ground"), FMath::Abs(Land->SampleGroundZ(FVector2D(Stop), -500.f) - Stop.Z) < 60.);
+					// Bridges, shelves and islands are floors too. The walk over the ground knows nothing of them, the ways of enemies do.
+					double Floor = Land->SampleGroundZ(FVector2D(Stop), -500.f);
+					const bool bHigh = Stop.Z > Floor + 60. && Land->GetRegion() && Land->GetRegion()->FindDeck(FVector2D(Stop), Stop.Z, 60., Floor);
+					TestTrue(Label + TEXT(" stop is on the ground"), FMath::Abs(Floor - Stop.Z) < 60.);
 					// The starter chest may sit close to the first hub.
 					for (int32 Hub = 1; Hub < Land->GetDistricts().Num(); ++Hub) Middle = FMath::Min(Middle, FVector::Dist2D(Stop, Land->GetDistricts()[Hub]));
 					// The world's own answer and this test's independent walk have to agree.
@@ -281,7 +285,7 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 					const auto* Field = Paths ? Paths->FindField(Stop) : nullptr;
 					const int32 Around = Field ? Field->Reached.Num() : 0;
 					TestTrue(FString::Printf(TEXT("%s: %s is cut off (%d cells)"), *Label, *Stop.ToCompactString(), Around), Around > 400);
-					if (bWalk && bReach && bSafe) continue;
+					if ((bHigh ? Paths && Paths->IsConnected(Stop) : bWalk && bReach) && bSafe) continue;
 					++Unreachable;
 					AddInfo(FString::Printf(TEXT("%s: bad stop %s walk %d reach %d safe %d"), *Label, *Stop.ToCompactString(), bWalk, bReach, bSafe));
 				}

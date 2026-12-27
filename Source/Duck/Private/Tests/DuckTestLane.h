@@ -15,9 +15,9 @@ namespace DuckTestLane
 		double Best = MAX_dbl;
 		for (const FVector& Hub : Land.GetDistricts())
 		{
-			for (int32 Spot = 0; Spot < 13; ++Spot)
+			for (int32 Spot = 0; Spot < 25; ++Spot)
 			{
-				const FVector2D From = FVector2D(Hub) + (Spot ? FVector2D(Spot <= 6 ? 700. : 1400., 0.).GetRotated(Spot * 60.) : FVector2D::ZeroVector);
+				const FVector2D From = FVector2D(Hub) + (Spot ? FVector2D(700. * ((Spot + 5) / 6), 0.).GetRotated(Spot * 60.) : FVector2D::ZeroVector);
 				const double Level = Land.SampleGroundZ(From, -1000.f);
 				if (!Land.IsReachable(From) || !Land.IsClearOfFoliage(FVector(From, Level), 150.f)) continue;
 				for (int32 Turn = 0; Turn < 24; ++Turn)
@@ -34,7 +34,7 @@ namespace DuckTestLane
 					}
 					if (Uneven >= Best) continue;
 					const FVector Eye(From, Level + 130.);
-					if (Land.GetWorld()->SweepTestByObjectType(Eye - FVector(Way * (Behind - 300.), 0.), Eye + FVector(Way * (Front - 700.), 40.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(60.f))) continue;
+					if (Land.GetWorld()->SweepTestByObjectType(Eye - FVector(Way * (Behind - 300.), 0.), Eye + FVector(Way * (Front + 100.), 40.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(90.f))) continue;
 					Best = Uneven;
 					Home = FVector(From, Level + 100.);
 					Forward = FVector(Way, 0.);
