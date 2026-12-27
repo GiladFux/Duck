@@ -82,8 +82,9 @@ struct FDuckRegion
 	static constexpr double LedgeDepth = 560.;
 	static constexpr double LedgeHalf = 34.;
 
-	/** A floor above the ground. A bridge runs from A to B, an island has both in one place. */
-	enum class EDeck : uint8 { Arch, Aqueduct, Chain, Rampart, Isle, Stone };
+	/** A floor above the ground. A bridge runs from A to B, an island has both in one place. Land is a broad bridge of
+	 *  grown rock with grass on it, wide enough for trees. */
+	enum class EDeck : uint8 { Arch, Aqueduct, Chain, Rampart, Isle, Stone, Land };
 	struct FDeck
 	{
 		EDeck Kind = EDeck::Arch;
@@ -99,11 +100,31 @@ struct FDuckRegion
 		double HeightAt(double T) const { return FMath::Lerp(A.Z, B.Z, T) + Bow * 4. * T * (1. - T); }
 	};
 
-	/** A high place that deserves a reward */
+	/** A gorge with a floor to walk on. Both ends come up to the land as gentle ramps, rock walls close in between. */
+	struct FRavine
+	{
+		TArray<FVector2D> Line;	// along the middle of the floor
+		double Half = 0.;		// half the floor, about: it widens and narrows
+		double Depth = 0.;
+		double Ramp = 0.;		// length of the way down at an end
+		int32 Link = INDEX_NONE;	// the road that runs along the floor
+		bool bSide = false;		// a way out of the ravine before this one: deep from its first point on
+		TArray<double> Narrows;	// distances along it with a land bridge above
+
+		double Length() const;
+		FVector2D At(double Along, FVector2D& OutWay) const;
+		double Distance(const FVector2D& XY, double& OutAlong, double& OutSide) const;
+		/** How far below the land the floor lies there */
+		double Deep(double Along) const;
+		/** From the middle to the foot of the wall. Side is above zero on the left. */
+		double Width(double Along, double Side) const;
+	};
+
+	/** A place that deserves a reward: high up, or down in a ravine */
 	struct FPerch
 	{
 		FVector At;
-		int32 Hill = INDEX_NONE, Deck = INDEX_NONE;
+		int32 Hill = INDEX_NONE, Deck = INDEX_NONE, Ravine = INDEX_NONE;
 	};
 
 	/** What a part of the land is. Every stage has its own idea of each, see Docs/MAPS.md. */
@@ -124,6 +145,10 @@ struct FDuckRegion
 		double Radius = 0.;		// about, half the way to the neighbours
 		double Axis = 0.;		// degrees. What was built or laid here follows it: the way of the closest road.
 		int32 Seed = 0;
+		FVector2D Heart = FVector2D::ZeroVector;	// the widest free ground in it: here is the outcrop, the bowl or the terrace
+		double Room = 0.;		// free ground around the heart, clear of roads, hills and ravines. Below zero if there is none.
+		double Level = 0.;		// height of the land at the heart
+		double Tilt = 0.;		// degrees. The steep side of an outcrop or a hollow looks this way.
 	};
 
 	int32 Chapter = 1;
@@ -139,6 +164,7 @@ struct FDuckRegion
 	TArray<FCave> Caves;
 	TArray<FZone> Zones;
 	TArray<FHill> Hills;
+	TArray<FRavine> Ravines;
 	TArray<FPlace> Places;
 	// Known once the ground is built
 	TArray<FDeck> Decks;
@@ -190,6 +216,10 @@ struct FDuckRegion
 	EHillPart HillPart(const FVector2D& XY, int32* OutHill = nullptr) const;
 	/** The place XY belongs to, and how far inside it lies: 0 on the border, growing inwards */
 	int32 PlaceAt(const FVector2D& XY, double* OutInside = nullptr) const;
+	/** The ravine closest to XY, and how far it is from the foot of its wall: below zero on the floor. Deep is the height of the wall there. */
+	int32 RavineAt(const FVector2D& XY, double& OutBeside, double& OutDeep) const;
+	/** The rim of a hill's level top in a direction, in degrees. No hill is round. */
+	double HillRadius(const FHill& Hill, double Angle) const;
 	/** Somebody thrown by a pad comes low past here, or takes off or lands within Room */
 	bool IsUnderFlight(const FVector2D& XY, double Room) const;
 	/** The floor above the ground here that is closest to Z and not more than Above over it */
@@ -204,6 +234,19 @@ private:
 	double Openness(const FVector2D& XY, double& OutSide, double& OutFlat, double& OutLevel) const;
 	EHillPart OnHill(const FHill& Hill, const FVector2D& XY, double Floor, double& OutZ) const;
 	void DividePlaces();
+	/** How far each place is, borders and all. Returns the least. */
+	double PlaceDistances(const FVector2D& XY, TArray<double, TInlineAllocator<24>>& Out) const;
+	/** Free ground around a point, clear of roads, clearings, hills, ravines, drops and caves */
+	double FreeGround(const FVector2D& XY) const;
+	/** A road that runs through a gorge */
+	void SinkRoad(const struct FDuckPlan& Plan);
+	/** Ravines through the widest country between the roads */
+	void CutRavines(int32 Most);
+	bool PlanBridges(FRavine& Ravine, int32 Most, FRandomStream& Rng);
+	/** How the land of the places rolls, rises and sinks */
+	double Relief(const FVector2D& XY, double Elevation) const;
+	/** Cuts the ravines into the land and beds the ends of their bridges */
+	double Carve(const FVector2D& XY, double Z, double Elevation) const;
 	void PlaceHills(struct FDuckPlan& Plan, FRandomStream& Rng);
 	void Shape();
 	void PlaceDecks(const struct FDuckPlan& Plan);
@@ -233,6 +276,7 @@ private:
 	static constexpr float MaxStep = .88f;
 
 	TSharedPtr<struct FDuckPlan> Drawing;
+	TArray<FDeck> Carried;	// the land bridges, as planned
 	FVector2D Shift[6];
 	TBitArray<> Reach;
 	TBitArray<> Exit;	// a walk or a drop leads from here to reachable ground

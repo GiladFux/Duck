@@ -36,6 +36,18 @@ int32 FDuckRegion::PlaceAt(const FVector2D& XY, double* OutInside) const
 	return Best;
 }
 
+double FDuckRegion::PlaceDistances(const FVector2D& XY, TArray<double, TInlineAllocator<24>>& Out) const
+{
+	const FVector2D P = DuckPlaces::Bend(XY, Seed);
+	double Near = MAX_dbl;
+	for (const FPlace& Place : Places)
+	{
+		Out.Add(FVector2D::Distance(P, Place.At));
+		Near = FMath::Min(Near, Out.Last());
+	}
+	return Near;
+}
+
 void FDuckRegion::DividePlaces()
 {
 	using namespace DuckPlaces;
@@ -85,6 +97,23 @@ void FDuckRegion::DividePlaces()
 		const FVector2D Way(Hubs[Links[Link].Y] - Hubs[Links[Link].X]);
 		Place.Axis = FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X));
 
+		// Where there is most room for something big
+		Place.Heart = Place.At;
+		Place.Room = -MAX_dbl;
+		for (int32 Q = 0; Q < 60; ++Q)
+		{
+			const FVector2D XY = Place.At + DuckRegionGen::WayOf(137.508 * Q) * (.8 * Place.Radius * FMath::Sqrt(Q / 59.));
+			double Free = FreeGround(XY);
+			for (const FZone& Zone : Zones) if (Zone.Kind == EZone::Flat) Free = FMath::Min(Free, Zone.Distance(XY) - 200.);
+			// Of two like it, the one closer to the middle
+			if (FMath::Min(Free, 3200.) - 2. * Q <= Place.Room) continue;
+			Place.Room = FMath::Min(Free, 3200.) - 2. * Q;
+			Place.Heart = FVector2D(FMath::RoundToDouble(XY.X), FMath::RoundToDouble(XY.Y));
+		}
+		Place.Level = Corridor(Place.Heart).Elevation;
+		const FVector2D Look = FMath::ClosestPointOnSegment2D(Place.Heart, FVector2D(Hubs[Links[Link].X]), FVector2D(Hubs[Links[Link].Y])) - Place.Heart;
+		Place.Tilt = DuckRegionGen::AngleOf(Look);
+
 		double HubNear = MAX_dbl, HillNear = MAX_dbl, Lake = MAX_dbl;
 		for (const FVector& Hub : Hubs) HubNear = FMath::Min(HubNear, FVector2D::Distance(Place.At, FVector2D(Hub)));
 		for (const FHill& Hill : Hills) if (Hill.Radius > 0.) HillNear = FMath::Min(HillNear, FVector2D::Distance(Place.At, Hill.At) - Hill.Radius);
@@ -93,10 +122,10 @@ void FDuckRegion::DividePlaces()
 		for (int32 K = 0; K < Kinds; ++K) Want[K] = .9 * Rng.FRand() - .55 * Used[K] * Kinds / FMath::Max(8., double(Places.Num()));
 		Want[int32(EPlace::Open)] += (HubNear < 2600. ? .35 : 0.) + (Lake < 0. ? 3. : 0.);
 		Want[int32(EPlace::Wood)] += .3;
-		Want[int32(EPlace::Stone)] += HillNear < 1200. ? .4 : 0.;
-		Want[int32(EPlace::Ruin)] += HubNear < 3400. ? .3 : -.1;
-		// A sunken place needs ground that belongs to no clearing and no hill
-		Want[int32(EPlace::Hollow)] += Chapter == 3 || Chapter == 5 || HubNear < 3300. || HillNear < 1500. || Lake < 1500. ? -9. : .5;
+		Want[int32(EPlace::Stone)] += (Place.Room > 1700. ? .35 : 0.) + (HillNear < 1200. ? .15 : 0.);
+		Want[int32(EPlace::Ruin)] += (HubNear < 3400. ? .2 : -.1) + (Place.Room < 900. ? -.5 : 0.);
+		// A sunken place needs ground that belongs to no road, clearing or hill
+		Want[int32(EPlace::Hollow)] += Chapter == 3 || Chapter == 5 || Place.Room < 1500. || Lake < 1500. ? -9. : .5;
 		for (int32 J = 0; J < I; ++J) if (FVector2D::Distance(Places[J].At, Place.At) < 10500.) Want[int32(Places[J].Kind)] -= .5;
 		int32 Best = 0;
 		for (int32 K = 1; K < Kinds; ++K) if (Want[K] > Want[Best]) Best = K;

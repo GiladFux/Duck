@@ -57,6 +57,11 @@ struct FDuckPlan
 	}
 	void KeepAll() { Keep = Links.Num(); }
 	int32 Link(int32 A, int32 B) const { return Links.IndexOfByPredicate([=](const FIntPoint& L) { return (L.X == A && L.Y == B) || (L.X == B && L.Y == A); }); }
+	/** Ground a hill takes up around its middle, with its road and ledges */
+	static double Extent(double Radius, double Rise)
+	{
+		return Radius + FMath::Max(FDuckRegion::HillRoad + Rise / 4.6, FMath::CeilToDouble(Rise / FDuckRegion::LedgeRise - 1.) * FDuckRegion::LedgeDepth) + 150.;
+	}
 	void Zone(EZone Kind, double AX, double AY, double BX, double BY, double Radius, double Widen = 1.) { Zones.Add({FVector2D(AX, AY), FVector2D(BX, BY), Radius, Kind, 0., Widen}); }
 	int32 AddHill(double X, double Y, double Radius, double Rise)
 	{
@@ -80,6 +85,13 @@ namespace DuckRegionGen
 {
 	constexpr double Scale = 21500.;
 	constexpr double Lattice = 7000.;	// distance between the courts of the fortress
+
+	constexpr double HubLevel = 1650.;	// a clearing is level this far, and nothing is built there
+
+	inline double Noise(const FVector2D& P) { return FMath::PerlinNoise2D(P); }
+	inline double AngleOf(const FVector2D& Way) { return FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X)); }
+	inline FVector2D WayOf(double Degrees) { return FVector2D(1., 0.).GetRotated(Degrees); }
+	inline double SegmentDistance(const FVector2D& P, const FVector2D& A, const FVector2D& B) { return FVector2D::Distance(P, FMath::ClosestPointOnSegment2D(P, A, B)); }
 
 	inline double Smooth(double A, double B, double X)
 	{

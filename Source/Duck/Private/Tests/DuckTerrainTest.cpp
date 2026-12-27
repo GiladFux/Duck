@@ -146,8 +146,19 @@ namespace DuckTerrainQA
 			FLinearColor C = FMath::Lerp(FLinearColor(.10f, .16f, .08f), FLinearColor(.95f, .92f, .85f), FMath::Clamp(Z / 5000.f, 0.f, 1.f));
 			C = Land.IsReachable(XY) ? FMath::Lerp(C, FLinearColor(.2f, .75f, .25f), .35f) : FMath::Lerp(C, FLinearColor(.45f, .2f, .15f), .35f);
 			if (Land.Sample(Land.Lane, XY) > 0.f && Land.Sample(Land.Margin, XY) > 0.f) C = FMath::Lerp(C, FLinearColor(.75f, .55f, .3f), .6f);
+			// Each kind of place in a colour of its own, with a line around it
+			double Inside = 1.e4;
+			const int32 Place = Land.PlaceAt(XY, &Inside);
+			if (Place != INDEX_NONE)
+			{
+				static const FLinearColor Kinds[] = {FLinearColor(.85f, .8f, .3f), FLinearColor(.05f, .4f, .1f), FLinearColor(.45f, .45f, .5f), FLinearColor(.75f, .35f, .25f), FLinearColor(.1f, .45f, .6f)};
+				C = FMath::Lerp(C, Kinds[int32(Land.Places[Place].Kind)], Inside < 60. ? .75f : .28f);
+				if (FVector2D::Distance(XY, Land.Places[Place].Heart) < 130.) C = FLinearColor::Black;
+			}
 			if (Z < Land.Sea) C = FLinearColor(.03f, .1f, .25f);
 			else C *= Light;
+			double Beside, Deep;
+			if (Land.RavineAt(XY, Beside, Deep) != INDEX_NONE && Beside < 0. && Deep > 60.) C = FMath::Lerp(C, FLinearColor(.35f, .15f, .6f), .45f);
 			for (const FDuckRegion::FDeck& Deck : Land.Decks)
 			{
 				double Floor;
@@ -261,7 +272,8 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 			const int32 Seed = SeedFor(N % FDuckRegion::NumVariants, N / FDuckRegion::NumVariants);
 			const double Began = FPlatformTime::Seconds();
 			Land.Build(Chapter, Seed);
-			Slowest = FMath::Max(Slowest, FPlatformTime::Seconds() - Began);
+			const double Took = FPlatformTime::Seconds() - Began;
+			Slowest = FMath::Max(Slowest, Took);
 			const FString Name = FString::Printf(TEXT("Chapter %d seed %d variant %d: "), Chapter, Seed, Land.Variant);
 			if (N < FDuckRegion::NumVariants)
 			{
@@ -307,6 +319,9 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 				Bridges += !Deck.IsRound() && Deck.bOnFoot;
 				Loose += Deck.Kind != FDuckRegion::EDeck::Stone && !Deck.bOnFoot;
 			}
+			int32 Gorges = 0, Planned = 0, Carried = 0;
+			for (const auto& Ravine : Land.Ravines) { Gorges += !Ravine.bSide; Planned += Ravine.Narrows.Num(); }
+			for (const auto& Deck : Land.Decks) Carried += Deck.Kind == FDuckRegion::EDeck::Land;
 			// What Docs/MAPS.md asks of every map: high places to climb, a cave, and room to choose a way
 			const double Least[] = {.5, .45, .14, .45, .4};
 			TestTrue(Name + FString::Printf(TEXT("tunnels %d"), Tunnels), Tunnels >= 1);
@@ -315,11 +330,12 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 			if (Land.Chapter == 3 || Land.Chapter == 4) TestEqual(Name + TEXT("islands and bridges nobody can walk to"), Loose, 0);
 			TestTrue(Name + FString::Printf(TEXT("pads %d"), Land.Pads.Num()), Land.Pads.Num() >= 2);
 			TestTrue(Name + FString::Printf(TEXT("walkable share %.2f"), double(Open) / Cells), Open >= Cells * Least[Chapter - 1]);
-			AddInfo(Name + FString::Printf(TEXT("relief %.0f, top %.0f, walls %.2f, walkable %.2f, tunnels %d of %d, hills %d of %d, isles %d, bridges %d, loose %d, decks %d, pads %d, perches %d"), High - Low, Top, double(Wall) / Cells, double(Open) / Cells,
-				Tunnels, Land.Caves.Num(), Climbs, Land.Hills.Num(), Isles, Bridges, Loose, Land.Decks.Num(), Land.Pads.Num(), Land.Perches.Num()));
+			AddInfo(Name + FString::Printf(TEXT("relief %.0f, top %.0f, walls %.2f, walkable %.2f, tunnels %d of %d, hills %d of %d, isles %d, bridges %d, loose %d, decks %d, pads %d, perches %d, ravines %d, land bridges %d of %d, %.0f ms"), High - Low, Top, double(Wall) / Cells, double(Open) / Cells,
+				Tunnels, Land.Caves.Num(), Climbs, Land.Hills.Num(), Isles, Bridges, Loose, Land.Decks.Num(), Land.Pads.Num(), Land.Perches.Num(), Gorges, Carried, Planned, Took * 1000.));
 			if (N < FDuckRegion::NumVariants) DrawPlan(Land, Output / FString::Printf(TEXT("plan-%d-%d.png"), Chapter, Land.Variant));
 		}
 	}
+	AddInfo(FString::Printf(TEXT("Slowest map %.0f ms"), Slowest * 1000.));
 	if (FParse::Param(FCommandLine::Get(), TEXT("DuckSketch"))) return true;
 	// --- Many more seeds: every clearing and every step of every road can be reached ---
 	for (int32 Chapter = 1; Chapter <= 5; ++Chapter)
@@ -382,7 +398,6 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Chapter %d: %d of %d slopes and floors lead nowhere"), Chapter, Trapped, Area), Trapped <= Area / 500);
 		AddInfo(FString::Printf(TEXT("Chapter %d: %d of %d slopes and floors lead nowhere"), Chapter, Trapped, Area));
 	}
-	AddInfo(FString::Printf(TEXT("Slowest height field %.0f ms"), Slowest * 1000.));
 	if (FParse::Param(FCommandLine::Get(), TEXT("DuckPlans"))) return true;
 
 	// --- The built world ---
