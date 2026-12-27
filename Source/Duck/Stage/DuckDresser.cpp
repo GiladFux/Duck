@@ -1,5 +1,6 @@
 #include "Stage/DuckDresser.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Stage/DuckWorldBuilder.h"
 
 namespace DuckDressing
@@ -124,9 +125,7 @@ namespace DuckDressing
 	void FDresser::AddRock(const FVector& P, const FVector& N, double Size, double Yaw, double Lean)
 	{
 		const FVector Down = Sink(N, 90. * Size);
-		// The mossy boulder belongs to the green stage. Elsewhere splinters of crag lie about.
-		if (Chapter == 1) Kind(TEXT("Boulder"), TEXT("SM_IslandRock")).Add(P + Down - FVector::UpVector * 22. * Size, FRotator(Lean, Yaw, -Lean), FVector(Size, Size * (.9 + .02 * Lean), Size * (1. + .03 * Lean)));
-		else Kind(TEXT("Boulder"), TEXT("SM_CragPeak")).Add(P + Down - FVector::UpVector * 40. * Size, FRotator(Lean * 5., Yaw, Lean * 4.), FVector(.24, .24, .16) * Size);
+		Kind(TEXT("Boulder"), TEXT("SM_CragPeak")).Add(P + Down - FVector::UpVector * 40. * Size, FRotator(Lean * 5., Yaw, Lean * 4.), FVector(.24, .24, .16) * Size);
 	}
 
 	// ---------------------------------------------------------------- Ground
@@ -191,6 +190,7 @@ namespace DuckDressing
 			FVector2D XY = Whole(Place.At + Way(Turn()) * R);
 			const FSpot S = D.Probe(XY);
 			if (!IsHere(S) || S.N.Z < .8 || !D.MayStand(S, 100.)) continue;
+			if (Walls.ContainsByPredicate([&](const FVector2D& W) { return FVector2D::Distance(W, XY) < 1900.; })) continue;
 			for (int32 I = 0; I < 12; ++I)
 			{
 				const FVector2D Up = Way(I * 30.);
@@ -217,7 +217,9 @@ namespace DuckDressing
 				}
 			}
 		}
-		return Best > 60.;
+		if (Best <= 60.) return false;
+		Walls.Add(OutFoot);
+		return true;
 	}
 
 	double FComposer::Depth(const FVector2D& XY, double Edge) const
@@ -270,7 +272,7 @@ namespace DuckDressing
 			P.Z = FMath::Min(Mid, .5 * (A + B));
 			Pitch = FMath::RadiansToDegrees(FMath::Atan2(B - A, 2. * HalfLength));
 		}
-		else if (High - Low > 130.) return false;
+		else if (High - Low > 165.) return false;
 		for (int32 I = 0; I <= Steps; ++I) Hold(XY + Dir * HalfLength * (2. * I / Steps - 1.), HalfWidth + Gap);
 		Kind.Add(P - FVector::UpVector * Bury, FRotator(Pitch, Yaw, 0.), FVector(Scale));
 		return true;
@@ -280,8 +282,17 @@ namespace DuckDressing
 	{
 		const FSpot S = D.Probe(XY);
 		if (!S.bLand || S.N.Z < .74 || S.Road < 520. || S.Hub < 1000. || D.InTunnel(XY) || D.OnClimb(XY, 60.)) return false;
+		// Not over an edge or a crest, where one side would stick out
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const FVector2D Off = Way(I * 60.) * 85.;
+			if (Ground(XY + Off) < S.P.Z - (S.N.X * Off.X + S.N.Y * Off.Y) / S.N.Z - 9.) return false;
+		}
 		const FQuat Lean = FQuat::FindBetweenNormals(FVector::UpVector, (S.N + FVector::UpVector * .12).GetSafeNormal());
-		if (Kind.Mesh) Kind.At.Emplace(Lean * FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaw)), S.P - FVector::UpVector * 5., FVector(Scale));
+		if (!Kind.Mesh) return true;
+		const double Tall = FMath::Min(Scale, 45. / FMath::Max(1., Kind.Mesh->GetStaticMesh()->GetBoundingBox().Max.Z));
+		const double Wide = FMath::Min(Scale, Tall * 1.7);
+		Kind.At.Emplace(Lean * FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaw)), S.P - FVector::UpVector * 5., FVector(Wide, Wide, Tall));
 		return true;
 	}
 
@@ -294,6 +305,13 @@ namespace DuckDressing
 		Hold(XY, Foot + Gap);
 		D.AddRock(S.P, S.N, Size, Yaw, Lean);
 		return true;
+	}
+
+	void FComposer::Crumb(const FVector2D& XY, double Size, double Yaw)
+	{
+		const FSpot S = D.Probe(XY);
+		if (S.N.Z < .7 || !IsHere(S) || !D.MayStand(S, 40.) || !D.Room.IsFree(XY, -100.)) return;
+		D.Kind(TEXT("Crumb"), TEXT("SM_IslandRock")).Add(S.P - FVector::UpVector * 6., FRotator(0., Yaw, 0.), FVector(1., .85, .8) * Size);
 	}
 
 	// ---------------------------------------------------------------- Compositions
@@ -365,7 +383,7 @@ namespace DuckDressing
 			const double Angle = Down + In(-85., 85.);
 			const double Out = 115. * Big * In(1.35, 2.7);
 			const double Turned = Turn();
-			if (bStood) Rock(XY + Way(Angle) * Out, Size, Turned, 0.);
+			if (bStood) Crumb(XY + Way(Angle) * Out, Size, Turned);
 		}
 		Close();
 		return bStood;
@@ -378,12 +396,17 @@ namespace DuckDressing
 		for (int32 I = 0; I < Count; ++I)
 		{
 			const double Far = double(I) / Count;	// the biggest first, so that they get the room at the wall
-			const double S = Length * FMath::Pow(Far, 1.25) * In(.8, 1.15) + 40.;
+			const double S = Length * FMath::Pow(Far, 1.3) * In(.75, 1.15) + 30.;
 			const double Left = In(-1., 1.), Right = In(-1., 1.);
-			const double V = (260. + .42 * S) * (Left + Right) * .75;	// most of them in the middle
-			const double Size = FMath::Lerp(Big, .2, FMath::Pow(Far, .55)) * In(.8, 1.2);
+			const double V = (330. + .4 * S) * (Left + Right) * .75;	// most of them in the middle
+			const double Size = FMath::Max(.36, FMath::Lerp(Big, .36, FMath::Pow(Far, .6)) * In(.8, 1.2));
 			const double Yaw = Strike + In(-25., 25.) * (1. + 3. * Far);
-			Rock(Foot + Away * S + Side * V, Size, Yaw, Size < .27 ? 0. : 135.);
+			Rock(Foot + Away * S + Side * V, Size, Yaw, 135.);
+		}
+		for (int32 I = 0; I < Count * 2; ++I)
+		{
+			const double S = Length * 1.2 * In(.03, 1.), Across = In(-1., 1.), Size = In(.11, .26), Yaw = Turn();
+			Crumb(Foot + Away * S + Side * Across * (380. + .45 * S), Size, Yaw);
 		}
 	}
 

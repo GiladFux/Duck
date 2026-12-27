@@ -81,6 +81,18 @@ namespace DuckScenery
 	}
 
 	// ---------------------------------------------------------------- 1 Gilded Highlands
+	bool IsRed(const FDresser& D, int32 Place)
+	{
+		const int32 Turn = D.TurnOf(Place) % 3;
+		switch (D.Land.Places[Place].Kind)
+		{
+		case EPlace::Stone: return false;
+		case EPlace::Ruin: return true;
+		case EPlace::Hollow: return Turn == 1;
+		default: return Turn != 1;
+		}
+	}
+
 	void DressHighlands(FDresser& D, int32 Place, FRandomStream& Rng)
 	{
 		FComposer S(D, Place, Rng);
@@ -99,6 +111,7 @@ namespace DuckScenery
 		Abbey.Broken = &D.Kind(TEXT("Broken"), TEXT("SM_RuinColumnBroken"), true, TEXT("SM_RuinPillar"));
 		Abbey.Fallen = &D.Kind(TEXT("Fallen"), TEXT("SM_RuinColumnFallen"));
 		const int32 Turn = D.TurnOf(Place) % 3;
+		const bool bRed = IsRed(D, Place);
 		FVector2D At;
 
 		switch (S.Place.Kind)
@@ -143,7 +156,7 @@ namespace DuckScenery
 					S.Wear(At + Way * I * 470., 260., .35);
 				}
 			}
-			Hem(S, Turn == 1 ? Pine : Maple, Bush, 3, .6, .95);
+			Hem(S, bRed ? Maple : Pine, Bush, 3, .6, .95);
 			break;
 
 		case EPlace::Wood:
@@ -172,7 +185,6 @@ namespace DuckScenery
 			}
 			else
 			{
-				const bool bRed = Turn == 0;
 				if (S.FindSite(520., At, [&](const FSpot&) { return 0.; }))
 				{
 					S.Glades.Emplace(At.X, At.Y, 430.);
@@ -325,7 +337,7 @@ namespace DuckScenery
 					S.Ring(At, 480., 5, [&](const FVector2D& XY, double Angle, int32) { const double Size = S.In(1., 1.7); S.Strew(Toadstools, XY, Angle, Size); });
 				}
 			}
-			S.Grow({.Tree = Turn == 1 ? &Maple : &Pine, .Bush = &Bush, .Pitch = 470., .Fill = .7, .Young = .7, .Small = 1.1, .Big = 1.9, .Edge = 900.});
+			S.Grow({.Tree = bRed ? &Maple : &Pine, .Bush = &Bush, .Pitch = 470., .Fill = .7, .Young = .7, .Small = 1.1, .Big = 1.9, .Edge = 900.});
 			S.Patches(Fern, 200., .8, 1.7, [&](const FVector2D& XY) { return 1.4 * FMath::Clamp(1. - FVector2D::Distance(XY, At) / 2600., 0., 1.); });
 			break;
 

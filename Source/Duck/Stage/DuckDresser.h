@@ -11,7 +11,7 @@ class UInstancedStaticMeshComponent;
  * DressRegion (DuckRegionDressing.cpp) sets it up and does gates, lamps and landmarks. DuckScenery::Dress* then fill
  * the places, one by one, each from its own stream, with the compositions of FComposer.
  *
- * Kinds that DressRegion has made already, for everybody: Tree (black or snow pine) and Maple on the green stages, Crag,
+ * Kinds that DressRegion has made already, for everybody: Tree (black or snow pine) and Maple on the green stages, Crag, Crumb (small stones),
  * Accent (the standing stone of the stage), Lamp, Gate and Monument.
  */
 namespace DuckDressing
@@ -93,7 +93,7 @@ namespace DuckDressing
 		struct FWorn { FVector At; double Grass; };
 		TArray<FWorn> Worn;
 
-		/** The rock of this stage, about 2.6 m wide at size 1. Its foot is 115 x Size, and below size .27 a hero steps over it. */
+		/** The rock of this stage, about 2.6 m wide at size 1. Its foot is 115 x Size. At size .36 and more nobody steps over it. */
 		void AddRock(const FVector& P, const FVector& N, double Size, double Yaw, double Lean);
 		/** Places of one kind take turns: 0 for the first of its kind, then 1... A map shows all set pieces before it repeats one. */
 		int32 TurnOf(int32 Place) const { return Turns[Place]; }
@@ -169,7 +169,7 @@ namespace DuckDressing
 		/** The best level and free spot for something this wide. More from Score is better; 100 is worth 100 cm of unevenness. */
 		bool FindSite(double Radius, FVector2D& Out, TFunctionRef<double(const FSpot&)> Score);
 		bool FindSite(double Radius, FVector2D& Out) { return FindSite(Radius, Out, [](const FSpot&) { return 0.; }); }
-		/** Foot of a wall with open ground in front of it. Away points from the wall. */
+		/** Foot of a wall with open ground in front of it, never close to one it has found before. Away points from the wall. */
 		bool FindWall(double Length, FVector2D& OutFoot, FVector2D& OutAway);
 		/** 0 at the edge of the growth, 1 in its heart */
 		double Depth(const FVector2D& XY, double Edge) const;
@@ -182,9 +182,11 @@ namespace DuckDressing
 		bool Stand(FKind& Kind, const FVector2D& XY, const FStand& How, double Yaw, double Scale) { return Stand(Kind, XY, How, Yaw, FVector(Scale)); }
 		/** Something long, with its middle at XY. It lies along the slope, or stands upright in it. Half sizes are the final ones. */
 		bool Lay(FKind& Kind, const FVector2D& XY, double Yaw, double HalfLength, double HalfWidth, double Scale, bool bFollow, double Bury = 12.);
-		/** Growth below the knee: not solid, takes no room, leans with the ground */
+		/** Growth: not solid, takes no room, leans with the ground. Kept below the knee, whatever the scale. */
 		bool Strew(FKind& Kind, const FVector2D& XY, double Yaw, double Scale);
 		bool Rock(const FVector2D& XY, double Size, double Yaw, double Gap = 140.);
+		/** A small one that a hero steps over. May lie against anything. */
+		void Crumb(const FVector2D& XY, double Size, double Yaw);
 		void Wear(const FVector2D& XY, double Radius, double Grass) { D.Worn.Add({FVector(XY, Radius), Grass}); }
 
 		// --- Compositions ---
@@ -214,6 +216,7 @@ namespace DuckDressing
 
 	private:
 		bool bOpen = false;
+		TArray<FVector2D> Walls;	// the feet found so far
 		TArray<FVector> Held;
 		void Hold(const FVector2D& XY, double R) { if (bOpen) Held.Emplace(XY.X, XY.Y, R); else D.Room.Take(XY, R); }
 	};
@@ -223,6 +226,8 @@ namespace DuckDressing
 namespace DuckScenery
 {
 	void DressHighlands(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);	// stage 1
+	/** Maples grow in this place of stage 1, and black pines in the others */
+	bool IsRed(const DuckDressing::FDresser& D, int32 Place);
 	void DressMire(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);		// stage 2
 	void DressCliffs(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);		// stage 3
 	void DressCaldera(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);	// stage 4

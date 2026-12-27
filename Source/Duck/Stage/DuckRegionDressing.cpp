@@ -62,16 +62,17 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	const bool bWoods = Chapter <= 2, bGold = Chapter == 1, bKeep = Chapter == 5;
 	const bool bVisual = GetNetMode() != NM_DedicatedServer;
 	const FVector Up = FVector::UpVector;
+	using EPlace = FDuckRegion::EPlace;
 
 	FKind& None = Dresser.Adopt(TEXT("None"), nullptr);
-	FKind& Boulder = bGold ? Dresser.Kind(TEXT("Boulder"), TEXT("SM_IslandRock"))
-		: Dresser.Kind(TEXT("Boulder"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
+	FKind& Boulder = Dresser.Kind(TEXT("Boulder"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
 	FKind& Crag = Dresser.Kind(TEXT("Crag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
+	FKind& Crumb = Dresser.Kind(TEXT("Crumb"), TEXT("SM_IslandRock"), true, nullptr, Theme.Cliff, Theme.Top);
 	FKind& HighCrag = Dresser.Kind(TEXT("HighCrag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
 	// Crags are broken from the walls beside them
-	for (FKind* Kind : {&Boulder, &Crag, &HighCrag})
+	for (FKind* Kind : {&Boulder, &Crag, &Crumb, &HighCrag})
 	{
-		if (!bGold && bVisual && Kind->Mesh && CaveMesh && CaveMesh->GetMaterial(0)) Kind->Mesh->SetMaterial(0, CaveMesh->GetMaterial(0));
+		if (bVisual && Kind->Mesh && CaveMesh && CaveMesh->GetMaterial(0)) Kind->Mesh->SetMaterial(0, CaveMesh->GetMaterial(0));
 	}
 	FKind& Accent = Dresser.Kind(TEXT("Accent"), Theme.Accent, true, Theme.AccentFallback);
 	FKind& HighAccent = Dresser.Kind(TEXT("HighAccent"), Theme.Accent, true, Theme.AccentFallback);
@@ -261,12 +262,16 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	// --- Landmarks. Any clearing may get one: they say nothing about the rift. ---
 	for (int32 D = 1; D < Districts.Num(); ++D)
 	{
-		const int32 Kind = Rng.RandRange(0, 9);
+		int32 Kind = Rng.RandRange(0, 9);
 		const double First = Spin();
 		const double Wide = Land.HubRadius[D];
 		const FVector2D Hub(Districts[D]);
 		// The rift stands alone, and so do half of the other clearings
 		if (Kind >= 5 || D == Districts.Num() - 1) continue;
+		// The tower belongs to those who built the ruins, the gate to open country
+		const EPlace Around = Land.Places[Land.PlaceAt(Hub)].Kind;
+		if (Around == EPlace::Ruin) Kind = 0;
+		else if (Around != EPlace::Open) Kind = 2;
 		for (int32 Try = 0; Try < 14; ++Try)
 		{
 			const double Angle = First + Try * 25.7;
@@ -357,6 +362,8 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			const double Size = Rng.FRand();
 			const double Yaw = Spin();
 			const FVector2D XY = FVector2D(Out, 0.).GetRotated(Angle);
+			const EPlace Around = Land.Places[Land.PlaceAt(XY)].Kind;
+			if (Chapter == 4 && Around != EPlace::Stone && Around != EPlace::Hollow) continue;
 			const FSpot Site = Probe(XY);
 			const double Wide = GiantFoot * FMath::Lerp(GiantMin, GiantMax, Size);
 			if (!Site.bLand || Site.Margin < Wide + (Chapter == 3 ? 60. : 250.) || Site.Road < Wide + 560. || Site.Hub < (Chapter == 3 ? 1150. : 1900.) || InTunnel(XY) || InView(XY, 500.)) continue;
@@ -392,7 +399,89 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		Recipes[Chapter - 1](Dresser, I, Own);
 	}
 
-	// --- Hilltops, and the ridges and rims nobody plays on ---
+	// --- Land that crosses over land: things grow on both sides of it and leave a winding way through ---
+	TArray<const FDuckRegion::FDeck*> Green;
+	for (const FDuckRegion::FDeck& Deck : Land.Decks)
+	{
+		if (!bKeep && Deck.Kind == FDuckRegion::EDeck::Arch && Deck.Half >= 280.) Green.Add(&Deck);
+	}
+	if (Green.Num())
+	{
+		static const TCHAR* const Trees[] = {nullptr, nullptr, TEXT("SM_PaleTree"), TEXT("SM_CharredTree")};
+		static const TCHAR* const Bushes[] = {TEXT("SM_BerryBush"), TEXT("SM_SnowBush"), nullptr, nullptr};
+		FKind& Tall = bWoods ? Tree : Dresser.Kind(TEXT("DeckTree"), Trees[Chapter - 1]);
+		FKind& Low = Bushes[Chapter - 1] ? Dresser.Kind(TEXT("Bush"), Bushes[Chapter - 1]) : None;
+		for (const FDuckRegion::FDeck* Deck : Green)
+		{
+			const FVector2D A(Deck->A), B(Deck->B), Way = (B - A).GetSafeNormal(), Right(-Way.Y, Way.X);
+			const double Length = FVector2D::Distance(A, B), Phase = Pick(0., 6.);
+			for (double S = 320.; S < Length - 320.; S += 235.)
+			{
+				for (const double Hand : {-1., 1.})
+				{
+					const double Out = Pick(.55, 1.), Roll = Rng.FRand(), Size = Rng.FRand(), Yaw = Spin(), Off = Pick(-80., 80.);
+					// Trees in groups, and the way passes on their other side
+					const double Lane = FMath::Sin((S + Off) / 700. + Phase) * (Deck->Half - 200.) * .55;
+					const double V = Hand * (Deck->Half - 40.) * Out;
+					const bool bTree = Roll < .5;
+					const double Foot = bTree ? 48. * (.8 + .7 * Size) : Roll < .72 ? 115. * (.35 + .4 * Size) : 85. * (.6 + .3 * Size);
+					if (FMath::Abs(V - Lane) < 185. + Foot || FMath::Abs(V) + .6 * Foot > Deck->Half + 20.) continue;
+					const double T = (S + Off) / Length;
+					const FVector P(FMath::Lerp(A, B, T) + Right * V, Deck->HeightAt(T));
+					if (Busy.ContainsByPredicate([&](const FVector& Point) { return FVector::DistSquared2D(Point, P) < FMath::Square(430.) && FMath::Abs(Point.Z - P.Z) < 600.; })) continue;
+					if (bTree) Tall.Add(P - Up * 22., Yaw, .8 + .7 * Size);
+					else if (Roll < .72) Dresser.AddRock(P, Up, .35 + .4 * Size, Yaw, 0.);
+					else if (Roll < .92) Low.Add(P - Up * 12., Yaw, .6 + .3 * Size);
+				}
+			}
+		}
+	}
+
+	// --- Hilltops: a crown at the back shows from below which place the hill stands in ---
+	for (int32 I = 0; I < Land.Hills.Num() && !bKeep; ++I)
+	{
+		const FDuckRegion::FHill& Hill = Land.Hills[I];
+		const int32 At = Land.PlaceAt(Hill.At);
+		const EPlace Around = Land.Places[At].Kind;
+		FKind& Crown = bGold && DuckScenery::IsRed(Dresser, At) ? Maple : Tree;
+		FRandomStream Own(Land.Places[At].Seed ^ (I * 7919));
+		auto Between = [&Own](double A, double B) { return FMath::Lerp(A, B, double(Own.FRand())); };
+		auto May = [&](const FVector2D& XY, double Foot)
+		{
+			const FVector2D Out = XY - Hill.At;
+			const double Turn = FMath::RadiansToDegrees(FMath::Atan2(Out.Y, Out.X));
+			int32 On = INDEX_NONE;
+			if (FMath::Abs(FRotator::NormalizeAxis(Turn - Hill.Face)) < 62. || FMath::Abs(FRotator::NormalizeAxis(Turn - Hill.Road)) < 50.) return false;
+			if (Land.HillPart(XY, &On) != FDuckRegion::EHillPart::Top || On != I || OnClimb(XY, 330.) || InView(XY, 200.)) return false;
+			const FSpot S = Probe(XY);
+			return S.bLand && S.N.Z > .8 && S.Road > 700. && IsFirm(S.P, Foot, 60.);
+		};
+		const bool bStones = !bWoods || Around == EPlace::Stone || Around == EPlace::Ruin;
+		// Woods close up along the rim. In the open a few trees stand together. Built or fallen stone keeps to an arc.
+		const double Step = bStones ? 470. : 400.;
+		const double Start = Between(0., 360.);
+		for (double R = Hill.Radius - 210.; R > Hill.Radius * (Around == EPlace::Wood || Around == EPlace::Hollow ? .45 : .7); R -= Step)
+		{
+			const int32 Count = FMath::Max(1, FMath::FloorToInt32(UE_DOUBLE_TWO_PI * R / Step));
+			for (int32 K = 0; K < Count; ++K)
+			{
+				const double Size = Between(0., 1.), Yaw = Between(0., 360.), Roll = Between(0., 1.), Loose = bStones ? 0. : Between(-90., 90.);
+				const double Angle = Start + 360. * K / Count;
+				const FVector2D XY = Hill.At + FVector2D(R + Loose, Loose * .7).GetRotated(Angle);
+				// Off the middle of the back, a stand of three or four
+				const double Aside = FMath::Abs(FRotator::NormalizeAxis(Angle - Hill.Face - 180. + 25. * (I % 3 - 1)));
+				if (Around == EPlace::Open ? Aside > 34. : Roll > (bStones ? .75 : .9)) continue;
+				if (!May(XY, bStones ? Theme.AccentRadius : 60.) || !Room.Claim(XY, bStones ? 230. : 200.)) continue;
+				const FVector P(XY, Probe(XY).P.Z);
+				if (!bStones) Crown.Add(P - Up * 16., Yaw, .9 + .6 * Size);
+				else if (Around == EPlace::Stone && bWoods && K % 3) Dresser.AddRock(P, Up, .6 + 1.1 * Size, Angle + 90., 0.);
+				else Accent.Add(P - Up * 28., Angle, FMath::Lerp(Theme.AccentMin, Theme.AccentMax, .2 + .3 * Size) * (Roll > .6 ? .55 : 1.));
+			}
+			if (bStones) break;	// one row
+		}
+	}
+
+	// --- The ridges and rims nobody plays on ---
 	const double Gap = Chapter == 5 ? 330. : 300.;
 	const int32 Reach = FMath::FloorToInt32(25800. / Gap);
 	const FVector2D Drift(Rng.FRandRange(0.f, 150.f), 40.);
@@ -413,29 +502,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			// The islands have little ground, so what there is may be fuller
 			const double Dense = Chapter == 3 ? 3.8 : 1.;
 			const double Rare = Roll / Dense;
-			const double Grove = FMath::PerlinNoise2D(XY / 2300. + Drift);
-
-			if (S.Margin > -120. || S.Hub < 1500.)
-			{
-				// Open country: woods and stone fields with clear ground between them, and nothing on any way up
-				int32 On = INDEX_NONE;
-				const FDuckRegion::EHillPart Part = Land.HillPart(XY, &On);
-				if (S.Hub < 1250. || S.Road < (Chapter == 3 ? 560. : 700.) || S.N.Z < .8 || InView(XY, 200.) || OnClimb(XY, 330.)) continue;
-				if (Part == FDuckRegion::EHillPart::Cliff) continue;
-				if (Part == FDuckRegion::EHillPart::Top)
-				{
-					// A crown on the back of the hill shows from below where it is
-					const FDuckRegion::FHill& Hill = Land.Hills[On];
-					const FVector2D Out = XY - Hill.At;
-					const double Turn = FMath::RadiansToDegrees(FMath::Atan2(Out.Y, Out.X));
-					if (bKeep || Out.Size() < Hill.Radius * .62 || Out.Size() > Hill.Radius - 130. || Roll > .5 ||
-						FMath::Abs(FRotator::NormalizeAxis(Turn - Hill.Face)) < 62. || FMath::Abs(FRotator::NormalizeAxis(Turn - Hill.Road)) < 50.) continue;
-					if (bWoods && Roll < .36 && Room.Claim(XY, 260.)) (bGold && Hill.Rise > 700. ? Maple : Tree).Add(S.P - Up * 16., FRotator(Lean * .5, Yaw, 0.), FVector(.95 + .45 * Size));
-					else if (IsFirm(S.P, Theme.AccentRadius, 60.) && Room.Claim(XY, 380.)) Accent.Add(S.P - Up * 28., Yaw, FMath::Lerp(Theme.AccentMin, Theme.AccentMax, Size * .7));
-					continue;
-				}
-				continue;
-			}
+			if (S.Margin > -120. || S.Hub < 1500.) continue;
 			if ((InView(XY, 420.) && S.Margin > -900.) || OnClimb(XY, 420.)) continue;
 			const bool bBeside = S.Margin > -420.;	// close enough to touch
 
@@ -449,9 +516,12 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				}
 				continue;
 			}
-			if (bWoods && S.N.Z > (bGold ? .70 : .74) && Grove > -.22 && Roll < .62 && Room.Claim(XY, 205. + 90. * Size))
+			// What grows below climbs up the slopes
+			const int32 Below = bWoods ? Land.PlaceAt(XY) : INDEX_NONE;
+			static constexpr double Wooded[] = {.26, .62, .16, .36, .56};	// by kind of place
+			if (bWoods && S.N.Z > (bGold ? .70 : .74) && Roll < Wooded[int32(Land.Places[Below].Kind)] && Room.Claim(XY, 205. + 90. * Size))
 			{
-				const bool bMaple = bGold && Grove > .19;
+				const bool bMaple = bGold && DuckScenery::IsRed(Dresser, Below);
 				FKind& Kind = bMaple ? (bBeside ? Maple : HighMaple) : (bBeside ? Tree : HighTree);
 				const double Tall = 1. + .85 * Size;
 				Kind.Add(S.P - Up * 16. + Sink(S.N, 42.), FRotator(Lean * .6, Yaw, 0.), FVector(Tall, Tall, Tall * (.95 + .2 * Roll)));
@@ -485,6 +555,10 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		FRandomStream Meadow(Seed ^ 0x4D454144);
 		TArray<FTransform> Tufts, Flowers;
 		Tufts.Reserve(24000);
+		// How the ground is covered in the five kinds of places: share of the spots, height, and flowers above this
+		struct FCover { double Share, Tall, Bloom; };
+		static constexpr FCover Covers[] = {{1., 1.35, .02}, {.42, .62, .55}, {.5, .7, .3}, {.8, .85, .16}, {1., 1.3, .5}};
+		static constexpr FCover Border = {.85, .95, .22};
 		constexpr double Step = 236.;
 		const int32 Num = FMath::FloorToInt32(25500. / Step);
 		for (int32 Y = -Num; Y <= Num; ++Y)
@@ -496,16 +570,27 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				const float Size = Meadow.FRand();
 				const float Turn = Meadow.FRandRange(0.f, UE_TWO_PI);
 				const float Roll = Meadow.FRand();
+				const float Dice = Meadow.FRand();
 				const FVector2D XY = FVector2D(X + JX, Y + JY) * Step;
 				float Z;
 				FVector N;
 				if (Land.Sample(Land.Margin, XY) < -1100.f || !Land.SampleGround(XY, Z, N) || Z < -180.f || N.Z < .8 || InTunnel(XY)) continue;
 				const float Trail = Land.Sample(Land.Lane, XY);
 				if (Trail > -40.f) continue;
-				const double Growth = .56 + .30 * FMath::PerlinNoise2D(XY / 1400. + Drift);
+				double Inside;
+				const FCover& Own = Covers[int32(Land.Places[Land.PlaceAt(XY, &Inside)].Kind)];
+				const double Deep = FMath::Min(1., Inside / 600.);
+				double Share = FMath::Lerp(Border.Share, Own.Share, Deep);
+				for (const FDresser::FWorn& W : Dresser.Worn)
+				{
+					const double Far = FVector2D::Distance(XY, FVector2D(W.At)) / W.At.Z;
+					if (Far < 1.25) Share = FMath::Min(Share, FMath::Lerp(W.Grass, 1., FMath::Clamp((Far - .85) / .4, 0., 1.)));
+				}
+				if (Dice > Share) continue;
+				const double Growth = (.56 + .30 * FMath::PerlinNoise2D(XY / 1400. + Drift)) * FMath::Lerp(Border.Tall, Own.Tall, Deep);
 				const double Bloom = FMath::PerlinNoise2D(XY / 1100. + FVector2D(Drift.Y, Drift.X));
 				const FQuat Rot = GroundCover(N) * FQuat(Up, Turn);
-				if (Bloom > .2 && Roll < .42)
+				if (Bloom > FMath::Lerp(Border.Bloom, Own.Bloom, Deep) && Roll < .5)
 				{
 					const double Wide = .9 + .6 * Size;
 					Flowers.Emplace(Rot, FVector(XY, Z - 7.), FVector(Wide, Wide, Wide * .75));
@@ -515,6 +600,16 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 					const double Wide = 1.15 + .6 * Size;
 					Tufts.Emplace(Rot, FVector(XY, Z - 6.), FVector(Wide, Wide, Growth * (.8 + .45 * Roll)));
 				}
+			}
+		}
+		for (const FDuckRegion::FDeck* Deck : Green)
+		{
+			const FVector2D Way = FVector2D(Deck->B - Deck->A).GetSafeNormal();
+			for (double S = 60.; S < FVector::Dist2D(Deck->A, Deck->B); S += 55.)
+			{
+				const double V = Meadow.FRandRange(-1.f, 1.f) * Deck->Half, T = S / FVector::Dist2D(Deck->A, Deck->B);
+				const float Turn = Meadow.FRandRange(0.f, 360.f), Size = Meadow.FRandRange(.9f, 1.5f);
+				Tufts.Emplace(FRotator(0., Turn, 0.), FVector(FMath::Lerp(FVector2D(Deck->A), FVector2D(Deck->B), T) + FVector2D(-Way.Y, Way.X) * V, Deck->HeightAt(T) - 6.), FVector(Size, Size, .75));
 			}
 		}
 		GrassISM->AddInstances(Tufts, false, true, false);
