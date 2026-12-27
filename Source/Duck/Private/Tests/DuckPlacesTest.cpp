@@ -813,6 +813,7 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 		if (!Kind.IsEmpty() && Kind != Name) continue;
 		const FVector Middle(Place.At, Layout->SampleGroundZ(Place.At, 0.f));
 		const FVector2D Side = FVector2D(1., 0.).GetRotated(Place.Axis + 35.);
+		AddInfo(FString::Printf(TEXT("PLACES place %d %s at %.0f %.0f, ground %.0f over the sea%s"), I, *Name, Place.At.X, Place.At.Y, Land->Sample(Land->Height, Place.At) - Land->Sea, Land->IsReachable(Place.At) ? TEXT("") : TEXT(", out of reach")));
 		const FString Tag = FString::Printf(TEXT("%02d-%s"), I, *Name);
 		Shoot(Tag + TEXT("-air"), Middle - FVector(Side * 3900., -3300.), Middle, .7f);
 		// Where a player first sees it: from its edge, on the side with the widest view of its middle
@@ -846,6 +847,30 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 		}
 		const double Away = FMath::Max(600., FVector2D::Distance(FVector2D(Eye), Place.At));
 		Shoot(Tag + TEXT("-eye"), Eye, Eye + FVector(Look * Away, FMath::Clamp(Middle.Z + 200. - Eye.Z, -.35 * Away, .35 * Away)), .5f);
+	}
+	if (!Kind.IsEmpty()) return true;
+	// The layers: every bridge from beside and from the ground under it, and the ledges of every hill
+	auto Stand = [&](const FVector2D& XY, double Up) { return FVector(XY, Layout->SampleGroundZ(XY, 0.f) + Up); };
+	for (int32 I = 0; I < Land->Decks.Num(); ++I)
+	{
+		const FDuckRegion::FDeck& Deck = Land->Decks[I];
+		if (Deck.IsRound()) continue;
+		const FVector Middle = .5 * (Deck.A + Deck.B) + FVector(0., 0., Deck.Bow);
+		const FVector2D Way = FVector2D(Deck.B - Deck.A).GetSafeNormal(), Side = Way.GetRotated(90.);
+		const FString Tag = FString::Printf(TEXT("deck%02d-%d"), I, int32(Deck.Kind));
+		const FVector Above = Middle + FVector(Side * (Deck.Half + 2600.) - Way * 1300., 1500.);
+		Shoot(Tag + TEXT("-above"), Above, Middle, .5f);
+		const FVector Below = Stand(FVector2D(Middle) + Side * (Deck.Half + 1300.) + Way * 200., 250.);
+		Shoot(Tag + TEXT("-below"), Below, Middle, .5f);
+		AddInfo(FString::Printf(TEXT("PLACES deck %d kind %d at %.0f %.0f %.0f"), I, int32(Deck.Kind), Middle.X, Middle.Y, Middle.Z));
+	}
+	for (int32 I = 0; I < Land->Hills.Num(); ++I)
+	{
+		const FDuckRegion::FHill& Hill = Land->Hills[I];
+		if (Hill.Radius <= 0.) continue;
+		const FVector Eye = Stand(Hill.At + FVector2D(Hill.Radius + 2700., 0.).GetRotated(Hill.Face + 24.), 420.);
+		Shoot(FString::Printf(TEXT("hill%02d"), I), Eye, FVector(Hill.At, Hill.Top - 150.), .5f);
+		AddInfo(FString::Printf(TEXT("PLACES hill %d at %.0f %.0f %.0f"), I, Hill.At.X, Hill.At.Y, Hill.Top));
 	}
 	return true;
 }
