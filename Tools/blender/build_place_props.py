@@ -11,7 +11,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector, noise
+from mathutils import Euler, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_campaign_biome_assets import MATERIAL_DEFS, OUT_DIR, TAU, MeshBuilder, make_material  # noqa: E402
@@ -25,7 +25,10 @@ for slot, colour in {
     "IvyLight": (.18, .24, .05), "LanternGlow": (1, .5, .1), "Canvas": (.62, .47, .28), "CanvasDark": (.36, .1, .05),
     "Berry": (.6, .02, .03), "ToadCap": (.68, .09, .03), "ToadStem": (.75, .68, .52), "Char": (.03, .027, .025),
     "Bone": (.68, .6, .46), "PaleBark": (.62, .62, .7), "Blossom": (.45, .2, .8), "BlossomLight": (.75, .5, 1),
-    "Hedge": (.03, .07, .05), "HedgeLight": (.09, .16, .08), "ForgeIron": (.12, .1, .1), "Water": (.05, .1, .2),
+    "Hedge": (.03, .07, .05), "HedgeLight": (.09, .16, .08), "MireTrim": (.36, .42, .5), "MoonGem": (.4, .25, .75),
+    "MoonBridge": (.3, .28, .42), "Iron": (.12, .12, .14), "BoneDark": (.4, .33, .25), "CalderaCliff": (.09, .06, .06),
+    "CalderaTrim": (.45, .25, .1), "CalderaAsh": (.2, .15, .13), "SpireWall": (.12, .11, .18), "SpireStone": (.27, .25, .34),
+    "SpireGoldTrim": (.8, .52, .15), "BlackWater": (.01, .012, .03),
 }.items():
     MATERIAL_DEFS["M_" + slot] = dict(rgba=(*colour, 1.), rough=.8)
 LEAVES = {"Fern", "Amber", "Russet", "Honey", "Pine", "Sage", "Ivy", "IvyLight", "FrostPine", "Blossom", "BlossomLight", "Hedge", "HedgeLight"}
@@ -652,8 +655,747 @@ def camp_fire():
     return p
 
 
+# ------------------------------------------------------------------ stage 2, Frostbound Mire
+
+def ice_shards():
+    p = Prop("SM_IceShards", ["FrostIce", "FrostGlow", "FrostSnow", "FrostStone"], 31)
+    # One great shard leads, the others lean away from it like a hand
+    p.crystal((0, .05, -.15), (.1, .05, 1), 2.4, .4, 6, "M_FrostIce", seed=3, mid_ratio=.76)
+    for k, (a, d, lean, h, r) in enumerate(((.3, .42, .38, 1.75, .28), (1.5, .4, .5, 1.3, .24), (2.7, .46, .42, 1.55, .27), (3.9, .44, .62, 1.05, .2),
+                                            (4.9, .5, .45, 1.4, .24), (.95, .75, .85, .8, .16), (3.3, .8, .9, .72, .15), (5.5, .8, .8, .85, .17))):
+        q = polar(a, d, -.15)
+        p.crystal(q, (cos(a) * lean, sin(a) * lean, 1), h, r, 5 + k % 2, "M_FrostIce", seed=k + 9, mid_ratio=p.u(.64, .8))
+    for a, d, h in ((2.1, .62, .55), (4.4, .68, .5), (.0, .74, .45)):
+        p.crystal(polar(a, d, -.05), (cos(a) * .7, sin(a) * .7, 1), h, .085, 5, "M_FrostGlow", seed=int(h * 100))
+    for k in range(5):
+        a = TAU * k / 5 + .5
+        p.rock(polar(a, .92, .02), (.3, .24, .17), "FrostStone", "FrostSnow", count=11, threshold=.55)
+    p.cushion((0, 0, .02), (2.1, 1.95, .24), "FrostSnow", sides=11)
+    return p
+
+
+def snow_bush():
+    p = Prop("SM_SnowBush", ["FrostPine", "FrostSnow", "FrostBark"], 32)
+    for i, (c, r) in enumerate((((0, 0, .4), (.52, .5, .4)), ((.42, -.18, .28), (.36, .36, .28)), ((-.4, .2, .28), (.38, .38, .27)), ((.05, .45, .25), (.36, .3, .25)))):
+        p.rock(c, [v * .74 for v in r], "FrostPine", count=13)
+        p.crown(c, r, 58 if i == 0 else 40, ("FrostPine",), .24, .13, low=-.5)
+        p.cushion((c[0] * .95, c[1] * .95, c[2] + r[2] * .52), (r[0] * 1.45, r[1] * 1.4, r[2] * .66), "FrostSnow", sides=9, droop=.45)
+    for a, h in ((.7, .92), (2.6, .82), (4.3, .88), (5.4, .7)):
+        # Dead twigs reach through the snow
+        q = polar(a, .3, .3)
+        tip = polar(a + .2, .55, h)
+        p.tube([q, q.lerp(tip, .6) + Vector((0, 0, .06)), tip], [.026, .018, .006], 4, "M_FrostBark")
+        p.tube([q.lerp(tip, .6), polar(a - .35, .6, h - .08)], [.014, .005], 4, "M_FrostBark")
+    p.cushion((0, 0, -.05), (1.5, 1.4, .16), "FrostSnow", sides=10)
+    return p
+
+
+def icicles(p, spots, mat="FrostIce"):
+    """Hanging points: (place, length, radius)."""
+    for q, h, r in spots:
+        q = Vector(q)
+        p.loft([[q + polar(TAU * k / 5 + h, r * f, -h * t) for k in range(5)] for t, f in ((0, 1), (.35, .72), (1, .05))], "M_" + mat)
+
+
+def snow_log():
+    p = Prop("SM_SnowLog", ["FrostBark", "CutWood", "FrostSnow", "FrostIce"], 33)
+    spine, radii = lying_trunk(p, "FrostBark", "CutWood", "FrostSnow", 4.1, lift=.16)
+    icicles(p, [((x, -.34 - .04 * (i % 2), .36), .2 + .07 * (i % 3), .035) for i, x in enumerate((-1.9, -1.72, -1.5, -.4, -.22, .8, .95, 1.2))])
+    for x, y, w in ((-1.6, .42, 1.5), (.9, .44, 1.7), (-.3, -.46, 1.3)):
+        p.cushion((x, y, -.06), (w, .55, .24), "FrostSnow", sides=9)
+    return p
+
+
+def stone_cairn():
+    p = Prop("SM_StoneCairn", ["FrostStone", "FrostSnow", "FrostBark", "CanvasDark"], 34)
+    z = -.18
+    for i, (w, h) in enumerate(((.68, .5), (.57, .36), (.48, .38), (.37, .28), (.31, .32), (.2, .25))):
+        o = polar(i * 2.3, .05 * (i > 0))
+        p.rock((o.x, o.y, z + h * .5), (w, w * p.u(.8, .95), h * .62), "FrostStone", "FrostSnow", count=26, rot=(p.u(-.07, .07), p.u(-.07, .07), p.u(0, TAU)), threshold=.8)
+        z += h * .9
+    for k in range(6):
+        a = TAU * k / 6 + p.u(-.2, .2)
+        s = p.u(.13, .22)
+        p.rock(polar(a, .62, .02), (s, s * .85, s * .75), "FrostStone", "FrostSnow", count=11)
+    # A stick with strips of cloth: somebody passed here
+    foot, tip = Vector((.3, .05, .0)), Vector((.5, .16, 1.86))
+    p.tube([foot, foot.lerp(tip, .5) + Vector((.02, 0, 0)), tip], [.035, .03, .022], 5, "M_FrostBark")
+    for k, (t, reach) in enumerate(((.97, .5), (.9, .38), (.82, .44))):
+        q = foot.lerp(tip, t)
+        rows = [[q + Vector((reach * f, .07 * sin(f * 5 + k), -.16 * f * f - s * .1 + .02 * sin(f * 7))) + Vector((0, d, 0)) for s, d in ((0, 0), (1, 0), (1, .015), (0, .015))] for f in (0, .3, .6, 1)]
+        p.loft(rows, "M_CanvasDark")
+    return p
+
+
+def frozen_boat():
+    p = Prop("SM_FrozenBoat", ["BarkLight", "FrostBark", "FrostSnow", "FrostIce", "CanvasDark"], 35)
+    roll, pitch = Euler((.24, 0, 0)).to_matrix(), Euler((0, -.075, 0)).to_matrix()
+
+    def place(v):
+        return pitch @ (roll @ Vector(v)) + Vector((0, 0, .1))
+
+    def hull(t, u):
+        """t from stern -1 to bow 1, u from keel 0 to gunwale 1."""
+        beam = .98 * (1 - abs(t) ** 2.6 * (1. if t > 0 else .45)) + .02
+        keel = -.12 + .75 * max(0, t - .55) ** 1.5 * 2.2
+        rail = .86 + .5 * max(0, t) ** 2.2 + .16 * t * t
+        y = beam * sin(u * pi / 2) ** .8
+        return Vector((t * 2.85 + .16 * max(0, t) * u, y, keel + (rail - keel) * u ** 1.35))
+
+    strakes = 5
+    for s in (-1, 1):
+        for k in range(strakes):
+            u0, u1 = k / strakes, (k + 1.12) / strakes
+            # Two boards are stove in on the high side, one has sprung on the other
+            spans = [(-1, 1)]
+            if s > 0 and k in (2, 3):
+                spans = [(-1, -.28 + .12 * (k == 3)), (.3 + .1 * (k == 2), 1)]
+            if s < 0 and k == 4:
+                spans = [(-1, .12), (.5, 1)]
+            for a, b in spans:
+                n = max(3, int((b - a) * 6))
+                rows = []
+                for i in range(n + 1):
+                    t = a + (b - a) * i / n
+                    lo, hi = hull(t, u0), hull(t, min(u1, 1.02))
+                    out = Vector((0, .035 + .012 * k, 0))
+                    q = [lo + out, hi + out * 1.4, hi, lo]
+                    rows.append([place((v.x, v.y * s, v.z)) for v in q])
+                p.loft(rows, "M_BarkLight" if (k + (s > 0)) % 3 else "M_FrostBark")
+    # Keel, stem and stern post
+    keel = [place(hull(t, 0) + Vector((0, 0, -.03))) for t in (-1, -.5, 0, .5, .75, .95)] + [place((3.02, 0, 1.0)), place((2.94, 0, 1.66)), place((2.72, 0, 1.78))]
+    p.tube(keel, [.07, .08, .08, .08, .085, .09, .09, .08, .05], 5, "M_FrostBark")
+    p.tube([place((-2.86, 0, -.1)), place((-2.93, 0, 1.16))], [.08, .07], 5, "M_FrostBark")
+    for i, t in enumerate((-.78, -.52, -.26, 0, .26, .52, .74)):
+        for s in (-1, 1):
+            top = 1.12 if not (i in (2, 3) and s > 0) else .85
+            path = [hull(t, u) for u in (.02, .35, .7, 1)]
+            path[-1].z *= top
+            p.tube([place((v.x, (v.y - .05) * s, v.z + .02)) for v in path], [.05, .05, .045, .04], 4, "M_FrostBark")
+    for t in (-.42, .34):
+        w = hull(t, .72)
+        p.box(place((w.x, 0, w.z)), (.3, w.y * 2 - .04, .055), "M_BarkLight", rot=(.24, -.075, 0), bevel=.01)
+    # A snapped mast with a rag of sail
+    p.bark([place((.35, 0, .0)), place((.42, .02, .8)), place((.52, .05, 1.42))], [.09, .085, .07], "BarkLight", sides=7)
+    for k in range(4):
+        q = place((.52, .05, 1.38)) + polar(k * 1.7, .035)
+        p.hull([q + polar(b, .03) for b in (0, 2, 4)] + [q + Vector((.02, 0, p.u(.12, .34)))], "BarkLight")
+    # Snow drifted in, the mire froze round the hull
+    p.cushion(place((-1.4, -.06, .3)), (1.9, 1.15, .32), "FrostSnow", sides=10, rot=(.2, 0, 0))
+    p.cushion(place((1.55, 0, .52)), (1.3, .9, .28), "FrostSnow", sides=9)
+    for x, y, w in ((-1.5, .95, 1.9), (.7, 1.0, 1.8), (-.6, -.95, 2.1), (1.9, -.6, 1.4)):
+        p.cushion((x, y, -.07), (w, .62, .3), "FrostSnow", sides=9)
+    icicles(p, [(place((x, -hull(x / 2.85, 1).y - .06, hull(x / 2.85, 1).z - .1)), .16 + .06 * (i % 3), .03) for i, x in enumerate((-2.2, -1.9, -1.1, -.8, 1.7, 1.95))])
+    for a, d, s in ((.35, 2.4, .5), (2.75, 2.5, .55), (3.6, 2.5, .5), (5.6, 1.7, .42), (1.5, .95, .5), (4.6, 1.02, .45)):
+        q = polar(a, d, -.08)
+        p.rock((q.x, q.y * .9, q.z), (s, s * .7, .2), "FrostIce", count=10, rot=(p.u(-.25, .25), p.u(-.25, .25), a))
+    return p
+
+
+def frost_wall():
+    p = Prop("SM_FrostWall", ["FrostStone", "MireTrim", "FrostSnow", "FrostIce"], 36)
+
+    def top(x):
+        # High at one end, breached in the middle, low again behind it
+        if x < -1.0:
+            return 3.2 - (.62 if -1.85 < x < -1.3 else 0)
+        return .85 if x < .75 else 2.25 - .7 * (x > 2.2)
+
+    tops = course_wall(p, top, ("FrostStone", "MireTrim"), course=.62, block=1.35, depth=.74, wear=.06, bevel=.05, skew=.014)
+    for i, (x, y, z, w, d) in enumerate(tops):
+        p.cushion((x, y, z - .02), (w * .97, d * 1.02, p.u(.15, .24)), "FrostSnow", sides=9, droop=.4)
+    # Fallen blocks still in the breach
+    p.stone((-.2, -.18, 1.0), (.85, .6, .5), "FrostStone", rot=(.3, .35, .4), wear=.09, bevel=.07)
+    p.stone((.35, .22, .18), (.7, .55, .5), "MireTrim", rot=(-.3, .2, .9), wear=.09, bevel=.07)
+    p.rock((.1, -.42, .08), (.3, .22, .22), "FrostStone", "FrostSnow")
+    # Meltwater froze as it ran down the face
+    for s in (-1, 1):
+        for i, (x, h) in enumerate(((-2.8, 1.1), (-2.64, 2.0), (-2.5, 1.4), (-2.34, 2.3), (-2.18, .9), (-2.02, .6), (1.12, .6), (1.27, 1.1), (1.42, 1.5), (1.58, .8), (1.74, .5))):
+            top_z = 2.95 if x < 0 else 2.12
+            if s > 0 and i % 3:
+                continue
+            q = Vector((x, s * .36, top_z))
+            p.loft([[q + Vector((cos(b) * r * 1.2, sin(b) * r * .8 + s * .02, -h * t)) for b in (TAU * k / 6 for k in range(5))] for t, r in ((0, .13), (.3, .1), (.75, .055), (1, .008))], "M_FrostIce")
+    for x, w in ((-2.1, 1.9), (1.8, 2.2), (0, 1.4)):
+        p.cushion((x, -.42, -.08), (w, .5, .3), "FrostSnow", sides=9)
+        p.cushion((x + .2, .42, -.08), (w, .45, .26), "FrostSnow", sides=9)
+    return p
+
+
+# ------------------------------------------------------------------ stage 3, Moonlit Cliffs
+
+def moon_crystals():
+    p = Prop("SM_MoonCrystals", ["MoonGem", "MoonGlow", "MoonSlate"], 41)
+    p.crystal((-.05, 0, -.18), (-.12, .06, 1), 2.8, .36, 7, "M_MoonGem", seed=5, mid_ratio=.82, asym=.2)
+    for k, (a, d, lean, h, r) in enumerate(((.2, .4, .3, 1.95, .27), (1.4, .42, .55, 1.2, .2), (2.6, .5, .5, 1.5, .24), (3.8, .42, .4, 1.7, .22), (5.0, .5, .65, 1.1, .2), (5.7, .8, .9, .7, .13), (2.0, .82, .95, .75, .14))):
+        p.crystal(polar(a, d, -.16), (cos(a) * lean, sin(a) * lean, 1), h, r, 6, "M_MoonGem", seed=k + 21, mid_ratio=p.u(.7, .86))
+    for a, d, h in ((.8, .5, .85), (3.2, .62, .7), (4.4, .56, .95), (5.4, .55, .5)):
+        p.crystal(polar(a, d, -.05), (cos(a) * .6, sin(a) * .6, 1), h, .075, 5, "M_MoonGlow", seed=int(h * 100))
+    for k in range(7):
+        a = TAU * k / 7 + p.u(-.2, .2)
+        s = p.u(.22, .36)
+        p.rock(polar(a, .86, .0), (s, s * .8, s * .75), "MoonSlate", count=12)
+    return p
+
+
+def bare_tree(p, wood, trunk, boughs, forks=3, sides=9):
+    """trunk: (x, y, z, r) rows. boughs: (joint, direction, reach, end height). Returns the tips."""
+    spine = [Vector(r[:3]) for r in trunk]
+    p.bark(spine, [r[3] for r in trunk], wood, sides=sides, ridge=.1, seed=2.2)
+    foot = trunk[0][3]
+    for k in range(6):
+        a = TAU * k / 6 + p.u(-.25, .25)
+        reach = foot + p.u(.35, .7)
+        p.bark([polar(a, foot * .6, .42), polar(a, foot * 1.15, .14), polar(a + p.u(-.2, .2), reach, -.16)], [foot * .42, foot * .32, .05], wood, sides=5, seed=k)
+    tips = []
+    for j, a, reach, high in boughs:
+        base, r = spine[j], trunk[j][3]
+        d, side = polar(a), polar(a + pi / 2)
+        bend = p.u(-.25, .25) * reach
+        path = []
+        for t in (0, .22, .48, .75, 1):
+            sag = -.16 * reach * sin(pi * t)
+            path.append(base + d * reach * t + side * bend * sin(pi * t) + Vector((0, 0, (high - base.z) * t ** 1.25 + sag)))
+        p.bark(path, [r * f for f in (.72, .55, .42, .27, .08)], wood, sides=6, seed=j)
+        tips.append(path[-1])
+        for k in range(forks):
+            t = 2 + k % 2
+            q = path[t].lerp(path[t + 1], p.u(0, .6))
+            b = a + (1 if k % 2 else -1) * p.u(.55, 1.15)
+            long = reach * p.u(.3, .48)
+            tip = q + polar(b, long, long * p.u(.25, .75))
+            mid = q.lerp(tip, .5) + Vector((0, 0, -.07 * long)) + side * p.u(-.05, .05)
+            p.bark([q, mid, tip], [r * .25, r * .17, .012], wood, sides=4, seed=k)
+            tips.append(tip)
+    return tips
+
+
+def pale_tree():
+    p = Prop("SM_PaleTree", ["PaleBark", "Blossom", "BlossomLight"], 42)
+    trunk = [(0, 0, -.18, .42), (.02, 0, .3, .33), (.12, -.05, 1.0, .27), (.02, .06, 1.8, .24), (-.2, .1, 2.6, .215), (-.18, -.02, 3.4, .18), (.08, -.1, 4.15, .145), (.22, 0, 4.9, .11), (.1, .1, 5.6, .075), (.06, .06, 6.25, .035)]
+    boughs = [(3, .4, 1.95, 3.7), (4, 2.6, 2.15, 4.2), (4, 4.6, 1.9, 4.0), (5, 1.4, 1.8, 4.9), (5, 5.7, 2.0, 4.8), (6, 3.5, 1.6, 5.4), (7, .5, 1.3, 6.0), (8, 2.4, .95, 6.45)]
+    tips = bare_tree(p, "PaleBark", trunk, boughs, forks=2)
+    for i, tip in enumerate(tips + [Vector((.06, .06, 6.35))]):
+        r = p.u(.36, .52) * (1.15 if i % 3 == 0 else .9)
+        p.crown(tip + Vector((0, 0, .06)), (r * 1.25, r * 1.25, r * .72), 46 if i % 3 == 0 else 34, ("Blossom", "Blossom", "BlossomLight"), .27, .19, droop=.1, low=-.75, shape="tuft")
+    return p
+
+
+def moon_lily():
+    p = Prop("SM_MoonLily", ["FrostPine", "BlossomLight", "Blossom", "MoonGlow"], 43)
+    for k in range(9):
+        a = k * 2.4
+        d, side = polar(a), polar(a + pi / 2)
+        reach = p.u(.32, .5)
+        # Broad leaves that arch to the ground
+        rows = [d * reach * t + Vector((0, 0, -.08 + .3 * sin(pi * min(1, t * .95 + .06)))) for t in (0, .35, .7, 1)]
+        w = (.025, .085, .07, .0)
+        verts = [[p.bm.verts.new(q - side * h), p.bm.verts.new(q + Vector((0, 0, -.025))), p.bm.verts.new(q + side * h)] for q, h in zip(rows[:3], w)]
+        end = p.bm.verts.new(rows[3])
+        faces = [p.bm.faces.new((A[i], A[i + 1], B[i + 1], B[i])) for A, B in zip(verts, verts[1:]) for i in (0, 1)]
+        faces += [p.bm.faces.new((verts[-1][i], verts[-1][i + 1], end)) for i in (0, 1)]
+        p._leafy(faces, "FrostPine", (0, 0, -.5))
+    for a, d, h, s in ((.4, .16, .43, .21), (2.5, .22, .34, .17), (4.5, .2, .27, .15)):
+        foot, head = polar(a, d * .3, -.08), polar(a, d, h)
+        p.tube([foot, foot.lerp(head, .6) + polar(a, -.02), head], [.018, .015, .02], 4, "M_FrostPine")
+        for ring, n, lift, size in ((0, 6, .35, 1.), (1, 5, 1.1, .72)):
+            for k in range(n):
+                b = TAU * (k + ring * .5) / n
+                along = polar(b, 1, lift)
+                p.leaf(head, along, polar(b + pi / 2), s * size, s * .62 * size, "BlossomLight" if ring else "Blossom", head - Vector((0, 0, .3)), fold=.16)
+        p.jewel(head + Vector((0, 0, s * .3)), (s * .2, s * .2, s * .34), "M_MoonGlow", sides=5)
+    return p
+
+
+def moon_wall():
+    p = Prop("SM_MoonWall", ["MoonSlate", "MoonBridge", "MoonTrim", "MoonGlow"], 44)
+    centre, r = Vector((-1.15, 0, 1.72)), .78
+
+    def top(x):
+        if x < .1:
+            return 3.2 - .55 * (x < -2.35)
+        return 2.7 - 1.0 * (x > .75) - .6 * (x > 1.65)
+
+    gaps = []
+    for k in range(6):
+        z0, z1 = centre.z - r + 2 * r * k / 6, centre.z - r + 2 * r * (k + 1) / 6
+        half = math.sqrt(max(.02, r * r - ((z0 + z1) / 2 - centre.z) ** 2))
+        gaps.append((centre.x - half - .08, centre.x + half + .08, z0, z1))
+    tops = course_wall(p, top, ("MoonSlate", "MoonSlate", "MoonBridge"), course=.45, block=1.3, depth=.56, gaps=gaps, wear=.035, bevel=.03)
+    # The moon window: a ring of cut stones, two of them gone
+    n = 16
+    for k in range(n):
+        if k in (2, 3):
+            continue
+        a0, a1 = TAU * k / n + .012, TAU * (k + 1) / n - .012
+        rows = []
+        for a in (a0, (a0 + a1) / 2, a1):
+            rows.append([centre + Vector((cos(a) * q, y, sin(a) * q)) for q, y in ((r - .04, -.36), (r + .2, -.36), (r + .2, .36), (r - .04, .36))])
+        p.loft(rows, "M_MoonTrim" if k % 4 == 0 else "M_MoonBridge")
+    # A band along the wall and the plinth under it
+    for x, w in ((-2.2, 1.55), (-.72, 1.38), (.72, 1.45), (2.2, 1.5)):
+        p.stone((x, 0, .02), (w, .86, .4), "MoonBridge", bevel=.05, wear=.04)
+        for s in (-1, 1):
+            p.box((x, s * .435, .12), (w * .55, .02, .045), "M_MoonGlow", bevel=0)
+    p.box((1.05, 0, .78), (1.7, .64, .09), "M_MoonTrim", bevel=.02)
+    p.box((-2.55, 0, 2.62), (.86, .64, .09), "M_MoonTrim", bevel=.02)
+    # Slabs that slid off the low end
+    p.stone((2.5, -.1, .78), (.9, .5, .3), "MoonSlate", rot=(.1, .5, .3), wear=.08)
+    p.rock((2.2, .4, .05), (.26, .2, .2), "MoonSlate")
+    return p
+
+
+def moon_column_broken():
+    p = Prop("SM_MoonColumnBroken", ["MoonSlate", "MoonBridge", "MoonTrim", "MoonGlow"], 45)
+    p.stone((0, 0, .02), (1.3, 1.3, .4), "MoonBridge", bevel=.07)
+    p.prism((0, 0, .33), .56, .5, .24, 8, "M_MoonSlate", phase=pi / 8, bevel=.04)
+    p.prism((0, 0, .5), .46, .46, .11, 8, "M_MoonTrim", phase=pi / 8, bevel=.02)
+    p.prism((0, 0, 1.08), .4, .37, 1.06, 8, "M_MoonSlate", phase=pi / 8, bevel=.03)
+    p.prism((.0, .0, 1.66), .41, .41, .1, 8, "M_MoonTrim", phase=pi / 8, bevel=.02)
+    for k in range(8):
+        # Runes, half of them dark by now
+        if k % 3 != 1:
+            a = TAU * k / 8
+            q = polar(a, .362, 1.1)
+            p.box(q, (.03, .06, .52 - .12 * (k % 2)), "M_MoonGlow", rot=(0, -.028, a), bevel=0)
+    rings = []
+    for z, r in ((1.71, .36), (2.2, .35), (2.5, .345)):
+        ring = []
+        for k in range(8):
+            a = TAU * k / 8 + pi / 8
+            up = .38 * cos(a - 2.2) + p.u(-.16, .16) if z > 2.4 else 0
+            ring.append((cos(a) * r + .03, sin(a) * r, z + up))
+        rings.append(ring)
+    p.loft(rings, "M_MoonSlate")
+    p.crystal((.05, 0, 2.3), (.1, -.1, 1), .55, .1, 5, "M_MoonGlow", seed=4)
+    p.stone((.52, -.42, .36), (.42, .34, .36), "MoonSlate", rot=(.5, .3, .8), wear=.1)
+    p.rock((-.5, .48, .28), (.16, .14, .14), "MoonBridge")
+    return p
+
+
+# ------------------------------------------------------------------ stage 4, Ashen Caldera
+
+def charred_tree():
+    p = Prop("SM_CharredTree", ["Char", "CalderaLava", "CalderaBasalt"], 51)
+    trunk = [(0, 0, -.18, .5), (.03, 0, .3, .4), (.15, .06, 1.0, .33), (.3, 0, 1.7, .29), (.22, -.14, 2.4, .25), (.0, -.12, 3.1, .21), (-.2, 0, 3.8, .16), (-.12, .1, 4.5, .12), (.1, .08, 5.2, .08), (.16, .02, 6.0, .02)]
+    bare_tree(p, "Char", trunk, [(3, .2, 1.9, 3.5), (4, 2.9, 1.8, 4.1), (4, 4.5, 1.35, 3.6), (5, 1.4, 1.5, 4.7), (6, 5.6, 1.4, 5.3), (7, 3.3, 1.0, 5.6)], forks=3)
+    # The fire still sits in the cracks of the trunk
+    spine = [Vector(r[:3]) for r in trunk]
+    for k, (a, j0, j1) in enumerate(((.4, 0, 4), (2.5, 1, 5), (4.4, 0, 3), (5.5, 3, 6))):
+        path, widths = [], []
+        for j in range(j0, j1):
+            for t in (0, .5):
+                q, r = spine[j].lerp(spine[j + 1], t), trunk[j][3] + (trunk[j + 1][3] - trunk[j][3]) * t
+                path.append(q + polar(a + .3 * sin(j * 2 + t * 5 + k), r * 1.0))
+                widths.append(r * p.u(.1, .2))
+        widths[0] = widths[-1] = .008
+        p.tube(path, widths, 5, "M_CalderaLava")
+    # A split where lightning went in
+    for s in (-1, 1):
+        q = spine[8] + Vector((0, s * .06, 0))
+        p.hull([q + polar(b, .07) for b in (0, 2, 4)] + [q + Vector((-.12, s * .16, p.u(.4, .7)))], "Char")
+    for k in range(5):
+        a = TAU * k / 5 + .4
+        p.rock(polar(a, .8, -.02), (p.u(.16, .28), .18, .15), "CalderaBasalt", count=11)
+    return p
+
+
+def obsidian_shards():
+    p = Prop("SM_ObsidianShards", ["CalderaObsidian", "CalderaLava", "CalderaBasalt"], 52)
+    # Thin glass blades thrown up in one direction, sharp on both edges
+    for k, (x, y, h, w, lean, yaw) in enumerate(((0, 0, 2.55, .46, .34, .2), (.42, .28, 1.75, .36, .5, .7), (-.42, .16, 1.95, .38, .16, -.5), (.2, -.46, 1.45, .32, .55, -.3), (-.5, -.4, 1.15, .3, -.1, .9),
+                                                 (.82, -.12, .95, .26, .8, .1), (-.86, .2, .8, .24, -.35, -.2), (.05, .72, .9, .26, .4, 1.3))):
+        c, s = cos(yaw), sin(yaw)
+        rings = []
+        for t, f in ((0, .85), (.3, 1), (.62, .74), (.86, .36), (1, .02)):
+            z = -.18 + (h + .18) * t
+            o = lean * h * .45 * t ** 1.5
+            ring = [(x + o + (c * a - s * b) * w * f, y + (s * a + c * b) * w * f, z + .1 * a * h * .3 * (t > .8))
+                    for a, b in ((1, 0), (.25, .38), (-.5, .3), (-.95, -.02), (-.35, -.34), (.4, -.3))]
+            rings.append([(v[0] + p.u(-.02, .02), v[1] + p.u(-.02, .02), v[2]) for v in ring])
+        p.loft(rings, "M_CalderaObsidian")
+    for k in range(9):
+        a = TAU * k / 9 + p.u(-.15, .15)
+        s = p.u(.18, .34)
+        p.rock(polar(a, p.u(.78, .95), .0), (s, s * .8, s * .65), "CalderaBasalt" if k % 3 else "CalderaObsidian", count=11)
+    p.cushion((0, 0, -.06), (1.75, 1.6, .19), "CalderaLava", sides=11)
+    return p
+
+
+def ember_vine():
+    p = Prop("SM_EmberVine", ["Char", "CalderaLava", "Russet"], 53)
+    for k in range(6):
+        a = TAU * k / 6 + p.u(-.25, .25)
+        reach, bend = p.u(.5, .72), p.u(-.9, .9)
+        path = []
+        for i in range(7):
+            t = i / 6
+            path.append(polar(a + bend * t, reach * t + .03, -.08 + (.13 + .3 * (k % 2)) * abs(sin(pi * t * 1.5)) * (1 - .3 * t) + .06 * t))
+        p.tube(path, [.045, .042, .036, .032, .026, .018, .005], 5, "M_Char")
+        for i in range(1, 6):
+            q = path[i]
+            out = polar(a + (1.4 if i % 2 else -1.4), .1, .1)
+            p.hull([q + Vector(o) * .022 for o in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))] + [q + out], "Char")
+            if i % 2 == k % 2:
+                p.crystal(q, (out.x * -.6, out.y * -.6, .12), .13, .036, 5, "M_CalderaLava", seed=i)
+            along = polar(a + bend * i / 6 + (1. if i % 2 else -1.), 1, .35)
+            p.leaf(q, along, Vector((-along.y, along.x, 0)), .19, .1, "Russet", q - Vector((0, 0, .4)))
+    return p
+
+
+def forge_wall():
+    p = Prop("SM_ForgeWall", ["CalderaBasalt", "CalderaCliff", "Iron", "CalderaLava", "CalderaTrim"], 54)
+    mouth = Vector((-1.35, 0, .35))
+
+    def top(x):
+        if x < -.2:
+            return 2.35
+        return 2.1 - .5 * (x > .9) - .55 * (x > 1.9)
+
+    gaps = [(-1.95, -.75, .3, 1.0), (-1.8, -.9, 1.0, 1.4)]
+    course_wall(p, top, ("CalderaBasalt", "CalderaBasalt", "CalderaCliff"), course=.52, block=1.2, depth=.62, gaps=gaps, wear=.06, bevel=.05)
+    # The furnace: a thick arch, embers behind it
+    n = 7
+    for k in range(n):
+        a0, a1 = pi * k / n + .015, pi * (k + 1) / n - .015
+        rows = [[mouth + Vector((cos(a) * q, y, .45 + sin(a) * q)) for q, y in ((.56, -.44), (.84, -.46), (.84, .46), (.56, .44))] for a in (a0, (a0 + a1) / 2, a1)]
+        p.loft(rows, "M_CalderaTrim" if k == 3 else "M_CalderaCliff")
+    for s in (-1, 1):
+        p.stone(mouth + Vector((s * .7, 0, .1)), (.28, .9, .72), "CalderaCliff", bevel=.04)
+    p.stone(mouth + Vector((0, 0, -.18)), (1.7, .94, .28), "CalderaBasalt", bevel=.04)
+    p.box(mouth + Vector((0, 0, .5)), (1.1, .2, 1.0), "M_CalderaBasalt", bevel=0)
+    for s in (-1, 1):
+        for k in range(6):
+            p.rock(mouth + Vector((-.42 + .17 * k, s * p.u(.16, .32), .03 + p.u(0, .06))), (.13, .11, p.u(.08, .16)), "CalderaLava" if k % 3 != 1 else "CalderaBasalt", count=9)
+        for k in range(4):
+            p.box(mouth + Vector((-.36 + .24 * k, s * .4, .42)), (.045, .045, .95), "M_Iron", bevel=0)
+        p.box(mouth + Vector((0, s * .4, .5)), (1.1, .055, .06), "M_Iron", bevel=0)
+    # A chimney, broken off
+    for k, (z, w) in enumerate(((2.5, 1.0), (2.82, .9))):
+        for x, y, sx, sy in ((-.34, 0, .28, 1), (.34, 0, .28, 1), (0, -.36, .44, .26), (0, .36, .44, .26)):
+            if k and x < 0:
+                continue
+            p.stone(mouth + Vector((x * w, y * w, z - .35)), (sx * w, sy * w * .96, .34), "CalderaBasalt", wear=.09, bevel=.035)
+    # Iron straps hold what is cracked, and the heat shows through
+    for x, z, w in ((.45, 1.55, 1.7), (.85, .72, 2.5)):
+        p.box((x, 0, z), (w, .7, .1), "M_Iron", bevel=.015)
+        for i in range(3):
+            for s in (-1, 1):
+                p.jewel((x - w * .4 + w * .4 * i, s * .36, z), (.05, .035, .05), "M_CalderaTrim", sides=6)
+    for s in (-1, 1):
+        path = [(1.7, 1.28), (1.55, 1.08), (1.68, .92), (1.48, .62), (1.6, .4), (1.42, .12)]
+        p.tube([(x, s * .315, z) for x, z in path], [.01, .035, .03, .045, .03, .008], 4, "M_CalderaLava")
+    for x, y, s in ((2.72, -.32, .26), (2.45, .38, .2), (.3, -.45, .17)):
+        p.rock((x, y, .06), (s, s * .85, s * .8), "CalderaBasalt", count=12)
+    return p
+
+
+def beast_ribs():
+    p = Prop("SM_BeastRibs", ["Bone", "BoneDark", "CalderaAsh"], 55)
+
+    def back(x):
+        """The spine: high at the shoulders, sinking into the ash at the tail."""
+        t = (x + 4) / 8
+        return -.1 + 3.75 * sin(min(1, t * 1.28) * pi / 2) ** 1.1 - .25 * max(0, t - .8) * 4
+
+    # Vertebrae, two of them missing
+    for i in range(15):
+        x = -3.85 + i * .54
+        if i in (7, 8):
+            continue
+        z, slope = back(x), math.atan2(back(x + .1) - back(x - .1), .2)
+        r = .17 + .09 * sin(pi * min(1, (i + 2) / 13))
+        p.prism((x, 0, z), r, r * .92, .44, 7, "M_Bone" if i % 3 else "M_BoneDark", rot=(0, pi / 2 - slope, 0), bevel=.05)
+        if z > .3:
+            tip = Vector((x - .22, p.u(-.05, .05), z + r + p.u(.22, .42)))
+            p.hull([Vector((x + dx, dy, z + r * .6)) for dx in (-.14, .16) for dy in (-.06, .06)] + [tip + Vector((d, 0, 0)) for d in (-.05, .05)], "Bone")
+    # Ribs come down on both sides. Nobody has to bend: the way through is 3 m wide
+    for i, x in enumerate((-1.75, -.62, .5, 1.62, 2.74, 3.7)):
+        high = back(x)
+        wide = 1.5 + .45 * sin(pi * (i + 1.2) / 7)
+        for s in (-1, 1):
+            broken = (i, s) in ((2, 1), (4, -1))
+            path, sizes = [], []
+            n = 9
+            for k in range(n + 1):
+                t = k / n
+                if broken and t > .5:
+                    break
+                a = pi * .5 * t * 1.16
+                y = .1 + wide * sin(a) ** .85
+                z = high - (high + .18) * (1 - cos(min(a, pi / 2 * 1.16)) / 1.0) ** 1.0 / (1 - cos(pi * .58))
+                path.append(Vector((x + .55 * sin(pi * t) * -.5 + .28 * t, s * y, z)))
+                sizes.append((.13 + .09 * sin(pi * min(1, t * 1.1)), .085 + .03 * sin(pi * t)))
+            p.tube(path, sizes, 6, "M_Bone" if (i + (s > 0)) % 3 else "M_BoneDark")
+            if broken:
+                q, d = path[-1], (path[-1] - path[-2]).normalized()
+                for b in (0, 2.1, 4.2):
+                    o = Vector((cos(b), sin(b), 0)) * .07
+                    p.hull([q + o + Vector(c) * .06 for c in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))] + [q + o + d * p.u(.15, .32)], "Bone")
+                # The other half lies below
+                p.tube([(x + .3, s * (wide + .1), .02), (x + .75, s * (wide + .42), .16), (x + 1.25, s * (wide + .35), .02)], [(.15, .1), (.19, .11), (.05, .04)], 6, "M_BoneDark")
+            else:
+                p.cushion((path[-1].x, path[-1].y, -.1), (.75, .6, .27), "CalderaAsh", sides=8)
+    p.cushion((-3.3, 0, -.14), (1.7, 1.2, .42), "CalderaAsh", sides=10)
+    return p
+
+
+def forge_anvil():
+    p = Prop("SM_ForgeAnvil", ["Iron", "CalderaBasalt", "CalderaTrim", "BarkLight", "CalderaLava"], 56)
+    p.stone((0, 0, .2), (1.25, .95, .76), "CalderaBasalt", wear=.08, bevel=.07, taper=(.86, .86))
+    p.box((0, 0, .5), (1.14, .86, .08), "M_CalderaTrim", bevel=.02)
+    # Foot, waist, body with horn and heel
+    rings = []
+    for z, x0, x1, y in ((.57, -.46, .46, .3), (.67, -.44, .44, .28), (.76, -.27, .27, .17), (.9, -.24, .26, .16), (1.0, -.52, .5, .22), (1.06, -.6, .54, .25), (1.28, -.6, .54, .25), (1.3, -.57, .51, .23)):
+        c = .06
+        rings.append([(x1, y - c, z), (x1 - c, y, z), (x0 + c, y, z), (x0, y - c, z), (x0, -y + c, z), (x0 + c, -y, z), (x1 - c, -y, z), (x1, -y + c, z)])
+    p.loft(rings, "M_Iron")
+    p.loft([[(x, cos(TAU * k / 8) * r, z + sin(TAU * k / 8) * r * h) for k in range(8)] for x, r, z, h in ((.5, .2, 1.13, .75), (.68, .165, 1.16, .7), (.86, .1, 1.2, .7), (1.0, .02, 1.245, .7))], "M_Iron")
+    p.box((-.72, 0, 1.22), (.3, .34, .15), "M_Iron", bevel=.025)
+    # A blade left on it, still hot at the end, and the hammer at its foot
+    p.box((-.1, -.02, 1.325), (.95, .1, .03), "M_Iron", rot=(0, 0, .35), bevel=.008)
+    p.box((.38, .155, 1.325), (.26, .11, .035), "M_CalderaLava", rot=(0, 0, .35), bevel=.008)
+    p.tube([(.42, -.72, -.05), (.3, -.5, .72)], [.035, .03], 6, "M_BarkLight")
+    p.box((.43, -.74, .02), (.42, .2, .2), "M_Iron", rot=(-.28, .15, 0), bevel=.03)
+    for a, s in ((1.2, .16), (3.4, .2), (5.6, .13)):
+        p.rock(polar(a, .74, .02), (s, s * .8, s * .75), "CalderaBasalt", count=11)
+    return p
+
+
+# ------------------------------------------------------------------ stage 5, Malcor's Obsidian Spire
+
+def spire_hedge():
+    p = Prop("SM_SpireHedge", ["SpireWall", "SpireGoldTrim", "Hedge", "HedgeLight", "BarkLight"], 61)
+    # The trough
+    for s in (-1, 1):
+        for x, w in ((-1.34, 1.3), (0, 1.36), (1.34, 1.3)):
+            p.stone((x, s * .5, .1), (w - .015, .2, .56), "SpireWall", bevel=.035, wear=.05)
+        p.box((0, s * .605, .27), (3.7, .02, .05), "M_SpireGoldTrim", bevel=0)
+        p.stone((s * 1.92, 0, .13), (.17, 1.2, .62), "SpireWall", bevel=.035, wear=.05)
+    p.box((0, 0, .18), (3.7, .86, .3), "M_BarkLight", bevel=0)
+    # Clipped long ago: the box is still there, but it has grown shaggy and has a bare spot
+    p.box((-.72, 0, .82), (2.05, .7, .98), "M_Hedge", bevel=.1)
+    p.box((1.25, 0, .76), (1.05, .7, .86), "M_Hedge", bevel=.1)
+    blocks = (((-.72, 0, .84), (1.13, .47, .6), 300), ((1.27, 0, .77), (.58, .46, .54), 160))
+    for c, half, count in blocks:
+        c = Vector(c)
+        for i in range(count):
+            q = [p.u(-1, 1) for _ in range(3)]
+            area = (half[1] * half[2], half[0] * half[2], half[0] * half[1])
+            pick_side = p.rng.random() * (area[0] * 2 + area[1] * 2 + area[2])
+            axis = 0 if pick_side < area[0] * 2 else 1 if pick_side < area[0] * 2 + area[1] * 2 else 2
+            q[axis] = 1 if axis == 2 or p.rng.random() < .5 else -1
+            place = c + Vector([q[k] * half[k] * (.94 if k == axis else 1) for k in range(3)])
+            d = Vector([1. * q[k] if k == axis else 0 for k in range(3)])
+            along = Vector((p.u(-1, 1), p.u(-1, 1), p.u(-.6, 1)))
+            along = (along - d * along.dot(d)).normalized() + d * p.u(.1, .6)
+            size = p.u(.8, 1.25)
+            p.tuft(place, along, along.cross(d), .2 * size, .15 * size, "HedgeLight" if p.rng.random() < .22 + .2 * q[2] else "Hedge", place - d * .6 - Vector((0, 0, .15)))
+    for k in range(5):
+        x = .5 + p.u(-.14, .14)
+        p.tube([(x, p.u(-.25, .25), .25), (x + p.u(-.12, .12), p.u(-.3, .3), .75), (x + p.u(-.25, .25), p.u(-.35, .35), p.u(1., 1.4))], [.03, .022, .006], 4, "M_BarkLight")
+    return p
+
+
+def spire_statue():
+    p = Prop("SM_SpireStatue", ["SpireStone", "SpireWall", "SpireGoldTrim", "SpireGlow"], 62)
+    p.stone((0, 0, .02), (1.6, 1.6, .4), "SpireWall", bevel=.07)
+    p.stone((0, 0, .58), (1.26, 1.26, .76), "SpireWall", bevel=.05, wear=.035)
+    p.box((0, 0, 1.0), (1.36, 1.36, .1), "M_SpireGoldTrim", bevel=.03)
+    p.stone((0, 0, 1.12), (1.2, 1.2, .16), "SpireWall", bevel=.04, wear=.06)
+    # The robe falls in deep folds
+    sides, rings = 18, []
+    for z, rx, ry, fold, x in ((1.18, .46, .52, .13, 0), (1.5, .4, .46, .12, .01), (2.1, .31, .36, .08, 0), (2.5, .26, .32, .04, 0), (2.85, .3, .41, .02, .01), (3.12, .29, .45, 0, .01), (3.3, .18, .26, 0, .02)):
+        rings.append([(x + cos(TAU * k / sides) * rx * (1 + fold * (1 if k % 2 else -1)), sin(TAU * k / sides) * ry * (1 + fold * (1 if k % 2 else -1)), z) for k in range(sides)])
+    p.loft(rings, "M_SpireStone")
+    p.box((0, 0, 2.48), (.56, .68, .09), "M_SpireGoldTrim", bevel=.02)
+    for s in (-1, 1):
+        # Shoulder plates like feathers, arms down to the hilt
+        for k in range(3):
+            p.blade([(0, s * (.34 + .02 * k), 3.26 - .09 * k), (.02, s * (.56 + .02 * k), 3.16 - .13 * k), (.02, s * (.66 + .02 * k), 2.92 - .15 * k)], [.4, .36, .1], [.05, .05, .02], (0, s * .5, 1), "M_SpireStone", edge_bias=0)
+        p.tube([(.02, s * .46, 3.05), (.14, s * .5, 2.68), (.38, s * .1, 2.52)], [.12, .1, .075], 7, "M_SpireStone")
+        p.rock((.41, s * .06, 2.52), (.09, .08, .1), "SpireStone", count=10)
+        # Wings folded behind. The left one has broken off half way
+        feathers = 6 if s > 0 else 3
+        for k in range(feathers):
+            low = 1.3 + .22 * k if s > 0 else 2.35 + .1 * k
+            root = Vector((-.24, s * (.2 + .035 * k), 3.2 - .03 * k))
+            p.blade([root, root + Vector((-.16, s * (.16 + .05 * k), -.12)), Vector((-.4, s * (.36 + .07 * k), (low + 3) / 2)), Vector((-.36 - .02 * k, s * (.3 + .085 * k), low))], [.12, .24, .26, .05], [.03, .045, .04, .015], (1, 0, 0), "M_SpireStone", edge_bias=0)
+    # Hood and the head of a crow, looking down
+    p.profile_turn((.02, 0, 3.28), [(0, .2), (.12, .24), (.32, .23), (.48, .16), (.58, .03)], 9, "M_SpireStone", scale_xy=(1.08, .92))
+    p.loft([[(x, y * w, z + h * v) for y, v in ((1, 0), (.55, .8), (-.55, .8), (-1, 0), (-.5, -.7), (.5, -.7))] for x, w, z, h in ((.14, .13, 3.52, .13), (.32, .085, 3.49, .1), (.5, .045, 3.42, .06), (.62, .01, 3.33, .015))], "M_SpireStone")
+    for s in (-1, 1):
+        p.jewel((.225, s * .125, 3.58), (.035, .03, .035), "M_SpireGlow", sides=5)
+    for k in range(5):
+        # Crown of feathers
+        a = pi + (k - 2) * .55
+        q = Vector((.0, 0, 3.72)) + polar(a, .13)
+        p.blade([q, q + polar(a, .05, .2), q + polar(a, .13, .36 - .05 * abs(k - 2))], [.1, .1, .02], [.025, .025, .01], polar(a), "M_SpireStone", edge_bias=0)
+    # The sword stands on the plinth
+    p.loft([[(.44 + a * w, b * w * 2.4, z) for a, b in ((.35, 0), (0, 1), (-.35, 0), (0, -1))] for z, w in ((1.19, .008), (1.36, .045), (2.36, .05))], "M_SpireStone")
+    p.box((.44, 0, 2.38), (.09, .5, .07), "M_SpireGoldTrim", bevel=.02)
+    p.tube([(.44, 0, 2.4), (.44, 0, 2.66)], [.03, .03], 6, "M_SpireStone")
+    p.jewel((.44, 0, 2.7), (.055, .055, .06), "M_SpireGoldTrim", sides=6)
+    p.rock((-.52, -.62, .3), (.17, .14, .13), "SpireStone", count=11)
+    p.rock((.7, -.4, .27), (.12, .1, .09), "SpireStone", count=10)
+    return p
+
+
+def spire_rubble():
+    p = Prop("SM_SpireRubble", ["SpireWall", "SpireStone", "SpireGoldTrim", "SpireObsidian"], 63)
+    # What fell last lies on top, the small stuff ran out to the foot
+    for x, y, z, sx, sy, sz, rx, ry, rz, mat in ((-.35, .05, .2, 1.1, .75, .55, .1, .12, .3, "SpireWall"), (.62, .12, .16, .95, .7, .52, -.12, -.2, -.5, "SpireWall"), (.12, -.28, .55, 1.0, .55, .5, .35, .25, .1, "SpireStone"),
+                                                 (-.95, -.12, .1, .7, .6, .46, .2, -.35, .9, "SpireStone"), (.05, .22, .86, .75, .5, .42, -.35, .5, .8, "SpireWall"), (1.12, -.2, .06, .5, .45, .38, .3, .3, 1.2, "SpireStone")):
+        p.stone((x, y, z), (sx, sy, sz), mat, rot=(rx, ry, rz), wear=.08, bevel=.05)
+    # A length of moulding and a pinnacle that came down with it
+    p.box((-.5, -.25, .72), (1.15, .2, .14), "M_SpireGoldTrim", rot=(.3, .55, .35), bevel=.03)
+    q = Vector((.62, -.05, .55))
+    d = Vector((.42, -.3, .62)).normalized()
+    p.tube([q, q + d * .3, q + d * .36, q + d * .42, q + d * .95], [.17, .15, .21, .15, .01], 6, "M_SpireObsidian")
+    for k in range(15):
+        a = k * 2.4
+        s = p.u(.09, .22)
+        r = p.u(.75, 1.)
+        p.rock((cos(a) * 1.35 * r, sin(a) * .62 * r, s * .25), (s, s * .85, s * .75), ("SpireWall", "SpireStone", "SpireObsidian")[k % 3], count=10)
+    return p
+
+
+def spire_wall_broken():
+    p = Prop("SM_SpireWallBroken", ["SpireWall", "SpireStone", "SpireGoldTrim", "SpirePlum", "SpireObsidian"], 64)
+
+    def top(x):
+        if x < .5:
+            return 2.95
+        return 2.4 - .5 * math.floor(max(0, x - .5) / .62)
+
+    tops = course_wall(p, top, ("SpireWall", "SpireWall", "SpireStone"), course=.5, block=1.12, depth=.56, gaps=((-.42, .22, .95, 2.2),), wear=.045, bevel=.035)
+    for x, w in ((-2.2, 1.55), (-.7, 1.4), (.75, 1.45), (2.2, 1.45)):
+        p.stone((x, 0, .02), (w, .88, .42), "SpireObsidian", bevel=.05, wear=.04)
+    # A lancet, its point still whole
+    for s in (-1, 1):
+        p.stone((-.1 + s * .4, 0, 1.45), (.2, .72, .95), "SpireStone", bevel=.03)
+        p.tube([(-.1 + s * .4, 0, 1.9), (-.1 + s * .33, 0, 2.2), (-.1, 0, 2.55)], [(.16, .36), (.16, .36), (.14, .36)], 4, "M_SpireStone")
+    p.stone((-.1, 0, .93), (1.05, .78, .13), "SpireGoldTrim", bevel=.025, wear=.02)
+    # Merlons like thorns, the crown of this keep
+    for x, h, lean in ((-2.72, .62, 0), (-1.95, .55, .0), (-1.18, .34, .12)):
+        p.prism((x, 0, 2.92 + h * .5), .27, .03 if h > .5 else .16, h + .1, 4, "M_SpireObsidian", rot=(0, lean, 0), phase=pi / 4, bevel=.02)
+    p.box((-1.75, 0, 2.72), (2.4, .66, .1), "M_SpireGoldTrim", bevel=.02)
+    # A torn banner on each face
+    for s in (-1, 1):
+        rows = []
+        for i in range(7):
+            t = i / 6
+            z = 2.64 - 1.55 * t
+            y = s * (.36 + .05 * sin(t * 6))
+            w = .4 * (1 - .12 * t)
+            rows.append([(-1.75 - w, y, z), (-1.75 - w * .3, y + s * .05, z - .1 * t), (-1.75 + w * .4, y, z + .25 * t * t), (-1.75 + w, y + s * .04, z - .05 * t),
+                         (-1.75 + w, y - s * .025, z - .05 * t), (-1.75 + w * .4, y - s * .03, z + .25 * t * t), (-1.75 - w * .3, y + s * .02, z - .1 * t), (-1.75 - w, y - s * .025, z)])
+        p.loft(rows, "M_SpirePlum")
+        p.tube([(-2.25, s * .4, 2.64), (-1.25, s * .4, 2.64)], [.035, .035], 5, "M_SpireGoldTrim")
+        p.jewel((-1.75, s * .44, 2.1), (.13, .03, .2), "M_SpireGoldTrim", sides=4)
+    for x, y, s in ((2.55, -.42, .24), (1.85, .45, .2), (2.8, .2, .3)):
+        p.rock((x, y, s * .6), (s, s * .85, s * .8), "SpireWall", count=12)
+    return p
+
+
+def spire_fountain():
+    p = Prop("SM_SpireFountain", ["SpireWall", "SpireStone", "SpireGoldTrim", "BlackWater", "SpireObsidian"], 65)
+    n = 8
+    r = 2.0
+    for k in range(n):
+        a0, a1 = TAU * k / n + pi / 8, TAU * (k + 1) / n + pi / 8
+        mid = (a0 + a1) / 2
+        side = 2 * r * sin(pi / n)
+        c = polar(mid, r * cos(pi / n))
+        cracked = k == 5
+        if not cracked:
+            p.stone((c.x, c.y, .22), (.32, side * .97, .82), "SpireWall", rot=(0, 0, mid), bevel=.05, wear=.03)
+            p.stone((c.x, c.y, .67), (.48, side * 1.06, .14), "SpireStone", rot=(0, 0, mid), bevel=.04, wear=.04)
+            q = polar(mid, r * cos(pi / n) + .165, .3)
+            p.box(q, (.03, side * .55, .06), "M_SpireGoldTrim", rot=(0, 0, mid), bevel=0)
+        else:
+            # Here the rim has burst
+            p.stone((c.x, c.y, .0), (.32, side * .97, .4), "SpireWall", rot=(0, 0, mid), bevel=.05, wear=.1)
+            o = polar(mid, 2.18, .05)
+            p.stone(o, (.4, .9, .3), "SpireStone", rot=(.2, .3, mid + .4), bevel=.05, wear=.08)
+        q = polar(a0, r + .02, .26)
+        p.prism(q, .19, .15, .9, 6, "M_SpireObsidian", bevel=.03)
+        if k != 5:
+            p.jewel(q + Vector((0, 0, .6)), (.12, .12, .2), "M_SpireGoldTrim", sides=6)
+    p.prism((0, 0, .12), 1.86, 1.86, .1, 16, "M_BlackWater", bevel=0)
+    p.prism((0, 0, .0), 1.95, 1.95, .2, 8, "M_SpireWall", phase=pi / 8, bevel=0)
+    # Stem, upper bowl, and three crows' necks that once gave water
+    p.profile_turn((0, 0, .05), [(0, .5), (.25, .42), (.35, .24), (.8, .19), (1.0, .28), (1.08, .2)], 10, "M_SpireStone", flute=.06)
+    p.profile_turn((0, 0, 1.1), [(0, .2), (.1, .55), (.26, .88), (.34, .92), (.35, .8), (.25, .7), (.2, .1)], 12, "M_SpireStone")
+    p.ring_arc((0, 0, 1.44), .87, .045, 12, 4, "M_SpireGoldTrim")
+    p.profile_turn((0, 0, 1.28), [(0, .2), (.3, .13), (.5, .17), (.62, .06)], 8, "M_SpireObsidian")
+    for k in range(3):
+        a = TAU * k / 3 + .4
+        path = [polar(a, .1, 1.72), polar(a, .2, 2.02), polar(a, .12, 2.26), polar(a, .24, 2.38), polar(a, .5, 2.2)]
+        if k == 1:
+            path = path[:3]
+        p.tube(path, [.1, .085, .08, .09, .012][:len(path)], 6, "M_SpireObsidian")
+    for a, d, s in ((4.2, 2.35, .16), (5.2, 2.3, .12), (4.0, 1.2, .2)):
+        p.rock(polar(a, d * .92, .05 if d > 2 else .2), (s, s * .8, s * .8), "SpireStone", count=11)
+    return p
+
+
+def crate(p, loc, size, yaw, wood, frame, rot=(0, 0)):
+    turn = Euler((*rot, yaw)).to_matrix()
+    h = size / 2
+    p.box(loc, (size * .92,) * 3, "M_" + wood, rot=(*rot, yaw), bevel=0)
+    for axis in range(3):
+        for a in (-1, 1):
+            for b in (-1, 1):
+                o = [0, 0, 0]
+                o[(axis + 1) % 3], o[(axis + 2) % 3] = a * (h - .045), b * (h - .045)
+                s = [.1, .1, .1]
+                s[axis] = size if axis == 2 else size - .19
+                p.box(Vector(loc) + turn @ Vector(o), s, "M_" + frame, rot=(*rot, yaw), bevel=.012 if axis == 2 else 0)
+    for face in (0, 1):
+        # A brace across two of the sides
+        for s in (-1, 1):
+            o, d = [0, 0, 0], [0, 0, 0]
+            o[face] = s * (h - .035)
+            q = Vector(loc) + turn @ Vector(o)
+            d[1 - face], d[2] = h * .76, h * .76
+            along = turn @ Vector(d)
+            p.tube([q - along, q + along], [.045, .045], 4, "M_" + frame)
+
+
+def spire_crates():
+    p = Prop("SM_SpireCrates", ["BarkLight", "FrostBark", "Iron", "SpirePlum", "SpireGoldTrim"], 66)
+    crate(p, (-.5, .1, .37), .98, .12, "BarkLight", "FrostBark")
+    crate(p, (.42, -.12, .27), .78, -.3, "BarkLight", "FrostBark")
+    crate(p, (-.4, .06, 1.22), .7, .5, "BarkLight", "FrostBark")
+    # A cask beside them
+    q = Vector((.82, .48, -.1))
+    p.profile_turn(q, [(0, .27), (.18, .325), (.45, .35), (.72, .325), (.9, .27)], 12, "M_BarkLight")
+    p.profile_turn(q + Vector((0, 0, .885)), [(0, .235), (.02, .235)], 12, "M_FrostBark")
+    for z, r in ((.12, .322), (.3, .35), (.6, .35), (.78, .322)):
+        p.profile_turn(q + Vector((0, 0, z - .03)), [(0, r), (.06, r)], 12, "M_Iron")
+    # Malcor's cloth thrown over the lot
+    rows = []
+    for i in range(7):
+        t = i / 6
+        x = -.04 + .56 * t
+        z = [1.12 + .47, 1.6, 1.22, .9, .7, .69, .3][i]
+        x = [-.72, -.12, .0, .06, .22, .66, .86][i]
+        w = .27 + .1 * t
+        wave = [.03 * sin(k * 2.1 + i) for k in range(5)]
+        top_row = [Vector((x + .3 * wave[k], .05 - .12 * t + w * (k / 2 - 1), z + .02 + abs(wave[k]))) for k in range(5)]
+        rows.append(top_row + [v + Vector((-.02, 0, -.03)) for v in top_row[::-1]])
+    p.loft(rows, "M_SpirePlum")
+    p.box((.35, -.5, .12), (.5, .3, .08), "M_SpireGoldTrim", rot=(.9, 0, -.3), bevel=.02)
+    return p
+
+
 STAGES = {
     1: (fallen_log, tree_stump, fern_clump, berry_bush, toadstool_ring, ruin_wall, ruin_column_broken, ruin_column_fallen, standing_stone, camp_tent, camp_fire),
+    2: (ice_shards, snow_bush, snow_log, stone_cairn, frozen_boat, frost_wall),
+    3: (moon_crystals, pale_tree, moon_lily, moon_wall, moon_column_broken),
+    4: (charred_tree, obsidian_shards, ember_vine, forge_wall, beast_ribs, forge_anvil),
+    5: (spire_hedge, spire_statue, spire_rubble, spire_wall_broken, spire_fountain, spire_crates),
 }
 
 

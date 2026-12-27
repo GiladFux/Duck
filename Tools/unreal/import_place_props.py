@@ -10,12 +10,13 @@ import unreal as ue
 
 PROJECT = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
 sys.path.insert(0, str(PROJECT / "Tools" / "unreal"))
+sys.dont_write_bytecode = True
 from import_campaign_assets import _make_capsule, import_glb  # noqa: E402
 
 ASSETS, MEL = ue.EditorAssetLibrary, ue.MaterialEditingLibrary
 MATERIALS = "/Game/Duck/Materials"
 OWN = f"{MATERIALS}/Places"
-WEATHERED, WIND, GLOW = f"{MATERIALS}/Highlands/M_Weathered", f"{MATERIALS}/M_FieldWind", f"{MATERIALS}/Campaign/M_CampaignGlow"
+WEATHERED, WIND = f"{MATERIALS}/Highlands/M_Weathered", f"{MATERIALS}/M_FieldWind"
 LEAVES = {"Fern", "Amber", "Russet", "Honey", "Pine", "Sage", "Ivy", "IvyLight", "FrostPine", "Blossom", "BlossomLight", "Hedge", "HedgeLight"}
 
 # Only what the maps did not have yet. (texture scan, tile size, tint, relief, gloss, metal), or a leaf's (shade, sun, height, travel)
@@ -26,10 +27,23 @@ SURFACES = {
     "ToadCap": ("rock_face_03", 60, (2.6, .34, .14), .15, -.3, 0.),
     "ToadStem": ("rock_face_03", 60, (3.2, 3.1, 2.7), .2, 0., 0.),
     "Berry": ("rock_face_03", 60, (2.1, .12, .16), .1, -.4, 0.),
+    "PaleBark": ("japanese_cedar_bark", 210, (3.9, 4.3, 5.6), .7, 0., 0.),
+    "Bone": ("rock_face_03", 160, (3.1, 2.7, 2.05), .45, 0., 0.),
+    "BoneDark": ("rock_face_03", 160, (1.9, 1.5, 1.05), .55, .05, 0.),
+    "Iron": ("rock_face_03", 110, (.62, .62, .72), .35, -.22, .75),
+    "SpireStone": ("rock_face_03", 210, (1.0, .92, 1.36), .7, -.12, 0.),
+    "BlackWater": ("rock_face_03", 400, (.05, .06, .13), .05, -.6, 0.),
     "Char": ("japanese_cedar_bark", 120, (.4, .4, .42), .9, .1, 0.),
 }
 FOLIAGE = {
     "Fern": ((.016, .05, .01), (.15, .27, .05), 190, 9),
+    "Blossom": ((.09, .035, .2), (.5, .25, .82), 650, 10),
+    "Hedge": ((.008, .022, .018), (.05, .1, .055), 190, 3),
+    "HedgeLight": ((.05, .022, .06), (.2, .1, .24), 190, 3),
+    "BlossomLight": ((.3, .15, .5), (.85, .62, 1.), 650, 10),
+}
+GEMS = {
+    "MoonGem": dict(DeepColor=(.13, .045, .4), RimColor=(.7, .5, 1.), CrackColor=(.82, .66, 1.), RoughnessMin=.14, TileCM=170, EmissiveStrength=.5),
 }
 
 EXACT, NONE = "exact", "none"
@@ -39,6 +53,21 @@ PROPS = {
         "FallenLog": EXACT, "TreeStump": EXACT, "FernClump": NONE, "ToadstoolRing": NONE, "RuinWall": EXACT,
         "BerryBush": [((0, 0, 45), 62, 20), ((48, 15, 35), 38, 10), ((-50, -10, 38), 38, 10)],
         "RuinColumnBroken": EXACT, "RuinColumnFallen": EXACT, "StandingStone": EXACT, "CampTent": EXACT, "CampFire": EXACT,
+    },
+    2: {
+        "IceShards": EXACT, "SnowLog": EXACT, "StoneCairn": EXACT, "FrozenBoat": EXACT, "FrostWall": EXACT,
+        "SnowBush": [((0, 0, 30), 46, 15), ((35, 14, 25), 30, 5), ((-34, -16, 25), 30, 5)],
+    },
+    3: {
+        "MoonCrystals": EXACT, "MoonWall": EXACT, "MoonColumnBroken": EXACT, "MoonLily": NONE,
+        "PaleTree": [((4, 2, 70), 36, 150), ((-8, -6, 240), 27, 220)],
+    },
+    4: {
+        "ObsidianShards": EXACT, "EmberVine": NONE, "ForgeWall": EXACT, "BeastRibs": EXACT, "ForgeAnvil": EXACT,
+        "CharredTree": [((12, 2, 80), 44, 150), ((10, -8, 250), 31, 220)],
+    },
+    5: {
+        "SpireHedge": EXACT, "SpireStatue": EXACT, "SpireRubble": EXACT, "SpireWallBroken": EXACT, "SpireFountain": EXACT, "SpireCrates": EXACT,
     },
 }
 library = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
@@ -76,6 +105,8 @@ def material(slot):
     if slot in FOLIAGE:
         shade, sun, height, travel = FOLIAGE[slot]
         return instance(slot, WIND, BaseColor=shade, AccentColor=sun, TipHeight=height, TravelCM=travel)
+    if slot in GEMS:
+        return instance(slot, f"{MATERIALS}/Campaign/M_GlacierIce", **GEMS[slot])
     for folder in ("Highlands", "Campaign", "Instances"):
         path = f"{MATERIALS}/{folder}/MI_{slot}"
         if ASSETS.does_asset_exist(path):
