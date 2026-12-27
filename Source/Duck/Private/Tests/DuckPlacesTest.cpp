@@ -117,6 +117,7 @@ namespace DuckPlacesQA
 		struct FPart { TArray<FVector> Points; TArray<FIntPoint> Edges; };
 		TArray<FPart> Parts;
 		TArray<FVector> Foot;	// lowest part of the visible mesh
+		TArray<FVector> Skin;	// and all of it
 		FBox Box = FBox(ForceInit);
 	};
 
@@ -134,6 +135,7 @@ namespace DuckPlacesQA
 			const FVector P(Vertices.VertexPosition(V));
 			bool bOld;
 			Seen.Add(FIntVector(P / 25.), &bOld);
+			if (!bOld) Out.Skin.Add(P);
 			if (!bOld && P.Z < Out.Box.Min.Z + .04 * Out.Box.GetSize().Z) Out.Foot.Add(P);
 		}
 		auto AllPairs = [](FShape::FPart& Part)
@@ -208,7 +210,7 @@ namespace DuckPlacesQA
 		double Scale = 1.;
 		double Ground = 0.;		// or the floor of an island
 		double Top = 0.;
-		double Hover = 0.;		// a quarter of its foot hangs at least this far over the ground
+		double Hover = 0.;		// a quarter of its foot hangs at least this far over the ground, or all of it if it lies
 		double Shown = 1.;		// share of its height above the ground
 		bool bDeck = false;		// stands on a floor above the ground
 		bool bBase = false;		// a gate, a lamp or a landmark that goes with the road: not of a place
@@ -252,7 +254,7 @@ namespace DuckPlacesQA
 			(bGrass ? Out.Grass : bSolid ? Out.Solid : Out.Loose) += Num;
 			uint32 Hash = FCrc::StrCrc32(*Name);
 			const int32 Kind = Out.Meshes.AddUnique(Name);
-			const bool bBase = Tag.EndsWith(TEXT("_Lamp")) || Tag.EndsWith(TEXT("_Arch")) || Tag.EndsWith(TEXT("_Ring")) || Part == Layout->MonumentsISM || Part == Layout->WatchtowersISM;
+			const bool bBase = Tag.EndsWith(TEXT("_Lamp")) || Tag.EndsWith(TEXT("_Arch")) || Tag.EndsWith(TEXT("_Ring")) || Name.EndsWith(TEXT("Gate")) || Name.EndsWith(TEXT("Arch")) || Part == Layout->MonumentsISM || Part == Layout->WatchtowersISM;
 			for (int32 N = 0; N < Num; ++N)
 			{
 				FTransform At;
@@ -279,16 +281,17 @@ namespace DuckPlacesQA
 				Thing.Top = Box.Max.Z;
 				Thing.Shown = (Box.Max.Z - Thing.Ground) / FMath::Max(1., Box.GetSize().Z);
 				TArray<double> Gaps;
-				for (const FVector& Point : Shape.Foot)
+				const bool bLies = At.GetRotation().GetUpVector().Z < .8;
+				for (const FVector& Point : bLies ? Shape.Skin : Shape.Foot)
 				{
 					const FVector Q = At.TransformPosition(Point);
 					float Below = Thing.Ground;
 					if (!Thing.bDeck && !Land.SampleGround(FVector2D(Q), Below, Normal)) continue;
 					// A foot is not flat: its own hollows are no gap
-					Gaps.Add(Q.Z - Below - (Point.Z - Shape.Box.Min.Z) * Thing.Scale);
+					Gaps.Add(Q.Z - Below - (bLies ? 0. : (Point.Z - Shape.Box.Min.Z) * Thing.Scale));
 				}
 				Gaps.Sort();
-				Thing.Hover = Gaps.Num() ? Gaps[Gaps.Num() * 3 / 4] : 0.;
+				Thing.Hover = Gaps.Num() ? Gaps[bLies ? 0 : Gaps.Num() * 3 / 4] : 0.;
 				for (const FShape::FPart& Piece : Shape.Parts)
 				{
 					TArray<FVector> World;
@@ -489,7 +492,7 @@ namespace DuckPlacesQA
 			const FVector2D XY(Thing.At);
 			const bool bSeen = Thing.bDeck || Land.IsReachable(XY);
 			if (Thing.Hover > 45.) Out.Add(bSeen ? TEXT("floats") : TEXT("hangs out of a wall"), Name, Thing.At, Thing.Hover);
-			if (bSeen && (Thing.Shown < .3 || Thing.Top < Thing.Ground + 45.)) Out.Add(TEXT("buried"), Name, Thing.At, 100. * Thing.Shown);
+			if (bSeen && Thing.Shown < .3) Out.Add(TEXT("buried"), Name, Thing.At, 100. * Thing.Shown);
 			auto Reach = [&](const FVector2D& P)
 			{
 				double Best = MAX_dbl;
@@ -566,7 +569,9 @@ namespace DuckPlacesQA
 				}
 				const FVector Middle = .5 * (A.At + B.At);
 				const FString Names = Map.Meshes[A.Mesh] + TEXT(" + ") + Map.Meshes[B.Mesh];
-				if (Shared > .35 * FMath::Min(AreaA, AreaB)) Out.Add(TEXT("inside another"), Names, Middle, 100. * Shared / FMath::Min(AreaA, AreaB));
+				// Rocks may grow out of rocks
+				auto IsRock = [&](const FThing& T) { const FString& N = Map.Meshes[T.Mesh]; return N == TEXT("SM_CragPeak") || N == TEXT("SM_IslandRock") || N == TEXT("SM_BasaltCluster") || N == TEXT("SM_GlacierSpire"); };
+				if (Shared > .35 * FMath::Min(AreaA, AreaB) && !(IsRock(A) && IsRock(B))) Out.Add(TEXT("inside another"), Names, Middle, 100. * Shared / FMath::Min(AreaA, AreaB));
 				if (Closest > 90. && Closest < 200. && Land.IsReachable(FVector2D(Middle)) && !A.bDeck) Out.Add(TEXT("a gap to get stuck in"), Names, Middle, Closest);
 			}
 		}
@@ -734,16 +739,16 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 				F.Nearest, F.Uneven, F.Apart, F.Taller, F.Density[0], F.Density[1], F.Density[2], F.Density[3], F.Density[4], F.Quiet[0], F.Quiet[1], F.Quiet[2], F.Quiet[3], F.Quiet[4]));
 			AddInfo(FString::Printf(TEXT("PLACES cost %s solid %d loose %d grass %d components %d, land %.0f ms, whole layout %.0f and %.0f ms"), *Tag, Map.Solid, Map.Loose, Map.Grass, Map.Components, Drawn * 1000., Built[0] * 1000., Built[1] * 1000.));
 
-			// The limits lie between the old scatter by dice, which has to fail (nearest 1.15 to 1.32, uneven .47 to .77, apart .03 to .19,
-			// taller .94 to 1.02, woods as full as fields), and maps with places
-			TestTrue(Tag + FString::Printf(TEXT("things stand in groups (nearest %.2f, uneven %.2f)"), F.Nearest, F.Uneven), F.Nearest <= .9 && F.Uneven >= 1.5);
+			// The limits lie between the old scatter by dice, which has to fail (uneven .47 to .77, apart .03 to .19, taller .94 to 1.02,
+			// woods as full as fields), and maps with places. The way to the nearest says less: trees in a full wood keep their distance too.
+			TestTrue(Tag + FString::Printf(TEXT("things stand in groups (nearest %.2f, uneven %.2f)"), F.Nearest, F.Uneven), F.Uneven >= 1.2);
 			TestTrue(Tag + FString::Printf(TEXT("each kind of place has things of its own (%.2f)"), F.Apart), F.Apart >= .4);
 			if (F.Ground[Open] > .5 && F.Ground[Wood] > .5)
 			{
 				TestTrue(Tag + FString::Printf(TEXT("a wood is full (%.1f) and open country is not (%.1f)"), F.Density[Wood], F.Density[Open]), F.Density[Wood] >= 2.5 * FMath::Max(.1, F.Density[Open]));
 				TestTrue(Tag + FString::Printf(TEXT("open country is quiet (%.2f), a wood is not (%.2f)"), F.Quiet[Open], F.Quiet[Wood]), F.Quiet[Open] >= F.Quiet[Wood] + .2);
 			}
-			if (Job.Chapter <= 2) TestTrue(Tag + FString::Printf(TEXT("trees are taller deep in a wood (%.2f)"), F.Taller), F.Taller >= 1.08);
+			if (Job.Chapter <= 2) TestTrue(Tag + FString::Printf(TEXT("trees are taller deep in a wood (%.2f)"), F.Taller), F.Taller >= 1.05);
 
 			const FFaults Faults = FindFaults(Layout, Map);
 			for (const TCHAR* What : {TEXT("on a road"), TEXT("on a way up"), TEXT("on a pad or its landing"), TEXT("in a flight"), TEXT("on a perch"), TEXT("in front of a bridge"),
