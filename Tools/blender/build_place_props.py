@@ -24,14 +24,14 @@ for slot, colour in {
     "Honey": (.95, .4, .04), "Pine": (.03, .09, .05), "Sage": (.12, .2, .09), "Ivy": (.05, .1, .025), "Fern": (.13, .27, .05),
     "IvyLight": (.18, .24, .05), "LanternGlow": (1, .5, .1), "Canvas": (.62, .47, .28), "CanvasDark": (.36, .1, .05),
     "Berry": (.6, .02, .03), "ToadCap": (.68, .09, .03), "ToadStem": (.75, .68, .52), "Char": (.03, .027, .025),
-    "Bone": (.68, .6, .46), "PaleBark": (.62, .62, .7), "Blossom": (.45, .2, .8), "BlossomLight": (.75, .5, 1),
-    "Hedge": (.03, .07, .05), "HedgeLight": (.09, .16, .08), "MireTrim": (.36, .42, .5), "MoonGem": (.4, .25, .75),
+    "Bone": (.68, .6, .46), "LilyLeaf": (.06, .16, .16), "OldWood": (.2, .13, .09), "PaleBark": (.62, .62, .7), "Blossom": (.45, .2, .8), "BlossomLight": (.75, .5, 1),
+    "Hedge": (.03, .07, .05), "HedgeLight": (.09, .16, .08), "HedgeCore": (.02, .05, .035), "MireTrim": (.36, .42, .5), "MoonGem": (.4, .25, .75),
     "MoonBridge": (.3, .28, .42), "Iron": (.12, .12, .14), "BoneDark": (.4, .33, .25), "CalderaCliff": (.09, .06, .06),
     "CalderaTrim": (.45, .25, .1), "CalderaAsh": (.2, .15, .13), "SpireWall": (.12, .11, .18), "SpireStone": (.27, .25, .34),
     "SpireGoldTrim": (.8, .52, .15), "BlackWater": (.01, .012, .03),
 }.items():
     MATERIAL_DEFS["M_" + slot] = dict(rgba=(*colour, 1.), rough=.8)
-LEAVES = {"Fern", "Amber", "Russet", "Honey", "Pine", "Sage", "Ivy", "IvyLight", "FrostPine", "Blossom", "BlossomLight", "Hedge", "HedgeLight"}
+LEAVES = {"Fern", "Amber", "Russet", "Honey", "Pine", "Sage", "Ivy", "IvyLight", "FrostPine", "LilyLeaf", "Blossom", "BlossomLight", "Hedge", "HedgeLight"}
 
 sin, cos, pi = math.sin, math.cos, math.pi
 
@@ -877,12 +877,12 @@ def pale_tree():
     tips = bare_tree(p, "PaleBark", trunk, boughs, forks=2)
     for i, tip in enumerate(tips + [Vector((.06, .06, 6.35))]):
         r = p.u(.36, .52) * (1.15 if i % 3 == 0 else .9)
-        p.crown(tip + Vector((0, 0, .06)), (r * 1.25, r * 1.25, r * .72), 46 if i % 3 == 0 else 34, ("Blossom", "Blossom", "BlossomLight"), .27, .19, droop=.1, low=-.75, shape="tuft")
+        p.crown(tip + Vector((0, 0, .06)), (r * 1.25, r * 1.25, r * .72), 66 if i % 3 == 0 else 50, ("Blossom", "Blossom", "BlossomLight"), .27, .19, droop=.1, low=-.75, shape="tuft")
     return p
 
 
 def moon_lily():
-    p = Prop("SM_MoonLily", ["FrostPine", "BlossomLight", "Blossom", "MoonGlow"], 43)
+    p = Prop("SM_MoonLily", ["LilyLeaf", "BlossomLight", "Blossom", "MoonGlow"], 43)
     for k in range(9):
         a = k * 2.4
         d, side = polar(a), polar(a + pi / 2)
@@ -894,10 +894,10 @@ def moon_lily():
         end = p.bm.verts.new(rows[3])
         faces = [p.bm.faces.new((A[i], A[i + 1], B[i + 1], B[i])) for A, B in zip(verts, verts[1:]) for i in (0, 1)]
         faces += [p.bm.faces.new((verts[-1][i], verts[-1][i + 1], end)) for i in (0, 1)]
-        p._leafy(faces, "FrostPine", (0, 0, -.5))
+        p._leafy(faces, "LilyLeaf", (0, 0, -.5))
     for a, d, h, s in ((.4, .16, .43, .21), (2.5, .22, .34, .17), (4.5, .2, .27, .15)):
         foot, head = polar(a, d * .3, -.08), polar(a, d, h)
-        p.tube([foot, foot.lerp(head, .6) + polar(a, -.02), head], [.018, .015, .02], 4, "M_FrostPine")
+        p.tube([foot, foot.lerp(head, .6) + polar(a, -.02), head], [.018, .015, .02], 4, "M_LilyLeaf")
         for ring, n, lift, size in ((0, 6, .35, 1.), (1, 5, 1.1, .72)):
             for k in range(n):
                 b = TAU * (k + ring * .5) / n
@@ -1014,11 +1014,11 @@ def obsidian_shards():
                     for a, b in ((1, 0), (.25, .38), (-.5, .3), (-.95, -.02), (-.35, -.34), (.4, -.3))]
             rings.append([(v[0] + p.u(-.02, .02), v[1] + p.u(-.02, .02), v[2]) for v in ring])
         p.loft(rings, "M_CalderaObsidian")
-    for k in range(9):
-        a = TAU * k / 9 + p.u(-.15, .15)
-        s = p.u(.18, .34)
-        p.rock(polar(a, p.u(.78, .95), .0), (s, s * .8, s * .65), "CalderaBasalt" if k % 3 else "CalderaObsidian", count=11)
-    p.cushion((0, 0, -.06), (1.75, 1.6, .19), "CalderaLava", sides=11)
+    for k in range(14):
+        a = TAU * k / 14 + p.u(-.15, .15)
+        s = p.u(.18, .32)
+        p.rock(polar(a, p.u(.68, .95), .0), (s, s * .8, s * .65), "CalderaBasalt" if k % 3 else "CalderaObsidian", count=11)
+    p.cushion((0, 0, -.1), (1.5, 1.4, .16), "CalderaLava", sides=11)
     return p
 
 
@@ -1044,7 +1044,7 @@ def ember_vine():
 
 
 def forge_wall():
-    p = Prop("SM_ForgeWall", ["CalderaBasalt", "CalderaCliff", "Iron", "CalderaLava", "CalderaTrim"], 54)
+    p = Prop("SM_ForgeWall", ["CalderaBasalt", "CalderaCliff", "Iron", "CalderaLava", "CalderaTrim", "SpireGlow"], 54)
     mouth = Vector((-1.35, 0, .35))
 
     def top(x):
@@ -1066,7 +1066,7 @@ def forge_wall():
     p.box(mouth + Vector((0, 0, .5)), (1.1, .2, 1.0), "M_CalderaBasalt", bevel=0)
     for s in (-1, 1):
         for k in range(6):
-            p.rock(mouth + Vector((-.42 + .17 * k, s * p.u(.16, .32), .03 + p.u(0, .06))), (.13, .11, p.u(.08, .16)), "CalderaLava" if k % 3 != 1 else "CalderaBasalt", count=9)
+            p.rock(mouth + Vector((-.42 + .17 * k, s * p.u(.16, .32), .03 + p.u(0, .06))), (.13, .11, p.u(.08, .16)), "SpireGlow" if k % 3 != 1 else "CalderaLava", count=9)
         for k in range(4):
             p.box(mouth + Vector((-.36 + .24 * k, s * .4, .42)), (.045, .045, .95), "M_Iron", bevel=0)
         p.box(mouth + Vector((0, s * .4, .5)), (1.1, .055, .06), "M_Iron", bevel=0)
@@ -1075,7 +1075,7 @@ def forge_wall():
         for x, y, sx, sy in ((-.34, 0, .28, 1), (.34, 0, .28, 1), (0, -.36, .44, .26), (0, .36, .44, .26)):
             if k and x < 0:
                 continue
-            p.stone(mouth + Vector((x * w, y * w, z - .35)), (sx * w, sy * w * .96, .34), "CalderaBasalt", wear=.09, bevel=.035)
+            p.stone(mouth + Vector((x * w, y * w, z - .35)), (sx * w, sy * w * .96, .34), "CalderaBasalt", wear=.05, bevel=.035)
     # Iron straps hold what is cracked, and the heat shows through
     for x, z, w in ((.45, 1.55, 1.7), (.85, .72, 2.5)):
         p.box((x, 0, z), (w, .7, .1), "M_Iron", bevel=.015)
@@ -1165,7 +1165,7 @@ def forge_anvil():
 # ------------------------------------------------------------------ stage 5, Malcor's Obsidian Spire
 
 def spire_hedge():
-    p = Prop("SM_SpireHedge", ["SpireWall", "SpireGoldTrim", "Hedge", "HedgeLight", "BarkLight"], 61)
+    p = Prop("SM_SpireHedge", ["SpireWall", "SpireGoldTrim", "HedgeCore", "Hedge", "HedgeLight", "BarkLight"], 61)
     # The trough
     for s in (-1, 1):
         for x, w in ((-1.34, 1.3), (0, 1.36), (1.34, 1.3)):
@@ -1174,9 +1174,9 @@ def spire_hedge():
         p.stone((s * 1.92, 0, .13), (.17, 1.2, .62), "SpireWall", bevel=.035, wear=.05)
     p.box((0, 0, .18), (3.7, .86, .3), "M_BarkLight", bevel=0)
     # Clipped long ago: the box is still there, but it has grown shaggy and has a bare spot
-    p.box((-.72, 0, .82), (2.05, .7, .98), "M_Hedge", bevel=.1)
-    p.box((1.25, 0, .76), (1.05, .7, .86), "M_Hedge", bevel=.1)
-    blocks = (((-.72, 0, .84), (1.13, .47, .6), 300), ((1.27, 0, .77), (.58, .46, .54), 160))
+    p.box((-.72, 0, .82), (2.05, .7, .98), "M_HedgeCore", bevel=.1)
+    p.box((1.25, 0, .76), (1.05, .7, .86), "M_HedgeCore", bevel=.1)
+    blocks = (((-.72, 0, .84), (1.13, .47, .6), 420), ((1.27, 0, .77), (.58, .46, .54), 240))
     for c, half, count in blocks:
         c = Vector(c)
         for i in range(count):
@@ -1278,7 +1278,7 @@ def spire_wall_broken():
     p.stone((-.1, 0, .93), (1.05, .78, .13), "SpireGoldTrim", bevel=.025, wear=.02)
     # Merlons like thorns, the crown of this keep
     for x, h, lean in ((-2.72, .62, 0), (-1.95, .55, .0), (-1.18, .34, .12)):
-        p.prism((x, 0, 2.92 + h * .5), .27, .03 if h > .5 else .16, h + .1, 4, "M_SpireObsidian", rot=(0, lean, 0), phase=pi / 4, bevel=.02)
+        p.prism((x, 0, 2.74 + h * .5), .27, .03 if h > .5 else .16, h + .1, 4, "M_SpireObsidian", rot=(0, lean, 0), phase=pi / 4, bevel=.02)
     p.box((-1.75, 0, 2.72), (2.4, .66, .1), "M_SpireGoldTrim", bevel=.02)
     # A torn banner on each face
     for s in (-1, 1):
@@ -1364,13 +1364,13 @@ def crate(p, loc, size, yaw, wood, frame, rot=(0, 0)):
 
 
 def spire_crates():
-    p = Prop("SM_SpireCrates", ["BarkLight", "FrostBark", "Iron", "SpirePlum", "SpireGoldTrim"], 66)
-    crate(p, (-.5, .1, .37), .98, .12, "BarkLight", "FrostBark")
-    crate(p, (.42, -.12, .27), .78, -.3, "BarkLight", "FrostBark")
-    crate(p, (-.4, .06, 1.22), .7, .5, "BarkLight", "FrostBark")
+    p = Prop("SM_SpireCrates", ["OldWood", "FrostBark", "Iron", "SpirePlum", "SpireGoldTrim"], 66)
+    crate(p, (-.5, .1, .37), .98, .12, "OldWood", "FrostBark")
+    crate(p, (.42, -.12, .27), .78, -.3, "OldWood", "FrostBark")
+    crate(p, (-.4, .06, 1.22), .7, .5, "OldWood", "FrostBark")
     # A cask beside them
     q = Vector((.82, .48, -.1))
-    p.profile_turn(q, [(0, .27), (.18, .325), (.45, .35), (.72, .325), (.9, .27)], 12, "M_BarkLight")
+    p.profile_turn(q, [(0, .27), (.18, .325), (.45, .35), (.72, .325), (.9, .27)], 12, "M_OldWood")
     p.profile_turn(q + Vector((0, 0, .885)), [(0, .235), (.02, .235)], 12, "M_FrostBark")
     for z, r in ((.12, .322), (.3, .35), (.6, .35), (.78, .322)):
         p.profile_turn(q + Vector((0, 0, z - .03)), [(0, r), (.06, r)], 12, "M_Iron")
