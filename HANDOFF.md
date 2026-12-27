@@ -11,6 +11,8 @@
 
 - **Maps remade (read [Docs/MAPS.md](Docs/MAPS.md) before touching a map):** 5 stages x 3 drawn variants (`Stage/DuckRegionPlans.cpp`); hills with a long road and short ledges, a second floor (islands, bridges, ramparts), jump pads, chests on high places first (`PlaceHigh`); pathfinder and spawns know both floors. `[R] RANDOM MAP (TEST)` invents stage 1 only (`DuckRegionWild.cpp`), no achievements.
 
+- **Places (read Docs/MAPS.md):** `DuckRegionPlaces.cpp` divides a map into places; `DuckRegionRelief.cpp` shapes their ground; `DuckDresser` holds the placing tools; `DuckSceneryHighlands.cpp` (stages 1, 2, invented maps) and `DuckSceneryDeep.cpp` (3-5) hold the set pieces. `Duck.Places` checks that things stand in groups and nowhere they block; `-DuckShots` takes pictures. `Duck.FrameCost` measures drawing.
+
 ## Boss Balance & Verification (`Saved/DuckQA/<id>`, Linux scripted)
 `Config/Balance/Enemies.ini` & `DuckBossCharacter.cpp` (DuckEditor Dev 6.23s, 0 errors):
 
@@ -38,4 +40,4 @@
 
 ## Notes
 - `git fetch` first (Alon pushes main); ask user to close Unreal before building in main; commit/push only when asked; co-op needs matching builds.
-- Run Highlands.Opening & Highlands.Patrol separately; campaign tests: Duck.{FoxBoss,BossDuel,BossPressure,PortalVisuals,Terrain,HighGround,WildMap,Scenery,WayOut,Traversal,PartyScaling,Campaign,Enemies,Minibosses,Difficulty,Profile}.
+- Run Highlands.Opening & Highlands.Patrol separately; campaign tests: Duck.{Places,FoxBoss,BossDuel,BossPressure,PortalVisuals,Terrain,HighGround,WildMap,Scenery,WayOut,Traversal,PartyScaling,Campaign,Enemies,Minibosses,Difficulty,Profile}.
