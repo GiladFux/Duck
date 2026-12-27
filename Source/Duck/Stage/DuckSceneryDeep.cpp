@@ -75,7 +75,6 @@ namespace DuckDeep
 		const int32 Index;
 		const FDuckRegion::FPlace& Here;
 		FRandomStream& Rng;
-		bool bAnywhere = false;		// what is built on a plot may reach over the border
 		struct FFoot { FVector2D At; double R; int32 Item; };
 		TArray<FFoot> Mine;		// what the things of the group being laid stand on
 		TArray<FFoot> Next;		// and the one that wants to join them
@@ -108,7 +107,7 @@ namespace DuckDeep
 		bool MayStand(const FSpot& S, double Foot) const
 		{
 			const FVector2D XY(S.P);
-			return S.Margin > 45. + .35 * Foot && S.N.Z > .82 && D.MayStand(S, Foot) && (bAnywhere || Land.PlaceAt(XY) == Index)
+			return S.Margin > 45. + .35 * Foot && S.N.Z > .82 && D.MayStand(S, Foot) && Land.PlaceAt(XY) == Index
 				&& Land.HillPart(XY) == EHillPart::None && D.IsFirm(S.P, Foot, 45. + .5 * Foot);
 		}
 		/** The group is done. The next one keeps away from it. */
@@ -664,21 +663,21 @@ namespace DuckDeep
 			Done();
 			// Those close to it lie flat, all away from it. Those behind them still stand, and grow tall where it was far.
 			constexpr double Gap = 480.;
-			for (int32 Y = -9; Y <= 9; ++Y)
+			for (int32 Y = -11; Y <= 11; ++Y)
 			{
-				for (int32 X = -9; X <= 9; ++X)
+				for (int32 X = -11; X <= 11; ++X)
 				{
 					const double JX = Pick(-.14, .14), JY = Pick(-.14, .14), Dice = Pick(0., 1.), Size = Pick(.8, 1.2), Yaw = Spin();
 					const FVector2D P = At + FVector2D(X + (Y & 1 ? .5 : 0.) + JX, .87 * Y + JY) * Gap;
 					const double Far = FVector2D::Distance(P, At), Away = FMath::RadiansToDegrees(FMath::Atan2(P.Y - At.Y, P.X - At.X));
 					double Inside = 0.;
-					if (Far < 700. || Far > 3700. || Land.PlaceAt(P, &Inside) != Index) continue;
-					if (Far < 1500.)
+					if (Far < 700. || Far > 4700. || Land.PlaceAt(P, &Inside) != Index) continue;
+					if (Far < 1300.)
 					{
 						if (Dice < .5) PutFallen(Charred, P, Away + 12. * (Size - 1.), .95 * Size);
 						Done();
 					}
-					else if (Dice < .84 * FMath::Clamp(Inside / 700., .15, 1.) * FMath::GetMappedRangeValueClamped(FVector2D(2700., 3700.), FVector2D(1., .3), Far))
+					else if (Dice < .96 * FMath::Clamp(Inside / 700., .15, 1.) * FMath::GetMappedRangeValueClamped(FVector2D(3300., 4700.), FVector2D(1., .5), Far))
 					{
 						const double Tall = FMath::GetMappedRangeValueClamped(FVector2D(1500., 2500.), FVector2D(.8, 1.45), Far) * FMath::Clamp(Inside / 500., .55, 1.);
 						Put(Charred, P, Dice < .3 ? Away : Yaw, Tall * Size, Far < 2100. ? 14. : 3.);
@@ -875,25 +874,31 @@ namespace DuckDeep
 				Done();
 			}
 		}
-		/** Every plot without a house, and every crossing without a court, that belongs to this place */
-		void Yards(double Share, TFunctionRef<void(const FVector2D& At, bool bPlot)> Lay)
+		/** Every quarter of the court without a house, and what else is wide enough and lies all in this place. About 25 m each. */
+		void Yards(double Share, TFunctionRef<void(const FVector2D& At)> Lay)
 		{
-			bAnywhere = true;
 			int32 Num = 0;
 			for (int32 Y = -4; Y <= 4; ++Y)
 			{
 				for (int32 X = -4; X <= 4; ++X)
 				{
 					if ((X ^ Y) & 1 || !(X | Y)) continue;	// plots are odd both ways, crossings even both ways
-					const FVector2D At = C + FVector2D(X, Y) * (.5 * Lattice);
-					const FSpot S = D.Probe(At);
-					if (At.GetAbsMax() > 21500. || Land.PlaceAt(At) != Index || S.Hub < 2000. || S.Road < 1300. || Land.HillPart(At) != EHillPart::None) continue;
-					if (!Chance(Num++ ? Share : 1.)) continue;	// the rest is a bare square, for a fight
-					Lay(At, X & 1);
+					const FVector2D Plot = C + FVector2D(X, Y) * (.5 * Lattice);
+					const bool bCourt = FMath::Abs(X) == 1 && FMath::Abs(Y) == 1;
+					const FVector2D At = bCourt ? C + FVector2D(X, Y) * 2200. : Plot;
+					if (Plot.GetAbsMax() > 21500. || Land.HillPart(Plot) != EHillPart::None) continue;
+					bool bMine = true;
+					for (int32 A = 0; A < 4; ++A)
+					{
+						const FVector2D Corner = At + FVector2D(A & 1 ? 1230. : -1230., A & 2 ? 1230. : -1230.);
+						const FSpot S = D.Probe(Corner);
+						bMine &= Land.PlaceAt(Corner) == Index && S.bLand && S.Road > 750. && S.Hub > 1250.;
+					}
+					if (!bMine || !Chance(Num++ ? Share : 1.)) continue;	// the rest is a bare square, for a fight
+					Lay(At);
 					Done();
 				}
 			}
-			bAnywhere = false;
 		}
 		/** Along the walls of the houses, where neither stair nor ledge is */
 		void Walls(TFunctionRef<void(const FVector2D& At, const FVector2D& Out, const FVector2D& Along)> Lay)
@@ -1041,13 +1046,31 @@ namespace DuckScenery
 		case EPlace::Wood:
 		{
 			// A walled garden: clipped hedges along every street, beds in the corners, a maze where a house is missing
+			W.Yards(1., [&](const FVector2D& At)
+			{
+				// Closed all around but for two doors, and the fountain in the middle
+				const bool bTurned = W.Chance(.5);
+				W.HedgeSquare(At, 5, bTurned, !bTurned);
+				if (Piece % 2) W.HedgeSquare(At, 3, !bTurned, bTurned);
+				else for (const double Hand : {-1., 1.}) for (int32 I = -1; I <= 1; ++I)
+				{
+					// Long beds on both sides of the walk
+					const FVector2D P(FCity::Bed * I, Hand * 640.);
+					W.PutLong(Hedge, At + (bTurned ? P : FVector2D(P.Y, P.X)), bTurned ? 0. : 90., FCity::Bed / 400.);
+				}
+				W.Put(Fountain, At, 0., 1.15);
+			});
 			W.Corners([&](const FVector2D& At, const FVector2D& Out)
 			{
-				if (!W.IsBuilt(Out)) return;
+				// The street is hedged on both sides, only one half is planted behind it
+				const bool bBeds = W.IsBuilt(Out);
 				for (int32 I = 0; I < 5; ++I)
 				{
 					W.PutLong(Hedge, At + Out * FVector2D(1360. + FCity::Bed * I, 880.), 0., FCity::Bed / 400.);
 					W.PutLong(Hedge, At + Out * FVector2D(880., 1360. + FCity::Bed * I), 90., FCity::Bed / 400.);
+					// A second bed behind the first, with a walk between them
+					if (bBeds && I) W.PutLong(Hedge, At + Out * FVector2D(1360. + FCity::Bed * I, 1380.), 0., FCity::Bed / 400.);
+					if (bBeds && I > 1) W.PutLong(Hedge, At + Out * FVector2D(1380., 1360. + FCity::Bed * I), 90., FCity::Bed / 400.);
 				}
 			});
 			W.Ends([&](const FVector2D& At, const FVector2D& Out, double Yaw)
@@ -1061,20 +1084,6 @@ namespace DuckScenery
 			{
 				for (int32 I = -2; I <= 2; ++I) W.PutLong(Hedge, At + Out * 120. + Along * (FCity::Bed * I), Out.X != 0. ? 90. : 0., FCity::Bed / 400.);
 			});
-			W.Yards(1., [&](const FVector2D& At, bool)
-			{
-				// Closed all around but for two doors, and the fountain in the middle
-				const bool bTurned = W.Chance(.5);
-				W.HedgeSquare(At, 7, bTurned, !bTurned);
-				if (Piece % 2) W.HedgeSquare(At, 3, !bTurned, bTurned);
-				else for (const double Hand : {-1., 1.}) for (int32 Row = 0; Row < 2; ++Row) for (int32 I = -1; I <= 1; ++I)
-				{
-					// Long beds on both sides of the walk
-					const FVector2D P(FCity::Bed * I, Hand * (620. + 500. * Row));
-					W.PutLong(Hedge, At + (bTurned ? P : FVector2D(P.Y, P.X)), bTurned ? 0. : 90., FCity::Bed / 400.);
-				}
-				W.Put(Fountain, At, 0., 1.15);
-			});
 			break;
 		}
 		case EPlace::Stone:
@@ -1084,29 +1093,28 @@ namespace DuckScenery
 			const FVector2D Fell(FellX, FellY);
 			const double Turn = W.Chance(.5) ? 0. : 90.;
 			bool bDown = false;
-			W.Corners([&](const FVector2D& At, const FVector2D& Out)
+			W.Yards(.6, [&](const FVector2D& At)
 			{
-				// Once in a court, with the wall's back to a house
-				if (!bDown) bDown = W.Collapse(At + Out * FVector2D(1900., 1950.), Out.Y > 0. ? 3 : 1);
-			});
-			W.Yards(.6, [&](const FVector2D& At, bool)
-			{
-				// The shell of a house. One wall is gone, and lies before it.
+				// The shell of a house. One wall fell into it.
 				const FVector2D Gone = AimQuarter((Turn > 0. ? 1 : 0) + (Fell.X > 0. ? 0 : 2));
 				for (int32 A = 0; A < 4; ++A)
 				{
 					const FVector2D Out = AimQuarter(A), Along(-Out.Y, Out.X);
-					for (int32 I = -2; I <= 2; ++I)
+					for (int32 I = -1; I <= 1; ++I)
 					{
-						const FVector2D P = At + Out * 1800. + Along * (720. * I);
+						const FVector2D P = At + Out * 1200. + Along * (810. * I);
 						if ((Out | Gone) > .5) continue;
 						if (!I && (A & 1)) continue;	// doors
-						W.PutLong(SpireWall, P, 90. * A + 90., 1.2);
+						W.PutLong(SpireWall, P, 90. * A + 90., 1.35);
 					}
 				}
-				W.Collapse(At + Gone * 1500., (Turn > 0. ? 1 : 0) + (Fell.X > 0. ? 0 : 2));
+				bDown |= W.Collapse(At + Gone * 1200., (Turn > 0. ? 1 : 0) + (Fell.X > 0. ? 2 : 0));
 				W.Put(SpirePillar, At - Gone * 1000., 0., .75);
-				W.PutFallen(Buttress, At - Gone * 350., FMath::RadiansToDegrees(FMath::Atan2(Gone.Y, Gone.X)) + 14., .9);
+			});
+			W.Corners([&](const FVector2D& At, const FVector2D& Out)
+			{
+				// Once in a court, with the wall's back to a house
+				if (!bDown) bDown = W.Collapse(At + Out * FVector2D(1900., 1950.), Out.Y > 0. ? 3 : 1);
 			});
 			break;
 		}
@@ -1115,6 +1123,22 @@ namespace DuckScenery
 			// A market in front of the houses, or the court of a shrine behind an arcade
 			const bool bMarket = Piece % 2 > 0;
 			const double Quarter = 90. * W.Roll(0, 3), Fall = Quarter + W.Pick(-12., 12.);
+			W.Yards(.7, [&](const FVector2D& At)
+			{
+				// An arcade along the back. What it is for stands before it, and the rest is free.
+				const int32 Back = W.Roll(0, 3);
+				const FVector2D Out = AimQuarter(Back), Along(-Out.Y, Out.X);
+				for (int32 I = -2; I <= 2; ++I) W.Pillar(At + Out * 1130. + Along * (560. * I), .3, 90. * Back + 180. + 8. * I);
+				if (bMarket)
+				{
+					for (const double Stall : {-.5, .5}) for (int32 I = 0; I < 3; ++I) W.Put(Crates, At + Out * 560. + Along * (1080. * Stall + 270. * (I - 1)), 90. * Back + 90. + 180. * (I & 1), 1.25);
+				}
+				else
+				{
+					W.Put(Statue, At + Out * 450., 90. * Back + 180., 2.6);
+					for (const double Hand : {-1., 1.}) W.Put(Brazier, At + Out * 100. + Along * Hand * 700., 0., 1.);
+				}
+			});
 			if (bMarket)
 			{
 				bool bDone = false;
@@ -1151,35 +1175,19 @@ namespace DuckScenery
 					W.PutLong(SpireWall, At + Out * 420. + Side * Hand * 680., Yaw + 90., 1.2);
 				}
 			});
-			W.Yards(.7, [&](const FVector2D& At, bool)
-			{
-				// An arcade along the back. What it is for stands before it, and the rest is free.
-				const int32 Back = W.Roll(0, 3);
-				const FVector2D Out = AimQuarter(Back), Along(-Out.Y, Out.X);
-				for (int32 I = -3; I <= 3; ++I) W.Pillar(At + Out * 1700. + Along * (560. * I), .3, 90. * Back + 180. + 8. * I);
-				if (bMarket)
-				{
-					for (int32 Stall = -1; Stall <= 1; ++Stall) for (int32 I = 0; I < 3; ++I) W.Put(Crates, At + Out * 1060. + Along * (1080. * Stall + 270. * (I - 1)), 90. * Back + 90. + 180. * (I & 1), 1.25);
-				}
-				else
-				{
-					W.Put(Statue, At + Out * 900., 90. * Back + 180., 2.6);
-					for (const double Hand : {-1., 1.}) W.Put(Brazier, At + Out * 600. + Along * Hand * 700., 0., 1.);
-				}
-			});
 			break;
 		}
 		default:
 		{
 			// The parade ground: a pair of knights where a street comes in, and room for a whole company
-			W.Streets([&](const FVector2D& At, double Along, double Hand, int32) { W.Put(Statue, At, Along - 90. * Hand, 1.8); }, 2050., 2050., 1000., FCity::Street + 190.);
+			W.Streets([&](const FVector2D& At, double Along, double Hand, int32) { W.Put(Statue, At, Along - 90. * Hand, 1.8); }, 2050., 2050., 1000., FCity::Street + 158.);
 			W.Ends([&](const FVector2D& At, const FVector2D& Out, double Yaw) { W.Put(Fountain, At, Yaw + 180., 1.3); });
-			W.Yards(.25, [&](const FVector2D& At, bool)
+			W.Yards(.25, [&](const FVector2D& At)
 			{
 				// One row along one side looks over it
 				const int32 Back = W.Roll(0, 3);
 				const FVector2D Out = AimQuarter(Back), Along(-Out.Y, Out.X);
-				for (int32 I = -1; I <= 1; ++I) W.Put(Statue, At + Out * 1600. + Along * (900. * I), 90. * Back + 180., I ? 1.6 : 2.4);
+				for (int32 I = -1; I <= 1; ++I) W.Put(Statue, At + Out * 1050. + Along * (850. * I), 90. * Back + 180., I ? 1.6 : 2.4);
 			});
 			break;
 		}
