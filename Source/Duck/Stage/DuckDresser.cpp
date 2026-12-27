@@ -128,6 +128,33 @@ namespace DuckDressing
 		Kind(TEXT("Boulder"), TEXT("SM_CragPeak")).Add(P + Down - FVector::UpVector * 40. * Size, FRotator(Lean * 5., Yaw, Lean * 4.), FVector(.24, .24, .16) * Size);
 	}
 
+	bool FDresser::InRavine(const FVector2D& XY) const
+	{
+		double Beside, Deep;
+		return Land.RavineAt(XY, Beside, Deep) != INDEX_NONE && Beside < 480. && Deep > 60.;
+	}
+
+	bool FDresser::Strew(FKind& Kind, const FVector2D& XY, double Yaw, double Scale) const
+	{
+		const FSpot S = Probe(XY);
+		if (!S.bLand || S.N.Z < .74 || S.Road < 520. || S.Hub < 1000. || InTunnel(XY) || OnClimb(XY, 60.)) return false;
+		// Not over an edge or a crest, where one side would stick out
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const FVector2D Off = FVector2D(85., 0.).GetRotated(I * 60.);
+			float Z = -1.e4f;
+			FVector N;
+			Land.SampleGround(XY + Off, Z, N);
+			if (Z < S.P.Z - (S.N.X * Off.X + S.N.Y * Off.Y) / S.N.Z - 9.) return false;
+		}
+		const FQuat Lean = FQuat::FindBetweenNormals(FVector::UpVector, (S.N + FVector::UpVector * .12).GetSafeNormal());
+		if (!Kind.Mesh) return true;
+		const double Tall = FMath::Min(Scale, 45. / FMath::Max(1., Kind.Mesh->GetStaticMesh()->GetBoundingBox().Max.Z));
+		const double Wide = FMath::Min(Scale, Tall * 1.7);
+		Kind.At.Emplace(Lean * FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaw)), S.P - FVector::UpVector * 5., FVector(Wide, Wide, Tall));
+		return true;
+	}
+
 	// ---------------------------------------------------------------- Ground
 	namespace
 	{
@@ -140,7 +167,7 @@ namespace DuckDressing
 	{
 		double In;
 		const FVector2D XY(S.P);
-		return S.bLand && S.Margin > -120. && Land.PlaceAt(XY, &In) == Index && In >= Inside && Land.HillPart(XY) == FDuckRegion::EHillPart::None;
+		return S.bLand && S.Margin > -120. && Land.PlaceAt(XY, &In) == Index && In >= Inside && Land.HillPart(XY) == FDuckRegion::EHillPart::None && !D.InRavine(XY);
 	}
 
 	double FComposer::Ground(const FVector2D& XY) const
@@ -163,7 +190,8 @@ namespace DuckDressing
 		for (int32 Try = 0; Try < 80; ++Try)
 		{
 			const double R = Place.Radius * 1.2 * FMath::Sqrt(In(0., 1.));
-			const FVector2D XY = Whole(Place.At + Way(Turn()) * R);
+			const double Angle = Turn();
+			const FVector2D XY = Whole(Try == 0 ? Place.Heart : Place.At + Way(Angle) * R);
 			const FSpot S = D.Probe(XY);
 			if (!IsHere(S, FMath::Min(Radius * .6, 700.)) || !D.MayStand(S, FMath::Min(Radius * .5, 500.)) || !D.Room.IsFree(XY, FMath::Min(Radius, 1100.))) continue;
 			double Low = S.P.Z, High = S.P.Z, Bad = 0.;
@@ -171,11 +199,11 @@ namespace DuckDressing
 			{
 				const FVector2D At = XY + Way(I * 45. + (I < 8 ? 0. : 22.5)) * Radius * (I < 8 ? 1. : .55);
 				const FSpot Side = D.Probe(At);
-				if (!Side.bLand || Side.Margin < -120. || Side.Road < 640. || Land.HillPart(At) != FDuckRegion::EHillPart::None) { Bad += 1.; continue; }
+				if (!Side.bLand || Side.Margin < -120. || Side.Road < 640. || Land.HillPart(At) != FDuckRegion::EHillPart::None || D.InRavine(At)) { Bad += 1.; continue; }
 				Low = FMath::Min(Low, Side.P.Z);
 				High = FMath::Max(High, Side.P.Z);
 			}
-			const double Value = Score(S) - (High - Low) - 110. * Bad - .06 * FVector2D::Distance(XY, Place.At);
+			const double Value = Score(S) - (High - Low) - 110. * Bad - .09 * FVector2D::Distance(XY, Place.Heart);
 			if (Bad < 8. && Value > Best) { Best = Value; Out = XY; }
 		}
 		return Best > -MAX_dbl;
@@ -278,24 +306,6 @@ namespace DuckDressing
 		return true;
 	}
 
-	bool FComposer::Strew(FKind& Kind, const FVector2D& XY, double Yaw, double Scale)
-	{
-		const FSpot S = D.Probe(XY);
-		if (!S.bLand || S.N.Z < .74 || S.Road < 520. || S.Hub < 1000. || D.InTunnel(XY) || D.OnClimb(XY, 60.)) return false;
-		// Not over an edge or a crest, where one side would stick out
-		for (int32 I = 0; I < 6; ++I)
-		{
-			const FVector2D Off = Way(I * 60.) * 85.;
-			if (Ground(XY + Off) < S.P.Z - (S.N.X * Off.X + S.N.Y * Off.Y) / S.N.Z - 9.) return false;
-		}
-		const FQuat Lean = FQuat::FindBetweenNormals(FVector::UpVector, (S.N + FVector::UpVector * .12).GetSafeNormal());
-		if (!Kind.Mesh) return true;
-		const double Tall = FMath::Min(Scale, 45. / FMath::Max(1., Kind.Mesh->GetStaticMesh()->GetBoundingBox().Max.Z));
-		const double Wide = FMath::Min(Scale, Tall * 1.7);
-		Kind.At.Emplace(Lean * FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaw)), S.P - FVector::UpVector * 5., FVector(Wide, Wide, Tall));
-		return true;
-	}
-
 	bool FComposer::Rock(const FVector2D& XY, double Size, double Yaw, double Gap)
 	{
 		const double Lean = In(-4., 4.);
@@ -311,7 +321,7 @@ namespace DuckDressing
 	{
 		const FSpot S = D.Probe(XY);
 		if (S.N.Z < .7 || !IsHere(S) || !D.MayStand(S, 40.) || !D.Room.IsFree(XY, -100.)) return;
-		D.Kind(TEXT("Crumb"), TEXT("SM_IslandRock")).Add(S.P - FVector::UpVector * 6., FRotator(0., Yaw, 0.), FVector(1., .85, .8) * Size);
+		D.Kind(TEXT("Crumb"), TEXT("SM_IslandRock"), false).Add(S.P - FVector::UpVector * 6., FRotator(0., Yaw, 0.), FVector(1., .85, .8) * Size);
 	}
 
 	// ---------------------------------------------------------------- Compositions

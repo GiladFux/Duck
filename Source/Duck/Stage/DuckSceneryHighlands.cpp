@@ -21,7 +21,7 @@ namespace DuckScenery
 			const int32 Count = S.Num(2, 4);
 			for (int32 I = 0; I < Count; ++I)
 			{
-				const double Out = S.In(170., 260.), Wide = S.In(.7, 1.2), Turned = S.Turn();
+				const double Out = S.In(190., 260.), Wide = S.In(1., 1.35), Turned = S.Turn();
 				S.Stand(Bush, XY + FVector2D(Out, 0.).GetRotated(First + I * 62.), {.Foot = 85. * Wide, .Steep = .75, .Uneven = 70., .Bury = 8.}, Turned, Wide);
 			}
 			S.Close();
@@ -49,7 +49,7 @@ namespace DuckScenery
 			if (!S.FindSite(620., At, [](const FSpot& P) { return -.25 * FMath::Abs(P.Road - 1300.); })) return false;
 			const double First = S.Turn();
 			S.Open();
-			S.Stand(Fire, At, {.Foot = 80.}, First, 1.15);
+			S.Stand(Fire, At, {.Foot = 80., .Uneven = 25., .Bury = 4.}, First, .95);	// below the knee
 			for (int32 I = 0; I < Tents; ++I)
 			{
 				const double Angle = First + I * 74.;
@@ -58,7 +58,7 @@ namespace DuckScenery
 			for (int32 I = 0; I < 2; ++I)
 			{
 				const double Angle = First + 74. * Tents + 40. + I * 95.;
-				S.Lay(Log, At + FVector2D(360., 0.).GetRotated(Angle), Angle + 90., 175., 32., .6, true);
+				S.Lay(Log, At + FVector2D(400., 0.).GetRotated(Angle), Angle + 90., 250., 45., .85, true);
 			}
 			S.Stand(Lamp, At + FVector2D(470., 0.).GetRotated(First - 52.), {.Foot = 65.}, First, .8);
 			S.Close();
@@ -135,7 +135,7 @@ namespace DuckScenery
 			}
 			else if (Turn == 1)
 			{
-				Camp(S, D.Kind(TEXT("Tent"), TEXT("SM_CampTent")), D.Kind(TEXT("Fire"), TEXT("SM_CampFire")), Log, Lamp, 2);
+				Camp(S, D.Kind(TEXT("Tent"), TEXT("SM_CampTent")), D.Kind(TEXT("Fire"), TEXT("SM_CampFire"), false), Log, Lamp, 2);
 			}
 			else if (S.FindSite(420., At, [](const FSpot& P) { return .1 * FMath::Min(P.Road, 2600.); }))
 			{
@@ -166,7 +166,7 @@ namespace DuckScenery
 				const FVector2D X = FVector2D(1., 0.).GetRotated(S.Place.Axis), Y = X.GetRotated(90.);
 				for (const double Hand : {-1., 1.})
 				{
-					for (int32 I = -2; I <= 2; ++I) if (S.Chance(.72)) S.Wall(Abbey, S.Place.At + X * I * 600. + Y * Hand * 2350., S.Place.Axis);
+					for (int32 I = -2; I <= 2; ++I) if (S.Chance(.72)) S.Wall(Abbey, S.Place.Heart + X * I * 600. + Y * Hand * 2350., S.Place.Axis);
 				}
 				for (int32 V = -3; V <= 3; ++V)
 				{
@@ -174,7 +174,7 @@ namespace DuckScenery
 					{
 						const double JX = S.In(-45., 45.), JY = S.In(-45., 45.), Yaw = S.Turn();
 						const double Size = S.In(.72, .92), Dice = S.In(0., 1.);
-						const FVector2D XY = S.Place.At + X * (U * 620. + JX) + Y * (V * 660. + JY);
+						const FVector2D XY = S.Place.Heart + X * (U * 620. + JX) + Y * (V * 660. + JY);
 						double Inside;
 						if (S.Land.PlaceAt(XY, &Inside) != Place || Inside < 200.) continue;
 						if (Dice < .80) S.Stand(Maple, XY, {.Foot = 45., .Steep = .76, .Uneven = 70.}, Yaw, Size);
@@ -200,7 +200,7 @@ namespace DuckScenery
 				for (int32 I = 0; I < 2; ++I)
 				{
 					const double Out = S.In(700., 1900.), Angle = S.Turn(), Yaw = S.Turn();
-					const FVector2D XY = S.Place.At + FVector2D(Out, 0.).GetRotated(Angle);
+					const FVector2D XY = S.Place.Heart + FVector2D(Out, 0.).GetRotated(Angle);
 					if (bRed) S.FallenTree(Stump, Log, XY, Yaw, 1.);
 					else S.Boulders(XY, S.In(1.3, 1.8), Yaw);
 				}
@@ -239,12 +239,12 @@ namespace DuckScenery
 			if (Turn == 2)
 			{
 				// A vein of hard rock breaks through the grass in one line, and pines hold on beside it
-				const double Strike = S.Place.Axis + S.In(35., 75.);
+				const double Strike = S.Place.Tilt + S.In(75., 105.);
 				const FVector2D X = FVector2D(1., 0.).GetRotated(Strike), Y = X.GetRotated(90.);
 				for (int32 I = -4; I <= 4; ++I)
 				{
 					const double Off = S.In(-90., 90.), Size = (2.7 - .28 * FMath::Abs(I)) * S.In(.85, 1.1), Yaw = Strike + S.In(-9., 9.);
-					const FVector2D XY = S.Place.At + X * I * 640. + Y * (Off + 260. * FMath::Sin(I * .7));
+					const FVector2D XY = S.Place.Heart + X * I * 640. + Y * (Off + 260. * FMath::Sin(I * .7));
 					S.Boulders(XY, Size, Yaw);
 					const double Tall = S.In(.9, 1.5), Turned = S.Turn();
 					if (S.Chance(.55)) S.Stand(Pine, XY + Y * (150. * Size + 230.), {.Foot = 48. * Tall, .Steep = .74, .Uneven = 80.}, Turned, Tall);
@@ -360,7 +360,7 @@ namespace DuckScenery
 		FKind& Spire = D.Kind(TEXT("Accent"), TEXT("SM_GlacierSpire"));
 		FKind& Boat = D.Kind(TEXT("Boat"), TEXT("SM_FrozenBoat"));
 		FKind& Tent = D.Kind(TEXT("Tent"), TEXT("SM_CampTent"));
-		FKind& Fire = D.Kind(TEXT("Fire"), TEXT("SM_CampFire"));
+		FKind& Fire = D.Kind(TEXT("Fire"), TEXT("SM_CampFire"), false);
 		FKind& Lamp = D.Kind(TEXT("Lamp"), TEXT("SM_Votive"));
 		FMasonry Watch;
 		Watch.Wall = &D.Kind(TEXT("Wall"), TEXT("SM_FrostWall"));
@@ -382,6 +382,8 @@ namespace DuckScenery
 			for (const FDuckRegion::FZone& Zone : S.Land.Zones) if (Zone.Kind == FDuckRegion::EZone::Flat) Near = FMath::Min(Near, Zone.Distance(XY));
 			return Near;
 		};
+		// Nothing takes root on the ice
+		auto Rooted = [&](const FVector2D& XY) { return FMath::Clamp((Lake(XY) - 150.) / 500., 0., 1.); };
 		auto FromLake = [&](const FVector2D& XY)
 		{
 			const FVector2D Out(Lake(XY + FVector2D(200., 0.)) - Lake(XY - FVector2D(200., 0.)), Lake(XY + FVector2D(0., 200.)) - Lake(XY - FVector2D(0., 200.)));
@@ -423,7 +425,7 @@ namespace DuckScenery
 				{
 					const double Size = S.In(.7, 1.) * (1.5 - .1 * FMath::Abs(I)), Askew = S.In(-12., 12.), Off = S.In(-60., 60.);
 					if ((I + 9) % Pass == 0) continue;
-					Shard(S.Place.At + X * I * 330. + Y * (Off + 300. * FMath::Sin(I * .45)), Size, Yaw + 90. + Askew, 20., 30.);
+					Shard(S.Place.Heart + X * I * 330. + Y * (Off + 300. * FMath::Sin(I * .45)), Size, Yaw + 90. + Askew, 20., 30.);
 				}
 			}
 			else if (Turn == 0 && Camp(S, Tent, Fire, Log, Lamp, 2)) Hem(S, Pine, Bush, 2, .7, 1.);
@@ -435,7 +437,7 @@ namespace DuckScenery
 				for (int32 I = -4; I <= 4; ++I)
 				{
 					const double Size = I == 0 ? 1.9 : S.In(.75, 1.05), Yaw = S.Turn();
-					const FVector2D XY = S.Place.At + X * I * 720. + Y * Bend * (1. - I * I / 8.);
+					const FVector2D XY = S.Place.Heart + X * I * 720. + Y * Bend * (1. - I * I / 8.);
 					if (S.Stand(Cairn, XY, {.Foot = 75. * Size, .Uneven = 80.}, Yaw, Size) && I == 0) S.Stand(Lamp, XY - Y * 330., {.Foot = 65.}, S.Place.Axis, .9);
 				}
 				Hem(S, Pine, Bush, 2, .7, 1.);
@@ -449,27 +451,27 @@ namespace DuckScenery
 				for (int32 I = 0; I < 7; ++I)
 				{
 					const double Out = I == 0 ? 0. : S.Place.Radius * .85, Tall = S.In(2., 2.7), Yaw = S.Turn();
-					const FVector2D XY = S.Place.At + FVector2D(Out, 0.).GetRotated(I * 60. + S.In(-16., 16.));
-					if (!S.Stand(Pine, XY, {.Foot = 50. * Tall, .Gap = 200., .Steep = .76, .Uneven = 110., .Bury = 25.}, Yaw, Tall)) continue;
+					const FVector2D XY = S.Place.Heart + FVector2D(Out, 0.).GetRotated(I * 60. + S.In(-16., 16.));
+					if (Rooted(XY) <= 0. || !S.Stand(Pine, XY, {.Foot = 50. * Tall, .Gap = 200., .Steep = .76, .Uneven = 110., .Bury = 25.}, Yaw, Tall)) continue;
 					const int32 Young = S.Num(8, 12);
 					for (int32 K = 0; K < Young; ++K)
 					{
 						const double Far = S.In(0., 1.), Angle = K * 137.5 + S.In(-20., 20.), Turned = S.Turn();
 						const double Size = FMath::Lerp(1.05, .38, Far) * S.In(.85, 1.15);
 						const FVector2D At2 = XY + FVector2D(520. + 620. * Far, 0.).GetRotated(Angle);
-						S.Stand(Pine, At2, {.Foot = 50. * Size, .Steep = .74, .Uneven = 75.}, Turned, Size);
+						if (Rooted(At2) > 0.) S.Stand(Pine, At2, {.Foot = 50. * Size, .Steep = .74, .Uneven = 75.}, Turned, Size);
 					}
 				}
 			}
 			else
 			{
 				if (Turn == 2) Camp(S, Tent, Fire, Log, Lamp, 3);
-				else if (S.FindSite(560., At))
+				else if (S.FindSite(560., At, [&](const FSpot& P) { return Rooted(FVector2D(P.P)) * 900.; }))
 				{
 					S.Glades.Emplace(At.X, At.Y, 450.);
 					S.FallenTree(Stump, Log, At - FVector2D(330., 0.).GetRotated(S.Place.Axis), S.Place.Axis, 1.35);
 				}
-				S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 450., .Small = 1., .Big = 1.9, .BushSize = 1.1, .BushFoot = 75.});
+				S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 450., .Small = 1., .Big = 1.9, .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			}
 			break;
 
@@ -496,7 +498,7 @@ namespace DuckScenery
 					{
 						const double JX = S.In(-110., 110.), JY = S.In(-80., 80.), Dice = S.In(0., 1.), Askew = S.In(-10., 10.);
 						const double Size = (1.75 - .3 * FMath::Abs(V) - .13 * (U + 3)) * S.In(.85, 1.1);
-						const FVector2D XY = S.Place.At + X * (U * 860. + JX + (V & 1 ? 430. : 0.)) + Y * (V * 620. + JY);
+						const FVector2D XY = S.Place.Heart + X * (U * 860. + JX + (V & 1 ? 430. : 0.)) + Y * (V * 620. + JY);
 						if (Dice > .85) continue;
 						if (FMath::Abs(V) == 2) Shard(XY, Size, Yaw + Askew, 14.);
 						else Pillar(XY, Size, Yaw + Askew, 9.);
@@ -526,7 +528,7 @@ namespace DuckScenery
 			{
 				// The watch never left: tents and a cold fire inside its fort
 				S.Court(Watch, At, S.Place.Axis);
-				S.Stand(Fire, At, {.Foot = 80.}, S.Place.Axis, 1.2);
+				S.Stand(Fire, At, {.Foot = 80., .Uneven = 25., .Bury = 4.}, S.Place.Axis, .95);
 				S.Stand(Tent, At + FVector2D(-20., 560.).GetRotated(S.Place.Axis + 45.) * .5, {.Foot = 150., .Gap = 0.}, S.Place.Axis - 45., 1.);
 			}
 			else if (S.FindSite(1500., At))
@@ -539,7 +541,7 @@ namespace DuckScenery
 				});
 			}
 			S.Glades.Emplace(At.X, At.Y, 1650.);
-			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 560., .Fill = .45, .Young = .6, .Small = .8, .Big = 1.2, .Edge = 1500.});
+			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 560., .Fill = .45, .Young = .6, .Small = .8, .Big = 1.2, .Edge = 1500., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			break;
 
 		case EPlace::Hollow:
@@ -559,7 +561,7 @@ namespace DuckScenery
 					S.Ring(At, 1080., 8, [&](const FVector2D& XY, double Angle, int32 I) { const double Size = S.In(.8, 1.4); if (I % 4) Pillar(XY, Size, Angle + 180., 10.); });
 				}
 			}
-			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 460., .Fill = Turn == 1 ? .85 : .45, .Young = .65, .Small = 1.1, .Big = 2.1, .Edge = 900.});
+			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 460., .Fill = Turn == 1 ? .85 : .45, .Young = .65, .Small = 1.1, .Big = 2.1, .Edge = 900., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			break;
 
 		default:

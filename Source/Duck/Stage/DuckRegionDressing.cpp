@@ -67,7 +67,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	FKind& None = Dresser.Adopt(TEXT("None"), nullptr);
 	FKind& Boulder = Dresser.Kind(TEXT("Boulder"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
 	FKind& Crag = Dresser.Kind(TEXT("Crag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
-	FKind& Crumb = Dresser.Kind(TEXT("Crumb"), TEXT("SM_IslandRock"), true, nullptr, Theme.Cliff, Theme.Top);
+	FKind& Crumb = Dresser.Kind(TEXT("Crumb"), TEXT("SM_IslandRock"), false, nullptr, Theme.Cliff, Theme.Top);
 	FKind& HighCrag = Dresser.Kind(TEXT("HighCrag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
 	// Crags are broken from the walls beside them
 	for (FKind* Kind : {&Boulder, &Crag, &Crumb, &HighCrag})
@@ -391,6 +391,42 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		}
 	}
 
+	// --- Ravines: what fell from the walls lies at their feet, damp growth between it, and the middle stays free ---
+	for (const FDuckRegion::FRavine& Ravine : Land.Ravines)
+	{
+		FKind& Fern = bGold ? Dresser.Kind(TEXT("Fern"), TEXT("SM_FernClump"), false) : None;
+		FKind& Bush = bWoods ? Dresser.Kind(TEXT("Bush"), bGold ? TEXT("SM_BerryBush") : TEXT("SM_SnowBush")) : None;
+		const double Length = Ravine.Length();
+		for (double S = 300.; S < Length - 300.; S += 230.)
+		{
+			for (const double Hand : {-1., 1.})
+			{
+				const double Along = S + Pick(-90., 90.), Off = Rng.FRand(), Roll = Rng.FRand(), Size = Rng.FRand(), Yaw = Spin(), Fall = Rng.FRand();
+				if (Ravine.Deep(Along) < 260.) continue;
+				FVector2D Way;
+				const FVector2D Mid = Ravine.At(Along, Way), Out = Way.GetRotated(90. * Hand);
+				const double Wide = Ravine.Width(Along, Hand);
+				// Thick in some stretches, bare in others
+				const double Damp = FMath::PerlinNoise2D(Mid / 1300. + FVector2D(Hand * 3.7, .4));
+				for (int32 I = 0; I < 2; ++I) if (Fall < .5 + Damp) Dresser.Strew(Fern, Mid + Out * (Wide - 60. - 330. * (I ? Off : Fall)) + Way * 130. * I, Yaw + 80. * I, .9 + .6 * Size);
+				if (Roll < .3)
+				{
+					const double Big = .75 + 1.35 * Size * Size;
+					const FSpot At = Probe(Mid + Out * (Wide + 30. - 70. * Off - 50. * Big));
+					if (At.N.Z > .74 && Dresser.MayStand(At, 115. * Big) && Room.Claim(FVector2D(At.P), 115. * Big + 135.)) Dresser.AddRock(At.P, At.N, Big, Yaw, 0.);
+				}
+				else if (Roll < .62 && Damp > -.08 && Wide > 560.)
+				{
+					const bool bTree = Roll < .43;
+					const FSpot At = Probe(Mid + Out * (Wide - 110. - 110. * Off));
+					if (At.N.Z < .78 || !Dresser.MayStand(At, 70.) || !Room.Claim(FVector2D(At.P), 200.)) continue;
+					if (bTree) Tree.Add(At.P - Up * 18., Yaw, .8 + .7 * Size);
+					else Bush.Add(At.P - Up * 8., Yaw, 1. + .3 * Size);
+				}
+			}
+		}
+	}
+
 	// --- The places: each is filled as one thing, by the recipes of its stage ---
 	for (int32 I = 0; I < Land.Places.Num(); ++I)
 	{
@@ -403,7 +439,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	TArray<const FDuckRegion::FDeck*> Green;
 	for (const FDuckRegion::FDeck& Deck : Land.Decks)
 	{
-		if (!bKeep && Deck.Kind == FDuckRegion::EDeck::Arch && Deck.Half >= 280.) Green.Add(&Deck);
+		if (!bKeep && (Deck.Kind == FDuckRegion::EDeck::Land || (Deck.Kind == FDuckRegion::EDeck::Arch && Deck.Half >= 280.))) Green.Add(&Deck);
 	}
 	if (Green.Num())
 	{
@@ -424,14 +460,14 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 					const double Lane = FMath::Sin((S + Off) / 700. + Phase) * (Deck->Half - 200.) * .55;
 					const double V = Hand * (Deck->Half - 40.) * Out;
 					const bool bTree = Roll < .5;
-					const double Foot = bTree ? 48. * (.8 + .7 * Size) : Roll < .72 ? 115. * (.35 + .4 * Size) : 85. * (.6 + .3 * Size);
+					const double Foot = bTree ? 48. * (.8 + .7 * Size) : Roll < .72 ? 115. * (.35 + .4 * Size) : 85. * (1. + .2 * Size);
 					if (FMath::Abs(V - Lane) < 185. + Foot || FMath::Abs(V) + .6 * Foot > Deck->Half + 20.) continue;
 					const double T = (S + Off) / Length;
 					const FVector P(FMath::Lerp(A, B, T) + Right * V, Deck->HeightAt(T));
 					if (Busy.ContainsByPredicate([&](const FVector& Point) { return FVector::DistSquared2D(Point, P) < FMath::Square(430.) && FMath::Abs(Point.Z - P.Z) < 600.; })) continue;
 					if (bTree) Tall.Add(P - Up * 22., Yaw, .8 + .7 * Size);
 					else if (Roll < .72) Dresser.AddRock(P, Up, .35 + .4 * Size, Yaw, 0.);
-					else if (Roll < .92) Low.Add(P - Up * 12., Yaw, .6 + .3 * Size);
+					else if (Roll < .92) Low.Add(P - Up * 8., Yaw, 1. + .2 * Size);
 				}
 			}
 		}
@@ -460,14 +496,14 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		// Woods close up along the rim. In the open a few trees stand together. Built or fallen stone keeps to an arc.
 		const double Step = bStones ? 470. : 400.;
 		const double Start = Between(0., 360.);
-		for (double R = Hill.Radius - 210.; R > Hill.Radius * (Around == EPlace::Wood || Around == EPlace::Hollow ? .45 : .7); R -= Step)
+		for (double In = 210.; Hill.Radius - In > Hill.Radius * (Around == EPlace::Wood || Around == EPlace::Hollow ? .45 : .7); In += Step)
 		{
-			const int32 Count = FMath::Max(1, FMath::FloorToInt32(UE_DOUBLE_TWO_PI * R / Step));
+			const int32 Count = FMath::Max(1, FMath::FloorToInt32(UE_DOUBLE_TWO_PI * (Hill.Radius - In) / Step));
 			for (int32 K = 0; K < Count; ++K)
 			{
 				const double Size = Between(0., 1.), Yaw = Between(0., 360.), Roll = Between(0., 1.), Loose = bStones ? 0. : Between(-90., 90.);
 				const double Angle = Start + 360. * K / Count;
-				const FVector2D XY = Hill.At + FVector2D(R + Loose, Loose * .7).GetRotated(Angle);
+				const FVector2D XY = Hill.At + FVector2D(Land.HillRadius(Hill, Angle) - In + Loose, Loose * .7).GetRotated(Angle);
 				// Off the middle of the back, a stand of three or four
 				const double Aside = FMath::Abs(FRotator::NormalizeAxis(Angle - Hill.Face - 180. + 25. * (I % 3 - 1)));
 				if (Around == EPlace::Open ? Aside > 34. : Roll > (bStones ? .75 : .9)) continue;

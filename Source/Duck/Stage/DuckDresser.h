@@ -95,6 +95,10 @@ namespace DuckDressing
 
 		/** The rock of this stage, about 2.6 m wide at size 1. Its foot is 115 x Size. At size .36 and more nobody steps over it. */
 		void AddRock(const FVector& P, const FVector& N, double Size, double Yaw, double Lean);
+		/** Growth: not solid, takes no room, leans with the ground. Kept below the knee, whatever the scale. */
+		bool Strew(FKind& Kind, const FVector2D& XY, double Yaw, double Scale) const;
+		/** Down in a ravine or on its wall. Those are dressed apart from the places above. */
+		bool InRavine(const FVector2D& XY) const;
 		/** Places of one kind take turns: 0 for the first of its kind, then 1... A map shows all set pieces before it repeats one. */
 		int32 TurnOf(int32 Place) const { return Turns[Place]; }
 
@@ -160,13 +164,13 @@ namespace DuckDressing
 		double Turn() { return 360. * Rng.FRand(); }
 
 		// --- Ground ---
-		/** Inside this place, open country, and no part of a hill */
+		/** Inside this place, open country, and no part of a hill or a ravine */
 		bool IsHere(const FSpot& S, double Inside = 0.) const;
 		/** Height of the ground, or far below where there is none */
 		double Ground(const FVector2D& XY) const;
 		/** How much higher the ground around is on average: above zero in a hollow, below on a rise */
 		double Shelter(const FVector2D& XY, double Reach = 700.) const;
-		/** The best level and free spot for something this wide. More from Score is better; 100 is worth 100 cm of unevenness. */
+		/** The best level and free spot for something this wide, close to the heart of the place. More from Score is better; 100 is worth 100 cm of unevenness. */
 		bool FindSite(double Radius, FVector2D& Out, TFunctionRef<double(const FSpot&)> Score);
 		bool FindSite(double Radius, FVector2D& Out) { return FindSite(Radius, Out, [](const FSpot&) { return 0.; }); }
 		/** Foot of a wall with open ground in front of it, never close to one it has found before. Away points from the wall. */
@@ -182,10 +186,9 @@ namespace DuckDressing
 		bool Stand(FKind& Kind, const FVector2D& XY, const FStand& How, double Yaw, double Scale) { return Stand(Kind, XY, How, Yaw, FVector(Scale)); }
 		/** Something long, with its middle at XY. It lies along the slope, or stands upright in it. Half sizes are the final ones. */
 		bool Lay(FKind& Kind, const FVector2D& XY, double Yaw, double HalfLength, double HalfWidth, double Scale, bool bFollow, double Bury = 12.);
-		/** Growth: not solid, takes no room, leans with the ground. Kept below the knee, whatever the scale. */
-		bool Strew(FKind& Kind, const FVector2D& XY, double Yaw, double Scale);
+		bool Strew(FKind& Kind, const FVector2D& XY, double Yaw, double Scale) const { return D.Strew(Kind, XY, Yaw, Scale); }
 		bool Rock(const FVector2D& XY, double Size, double Yaw, double Gap = 140.);
-		/** A small one that a hero steps over. May lie against anything. */
+		/** A small one below the knee: not solid, and may lie against anything */
 		void Crumb(const FVector2D& XY, double Size, double Yaw);
 		void Wear(const FVector2D& XY, double Radius, double Grass) { D.Worn.Add({FVector(XY, Radius), Grass}); }
 
