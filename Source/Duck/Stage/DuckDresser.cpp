@@ -443,7 +443,7 @@ namespace DuckDressing
 		{
 			const FVector2D Dir = Way(Yaw + I * 45.);
 			Open();
-			const bool bDown = Lay(Log, XY + Dir * 410. * Scale, Yaw + I * 45., 290. * Scale, 48. * Scale, Scale, true);
+			const bool bDown = Lay(Log, XY + Dir * 410. * Scale, Yaw + I * 45., 290. * Scale, 72. * Scale, Scale, true);
 			if (bDown) Stand(Stump, XY, {.Foot = 78. * Scale, .Uneven = 80.}, Yaw, Scale);
 			Close();
 			if (bDown) return true;

@@ -58,7 +58,7 @@ namespace DuckScenery
 			for (int32 I = 0; I < 2; ++I)
 			{
 				const double Angle = First + 74. * Tents + 40. + I * 95.;
-				S.Lay(Log, At + FVector2D(400., 0.).GetRotated(Angle), Angle + 90., 250., 45., .85, true);
+				S.Lay(Log, At + FVector2D(400., 0.).GetRotated(Angle), Angle + 90., 250., 60., .85, true);
 			}
 			S.Stand(Lamp, At + FVector2D(470., 0.).GetRotated(First - 52.), {.Foot = 65.}, First, .8);
 			S.Close();
