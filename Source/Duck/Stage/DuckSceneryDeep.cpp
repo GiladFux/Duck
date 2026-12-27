@@ -745,7 +745,7 @@ namespace DuckDeep
 			for (int32 I = -Half; I <= Half; ++I) PutLong(ForgeWall, At - Dir * Deep + Side * (600. * Big * I), Front + 90., Big);
 			for (const double Hand : {-1., 1.})
 			{
-				for (int32 I = 0; I < 3; ++I)
+				for (int32 I = 1; I < 3; ++I)	// the corners at the back are open, or enemies get caught in them
 				{
 					if (I == 2 && (Lost == 2 || (Hand > 0.) == (Lost == 1))) continue;
 					const FVector2D P = At - Dir * (Deep - (345. + 600. * I) * Big) + Side * Hand * W;
@@ -917,19 +917,14 @@ namespace DuckDeep
 		}
 
 		/** Hedges around a square with an opening in the middle of each side */
-		void HedgeSquare(const FVector2D& At, int32 Pieces, bool bDoorX, bool bDoorY)
+		void HedgeSquare(const FVector2D& At, double Half, int32 Pieces, double Open)
 		{
-			// From corner to corner. The door is as wide as one piece.
-			const double Half = .5 * Bed * Pieces;
+			// One long hedge on each side. All four corners are open: enemies do not see hedges and slide along them, a closed corner would hold them.
+			const double Long = 2. * (Half - Open) / Pieces;
 			for (int32 A = 0; A < 4; ++A)
 			{
 				const FVector2D Out = AimQuarter(A), Along(-Out.Y, Out.X);
-				for (int32 I = 0; I < Pieces; ++I)
-				{
-					const double S = (I + .5) * Bed - Half;
-					if ((A & 1 ? bDoorY : bDoorX) && FMath::Abs(S) < 10.) continue;
-					PutLong(Hedge, At + Out * Half + Along * S, 90. * A + 90., Bed / 400.);
-				}
+				for (int32 I = 0; I < Pieces; ++I) PutLong(Hedge, At + Out * Half + Along * (Long * (I + .5) - Half + Open), 90. * A + 90., Long / Hedge.Size.X);
 			}
 		}
 		/** A wall gave way in the middle. Its stones run out of the breach, the largest first. */
@@ -1048,10 +1043,10 @@ namespace DuckScenery
 			// A walled garden: clipped hedges along every street, beds in the corners, a maze where a house is missing
 			W.Yards(1., [&](const FVector2D& At)
 			{
-				// Closed all around but for two doors, and the fountain in the middle
+				// Hedged on every side, in at the corners, and the fountain in the middle
 				const bool bTurned = W.Chance(.5);
-				W.HedgeSquare(At, 5, bTurned, !bTurned);
-				if (Piece % 2) W.HedgeSquare(At, 3, !bTurned, bTurned);
+				W.HedgeSquare(At, 1225., 4, 325.);
+				if (Piece % 2) W.HedgeSquare(At, 735., 2, 295.);
 				else for (const double Hand : {-1., 1.}) for (int32 I = -1; I <= 1; ++I)
 				{
 					// Long beds on both sides of the walk
@@ -1104,7 +1099,7 @@ namespace DuckScenery
 					{
 						const FVector2D P = At + Out * 1200. + Along * (810. * I);
 						if ((Out | Gone) > .5) continue;
-						if (!I && (A & 1)) continue;	// doors
+						if ((A & 1) && (Along | Gone) * I < .5) continue;	// only the front of the sides still stands, a closed corner would catch enemies
 						W.PutLong(SpireWall, P, 90. * A + 90., 1.35);
 					}
 				}
