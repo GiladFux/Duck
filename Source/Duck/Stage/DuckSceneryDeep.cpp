@@ -27,8 +27,8 @@ namespace DuckDeep
 
 #define DUCK_MI(Name) TEXT("/Game/Duck/Materials/Campaign/" Name "." Name)
 	// Stage 3
-	const FThing Crystals{TEXT("Crystals"), TEXT("SM_MoonCrystals"), {240., 240., 260.}, 105., TEXT("SM_GlacierSpire"), DUCK_MI("MI_MoonTrim"), DUCK_MI("MI_MoonGlow")};
-	const FThing PaleTree{TEXT("PaleTree"), TEXT("SM_PaleTree"), {500., 500., 700.}, 45., TEXT("SM_StylizedTree"), DUCK_MI("MI_MoonTrim"), DUCK_MI("MI_MoonGlow")};
+	const FThing Crystals{TEXT("Crystals"), TEXT("SM_MoonCrystals"), {240., 240., 260.}, 105., TEXT("SM_GlacierSpire"), DUCK_MI("MI_MalcorPlum"), DUCK_MI("MI_MoonTrim")};
+	const FThing PaleTree{TEXT("PaleTree"), TEXT("SM_PaleTree"), {500., 500., 700.}, 45., TEXT("SM_StylizedTree"), DUCK_MI("MI_MoonTrim"), DUCK_MI("MI_MalcorPlum")};
 	const FThing Lily{TEXT("Lily"), TEXT("SM_MoonLily"), {100., 100., 50.}, 50., TEXT("SM_VfxMushroomCluster"), DUCK_MI("MI_MoonGlow"), DUCK_MI("MI_MoonGlow"), false};
 	const FThing MoonWall{TEXT("MoonWall"), TEXT("SM_MoonWall"), {600., 90., 320.}, 45., TEXT("SM_SanctumPier"), DUCK_MI("MI_MoonSlate"), DUCK_MI("MI_MoonTrim")};
 	const FThing MoonStump{TEXT("MoonStump"), TEXT("SM_MoonColumnBroken"), {130., 130., 300.}, 70., TEXT("SM_MoonBridgePier")};
@@ -82,16 +82,15 @@ namespace DuckDeep
 
 		/** Walkers pass between two things or see that they cannot. Things of one group may touch. */
 		static constexpr double Pad = 130.;
-		bool HasRoom(const FVector2D& XY, double Foot) const
+		static bool CanPass(double Gap) { return Gap < 45. || Gap > 235.; }
+		/** From here to the closest thing of the group */
+		double GapTo(const FVector2D& XY, double Foot) const
 		{
-			if (!D.Room.IsFree(XY, Foot + Pad)) return false;
-			for (const FVector& T : Mine)
-			{
-				const double Gap = FVector2D::Distance(XY, FVector2D(T)) - T.Z - Foot;
-				if (Gap > 45. && Gap < 235.) return false;
-			}
-			return true;
+			double Gap = MAX_dbl;
+			for (const FVector& T : Mine) Gap = FMath::Min(Gap, FVector2D::Distance(XY, FVector2D(T)) - T.Z - Foot);
+			return Gap;
 		}
+		bool HasRoom(const FVector2D& XY, double Foot) const { return D.Room.IsFree(XY, Foot + Pad) && CanPass(GapTo(XY, Foot)); }
 		bool MayStand(const FSpot& S, double Foot) const
 		{
 			const FVector2D XY(S.P);
@@ -141,17 +140,18 @@ namespace DuckDeep
 			const FVector2D Along = Way(Yaw);
 			const double Half = .5 * T.Size.X * Scale, Foot = T.Foot * Scale;
 			const int32 Steps = FMath::CeilToInt32(Half / 100.);
-			double Low = MAX_dbl, High = -MAX_dbl, Ends[2] = {0., 0.};
+			double Low = MAX_dbl, High = -MAX_dbl, Gap = MAX_dbl, Ends[2] = {0., 0.};
 			for (int32 I = -Steps; I <= Steps; ++I)
 			{
 				const FVector2D At = XY + Along * ((Half - 20.) * I / Steps);
 				const FSpot S = D.Probe(At);
-				if (!MayStand(S, FMath::Max(Foot, 40.)) || !HasRoom(At, Foot)) return false;
+				if (!MayStand(S, FMath::Max(Foot, 40.)) || !D.Room.IsFree(At, Foot + Pad)) return false;
+				Gap = FMath::Min(Gap, GapTo(At, Foot));
 				Low = FMath::Min(Low, S.P.Z);
 				High = FMath::Max(High, S.P.Z);
 				if (FMath::Abs(I) == Steps) Ends[I > 0] = S.P.Z;
 			}
-			if (High - Low > (bUpright ? .22 : .5) * Half) return false;
+			if (!CanPass(Gap) || High - Low > (bUpright ? .36 : .55) * Half) return false;
 			for (int32 I = -Steps; I <= Steps; ++I) Take(XY + Along * ((Half - 20.) * I / Steps), Foot);
 			const double Pitch = bUpright ? 0. : FMath::RadiansToDegrees(FMath::Atan2(Ends[1] - Ends[0], 2. * Half));
 			Add(T, FVector(XY, (bUpright ? Low : .5 * (Ends[0] + Ends[1])) - 10.), FRotator(Pitch, Yaw, 0.), FVector(Scale));
@@ -164,7 +164,7 @@ namespace DuckDeep
 			const double Long = T.Size.Z * Scale, Thick = .5 * T.Size.GetAbsMin() * Scale;
 			const FVector2D Along = Way(Yaw), Middle = XY + Along * (.5 * Long);
 			const FSpot A = D.Probe(XY + Along * 60.), M = D.Probe(Middle), B = D.Probe(XY + Along * (Long - 60.));
-			for (const FSpot* S : {&A, &M, &B}) if (!MayStand(*S, 50.) || !HasRoom(FVector2D(S->P), T.Foot * Scale)) return false;
+			for (const FSpot* S : {&A, &M, &B}) if (!MayStand(*S, 50.) || !D.Room.IsFree(FVector2D(S->P), T.Foot * Scale + Pad)) return false;
 			if (FMath::Abs(.5 * (A.P.Z + B.P.Z) - M.P.Z) > .7 * Thick) return false;
 			for (double S = 60.; S < Long; S += 110.) Take(XY + Along * S, FMath::Min(T.Foot * Scale, 1.2 * Thick));
 			const FVector Axis = (B.P - A.P).GetSafeNormal();
@@ -329,7 +329,7 @@ namespace DuckDeep
 			for (int32 I = 0; I < Num; ++I)
 			{
 				const double Turn = I * 360. / Num, Far = FMath::Abs(FRotator::NormalizeAxis(Turn)) / 180.;
-				const double Size = I ? FMath::Lerp(.62, .34, Far) : 1.05, Lean = Pick(-3., 3.);
+				const double Size = I ? FMath::Lerp(.85, .45, Far) : 1.4, Lean = Pick(-3., 3.);
 				const FVector2D P = At(R, Back + Turn);
 				if (I == Down)
 				{
@@ -346,7 +346,7 @@ namespace DuckDeep
 			if (Arcs.IsEmpty()) return;
 			const FArc& Arc = Arcs[0];
 			const double R = .5 * (1400. + Arc.Rim), Half = FMath::Min(Arc.Half - 6., 75.);
-			Put(Obelisk, At(R + 100., Arc.Mid), Arc.Mid, 1.15);
+			Put(Obelisk, At(R + 100., Arc.Mid), Arc.Mid, 1.45);
 			Done();
 			const double Step = FMath::RadiansToDegrees(150. / R);
 			for (double A = -Half; A <= Half; A += Step)
@@ -364,24 +364,30 @@ namespace DuckDeep
 		}
 
 		// ---- Stone: crystals
+		/** As far out as the ground carries it */
+		bool PutOut(const FThing& T, double R, double Angle, double Yaw, double Scale, double Lean = 0., double Tall = 1.)
+		{
+			for (double In = 0.; In < 900. && R - In > 1300.; In += 90.) if (Put(T, At(R - In, Angle), Yaw, Scale, Lean, Tall)) return true;
+			return false;
+		}
 		/** Grown outwards from one great cluster, both ways along the rim */
 		void CrystalMoon()
 		{
 			if (Arcs.IsEmpty()) return;
 			const FArc& Arc = Arcs[0];
-			const double Great = Pick(2.3, 2.9), R = Arc.Rim - 330.;
-			Put(Crystals, At(R, Arc.Mid), Spin(), Great, 0., 1.25);
+			const double Great = Pick(3., 3.8), R = Arc.Rim - 400.;
+			PutOut(Crystals, R, Arc.Mid, Spin(), Great, 0., 1.25);
 			for (const double Hand : {-1., 1.})
 			{
 				double Last = Great, Walk = Arc.Mid;
 				for (int32 I = 0; I < 9; ++I)
 				{
-					const double Size = FMath::Max(.42, Last * Pick(.7, .84)), Yaw = Pick(-15., 15.);
+					const double Size = FMath::Max(.5, Last * Pick(.7, .84)), Yaw = Pick(-15., 15.);
 					// They touch at first, further out there is room to walk through
 					Walk += Hand * FMath::RadiansToDegrees((105. * (Last + Size) + (I < 2 ? -30. : I == 2 || I == 5 ? 330. : 0.)) / R);
 					const double In = 40. * I;
 					if (FMath::Abs(Walk - Arc.Mid) > Arc.Half) break;
-					Put(Crystals, At(FMath::Min(R, Rim(Walk) - 200.) - In, Walk), Walk + Hand * 90. + Yaw, Size, 6. + 2. * I);
+					PutOut(Crystals, FMath::Min(R, Rim(Walk) - 200.) - In, Walk, Walk + Hand * 90. + Yaw, Size, 6. + 2. * I);
 					Last = Size;
 				}
 			}
@@ -400,13 +406,15 @@ namespace DuckDeep
 			const FVector2D Dir = Way(Along), Side(-Dir.Y, Dir.X);
 			for (const double Hand : {1., -1.})
 			{
-				const double Peak = Pick(1700., 2100.), Great = Hand > 0. ? Pick(1.9, 2.4) : Pick(1.2, 1.5);
+				const double Peak = Pick(1700., 2100.), Great = Hand > 0. ? Pick(2.6, 3.4) : Pick(1.6, 2.1);
 				double S = 1420., Off = 0.;
 				for (int32 I = 0; I < 14 && S < 3700.; ++I)
 				{
-					const double Size = FMath::Max(.4, Great * FMath::Exp(-FMath::Square((S - Peak) / 620.)) * Pick(.85, 1.15)), Yaw = Spin();
+					const double Size = FMath::Max(.4, Great * FMath::Exp(-FMath::Square((S - Peak) / 760.)) * Pick(.85, 1.15)), Yaw = Spin();
 					Off = FMath::Clamp(Off + Pick(-60., 60.), -130., 130.);
-					Put(Crystals, C + Dir * Hand * S + Side * (Off + Bend * FMath::Square(S / 3000.)), Yaw, Size, Pick(4., 12.));
+					const double Lean = Pick(4., 12.);
+					// Around a bump, if there is one
+					for (const double Try : {0., 180., -180., 360., -360.}) if (Put(Crystals, C + Dir * Hand * S + Side * (Off + Try + Bend * FMath::Square(S / 3000.)), Yaw, Size, Lean)) break;
 					S += 105. * 2. * Size + (I % 3 == 2 ? 300. : -25.);
 				}
 				Done();
@@ -426,26 +434,24 @@ namespace DuckDeep
 			const FVector2D O = C + Way(Arc.Mid) * (Front + .5 * Depth);
 			const double Fall = Face + (Chance(.5) ? 25. : 155.);		// one quake, one direction
 			const int32 Half = 2;
-			for (int32 I = -Half; I <= Half; ++I)
-			{
-				PutLong(MoonWall, O + Out * (.5 * Depth) + Side * (600. * I), Face + 90.);
-			}
+			constexpr double Big = 1.35;
+			for (int32 I = -Half; I <= Half; ++I) PutLong(MoonWall, O + Out * (.5 * Depth) + Side * (600. * Big * I), Face + 90., Big);
 			for (const double End : {-1., 1.})
 			{
-				if (Chance(.75)) PutLong(MoonWall, O + Side * End * (600. * Half + 345.) + Out * (.5 * Depth - 300.), Face);
+				if (Chance(.75)) PutLong(MoonWall, O + Side * End * (600. * Half + 345.) * Big + Out * (.5 * Depth - 300. * Big), Face, Big);
 			}
 			for (int32 Row = 0; Row < 2; ++Row)
 			{
 				for (int32 I = -3; I <= 3; ++I)
 				{
-					const FVector2D P = O + Out * (Row ? .5 * Depth - 430. : -.5 * Depth) + Side * (430. * I);
+					const FVector2D P = O + Out * (Row ? .5 * Depth - 560. : -.5 * Depth) + Side * (560. * I);
 					const double Dice = Pick(0., 1.);
 					if (!I && !Row) continue;	// the way in
-					if (Dice < .5) Put(MoonColumn, P, Face, .8);
-					else if (Put(MoonStump, P, Face + 90. * I) && Dice > .72 && !Row) PutFallen(MoonColumn, P + Way(Fall + 180.) * -150., Fall, .72);
+					if (Dice < .5) Put(MoonColumn, P, Face, 1.25, 0., 1.15);
+					else if (Put(MoonStump, P, Face + 90. * I, 1.6) && Dice > .72 && !Row) PutFallen(MoonColumn, P + Way(Fall + 180.) * -190., Fall, 1.15);
 				}
 			}
-			Put(Obelisk, O + Out * (.5 * Depth - 230.), Face, .62);
+			Put(Obelisk, O + Out * (.5 * Depth - 260.), Face, .95);
 			Done();
 			for (const double Hand : {-1., 1.}) Sprinkle(Lily, O + Side * Hand * 260., 130., 5, .7, 1.1);
 		}
@@ -454,22 +460,22 @@ namespace DuckDeep
 		{
 			if (Arcs.IsEmpty()) return;
 			const FArc& Arc = Arcs[0];
-			const double R = Arc.Rim - 200., Step = FMath::RadiansToDegrees(590. / R);
+			const double R = Arc.Rim - 200., Step = FMath::RadiansToDegrees(765. / R);
 			const int32 Half = FMath::FloorToInt32((Arc.Half - 8.) / Step), Breach = Roll(-Half, Half);
 			for (int32 I = -Half; I <= Half; ++I)
 			{
 				const double A = Arc.Mid + I * Step;
 				if (I == Breach) { Scree(MoonRock, At(R - 60., A), A + 180., 1.); continue; }
-				PutLong(MoonWall, At(R, A), A + 90.);
+				PutLong(MoonWall, At(R, A), A + 90., 1.3);
 			}
 			Done();
-			const double Inner = FMath::Max(1500., R - 620.), Pace = FMath::RadiansToDegrees(470. / Inner);
+			const double Inner = FMath::Max(1500., R - 620.), Pace = FMath::RadiansToDegrees(590. / Inner);
 			const int32 Num = FMath::FloorToInt32((Arc.Half - 6.) / Pace);
 			for (int32 I = -Num; I <= Num; ++I)
 			{
 				const double A = Arc.Mid + I * Pace, Dice = Pick(0., 1.);
-				if (Dice < .62) Put(MoonColumn, At(Inner, A), A, .82);
-				else if (Put(MoonStump, At(Inner, A), A) && Dice > .8) PutFallen(MoonColumn, At(Inner, A) + Way(A + 80.) * 150., A + 80., .5);
+				if (Dice < .62) Put(MoonColumn, At(Inner, A), A, 1.25, 0., 1.15);
+				else if (Put(MoonStump, At(Inner, A), A, 1.6) && Dice > .8) PutFallen(MoonColumn, At(Inner, A) + Way(A + 80.) * 190., A + 80., .8);
 			}
 			Done();
 		}
@@ -489,15 +495,15 @@ namespace DuckDeep
 					const FVector2D Side(-Dir.Y, Dir.X);
 					for (const double Hand : {-1., 1.})
 					{
-						const FVector2D P = Mid + Side * Hand * 660.;
+						const FVector2D P = Mid + Side * Hand * 680.;
 						const double Dice = Pick(0., 1.), Yaw = FMath::RadiansToDegrees(FMath::Atan2(Side.Y * Hand, Side.X * Hand));
-						if (Dice < .6) Put(MoonColumn, P, Yaw, .85);
-						else if (Put(MoonStump, P, Yaw) && Dice > .75) PutFallen(MoonColumn, P + Way(Yaw) * 150., Yaw + (Dice - .87) * 200., .7);
+						if (Dice < .6) Put(MoonColumn, P, Yaw, 1.2, 0., 1.25);
+						else if (Put(MoonStump, P, Yaw, 1.55) && Dice > .75) PutFallen(MoonColumn, P + Way(Yaw) * 190., Yaw + (Dice - .87) * 200., 1.1);
 					}
 				}
 			}
 			Done();
-			if (Arcs.Num()) { Put(Obelisk, At(Arcs[0].Rim - 350., Arcs[0].Mid), Arcs[0].Mid, 1.); Done(); }
+			if (Arcs.Num()) { Put(Obelisk, At(Arcs[0].Rim - 350., Arcs[0].Mid), Arcs[0].Mid, 1.35); Done(); }
 		}
 	};
 
@@ -647,7 +653,7 @@ namespace DuckDeep
 		/** Columns in steps, higher and higher towards one of them */
 		void Stairway(const FVector2D& At, int32 Rings, double Peak)
 		{
-			constexpr double Pack = 285.;
+			constexpr double Pack = 370.;
 			const double Turn = Spin(), Off = Pick(.2, .6);
 			for (int32 Q = -Rings; Q <= Rings; ++Q)
 			{
@@ -659,7 +665,7 @@ namespace DuckDeep
 					const FVector2D Local = FVector2D(Q + .5 * R, .866 * R) * Pack;
 					// One side is steep, the other runs out slowly
 					const double Slope = FMath::Clamp((Local.Size() + Off * Local.X) / (Pack * (Rings + .6)), 0., 1.);
-					Put(Basalt, At + Local.GetRotated(Turn), Turn + 60. * Ring, 1., 0., FMath::Max(.16, Peak * FMath::Pow(1. - Slope, 1.5) * High));
+					Put(Basalt, At + Local.GetRotated(Turn), Turn + 60. * Ring, 1.3, 0., FMath::Max(.14, .85 * Peak * FMath::Pow(1. - Slope, 1.5) * High));
 				}
 			}
 			for (int32 I = 0; I < 5; ++I)
@@ -672,16 +678,16 @@ namespace DuckDeep
 		/** A row like the pipes of an organ, bent around the ground before it */
 		void Organ(const FVector2D& At)
 		{
-			const double Face = Here.Axis + (Chance(.5) ? 90. : -90.), Bow = Pick(1500., 2100.), Peak = Pick(1.2, 1.7);
+			const double Face = Here.Axis + (Chance(.5) ? 90. : -90.), Bow = Pick(1900., 2500.), Peak = Pick(1.1, 1.5);
 			const FVector2D O = At - Way(Face) * (Bow - 500.);
 			const int32 Half = Roll(4, 5);
 			for (int32 I = -Half; I <= Half; ++I)
 			{
-				const double A = Face + FMath::RadiansToDegrees(275. * I / Bow), Share = double(I) / (Half + 1);
+				const double A = Face + FMath::RadiansToDegrees(375. * I / Bow), Share = double(I) / (Half + 1);
 				const double High = Peak * (1. - .75 * Share * Share) * Pick(.85, 1.1);
 				if (I == Half - 2) continue;	// a gate for whoever comes from behind
-				Put(Basalt, O + Way(A) * Bow, A, 1., 0., High);
-				if (FMath::Abs(I) < 3) Put(Shards, O + Way(A) * (Bow - 235.), A + 180., .55 + .1 * (I & 1), 14.);
+				Put(Basalt, O + Way(A) * Bow, A, 1.35, 0., High);
+				if (FMath::Abs(I) < 3) Put(Shards, O + Way(A) * (Bow - 300.), A + 180., .7 + .2 * (I & 1), 14.);
 			}
 			Done();
 		}
@@ -696,27 +702,28 @@ namespace DuckDeep
 			const FVector2D Side(-Dir.Y, Dir.X);
 			const double Front = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
 			const int32 Lost = Roll(0, 2), Half = Roll(1, 2);
-			const double W = 600. * Half + 300., Deep = 900.;
-			for (int32 I = -Half; I <= Half; ++I) PutLong(ForgeWall, At - Dir * Deep + Side * (600. * I), Front + 90.);
+			constexpr double Big = 1.35;
+			const double W = (600. * Half + 300.) * Big, Deep = 1150.;
+			for (int32 I = -Half; I <= Half; ++I) PutLong(ForgeWall, At - Dir * Deep + Side * (600. * Big * I), Front + 90., Big);
 			for (const double Hand : {-1., 1.})
 			{
 				for (int32 I = 0; I < 3; ++I)
 				{
 					if (I == 2 && (Lost == 2 || (Hand > 0.) == (Lost == 1))) continue;
-					const FVector2D P = At - Dir * (Deep - 345. - 600. * I) + Side * Hand * W;
+					const FVector2D P = At - Dir * (Deep - (345. + 600. * I) * Big) + Side * Hand * W;
 					if (I == 1 && Lost == 0 && Hand > 0.)
 					{
 						// This one came down, outwards
 						for (int32 K = 0; K < 4; ++K) { const double Size = .75 - .14 * K; PutRock(AshRock, P + Side * (40. + 175. * K) + Dir * (K % 2 ? 130. : -90.), Size); }
 						continue;
 					}
-					PutLong(ForgeWall, P, Front);
+					PutLong(ForgeWall, P, Front, Big);
 				}
 				Put(Brazier, At + Dir * (Deep + 260.) + Side * Hand * (W - 60.), Front, .82);
 			}
-			Put(Vent, At - Dir * (Deep - 400.), Front, 1.);
-			for (int32 I = 0; I < 10; ++I) { const double Off = Pick(-22., 22.), Size = Pick(.85, 1.15); Put(Vine, At - Dir * (Deep - 740. - 150. * I) + Side * Off, Front + 180. * (I % 2), Size); }
-			for (const double Hand : {-1., 1.}) for (int32 I = 0; I < Half + 1; ++I) Put(Anvil, At + Dir * (-60. + 460. * I) + Side * Hand * 400., Front + 90., 1.15);
+			Put(Vent, At - Dir * (Deep - 480.), Front, 1.25);
+			for (int32 I = 0; I < 12; ++I) { const double Off = Pick(-22., 22.), Size = Pick(.85, 1.15); Put(Vine, At - Dir * (Deep - 880. - 150. * I) + Side * Off, Front + 180. * (I % 2), Size); }
+			for (const double Hand : {-1., 1.}) for (int32 I = 0; I < Half + 1; ++I) Put(Anvil, At + Dir * (-60. + 480. * I) + Side * Hand * 470., Front + 90., 1.4);
 			Done();
 		}
 		/** Furnaces in a row, each with its wall behind and its anvil before it, and the slag they threw out */
@@ -725,16 +732,17 @@ namespace DuckDeep
 			const FVector2D Dir = Way(Here.Axis), Side = Way(Here.Axis + 90.);
 			const double Hand = Land.Sample(Land.Road, At + Side * 700.) < Land.Sample(Land.Road, At - Side * 700.) ? 1. : -1.;
 			const int32 Cold = Roll(-1, 1);
+			constexpr double Big = 1.35;
 			for (int32 I = -1; I <= 1; ++I)
 			{
-				const FVector2D P = At + Dir * (1000. * I);
-				PutLong(ForgeWall, P - Side * Hand * 350., Here.Axis);
+				const FVector2D P = At + Dir * (1200. * I);
+				PutLong(ForgeWall, P - Side * Hand * 420., Here.Axis, Big);
 				if (I == Cold) { for (int32 K = 0; K < 3; ++K) Put(Shards, P + Dir * (130. * (K - 1)) + Side * Hand * (K == 1 ? 60. : -80.), Here.Axis + 90. * K, .7, 10.); }
-				else Put(Vent, P, Here.Axis, .82);
-				Put(Anvil, P + Side * Hand * 580., Here.Axis, 1.15);
-				for (int32 K = 0; K < 3 && I != Cold; ++K) Put(Vine, P + Side * Hand * (260. + 90. * K), 90. * K, .8);
+				else Put(Vent, P, Here.Axis, 1.1);
+				Put(Anvil, P + Side * Hand * 700., Here.Axis, 1.4);
+				for (int32 K = 0; K < 3 && I != Cold; ++K) Put(Vine, P + Side * Hand * (330. + 90. * K), 90. * K, .8);
 			}
-			for (const double End : {-1., 1.}) Put(Brazier, At + Dir * End * 1650. - Side * Hand * 200., Here.Axis, .85);
+			for (const double End : {-1., 1.}) Put(Brazier, At + Dir * End * 1980. - Side * Hand * 200., Here.Axis, .85);
 			Done();
 			for (int32 I = 0; I < 5; ++I) { const double Off = Pick(-1300., 1300.), Size = Pick(.45, .9); Put(Shards, At + Dir * Off - Side * Hand * (800. + 90. * I), Off, Size, 12.); }
 			Done();
@@ -783,6 +791,7 @@ namespace DuckDeep
 	struct FCity : FWork
 	{
 		static constexpr double Lattice = 7000., Street = 620.;
+		static constexpr double Bed = 490.;		// length of one piece of hedge
 		const FVector2D C;
 
 		FCity(FDresser& InD, int32 InPlace, FRandomStream& InRng) : FWork(InD, InPlace, InRng), C(Here.At) {}
@@ -824,9 +833,10 @@ namespace DuckDeep
 			}
 		}
 		/** Every plot without a house, and every crossing without a court, that belongs to this place */
-		void Yards(TFunctionRef<void(const FVector2D& At, bool bPlot)> Lay)
+		void Yards(double Share, TFunctionRef<void(const FVector2D& At, bool bPlot)> Lay)
 		{
 			bAnywhere = true;
+			int32 Num = 0;
 			for (int32 Y = -4; Y <= 4; ++Y)
 			{
 				for (int32 X = -4; X <= 4; ++X)
@@ -835,6 +845,7 @@ namespace DuckDeep
 					const FVector2D At = C + FVector2D(X, Y) * (.5 * Lattice);
 					const FSpot S = D.Probe(At);
 					if (At.GetAbsMax() > 21500. || Land.PlaceAt(At) != Index || S.Hub < 2000. || S.Road < 1300. || Land.HillPart(At) != EHillPart::None) continue;
+					if (!Chance(Num++ ? Share : 1.)) continue;	// the rest is a bare square, for a fight
 					Lay(At, X & 1);
 					Done();
 				}
@@ -860,16 +871,16 @@ namespace DuckDeep
 		/** Hedges around a square with an opening in the middle of each side */
 		void HedgeSquare(const FVector2D& At, int32 Pieces, bool bDoorX, bool bDoorY)
 		{
-			// Pieces of 4 m from corner to corner. The door is as wide as one of them.
-			const double Half = 200. * Pieces;
+			// From corner to corner. The door is as wide as one piece.
+			const double Half = .5 * Bed * Pieces;
 			for (int32 A = 0; A < 4; ++A)
 			{
 				const FVector2D Out = Square(A), Along(-Out.Y, Out.X);
 				for (int32 I = 0; I < Pieces; ++I)
 				{
-					const double S = -Half + 200. + 400. * I;
-					if ((A & 1 ? bDoorY : bDoorX) && FMath::Abs(S) < 210.) continue;
-					PutLong(Hedge, At + Out * Half + Along * S, 90. * A + 90.);
+					const double S = (I + .5) * Bed - Half;
+					if ((A & 1 ? bDoorY : bDoorX) && FMath::Abs(S) < 10.) continue;
+					PutLong(Hedge, At + Out * Half + Along * S, 90. * A + 90., Bed / 400.);
 				}
 			}
 		}
@@ -911,13 +922,13 @@ namespace DuckScenery
 			W.Edge(4);
 			break;
 		case EPlace::Ruin:
-			if (Piece < 2) { W.Temple(); W.Gateways(MoonColumn, .95, .35, &MoonStump); }
-			else if (Piece < 4) { W.Theatre(); W.Gateways(MoonColumn, .95, .35, &MoonStump); }
+			if (Piece < 2) { W.Temple(); W.Gateways(MoonColumn, 1.35, .35, &MoonStump); }
+			else if (Piece < 4) { W.Theatre(); W.Gateways(MoonColumn, 1.35, .35, &MoonStump); }
 			else W.Procession();
 			W.Edge(1);
 			break;
 		default:
-			if (Piece % 2) W.StoneCircle(); else { W.LilyMoon(); W.Gateways(Obelisk, .42, 0.); }
+			if (Piece % 2) W.StoneCircle(); else { W.LilyMoon(); W.Gateways(Obelisk, .6, 0.); }
 			W.Edge(2);
 			break;
 		}
@@ -976,24 +987,24 @@ namespace DuckScenery
 			{
 				for (int32 I = 0; I < 3; ++I)
 				{
-					W.PutLong(Hedge, At + Out * FVector2D(1360. + 400. * I, 760.), 0.);
-					W.PutLong(Hedge, At + Out * FVector2D(760., 1360. + 400. * I), 90.);
+					W.PutLong(Hedge, At + Out * FVector2D(1360. + FCity::Bed * I, 780.), 0., FCity::Bed / 400.);
+					W.PutLong(Hedge, At + Out * FVector2D(780., 1360. + FCity::Bed * I), 90., FCity::Bed / 400.);
 				}
-				W.Put(Statue, At + Out * 1230., FMath::RadiansToDegrees(FMath::Atan2(-Out.Y, -Out.X)), .85);
+				W.Put(Statue, At + Out * 1330., FMath::RadiansToDegrees(FMath::Atan2(-Out.Y, -Out.X)), .85);
 			});
 			W.Ends([&](const FVector2D& At, const FVector2D& Out, double Yaw)
 			{
 				const FVector2D Side(-Out.Y, Out.X);
-				for (int32 I = -2; I <= 2; ++I) W.PutLong(Hedge, At + Out * 420. + Side * (400. * I), Yaw + 90.);
-				W.Put(Fountain, At, Yaw + 180., .85);
+				for (int32 I = -2; I <= 2; ++I) W.PutLong(Hedge, At + Out * 520. + Side * (FCity::Bed * I), Yaw + 90., FCity::Bed / 400.);
+				W.Put(Fountain, At, Yaw + 180.);
 			});
-			W.Yards([&](const FVector2D& At, bool)
+			W.Yards(.75, [&](const FVector2D& At, bool)
 			{
 				const bool bTurned = W.Chance(.5);
 				if (Piece % 2)
 				{
-					W.HedgeSquare(At, 9, true, true);
-					W.HedgeSquare(At, 5, bTurned, !bTurned);
+					W.HedgeSquare(At, 7, true, true);
+					W.HedgeSquare(At, 3, bTurned, !bTurned);
 					W.Put(Fountain, At, 0.);
 				}
 				else
@@ -1005,12 +1016,12 @@ namespace DuckScenery
 						{
 							for (const double Hand : {-1., 1.})
 							{
-								const FVector2D P(Hand * (400. + 400. * I), 560. * Row);
-								W.PutLong(Hedge, At + (bTurned ? FVector2D(P.Y, P.X) : P), bTurned ? 90. : 0.);
+								const FVector2D P(Hand * (470. + FCity::Bed * I), 640. * Row);
+								W.PutLong(Hedge, At + (bTurned ? FVector2D(P.Y, P.X) : P), bTurned ? 90. : 0., FCity::Bed / 400.);
 							}
 						}
 					}
-					for (const double Hand : {-1., 1.}) W.Put(Statue, At + (bTurned ? FVector2D(1650. * Hand, 0.) : FVector2D(0., 1650. * Hand)), bTurned ? 90. + 90. * Hand : -90. * Hand);
+					for (const double Hand : {-1., 1.}) W.Put(Statue, At + (bTurned ? FVector2D(1750. * Hand, 0.) : FVector2D(0., 1750. * Hand)), bTurned ? 90. + 90. * Hand : -90. * Hand);
 				}
 			});
 			break;
@@ -1023,14 +1034,14 @@ namespace DuckScenery
 			const double Turn = W.Chance(.5) ? 0. : 90.;
 			W.Corners([&](const FVector2D& At, const FVector2D& Out)
 			{
-				const FVector2D P = At + Out * FVector2D(1500., 1050.);
-				if (!W.PutLong(SpireWall, P, 0.)) return;
-				if (Out.X == Fell.X) W.PutLong(SpireWall, At + Out * FVector2D(1150., 1400.), 90.);
+				const FVector2D P = At + Out * FVector2D(1650., 1130.);
+				if (!W.PutLong(SpireWall, P, 0., 1.35)) return;
+				if (Out.X == Fell.X) W.PutLong(SpireWall, At + Out * FVector2D(1190., 1570.), 90., 1.35);
 				// Blocks run out of the breach, the largest first
 				for (int32 I = 0; I < 5; ++I)
 				{
-					const double Side = W.Pick(-.5, .5) * 170. * I, Size = 1.05 - .16 * I;
-					W.Put(Rubble, P + FVector2D(Fell.X * (400. + 210. * I), Fell.Y * 60. + Side), 90. * I + W.Pick(-20., 20.), Size);
+					const double Side = W.Pick(-.5, .5) * 170. * I, Size = 1.35 - .22 * I;
+					W.Put(Rubble, P + FVector2D(Fell.X * (560. + 240. * I), Fell.Y * 60. + Side), 90. * I + W.Pick(-20., 20.), Size);
 				}
 			});
 			W.Walls([&](const FVector2D& At, const FVector2D& Out, const FVector2D& Along)
@@ -1040,10 +1051,10 @@ namespace DuckScenery
 				{
 					const int32 Row = I < 4 ? 0 : 1;
 					const double Off = Row ? (I - 5) * 250. : (I - 1.5) * 235., Yaw = W.Spin();
-					W.Put(Rubble, At + Out * (120. + 190. * Row) + Along * (S + Off), Yaw, Row ? .55 : 1. - .12 * FMath::Abs(I - 1.5));
+					W.Put(Rubble, At + Out * (120. + 190. * Row) + Along * (S + Off), Yaw, Row ? .65 : 1.3 - .2 * FMath::Abs(I - 1.5));
 				}
 			});
-			W.Yards([&](const FVector2D& At, bool)
+			W.Yards(.8, [&](const FVector2D& At, bool)
 			{
 				// The shell of a house. One wall is gone, and lies before it.
 				const FVector2D Gone = Square((Turn > 0. ? 1 : 0) + (Fell.X > 0. ? 0 : 2));
@@ -1052,22 +1063,22 @@ namespace DuckScenery
 					const FVector2D Out = Square(A), Along(-Out.Y, Out.X);
 					for (int32 I = -2; I <= 2; ++I)
 					{
-						const FVector2D P = At + Out * 1500. + Along * (600. * I);
+						const FVector2D P = At + Out * 1800. + Along * (720. * I);
 						if ((Out | Gone) > .5)
 						{
 							if (FMath::Abs(I) == 2) continue;
 							for (int32 K = 0; K < 4; ++K)
 							{
-								const double Size = 1.15 - .22 * K, Off = W.Pick(-90., 90.), Yaw = W.Spin();
-								W.Put(Rubble, P + Out * (270. * K) + Along * (Off * K), Yaw, Size);
+								const double Size = 1.5 - .3 * K, Off = W.Pick(-90., 90.), Yaw = W.Spin();
+								W.Put(Rubble, P + Out * (330. * K - 40. * K * K) + Along * (Off * K), Yaw, Size);
 							}
 							continue;
 						}
 						if (!I && (A & 1)) continue;	// doors
-						W.PutLong(SpireWall, P, 90. * A + 90.);
+						W.PutLong(SpireWall, P, 90. * A + 90., 1.2);
 					}
 				}
-				W.Put(SpirePillar, At - Gone * 900., 0., .7);
+				W.Put(SpirePillar, At - Gone * 1000., 0., .75);
 				W.PutFallen(Buttress, At - Gone * 200., FMath::RadiansToDegrees(FMath::Atan2(Gone.Y, Gone.X)) + 14., .9);
 			});
 			break;
@@ -1115,10 +1126,10 @@ namespace DuckScenery
 				for (const double Hand : {-1., 1.})
 				{
 					W.Put(Brazier, At + Side * Hand * 520., Yaw, .7);
-					W.PutLong(SpireWall, At + Out * 420. + Side * Hand * 640., Yaw + 90.);
+					W.PutLong(SpireWall, At + Out * 420. + Side * Hand * 680., Yaw + 90., 1.2);
 				}
 			});
-			W.Yards([&](const FVector2D& At, bool)
+			W.Yards(.7, [&](const FVector2D& At, bool)
 			{
 				for (int32 I = -3; I <= 3; ++I) for (const double Hand : {-1., 1.})
 				{
@@ -1144,21 +1155,20 @@ namespace DuckScenery
 		default:
 		{
 			// The parade ground: the order's knights in two ranks along the streets, all facing the way that is walked
-			W.Corners([&](const FVector2D& At, const FVector2D& Out) { W.Put(SpirePillar, At + Out * 1330., 0., .62); });
-			W.Streets([&](const FVector2D& At, double Along, double Hand, int32) { W.Put(Statue, At, Along - 90. * Hand, 1.); }, 1750., 3350., 530., FCity::Street + 130.);
+			W.Corners([&](const FVector2D& At, const FVector2D& Out) { W.Put(SpirePillar, At + Out * 1400., 0., .8); });
+			W.Streets([&](const FVector2D& At, double Along, double Hand, int32) { W.Put(Statue, At, Along - 90. * Hand, 1.25); }, 1750., 3350., 780., FCity::Street + 130.);
 			W.Ends([&](const FVector2D& At, const FVector2D& Out, double Yaw)
 			{
 				const FVector2D Side(-Out.Y, Out.X);
 				W.Put(Fountain, At, Yaw + 180.);
-				for (const double Hand : {-1., 1.}) for (int32 I = 1; I < 4; ++I) W.Put(Statue, At + Out * (150. + 70. * I) + Side * Hand * (260. + 420. * I), Yaw + 180., 1.);
+				for (const double Hand : {-1., 1.}) for (int32 I = 1; I < 3; ++I) W.Put(Statue, At + Out * (150. + 90. * I) + Side * Hand * (260. + 480. * I), Yaw + 180., 1.25);
 			});
-			W.Yards([&](const FVector2D& At, bool)
+			W.Yards(.3, [&](const FVector2D& At, bool)
 			{
 				W.Put(Fountain, At, 0., 1.2);
-				for (int32 X = -2; X <= 2; ++X) for (const double Hand : {-1., 1.}) for (int32 Rank = 0; Rank < 2; ++Rank)
+				for (int32 X = -2; X <= 2; ++X) for (const double Hand : {-1., 1.})
 				{
-					if (Rank && Piece % 2) continue;
-					W.Put(Statue, At + FVector2D(560. * X, Hand * (900. + 480. * Rank)), -90. * Hand, 1.);
+					W.Put(Statue, At + FVector2D(640. * X, Hand * 1150.), -90. * Hand, 1.35);
 				}
 				for (int32 A = 0; A < 4; ++A) W.Put(Brazier, At + FVector2D(A & 1 ? 1600. : -1600., A & 2 ? 1700. : -1700.), 0., .85);
 			});
