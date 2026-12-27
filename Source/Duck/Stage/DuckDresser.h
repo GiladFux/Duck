@@ -124,7 +124,7 @@ namespace DuckDressing
 		FKind* Bush = nullptr;	// at the edge
 		FKind* Fern = nullptr;	// on the floor, not solid
 		double Pitch = 430.;	// between trunks
-		double Fill = .85;		// share of the spots that are taken in the middle
+		double Fill = .97;		// share of the spots that are taken in the middle
 		double Young = .55, Small = .95, Big = 1.6;	// sizes at the edge, and the range in the middle
 		double Edge = 1100.;	// how far in the wood is full grown
 		double Trunk = 48.;		// radius at size 1
@@ -140,6 +140,7 @@ namespace DuckDressing
 		FKind* Fallen = nullptr;	// and the rest of it
 		double ColumnSize = 1.5, BrokenSize = 1.15, FallenSize = 1.1, ColumnFoot = 95.;
 		double WallFootHalf = 45.;
+		double WallSize = 1.;	// ground plans grow with it
 	};
 
 	/**
@@ -187,7 +188,7 @@ namespace DuckDressing
 		/** Something long, with its middle at XY. It lies along the slope, or stands upright in it. Half sizes are the final ones. */
 		bool Lay(FKind& Kind, const FVector2D& XY, double Yaw, double HalfLength, double HalfWidth, double Scale, bool bFollow, double Bury = 12.);
 		bool Strew(FKind& Kind, const FVector2D& XY, double Yaw, double Scale) const { return D.Strew(Kind, XY, Yaw, Scale); }
-		bool Rock(const FVector2D& XY, double Size, double Yaw, double Gap = 140.);
+		bool Rock(const FVector2D& XY, double Size, double Yaw, double Gap = 150.);
 		/** A small one below the knee: not solid, and may lie against anything */
 		void Crumb(const FVector2D& XY, double Size, double Yaw);
 		void Wear(const FVector2D& XY, double Radius, double Grass) { D.Worn.Add({FVector(XY, Radius), Grass}); }
@@ -210,7 +211,7 @@ namespace DuckDressing
 		/** Whole, broken with the rest lying where it fell, or gone. Wear 0 is as built, 1 is gone. */
 		void Column(const FMasonry& M, const FVector2D& XY, double Yaw, double FellYaw, double WearShare);
 		bool Wall(const FMasonry& M, const FVector2D& XY, double Yaw);
-		/** A hall of two rows of columns between two walls. It starts at the apse, which stands best, and decays towards the door. */
+		/** A hall of two rows of columns between two walls with corners at both ends. The apse stands best, and it decays towards the door. */
 		void Nave(const FMasonry& M, const FVector2D& Centre, double Yaw, int32 Bays);
 		/** A square of three walls a side with an arcade inside. Open in the middle of two sides or more. */
 		void Court(const FMasonry& M, const FVector2D& Centre, double Yaw);

@@ -18,11 +18,12 @@ namespace DuckScenery
 			const double First = S.Turn();
 			const double Yaw = S.Turn();
 			S.Stand(Tree, XY, {.Foot = 48. * Size, .Steep = .74, .Uneven = 75.}, Yaw, Size);
-			const int32 Count = S.Num(2, 4);
+			const int32 Count = S.Num(2, 3);
 			for (int32 I = 0; I < Count; ++I)
 			{
-				const double Out = S.In(190., 260.), Wide = S.In(1., 1.35), Turned = S.Turn();
-				S.Stand(Bush, XY + FVector2D(Out, 0.).GetRotated(First + I * 62.), {.Foot = 85. * Wide, .Steep = .75, .Uneven = 70., .Bury = 8.}, Turned, Wide);
+				const double Wide = S.In(1., 1.35), Turned = S.Turn();
+				const double Out = 45. + 80. * Wide + 10. * Size;	// against the trunk, no gap to get stuck in
+				S.Stand(Bush, XY + FVector2D(Out, 0.).GetRotated(First + I * 53.), {.Foot = 85. * Wide, .Steep = .75, .Uneven = 70., .Bury = 8.}, Turned, Wide);
 			}
 			S.Close();
 		}
@@ -46,24 +47,24 @@ namespace DuckScenery
 		bool Camp(FComposer& S, FKind& Tent, FKind& Fire, FKind& Log, FKind& Lamp, int32 Tents)
 		{
 			FVector2D At;
-			if (!S.FindSite(620., At, [](const FSpot& P) { return -.25 * FMath::Abs(P.Road - 1300.); })) return false;
+			if (!S.FindSite(700., At, [](const FSpot& P) { return -.25 * FMath::Abs(P.Road - 1300.); })) return false;
 			const double First = S.Turn();
 			S.Open();
 			S.Stand(Fire, At, {.Foot = 80., .Uneven = 25., .Bury = 4.}, First, .95);	// below the knee
 			for (int32 I = 0; I < Tents; ++I)
 			{
-				const double Angle = First + I * 74.;
-				S.Stand(Tent, At + FVector2D(560., 0.).GetRotated(Angle), {.Foot = 170., .Uneven = 70., .Bury = 12.}, Angle + 180., 1.15);
+				const double Angle = First + I * 75.;
+				S.Stand(Tent, At + FVector2D(620., 0.).GetRotated(Angle), {.Foot = 170., .Uneven = 70., .Bury = 12.}, Angle + 180., 1.15);
 			}
-			for (int32 I = 0; I < 2; ++I)
+			for (int32 I = 0; I < 4 - Tents; ++I)
 			{
-				const double Angle = First + 74. * Tents + 40. + I * 95.;
-				S.Lay(Log, At + FVector2D(400., 0.).GetRotated(Angle), Angle + 90., 250., 60., .85, true);
+				const double Angle = First + (Tents > 2 ? 255. : 160. + I * 110.);
+				S.Lay(Log, At + FVector2D(460., 0.).GetRotated(Angle), Angle + 90., 250., 60., .85, true);
 			}
-			S.Stand(Lamp, At + FVector2D(470., 0.).GetRotated(First - 52.), {.Foot = 65.}, First, .8);
+			S.Stand(Lamp, At + FVector2D(115., 0.).GetRotated(First + (Tents > 2 ? 200. : 215.)), {.Foot = 65.}, First, .8);
 			S.Close();
-			S.Wear(At, 520., .08);
-			S.Glades.Emplace(At.X, At.Y, 700.);
+			S.Wear(At, 600., .08);
+			S.Glades.Emplace(At.X, At.Y, 850.);
 			return true;
 		}
 
@@ -110,6 +111,11 @@ namespace DuckScenery
 		Abbey.Column = &D.Kind(TEXT("Accent"), TEXT("SM_RuinPillar"));
 		Abbey.Broken = &D.Kind(TEXT("Broken"), TEXT("SM_RuinColumnBroken"), true, TEXT("SM_RuinPillar"));
 		Abbey.Fallen = &D.Kind(TEXT("Fallen"), TEXT("SM_RuinColumnFallen"));
+		Abbey.WallSize = 1.35;
+		Abbey.ColumnSize = 1.8;
+		Abbey.BrokenSize = 1.45;
+		Abbey.FallenSize = 1.25;
+		Abbey.ColumnFoot = 112.;
 		const int32 Turn = D.TurnOf(Place) % 3;
 		const bool bRed = IsRed(D, Place);
 		FVector2D At;
@@ -125,11 +131,13 @@ namespace DuckScenery
 					const double Yaw = S.Turn();
 					S.Stand(Maple, At, {.Foot = 125., .Gap = 260., .Uneven = 110., .Bury = 25.}, Yaw, 2.5);
 					const double Lee = S.Turn();
-					for (int32 I = 0; I < 3; ++I)
+					S.Open();
+					for (int32 I = 0; I < 2; ++I)
 					{
-						const double Wide = S.In(.8, 1.3), Turned = S.Turn();
-						S.Stand(Bush, At + FVector2D(560. + 40. * I, 0.).GetRotated(Lee + 34. * I), {.Foot = 85. * Wide, .Gap = 40., .Bury = 8.}, Turned, Wide);
+						const double Wide = S.In(.9, 1.3), Turned = S.Turn();
+						S.Stand(Bush, At + FVector2D(560. + 40. * I, 0.).GetRotated(Lee + 17. * I), {.Foot = 85. * Wide, .Bury = 8.}, Turned, Wide);
 					}
+					S.Close();
 					S.Boulders(At + FVector2D(620., 0.).GetRotated(Lee + 190.), 1.1, Lee);
 				}
 			}
@@ -166,17 +174,20 @@ namespace DuckScenery
 				const FVector2D X = FVector2D(1., 0.).GetRotated(S.Place.Axis), Y = X.GetRotated(90.);
 				for (const double Hand : {-1., 1.})
 				{
-					for (int32 I = -2; I <= 2; ++I) if (S.Chance(.72)) S.Wall(Abbey, S.Place.Heart + X * I * 600. + Y * Hand * 2350., S.Place.Axis);
+					for (int32 I = -2; I <= 2; ++I) if (S.Chance(.72)) S.Wall(Abbey, S.Place.Heart + X * I * 810. + Y * Hand * 2650., S.Place.Axis);
 				}
-				for (int32 V = -3; V <= 3; ++V)
+				for (int32 V = -4; V <= 4; ++V)
 				{
-					for (int32 U = -5; U <= 5; ++U)
+					for (int32 U = -6; U <= 5; ++U)
 					{
-						const double JX = S.In(-45., 45.), JY = S.In(-45., 45.), Yaw = S.Turn();
-						const double Size = S.In(.72, .92), Dice = S.In(0., 1.);
-						const FVector2D XY = S.Place.Heart + X * (U * 620. + JX) + Y * (V * 660. + JY);
+						const double JX = S.In(-30., 30.), JY = S.In(-30., 30.), Yaw = S.Turn();
+						const double Grown = S.In(.85, 1.15), Dice = S.In(0., 1.);
+						// Beds of four by three, with a cart's way between them
+						const double Along = 430. * U + 480. * FMath::FloorToDouble((U + 6) / 4.) - 265., Across = 440. * V + 480. * (FMath::FloorToDouble((V + 4) / 3.) - 1.);
+						const FVector2D XY = S.Place.Heart + X * (Along + JX) + Y * (Across + JY);
 						double Inside;
 						if (S.Land.PlaceAt(XY, &Inside) != Place || Inside < 200.) continue;
+						const double Size = Grown * FMath::Lerp(.65, 1.05, FMath::Clamp(Inside / 1500., 0., 1.));
 						if (Dice < .80) S.Stand(Maple, XY, {.Foot = 45., .Steep = .76, .Uneven = 70.}, Yaw, Size);
 						else if (Dice < .9) S.Stand(Stump, XY, {.Foot = 70., .Uneven = 70.}, Yaw, .8);
 						else S.Stand(Bush, XY, {.Foot = 90., .Uneven = 70., .Bury = 8.}, Yaw, 1.1);
@@ -208,7 +219,7 @@ namespace DuckScenery
 				Wood.Tree = bRed ? &Maple : &Pine;
 				Wood.Bush = &Bush;
 				Wood.Fern = &Fern;
-				Wood.Pitch = bRed ? 470. : 410.;
+				Wood.Pitch = bRed ? 440. : 395.;
 				Wood.Small = bRed ? .95 : 1.15;
 				Wood.Big = bRed ? 1.7 : 2.2;
 				S.Grow(Wood);
@@ -241,59 +252,71 @@ namespace DuckScenery
 				// A vein of hard rock breaks through the grass in one line, and pines hold on beside it
 				const double Strike = S.Place.Tilt + S.In(75., 105.);
 				const FVector2D X = FVector2D(1., 0.).GetRotated(Strike), Y = X.GetRotated(90.);
+				double U = -2600., Last = 0.;
+				S.Open();
 				for (int32 I = -4; I <= 4; ++I)
 				{
-					const double Off = S.In(-90., 90.), Size = (2.7 - .28 * FMath::Abs(I)) * S.In(.85, 1.1), Yaw = Strike + S.In(-9., 9.);
-					const FVector2D XY = S.Place.Heart + X * I * 640. + Y * (Off + 260. * FMath::Sin(I * .7));
-					S.Boulders(XY, Size, Yaw);
+					const double Off = S.In(-60., 60.), Size = (3. - .3 * FMath::Abs(I)) * S.In(.9, 1.1), Yaw = Strike + S.In(-9., 9.);
+					// Rock on rock, with two ways through
+					U += 125. * (Last + Size) + (FMath::Abs(I) == 2 ? 420. : 0.);
+					Last = Size;
+					const FVector2D XY = S.Place.Heart + X * U + Y * (Off + 200. * FMath::Sin(I * .7));
+					S.Rock(XY, Size, Yaw);
+					for (const double Hand : {-1., 1.})
+					{
+						const double Out = 115. * Size * S.In(1.2, 1.7), Slip = S.In(-150., 150.), Turned = S.Turn();
+						S.Crumb(XY + Y * Hand * Out + X * Slip, .24, Turned);
+					}
 					const double Tall = S.In(.9, 1.5), Turned = S.Turn();
-					if (S.Chance(.55)) S.Stand(Pine, XY + Y * (150. * Size + 230.), {.Foot = 48. * Tall, .Steep = .74, .Uneven = 80.}, Turned, Tall);
+					if (S.Chance(.55)) S.Stand(Pine, XY + Y * (150. * Size + 330.), {.Foot = 48. * Tall, .Steep = .74, .Uneven = 80.}, Turned, Tall);
 				}
+				S.Close();
 				break;
 			}
 			// Rocks that fell from the walls and rolled out into the grass
 			for (int32 I = 0; I < 3; ++I)
 			{
 				FVector2D Foot, Away;
-				const double Length = S.In(1100., 1700.), Big = S.In(1.9, 2.6);
-				const int32 Count = S.Num(20, 30);
+				const double Length = S.In(1200., 1800.), Big = S.In(3.1, 4.2);
+				const int32 Count = S.Num(10, 14);
 				if (!S.FindWall(Length, Foot, Away)) break;
 				S.Scree(Foot, Away, Length, Count, Big);
 				const FVector2D Side(-Away.Y, Away.X);
 				for (const double Hand : {-1., 1.})
 				{
 					const double Tall = S.In(1.1, 1.8), Yaw = S.Turn();
-					S.Stand(Pine, Foot + Away * 160. + Side * Hand * S.In(620., 800.), {.Foot = 48. * Tall, .Steep = .72, .Uneven = 90.}, Yaw, Tall);
+					S.Stand(Pine, Foot + Away * 160. + Side * Hand * S.In(900., 1200.), {.Foot = 48. * Tall, .Steep = .72, .Uneven = 90.}, Yaw, Tall);
 				}
 			}
 			Hem(S, Pine, Bush, 2, .8, 1.3);
 			break;
 
 		case EPlace::Ruin:
-			if (Turn == 0 && S.FindSite(1500., At))
+			if (Turn == 0 && S.FindSite(1650., At))
 			{
-				const int32 Bays = S.Num(4, 5);
+				constexpr int32 Bays = 4;
+				const double Half = .5 * Bays * 600. * Abbey.WallSize;
 				S.Nave(Abbey, At, S.Place.Axis, Bays);
 				const FVector2D X = FVector2D(1., 0.).GetRotated(S.Place.Axis), Y = X.GetRotated(90.);
-				S.Stand(D.Kind(TEXT("Monument"), TEXT("SM_EldenMonument")), At - X * (Bays * 300. - 330.), {.Foot = 170., .Uneven = 80., .Bury = 15.}, S.Place.Axis, .7);
+				S.Stand(D.Kind(TEXT("Monument"), TEXT("SM_EldenMonument")), At - X * (Half - 330.), {.Foot = 170., .Uneven = 80., .Bury = 15.}, S.Place.Axis, .7);
 				// The churchyard, still in its rows
 				const double Hand = S.Chance(.5) ? 1. : -1.;
-				for (int32 Row = 0; Row < 3; ++Row)
+				for (int32 Row = 0; Row < 2; ++Row)
 				{
-					for (int32 I = -3; I <= 3; ++I)
+					for (int32 I = -2; I <= 2; ++I)
 					{
-						const double Size = S.In(.32, .45), Lean = S.In(-12., 12.), Dice = S.In(0., 1.);
-						if (Dice < .8) S.Stand(Stone, At + X * I * 390. + Y * Hand * (1400. + Row * 400.), {.Foot = 35., .Gap = 150., .Bury = 12., .Roll = Lean}, S.Place.Axis, Size);
+						const double Size = S.In(.6, .75), Lean = S.In(-7., 7.), Dice = S.In(0., 1.);
+						if (Dice < .85) S.Stand(Stone, At + X * I * 520. + Y * Hand * (1560. + Row * 480.), {.Foot = 55., .Gap = 150., .Bury = 12., .Roll = Lean}, S.Place.Axis, Size);
 					}
 				}
 				// Trees came in where the roof fell first
-				for (int32 I = 0; I < 5; ++I)
+				for (int32 I = 0; I < 3; ++I)
 				{
-					const double U = S.In(.1, .75) * Bays * 300., V = S.In(-800., 800.), Size = S.In(.6, 1.15), Yaw = S.Turn();
+					const double U = S.In(.1, .75) * Half, V = S.In(-800., 800.), Size = S.In(.6, 1.15), Yaw = S.Turn();
 					if (FMath::Abs(V) > 180.) S.Stand(Maple, At + X * U + Y * V, {.Foot = 48. * Size, .Gap = 135.}, Yaw, Size);
 				}
 			}
-			else if (Turn == 1 && S.FindSite(1250., At))
+			else if (Turn == 1 && S.FindSite(1350., At))
 			{
 				// A cloister round a tree that has outgrown it
 				const double Yaw = S.Turn();
@@ -309,8 +332,8 @@ namespace DuckScenery
 					else if (I % 3 == 1) S.Stand(Bush, House, {.Foot = 95., .Gap = 0., .Bury = 8.}, Yaw, 1.15);
 				});
 			}
-			S.Glades.Emplace(At.X, At.Y, 1650.);
-			S.Grow({.Tree = &Maple, .Bush = &Bush, .Pitch = 520., .Fill = .5, .Young = .7, .Small = .8, .Big = 1.2, .Edge = 1500.});
+			S.Glades.Emplace(At.X, At.Y, 1850.);
+			S.Grow({.Tree = &Maple, .Bush = &Bush, .Pitch = 500., .Fill = .5, .Young = .7, .Small = .8, .Big = 1.2, .Edge = 1500.});
 			break;
 
 		case EPlace::Hollow:
@@ -337,7 +360,7 @@ namespace DuckScenery
 					S.Ring(At, 480., 5, [&](const FVector2D& XY, double Angle, int32) { const double Size = S.In(1., 1.7); S.Strew(Toadstools, XY, Angle, Size); });
 				}
 			}
-			S.Grow({.Tree = bRed ? &Maple : &Pine, .Bush = &Bush, .Pitch = 470., .Fill = .7, .Young = .7, .Small = 1.1, .Big = 1.9, .Edge = 900.});
+			S.Grow({.Tree = bRed ? &Maple : &Pine, .Bush = &Bush, .Pitch = 450., .Fill = .85, .Young = .7, .Small = 1.1, .Big = 1.9, .Edge = 900.});
 			S.Patches(Fern, 200., .8, 1.7, [&](const FVector2D& XY) { return 1.4 * FMath::Clamp(1. - FVector2D::Distance(XY, At) / 2600., 0., 1.); });
 			break;
 
@@ -365,9 +388,12 @@ namespace DuckScenery
 		FMasonry Watch;
 		Watch.Wall = &D.Kind(TEXT("Wall"), TEXT("SM_FrostWall"));
 		Watch.Column = &D.Kind(TEXT("Column"), TEXT("SM_RuinPillar"), true, nullptr, FrostStone, FrostStone);
+		Watch.WallSize = 1.35;
+		Watch.ColumnSize = 1.8;
+		Watch.ColumnFoot = 112.;
 		const int32 Turn = D.TurnOf(Place) % 3;
 		FVector2D At;
-		auto Shard = [&](const FVector2D& XY, double Size, double Yaw, double Lean, double Gap = 135.)
+		auto Shard = [&](const FVector2D& XY, double Size, double Yaw, double Lean, double Gap = 155.)
 		{
 			return S.Stand(Shards, XY, {.Foot = 115. * Size, .Gap = Gap, .Uneven = 90., .Bury = 20., .Pitch = -Lean}, Yaw, Size);
 		};
@@ -421,12 +447,16 @@ namespace DuckScenery
 				const double Yaw = S.Place.Axis + S.In(40., 80.);
 				const FVector2D X = FVector2D(1., 0.).GetRotated(Yaw), Y = X.GetRotated(90.);
 				const int32 Pass = S.Num(3, 5);
+				double U = -2700., Last = 0.;
+				S.Open();
 				for (int32 I = -9; I <= 9; ++I)
 				{
 					const double Size = S.In(.7, 1.) * (1.5 - .1 * FMath::Abs(I)), Askew = S.In(-12., 12.), Off = S.In(-60., 60.);
-					if ((I + 9) % Pass == 0) continue;
-					Shard(S.Place.Heart + X * I * 330. + Y * (Off + 300. * FMath::Sin(I * .45)), Size, Yaw + 90. + Askew, 20., 30.);
+					U += 112. * (Last + Size) + (I > -9 && (I + 9) % Pass == 0 ? 400. : 0.);	// ice on ice, and a way through now and then
+					Last = Size;
+					Shard(S.Place.Heart + X * U + Y * (Off + 300. * FMath::Sin(I * .45)), Size, Yaw + 90. + Askew, 20.);
 				}
+				S.Close();
 			}
 			else if (Turn == 0 && Camp(S, Tent, Fire, Log, Lamp, 2)) Hem(S, Pine, Bush, 2, .7, 1.);
 			else
@@ -482,7 +512,7 @@ namespace DuckScenery
 				const double Yaw = S.Turn();
 				S.Open();
 				Pillar(At, 1.5, Yaw, 0.);
-				S.Ring(At, 700., 7, [&](const FVector2D& XY, double Angle, int32 I) { const double Size = S.In(1.25, 1.55); if (I % 4) Shard(XY, Size, Angle, 24.); });
+				S.Ring(At, 780., 7, [&](const FVector2D& XY, double Angle, int32 I) { const double Size = S.In(1.25, 1.55); if (I % 4) Shard(XY, Size, Angle, 24.); });
 				S.Close();
 				S.Ring(At, 1250., 12, [&](const FVector2D& XY, double Angle, int32 I) { const double Size = S.In(.6, .95); if (I % 3) Shard(XY, Size, Angle, 16.); });
 				break;
@@ -509,8 +539,8 @@ namespace DuckScenery
 			for (int32 I = 0; I < 3; ++I)
 			{
 				FVector2D Foot, Away;
-				const double Length = S.In(1100., 1700.), Big = S.In(1.9, 2.7);
-				const int32 Count = S.Num(18, 28);
+				const double Length = S.In(1200., 1800.), Big = S.In(3.1, 4.2);
+				const int32 Count = S.Num(10, 14);
 				if (!S.FindWall(Length, Foot, Away)) break;
 				S.Scree(Foot, Away, Length, Count, Big);
 			}
@@ -518,13 +548,14 @@ namespace DuckScenery
 			break;
 
 		case EPlace::Ruin:
-			if (Turn == 0 && S.FindSite(1500., At))
+			if (Turn == 0 && S.FindSite(1650., At))
 			{
-				const int32 Bays = S.Num(4, 5);
+				constexpr int32 Bays = 4;
+				const double Half = .5 * Bays * 600. * Watch.WallSize;
 				S.Nave(Watch, At, S.Place.Axis, Bays);
-				S.Stand(D.Kind(TEXT("Monument"), TEXT("SM_EldenMonument")), At - FVector2D(Bays * 300. - 330., 0.).GetRotated(S.Place.Axis), {.Foot = 170., .Uneven = 80.}, S.Place.Axis, .7);
+				S.Stand(D.Kind(TEXT("Monument"), TEXT("SM_EldenMonument")), At - FVector2D(Half - 330., 0.).GetRotated(S.Place.Axis), {.Foot = 170., .Uneven = 80.}, S.Place.Axis, .7);
 			}
-			else if (Turn == 1 && S.FindSite(1250., At))
+			else if (Turn == 1 && S.FindSite(1350., At))
 			{
 				// The watch never left: tents and a cold fire inside its fort
 				S.Court(Watch, At, S.Place.Axis);
@@ -540,8 +571,8 @@ namespace DuckScenery
 					else if (I % 3 == 1) S.Stand(Bush, House, {.Foot = 75., .Gap = 0., .Bury = 8.}, Yaw, 1.1);
 				});
 			}
-			S.Glades.Emplace(At.X, At.Y, 1650.);
-			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 560., .Fill = .45, .Young = .6, .Small = .8, .Big = 1.2, .Edge = 1500., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
+			S.Glades.Emplace(At.X, At.Y, 1850.);
+			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 520., .Fill = .7, .Young = .6, .Small = .8, .Big = 1.2, .Edge = 1500., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			break;
 
 		case EPlace::Hollow:

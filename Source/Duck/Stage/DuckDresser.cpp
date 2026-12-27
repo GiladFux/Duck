@@ -108,9 +108,9 @@ namespace DuckDressing
 
 	bool FDresser::OnClimb(const FVector2D& XY, double Radius) const
 	{
-		for (int32 I = 0; I < 9; ++I)
+		for (int32 I = 0; I < 17; ++I)
 		{
-			const FDuckRegion::EHillPart Part = Land.HillPart(I ? XY + FVector2D(Radius, 0.).GetRotated(I * 45.) : XY);
+			const FDuckRegion::EHillPart Part = Land.HillPart(I ? XY + FVector2D(I < 9 ? Radius : .5 * Radius, 0.).GetRotated(I * 45.) : XY);
 			if (Part == FDuckRegion::EHillPart::Road || Part == FDuckRegion::EHillPart::Ledge) return true;
 		}
 		return false;
@@ -300,7 +300,7 @@ namespace DuckDressing
 			P.Z = FMath::Min(Mid, .5 * (A + B));
 			Pitch = FMath::RadiansToDegrees(FMath::Atan2(B - A, 2. * HalfLength));
 		}
-		else if (High - Low > 165.) return false;
+		else if (High - Low > 180. * Scale) return false;
 		for (int32 I = 0; I <= Steps; ++I) Hold(XY + Dir * HalfLength * (2. * I / Steps - 1.), HalfWidth + Gap);
 		Kind.Add(P - FVector::UpVector * Bury, FRotator(Pitch, Yaw, 0.), FVector(Scale));
 		return true;
@@ -328,6 +328,7 @@ namespace DuckDressing
 	void FComposer::Grow(const FGrowth& G, TFunctionRef<double(const FVector2D&)> Shape)
 	{
 		const int32 Reach = FMath::CeilToInt32(Place.Radius * 2.1 / G.Pitch);
+		const FVector2D Off(Place.Seed % 83 + .6, Place.Seed % 79 + .2);
 		for (int32 Y = -Reach; Y <= Reach; ++Y)
 		{
 			for (int32 X = -Reach; X <= Reach; ++X)
@@ -345,9 +346,11 @@ namespace DuckDressing
 					Stand(*G.Bush, XY, {.Foot = G.BushFoot * Wide, .Steep = .75, .Uneven = 70., .Bury = 8.}, Yaw, Wide);
 					continue;
 				}
-				if (Roll > G.Fill * Ease(0., .6, Deep)) continue;
-				const double Tall = FMath::Lerp(G.Young * (.85 + .3 * Size), FMath::Lerp(G.Small, G.Big, Size * Size), Ease(.12, .85, Deep));
-				Stand(*G.Tree, XY, {.Foot = G.Trunk * Tall, .Steep = .74, .Uneven = 75., .Bury = 16., .Pitch = Lean}, Yaw, FVector(Tall, Tall, Tall * (.94 + .2 * Roll)));
+				// Groves with small clearings between them
+				const double Grove = Ease(-.12, .0, FMath::PerlinNoise2D(XY / 1350. + Off));
+				if (Roll > G.Fill * Ease(0., .6, Deep) * Grove) continue;
+				const double Tall = FMath::Lerp(G.Young * (.85 + .3 * Size), FMath::Lerp(G.Small, G.Big, Size * Size), Ease(.15, 1., Deep));
+				Stand(*G.Tree, XY, {.Foot = G.Trunk * Tall, .Gap = 130., .Steep = .74, .Uneven = 75., .Bury = 16., .Pitch = Lean}, Yaw, FVector(Tall, Tall, Tall * (.94 + .2 * Roll)));
 			}
 		}
 		if (G.Fern) Patches(*G.Fern, 260., .7, 1.35, [&](const FVector2D& XY) { return Ease(.3, .8, Depth(XY, G.Edge) * Shape(XY)); });
@@ -382,7 +385,7 @@ namespace DuckDressing
 		for (int32 I = 0; I < 2; ++I)
 		{
 			const double Size = Big * In(.42, .62);
-			const double Angle = Down + (I ? 75. : -65.) + In(-20., 20.);
+			const double Angle = Down + (I ? 32. : -32.) + In(-5., 5.);	// side by side, no gap to get stuck in
 			const double Turned = Yaw + In(-25., 25.);
 			if (bStood) Rock(XY + Way(Angle) * 100. * (Big + Size), Size, Turned);
 		}
@@ -403,19 +406,36 @@ namespace DuckDressing
 	{
 		const FVector2D Side(-Away.Y, Away.X);
 		const double Strike = FMath::RadiansToDegrees(FMath::Atan2(Side.Y, Side.X));
-		for (int32 I = 0; I < Count; ++I)
+		const double Least = FMath::Max(.36, .27 * Big);
+		// The biggest lie against the wall in one heap
+		constexpr int32 Heap = 4;
+		Open();
+		double Edge[2] = {0., 0.};
+		for (int32 I = 0; I < Heap; ++I)
 		{
-			const double Far = double(I) / Count;	// the biggest first, so that they get the room at the wall
+			const int32 Hand = I % 2;
+			const double Size = Big * (1. - .16 * I) * In(.9, 1.1), Out = In(0., 60.) * (I + 1), Yaw = Strike + In(-20., 20.);
+			const double V = I ? Edge[Hand] + 100. * Size : 0.;
+			if (I) Edge[Hand] += 200. * Size;
+			else Edge[0] = Edge[1] = 100. * Size;
+			Rock(Foot + Away * Out + Side * V * (Hand ? 1. : -1.), Size, Yaw);
+		}
+		Close();
+		// And the others rolled out from there
+		for (int32 I = Heap; I < Count; ++I)
+		{
+			const double Far = double(I) / Count;	// the bigger ones first, so that they get the room
 			const double S = Length * FMath::Pow(Far, 1.3) * In(.75, 1.15) + 30.;
 			const double Left = In(-1., 1.), Right = In(-1., 1.);
-			const double V = (330. + .4 * S) * (Left + Right) * .75;	// most of them in the middle
-			const double Size = FMath::Max(.36, FMath::Lerp(Big, .36, FMath::Pow(Far, .6)) * In(.8, 1.2));
+			const double V = (330. + .4 * S) * (Left + Right) * .75 * FMath::Max(1., Big / 2.4);	// most of them in the middle
+			const double Size = FMath::Max(Least, FMath::Lerp(Big, Least, FMath::Pow(Far, .8)) * In(.85, 1.15));
 			const double Yaw = Strike + In(-25., 25.) * (1. + 3. * Far);
-			Rock(Foot + Away * S + Side * V, Size, Yaw, 135.);
+			Rock(Foot + Away * S + Side * V, Size, Yaw);
 		}
-		for (int32 I = 0; I < Count * 2; ++I)
+		// Rubble only between the big ones
+		for (int32 I = 0; I < Count; ++I)
 		{
-			const double S = Length * 1.2 * In(.03, 1.), Across = In(-1., 1.), Size = In(.11, .26), Yaw = Turn();
+			const double S = Length * In(.03, .5), Across = In(-1., 1.), Size = In(.16, .26), Yaw = Turn();
 			Crumb(Foot + Away * S + Side * Across * (380. + .45 * S), Size, Yaw);
 		}
 	}
@@ -443,7 +463,7 @@ namespace DuckDressing
 		{
 			const FVector2D Dir = Way(Yaw + I * 45.);
 			Open();
-			const bool bDown = Lay(Log, XY + Dir * 410. * Scale, Yaw + I * 45., 290. * Scale, 72. * Scale, Scale, true);
+			const bool bDown = Lay(Log, XY + Dir * 365. * Scale, Yaw + I * 45., 290. * Scale, 72. * Scale, Scale, true);
 			if (bDown) Stand(Stump, XY, {.Foot = 78. * Scale, .Uneven = 80.}, Yaw, Scale);
 			Close();
 			if (bDown) return true;
@@ -453,82 +473,81 @@ namespace DuckDressing
 
 	void FComposer::Column(const FMasonry& M, const FVector2D& XY, double Yaw, double FellYaw, double WearShare)
 	{
-		const double Dice = In(0., 1.), Askew = In(-9., 9.);
+		const double Dice = In(0., 1.), Askew = In(-3., 3.);
 		const double Left = Dice - WearShare;	// above zero: something stands
 		if (Left > .38) Stand(*M.Column, XY, {.Foot = M.ColumnFoot, .Uneven = 80., .Bury = 25.}, Yaw, M.ColumnSize);
 		else if (Left > -.45 && M.Broken)
 		{
 			if (Stand(*M.Broken, XY, {.Foot = M.ColumnFoot, .Uneven = 80., .Bury = 20.}, Yaw + 90. * FMath::FloorToDouble(Dice * 4.), M.BrokenSize) && M.Fallen)
-				Lay(*M.Fallen, XY + Way(FellYaw + Askew) * (M.ColumnFoot + 25. + 250. * M.FallenSize), FellYaw + Askew, 245. * M.FallenSize, 55. * M.FallenSize, M.FallenSize, true, 18.);
+				Lay(*M.Fallen, XY + Way(FellYaw + Askew) * (M.ColumnFoot + 5. + 250. * M.FallenSize), FellYaw + Askew, 245. * M.FallenSize, 55. * M.FallenSize, M.FallenSize, true, 18.);
 		}
 	}
 
 	bool FComposer::Wall(const FMasonry& M, const FVector2D& XY, double Yaw)
 	{
-		return Lay(*M.Wall, XY, Yaw, 300., M.WallFootHalf, 1., false, 14.);
+		return Lay(*M.Wall, XY, Yaw, 300. * M.WallSize, M.WallFootHalf * M.WallSize, M.WallSize, false, 14.);
 	}
 
 	void FComposer::Nave(const FMasonry& M, const FVector2D& Centre, double Yaw, int32 Bays)
 	{
-		constexpr double Bay = 600., Aisle = 430., Out = 960.;
+		const double Bay = 600. * M.WallSize, Room = .5 + .5 * M.WallSize, Aisle = 430. * Room, Out = 960. * Room;
 		const FVector2D X = Way(Yaw), Y = X.GetRotated(90.);
 		const int32 DoorSide = Chance(.5) ? 1 : -1, DoorBay = Num(1, FMath::Max(1, Bays - 2));
 		auto At = [&](double U, double V) { return Centre + X * (U - .5 * Bays * Bay) + Y * V; };
 		Open();
-		// The apse, with a way out beside the altar
-		for (const double Side : {-1., 1.}) Wall(M, At(-40., Side * 660.), Yaw + 90.);
-		for (int32 I = 0; I <= Bays; ++I)
+		// The outline stays whole: corners at both ends with the way through between them, and two long walls
+		for (const double Side : {-1., 1.})
 		{
-			const double Gone = .62 * double(I) / Bays;
-			for (const int32 Side : {-1, 1})
-			{
-				const double Keep = In(0., 1.);
-				if (I < Bays && Keep > Gone * 1.15 && !(I == DoorBay && Side == DoorSide)) Wall(M, At((I + .5) * Bay, Side * Out), Yaw + (Side > 0 ? 180. : 0.));
-				if (I > 0) Column(M, At(I * Bay, Side * Aisle), Yaw, Yaw - Side * 37., Gone);
-			}
+			Wall(M, At(-40., Side * (Out - .5 * Bay)), Yaw + 90.);
+			Wall(M, At(Bays * Bay + 40., Side * (Out - .5 * Bay)), Yaw + 90.);
+			for (int32 I = 0; I < Bays; ++I) if (!(I == DoorBay && Side == DoorSide)) Wall(M, At((I + .5) * Bay, Side * Out), Yaw + (Side > 0. ? 180. : 0.));
+		}
+		// Two straight rows. A broken one lies in its row, towards the door.
+		for (int32 I = 1; I < Bays; ++I)
+		{
+			for (const double Side : {-1., 1.}) Column(M, At(I * Bay, Side * Aisle), Yaw, Yaw, .62 * double(I) / Bays);
 		}
 		Close();
-		for (int32 I = 0; I < Bays; ++I) Wear(At((I + .5) * Bay, 0.), 900., .12);
+		for (int32 I = 0; I < Bays; ++I) Wear(At((I + .5) * Bay, 0.), 900. * Room, .12);
 	}
 
 	void FComposer::Court(const FMasonry& M, const FVector2D& Centre, double Yaw)
 	{
+		const double Bay = 600. * M.WallSize, Out = 1.5 * Bay + 40., Arcade = .56 * Out;
 		const int32 Second = Num(1, 3);
-		const double Worst = Num(0, 3) * 90.;	// the corner that fell first
+		const int32 Worst = Num(0, 3);	// the corner that fell first
 		Open();
 		for (int32 Side = 0; Side < 4; ++Side)
 		{
-			const FVector2D Out = Way(Yaw + Side * 90.), Along = Out.GetRotated(90.);
+			const FVector2D Away = Way(Yaw + Side * 90.), Along = Away.GetRotated(90.);
 			for (int32 I = -1; I <= 1; ++I)
 			{
-				const double Keep = In(0., 1.);
 				if (I == 0 && (Side == 0 || Side == Second)) continue;	// the doors
-				const double Off = FMath::Abs(FMath::FindDeltaAngleDegrees(Side * 90. + I * 45., Worst + 45.));
-				if (Keep > .75 - Off / 180.) Wall(M, Centre + Out * 940. + Along * I * 600., Yaw + Side * 90. + 90.);
+				if (I == 1 && Side == Worst) continue;
+				Wall(M, Centre + Away * Out + Along * I * Bay, Yaw + Side * 90. + 90.);
 			}
-			// The arcade: corners and middles
-			Column(M, Centre + Out * 520. + Along * 520., Yaw, Yaw + Side * 90. + 135., .25);
-			Column(M, Centre + Out * 520., Yaw, Yaw + Side * 90. + 90., .3);
+			Column(M, Centre + Away * Arcade + Along * Arcade, Yaw, Yaw + Side * 90. + 180., Side == Worst ? .6 : .1);
 		}
 		Close();
-		Wear(Centre, 850., .15);
+		Wear(Centre, Out - 60., .15);
 	}
 
 	void FComposer::Hamlet(const FMasonry& M, const FVector2D& Centre, double Yaw, int32 Houses, TFunctionRef<void(const FVector2D&, int32)> Inside)
 	{
 		const FVector2D X = Way(Yaw), Y = X.GetRotated(90.);
+		const double Half = 300. * M.WallSize;
 		for (int32 I = 0; I < Houses; ++I)
 		{
 			const double Side = I % 2 ? -1. : 1.;
-			const double Off = In(-90., 90.), Back = In(830., 960.);
-			const FVector2D House = Centre + X * ((I / 2 - .25 * (Houses - 1) + .25) * 1350. + Off) + Y * Side * Back;
+			const double Off = In(-90., 90.), Back = Half + In(530., 660.);
+			const FVector2D House = Centre + X * ((I / 2 - .25 * (Houses - 1) + .25) * (2. * Half + 750.) + Off) + Y * Side * Back;
 			const int32 Lost = Num(0, 5);	// one of its walls is gone, or none
 			Open();
-			if (Lost != 0) Wall(M, House + Y * Side * 300., Yaw + (Side > 0. ? 180. : 0.));
-			if (Lost != 1) Wall(M, House + X * 300., Yaw + 90. * Side);
-			if (Lost != 2) Wall(M, House - X * 300., Yaw + 90. * Side);
+			if (Lost != 0) Wall(M, House + Y * Side * Half, Yaw + (Side > 0. ? 180. : 0.));
+			if (Lost != 1) Wall(M, House + X * Half, Yaw + 90. * Side);
+			if (Lost != 2) Wall(M, House - X * Half, Yaw + 90. * Side);
 			Close();
-			Wear(House, 330., .1);
+			Wear(House, Half + 30., .1);
 			Inside(House, I);
 		}
 		Row(Centre - X * Houses * 340., Centre + X * Houses * 340., 300., [&](const FVector2D& XY, int32) { Wear(XY, 260., .25); });

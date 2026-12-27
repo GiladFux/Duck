@@ -69,10 +69,15 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	FKind& Crag = Dresser.Kind(TEXT("Crag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
 	FKind& Crumb = Dresser.Kind(TEXT("Crumb"), TEXT("SM_IslandRock"), false, nullptr, Theme.Cliff, Theme.Top);
 	FKind& HighCrag = Dresser.Kind(TEXT("HighCrag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
-	// Crags are broken from the walls beside them
+	// Crags are broken from the walls beside them, so all but their tops is that rock
 	for (FKind* Kind : {&Boulder, &Crag, &Crumb, &HighCrag})
 	{
-		if (bVisual && Kind->Mesh && CaveMesh && CaveMesh->GetMaterial(0)) Kind->Mesh->SetMaterial(0, CaveMesh->GetMaterial(0));
+		if (!bVisual || !Kind->Mesh || !CaveMesh || !CaveMesh->GetMaterial(0)) continue;
+		for (int32 Slot = 0; Slot < Kind->Mesh->GetNumMaterials(); ++Slot)
+		{
+			const UMaterialInterface* Old = Kind->Mesh->GetMaterial(Slot);
+			if (Old && FString(Theme.Cliff).EndsWith(TEXT(".") + Old->GetName())) Kind->Mesh->SetMaterial(Slot, CaveMesh->GetMaterial(0));
+		}
 	}
 	FKind& Accent = Dresser.Kind(TEXT("Accent"), Theme.Accent, true, Theme.AccentFallback);
 	FKind& HighAccent = Dresser.Kind(TEXT("HighAccent"), Theme.Accent, true, Theme.AccentFallback);
@@ -213,7 +218,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				for (double V = 1250.; V >= Cave.HalfWidth - 20.; V -= 60.)
 				{
 					const FSpot Foot = At(S, Side * V);
-					if (!Foot.bLand || Foot.Margin < (bKeep ? 190. : 60.)) continue;
+					if (!Foot.bLand || Foot.Margin < (bKeep ? 190. : 60.) || (!bKeep && Foot.Road < 640.)) continue;
 					if (bKeep) { if (IsFirm(Foot.P, 150., 60.)) Accent.Add(Foot.P - Up * 40., Yaw - 90. * Side, 1.05); }
 					else
 					{
@@ -291,7 +296,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				for (int32 I = 0; I < 3; ++I)
 				{
 					const FSpot Foot = Probe(FVector2D(Site.P) + Side * Hand * (560. + 270. * I) - Out * (130. * I * I));
-					if (!Foot.bLand || Foot.Road < 620. || !IsFirm(Foot.P, 110., 45.) || !Room.Claim(FVector2D(Foot.P), 130.)) continue;
+					if (!Foot.bLand || Foot.Road < 620. || OnClimb(FVector2D(Foot.P), 120. + .75 * Theme.AccentRadius * Theme.AccentMax) || !IsFirm(Foot.P, 110., 45.) || !Room.Claim(FVector2D(Foot.P), 130.)) continue;
 					if (I == 1) Lamp.Add(Foot.P - Up * 9., Face, bWoods ? 1. : .8);
 					else
 					{
@@ -428,12 +433,14 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	}
 
 	// --- The places: each is filled as one thing, by the recipes of its stage ---
+	const double PlacesFrom = FPlatformTime::Seconds();
 	for (int32 I = 0; I < Land.Places.Num(); ++I)
 	{
 		FRandomStream Own(Land.Places[I].Seed);
 		static constexpr void (*Recipes[])(FDresser&, int32, FRandomStream&) = {&DuckScenery::DressHighlands, &DuckScenery::DressMire, &DuckScenery::DressCliffs, &DuckScenery::DressCaldera, &DuckScenery::DressSpire};
 		Recipes[Chapter - 1](Dresser, I, Own);
 	}
+	UE_LOG(LogTemp, Display, TEXT("Scenery of %d places on land %d: %.0f ms"), Land.Places.Num(), Chapter, (FPlatformTime::Seconds() - PlacesFrom) * 1000.);
 
 	// --- Land that crosses over land: things grow on both sides of it and leave a winding way through ---
 	TArray<const FDuckRegion::FDeck*> Green;
@@ -455,7 +462,9 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			{
 				for (const double Hand : {-1., 1.})
 				{
-					const double Out = Pick(.55, 1.), Roll = Rng.FRand(), Size = Rng.FRand(), Yaw = Spin(), Off = Pick(-80., 80.);
+					const double Share = Rng.FRand(), Roll = Rng.FRand(), Size = Rng.FRand(), Yaw = Spin(), Off = Pick(-80., 80.);
+					// Trees at the very edge, with their crowns over the drop
+					const double Out = FMath::Lerp(Roll < .5 ? .82 : .55, 1., Share);
 					// Trees in groups, and the way passes on their other side
 					const double Lane = FMath::Sin((S + Off) / 700. + Phase) * (Deck->Half - 200.) * .55;
 					const double V = Hand * (Deck->Half - 40.) * Out;
@@ -560,9 +569,13 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				const bool bMaple = bGold && DuckScenery::IsRed(Dresser, Below);
 				FKind& Kind = bMaple ? (bBeside ? Maple : HighMaple) : (bBeside ? Tree : HighTree);
 				const double Tall = 1. + .85 * Size;
-				Kind.Add(S.P - Up * 16. + Sink(S.N, 42.), FRotator(Lean * .6, Yaw, 0.), FVector(Tall, Tall, Tall * (.95 + .2 * Roll)));
+				// Down to where the low side of its foot has ground, but not over an edge
+				double Drop = 0.;
+				for (int32 I = 0; I < 6; ++I) Drop = FMath::Max(Drop, S.P.Z - Probe(XY + FVector2D(62. * Tall, 0.).GetRotated(I * 60.)).P.Z);
+				if (Drop > 120.) continue;
+				Kind.Add(S.P - Up * FMath::Max(16., Drop - 5.), FRotator(Lean * .6, Yaw, 0.), FVector(Tall, Tall, Tall * (.95 + .2 * Roll)));
 			}
-			else if (const double Wide = .55 + 1.05 * Size; Roll > .955 && S.N.Z < .86 && S.Road > 230. + 430. * Wide && Room.Claim(XY, 620.))
+			else if (const double Wide = .55 + 1.05 * Size; Roll > .955 && S.N.Z < .86 && S.Road > 500. + 480. * Wide && !OnClimb(XY, 150. + 580. * Wide) && Room.Claim(XY, 620.))
 			{
 				// Broken crests and shoulders over the smooth height field
 				FKind& Kind = bBeside ? Crag : HighCrag;
@@ -570,7 +583,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			}
 			else if (Roll > (Chapter == 3 ? .85 : .915) && Room.Claim(XY, 330.))
 			{
-				if (bBeside) { if (S.N.Z > .6) Dresser.AddRock(S.P, S.N, 1.3 + Size, Yaw, Lean); }
+				if (bBeside) { if (S.N.Z > .6 && S.Road > 480. + 150. * (1.3 + Size)) Dresser.AddRock(S.P, S.N, 1.3 + Size, Yaw, Lean); }
 				else if (Root.Mesh && Roll > .955) Root.Add(S.P + Sink(S.N, 260.), FRotator(0., Yaw, 0.), FVector(.6 + .5 * Size));
 				else if (!bGold && IsFirm(S.P, Theme.AccentRadius, Chapter == 2 ? 170. : 110.)) HighAccent.Add(S.P - Up * 60., FRotator(Lean, Yaw, 0.), FVector(FMath::Lerp(Theme.AccentMin, Theme.AccentMax, Size) * 1.5));
 			}
