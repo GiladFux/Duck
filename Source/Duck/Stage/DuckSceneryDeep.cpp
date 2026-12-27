@@ -23,6 +23,8 @@ namespace DuckDeep
 		const TCHAR* Mat0 = nullptr;	// of the stand-in
 		const TCHAR* Mat1 = nullptr;
 		bool bSolid = true;
+		bool bPress = false;	// the mesh itself is pressed into the box too
+		double Tall = 1.;		// steeper than it was made, so that nobody strolls over it
 	};
 
 #define DUCK_MI(Name) TEXT("/Game/Duck/Materials/Campaign/" Name "." Name)
@@ -42,6 +44,7 @@ namespace DuckDeep
 	const FThing ForgeWall{TEXT("ForgeWall"), TEXT("SM_ForgeWall"), {600., 90., 300.}, 45., TEXT("SM_SanctumPier"), DUCK_MI("MI_CalderaBasalt"), DUCK_MI("MI_CalderaTrim")};
 	const FThing Ribs{TEXT("Ribs"), TEXT("SM_BeastRibs"), {800., 420., 400.}, 210.};
 	const FThing Anvil{TEXT("Anvil"), TEXT("SM_ForgeAnvil"), {180., 110., 130.}, 85., TEXT("SM_CraftingStation")};
+	const FThing Channel{TEXT("Channel"), TEXT("SM_SanctumPier"), {400., 95., 32.}, 45., nullptr, DUCK_MI("MI_CalderaLava"), DUCK_MI("MI_CalderaBasalt"), true, true};
 	const FThing Basalt{TEXT("Basalt"), TEXT("SM_BasaltCluster"), {334., 336., 873.}, 160.};
 	const FThing Vent{TEXT("Smoker"), TEXT("SM_VolcanicVent"), {514., 514., 120.}, 250.};
 	const FThing Brazier{TEXT("Brazier"), TEXT("SM_SanctumBrazierTower"), {298., 298., 480.}, 145.};
@@ -49,7 +52,7 @@ namespace DuckDeep
 	// Stage 5
 	const FThing Hedge{TEXT("Hedge"), TEXT("SM_SpireHedge"), {400., 120., 150.}, 60., TEXT("SM_SanctumPier"), DUCK_MI("MI_SpirePlum"), DUCK_MI("MI_SpirePlum")};
 	const FThing Statue{TEXT("Statue"), TEXT("SM_SpireStatue"), {160., 160., 420.}, 85., TEXT("SM_BossPylon"), DUCK_MI("MI_SpireObsidian"), DUCK_MI("MI_SpireGoldTrim")};
-	const FThing Rubble{TEXT("Rubble"), TEXT("SM_SpireRubble"), {300., 260., 130.}, 135., TEXT("SM_IslandRock"), DUCK_MI("MI_SpireWall"), DUCK_MI("MI_SpireWall")};
+	const FThing Rubble{TEXT("Rubble"), TEXT("SM_SpireRubble"), {300., 260., 130.}, 135., TEXT("SM_IslandRock"), DUCK_MI("MI_SpireWall"), DUCK_MI("MI_SpireWall"), true, false, 1.5};
 	const FThing SpireWall{TEXT("SpireWall"), TEXT("SM_SpireWallBroken"), {600., 90., 340.}, 45., TEXT("SM_SanctumPier"), DUCK_MI("MI_SpireWall"), DUCK_MI("MI_SpireWall")};
 	const FThing Fountain{TEXT("Fountain"), TEXT("SM_SpireFountain"), {440., 440., 240.}, 220., TEXT("SM_DuckFountain"), DUCK_MI("MI_SpireObsidian"), DUCK_MI("MI_SpireGlow")};
 	const FThing Crates{TEXT("Crates"), TEXT("SM_SpireCrates"), {220., 180., 170.}, 105., TEXT("SM_SanctumPier"), DUCK_MI("MI_SpirePlum"), DUCK_MI("MI_SpireGoldTrim")};
@@ -112,7 +115,7 @@ namespace DuckDeep
 			FVector Fit(1.);
 			const UStaticMesh* Mesh = Kind.Mesh->GetStaticMesh();
 			const bool bStandIn = Mesh->GetName() != T.Mesh;
-			if (bStandIn) Fit = T.Size / Mesh->GetBoundingBox().GetSize().ComponentMax(FVector(1.));
+			if (bStandIn || T.bPress) Fit = T.Size / Mesh->GetBoundingBox().GetSize().ComponentMax(FVector(1.));
 			if (Kind.At.IsEmpty() && D.bVisual && T.Mat0 && (bStandIn || !T.Fallback))
 			{
 				for (int32 I = 0; I < Kind.Mesh->GetNumMaterials(); ++I)
@@ -120,7 +123,10 @@ namespace DuckDeep
 					if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, I ? T.Mat1 : T.Mat0)) Kind.Mesh->SetMaterial(I, Mat);
 				}
 			}
-			Kind.Add(P, R, Scale * Fit);
+			FVector Size = Scale * Fit * FVector(1., 1., T.Tall);
+			// What nobody bumps into stays below the knee
+			if (!T.bSolid) Size.Z = FMath::Min(Size.Z, 46. / FMath::Max(1., Mesh->GetBoundingBox().Max.Z));
+			Kind.Add(P, R, Size);
 		}
 
 		/** Puts one thing down if it may stand there. Lean tips it over towards Yaw. */
@@ -168,14 +174,15 @@ namespace DuckDeep
 			if (FMath::Abs(.5 * (A.P.Z + B.P.Z) - M.P.Z) > .7 * Thick) return false;
 			for (double S = 60.; S < Long; S += 110.) Take(XY + Along * S, FMath::Min(T.Foot * Scale, 1.2 * Thick));
 			const FVector Axis = (B.P - A.P).GetSafeNormal();
-			Add(T, FVector(XY, A.P.Z + .72 * Thick), FRotationMatrix::MakeFromZX(Axis, FVector::UpVector).Rotator(), FVector(Scale));
+			Add(T, FVector(XY, A.P.Z + FMath::Min(.72 * Thick, .8 * T.Foot * Scale + 10.)), FRotationMatrix::MakeFromZX(Axis, FVector::UpVector).Rotator(), FVector(Scale));
 			return true;
 		}
 
 		/** A splinter of crag, about 2.7 m wide at size 1 */
 		bool PutRock(const FThing& T, const FVector2D& XY, double Size)
 		{
-			const double Yaw = Spin(), Lean = Pick(-18., 18.), Roll = Pick(-14., 14.), Tall = Pick(.85, 1.2), Foot = 112. * Size;
+			Size = FMath::Max(Size, .5);	// anything smaller is a step and not a rock
+			const double Yaw = Spin(), Lean = Pick(-9., 9.), Roll = Pick(-7., 7.), Tall = Pick(1., 1.4), Foot = 112. * Size;
 			const FSpot S = D.Probe(XY);
 			if (!MayStand(S, FMath::Max(Foot, 40.)) || !HasRoom(XY, Foot)) return false;
 			Take(XY, Foot);
@@ -390,6 +397,13 @@ namespace DuckDeep
 					PutOut(Crystals, FMath::Min(R, Rim(Walk) - 200.) - In, Walk, Walk + Hand * 90. + Yaw, Size, 6. + 2. * I);
 					Last = Size;
 				}
+			}
+			// Across the road the same thing began and stayed small
+			for (int32 K = 1; K < FMath::Min(Arcs.Num(), 3); ++K)
+			{
+				const double Size = Great * Pick(.42, .55), A = Arcs[K].Mid + Pick(-8., 8.), Out = Arcs[K].Rim - 250.;
+				if (!PutOut(Crystals, Out, A, Spin(), Size, 5.)) continue;
+				for (const double Hand : {-1., 1.}) PutOut(Crystals, Out - 60., A + Hand * FMath::RadiansToDegrees(150. * Size / Out), A + Hand * 80., .55 * Size, 13.);
 			}
 			// Splinters in front of it, small and few
 			for (int32 I = 0; I < 5; ++I)
@@ -722,7 +736,8 @@ namespace DuckDeep
 				Put(Brazier, At + Dir * (Deep + 260.) + Side * Hand * (W - 60.), Front, .82);
 			}
 			Put(Vent, At - Dir * (Deep - 480.), Front, 1.25);
-			for (int32 I = 0; I < 12; ++I) { const double Off = Pick(-22., 22.), Size = Pick(.85, 1.15); Put(Vine, At - Dir * (Deep - 880. - 150. * I) + Side * Off, Front + 180. * (I % 2), Size); }
+			for (int32 I = 0; I < 4; ++I) PutLong(Channel, At - Dir * (Deep - 980. - 385. * I), Front, 1., false);
+			for (int32 I = 0; I < 12; ++I) { const double Off = Pick(-90., 90.), Size = Pick(.85, 1.15); Put(Vine, At - Dir * (Deep - 880. - 150. * I) + Side * Off, Front + 180. * (I % 2), Size); }
 			for (const double Hand : {-1., 1.}) for (int32 I = 0; I < Half + 1; ++I) Put(Anvil, At + Dir * (-60. + 480. * I) + Side * Hand * 470., Front + 90., 1.4);
 			Done();
 		}
@@ -740,7 +755,7 @@ namespace DuckDeep
 				if (I == Cold) { for (int32 K = 0; K < 3; ++K) Put(Shards, P + Dir * (130. * (K - 1)) + Side * Hand * (K == 1 ? 60. : -80.), Here.Axis + 90. * K, .7, 10.); }
 				else Put(Vent, P, Here.Axis, 1.1);
 				Put(Anvil, P + Side * Hand * 700., Here.Axis, 1.4);
-				for (int32 K = 0; K < 3 && I != Cold; ++K) Put(Vine, P + Side * Hand * (330. + 90. * K), 90. * K, .8);
+				if (I != Cold) PutLong(Channel, P + Side * Hand * 430., Here.Axis + 90., .7, false);
 			}
 			for (const double End : {-1., 1.}) Put(Brazier, At + Dir * End * 1980. - Side * Hand * 200., Here.Axis, .85);
 			Done();
