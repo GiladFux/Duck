@@ -83,8 +83,8 @@ struct FDuckRegion
 	static constexpr double LedgeHalf = 34.;
 
 	/** A floor above the ground. A bridge runs from A to B, an island has both in one place. Land is a broad bridge of
-	 *  grown rock with grass on it, wide enough for trees. */
-	enum class EDeck : uint8 { Arch, Aqueduct, Chain, Rampart, Isle, Stone, Land };
+	 *  grown rock with grass on it, wide enough for trees. A shelf juts out from A over lower ground and ends at B. */
+	enum class EDeck : uint8 { Arch, Aqueduct, Chain, Rampart, Isle, Stone, Land, Shelf };
 	struct FDeck
 	{
 		EDeck Kind = EDeck::Arch;
@@ -110,12 +110,15 @@ struct FDuckRegion
 		int32 Link = INDEX_NONE;	// the road that runs along the floor
 		bool bSide = false;		// a way out of the ravine before this one: deep from its first point on
 		TArray<double> Narrows;	// distances along it with a land bridge above
+		TArray<double> Floor;	// its height every two steps along the line
+		static constexpr double Stride = 200.;
 
 		double Length() const;
 		FVector2D At(double Along, FVector2D& OutWay) const;
 		double Distance(const FVector2D& XY, double& OutAlong, double& OutSide) const;
 		/** How far below the land the floor lies there */
 		double Deep(double Along) const;
+		double FloorAt(double Along) const;
 		/** From the middle to the foot of the wall. Side is above zero on the left. */
 		double Width(double Along, double Side) const;
 	};
@@ -242,14 +245,21 @@ private:
 	void SinkRoad(const struct FDuckPlan& Plan);
 	/** Ravines through the widest country between the roads */
 	void CutRavines(int32 Most);
+	/** Lays the floor so that nobody meets a step in it. False if it would not come out level with the land. */
+	bool LayFloor(FRavine& Ravine, const FRavine* From) const;
+	/** Somebody can walk the built floor from end to end */
+	bool IsPassable(const FRavine& Ravine) const;
+	void DropRavine(int32 Index);
 	bool PlanBridges(FRavine& Ravine, int32 Most, FRandomStream& Rng);
 	/** How the land of the places rolls, rises and sinks */
 	double Relief(const FVector2D& XY, double Elevation) const;
 	/** Cuts the ravines into the land and beds the ends of their bridges */
-	double Carve(const FVector2D& XY, double Z, double Elevation) const;
+	double Carve(const FVector2D& XY, double Z) const;
 	void PlaceHills(struct FDuckPlan& Plan, FRandomStream& Rng);
 	void Shape();
 	void PlaceDecks(const struct FDuckPlan& Plan);
+	/** Rock that juts out from a cliff, with shelter below */
+	void PlaceShelves();
 	void PlacePads(const struct FDuckPlan& Plan);
 	void PlacePerches();
 	double GroundHeight(const FVector2D& XY, float& OutMargin, float& OutLane, float& OutRoad) const;

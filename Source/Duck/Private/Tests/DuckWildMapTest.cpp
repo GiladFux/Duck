@@ -18,6 +18,7 @@ namespace DuckTerrainQA
 {
 	int32 FindTraps(const FDuckRegion& Land, int32& OutTriangles);
 	void DrawPlan(const FDuckRegion& Land, const FString& Path);
+	FString CheckLayers(const FDuckRegion& Land);
 }
 
 /** The made-up maps of the "random map" test run. They have to be as good as the drawn ones of the Gilded Highlands. */
@@ -86,7 +87,7 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Every big feature comes up"), Headlines.Num(), 8);
 
 	// --- Built ground: what Docs/MAPS.md asks of every map, measured like the drawn ones ---
-	int32 Trapped = 0, Area = 0;
+	int32 Trapped = 0, Area = 0, Layered = 0;
 	for (int32 N = 0; N < 48; ++N)
 	{
 		const int32 Seed = 5000 + 7919 * N;
@@ -162,18 +163,22 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 			Area += All;
 		}
 
-		int32 Tunnels = 0, Bridges = 0;
+		int32 Tunnels = 0, Bridges = 0, Broad = 0;
 		for (const auto& Cave : Land.Caves) Tunnels += !Cave.bArch;
-		for (const auto& Deck : Land.Decks) Bridges += !Deck.IsRound();
+		for (const auto& Deck : Land.Decks) { Bridges += !Deck.IsRound(); Broad += Deck.Kind == FDuckRegion::EDeck::Land; }
+		Layered += Land.Ravines.Num() > 0 && Broad > 0;
+		const FString Wrong = DuckTerrainQA::CheckLayers(Land);
+		if (!Wrong.IsEmpty()) AddError(Name + Wrong);
 		TestTrue(Name + FString::Printf(TEXT("relief on foot %.0f"), High - Low), High - Low >= 1500.);
 		TestTrue(Name + FString::Printf(TEXT("high places %d"), Land.Perches.Num()), Land.Perches.Num() >= 6);
 		TestTrue(Name + FString::Printf(TEXT("pads %d"), Land.Pads.Num()), Land.Pads.Num() >= 2);
 		TestTrue(Name + TEXT("a cave or an arch over a road"), Land.Caves.Num() >= 1);
 		TestTrue(Name + FString::Printf(TEXT("walkable share %.2f"), double(Open) / Cells), Open >= Cells * .5);
-		AddInfo(Name + FString::Printf(TEXT("clearings %d, roads %d, relief %.0f, walkable %.2f, tunnels %d of %d, hills %d, bridges %d, pads %d, high places %d, walk %.0f"), Land.Hubs.Num(), Land.Links.Num(),
-			High - Low, double(Open) / Cells, Tunnels, Land.Caves.Num(), Land.Hills.Num(), Bridges, Land.Pads.Num(), Land.Perches.Num(), Land.PathLength(0, Land.Hubs.Num() - 1)));
+		AddInfo(Name + FString::Printf(TEXT("clearings %d, roads %d, relief %.0f, walkable %.2f, tunnels %d of %d, hills %d, ravines %d, bridges %d, pads %d, high places %d, walk %.0f"), Land.Hubs.Num(), Land.Links.Num(),
+			High - Low, double(Open) / Cells, Tunnels, Land.Caves.Num(), Land.Hills.Num(), Land.Ravines.Num(), Bridges, Land.Pads.Num(), Land.Perches.Num(), Land.PathLength(0, Land.Hubs.Num() - 1)));
 		if (N < 9 && FParse::Param(FCommandLine::Get(), TEXT("DuckPlans"))) DuckTerrainQA::DrawPlan(Land, Output / FString::Printf(TEXT("wild-%d.png"), N));
 	}
+	TestTrue(FString::Printf(TEXT("A ravine and a land bridge in %d of 48 maps"), Layered), Layered >= 36);
 	TestTrue(FString::Printf(TEXT("%d of %d slopes and floors lead nowhere"), Trapped, Area), Trapped <= Area / 500);
 
 	// --- The run: only the button leads to a made-up map ---
