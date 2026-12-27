@@ -639,15 +639,11 @@ namespace DuckDeep
 		/** Four fires around a black stone */
 		void FireCourt(const FVector2D& At)
 		{
-			Put(Basalt, At, Here.Axis, 1.1, 0., 1.25);
-			for (int32 I = 0; I < 3; ++I) Put(Shards, At + Aim(Here.Axis + 120. * I) * 255., Here.Axis + 120. * I, .7, 16.);
-			for (int32 I = 0; I < 4; ++I) Put(Brazier, At + Aim(Here.Axis + 45. + 90. * I) * 1050., Here.Axis + 45., .8);
-			for (int32 I = 0; I < 12; ++I)
-			{
-				if (I % 3 == 1) continue;	// a way in on each side
-				const double Turn = Here.Axis + 30. * I + 15., Size = Pick(.38, .55);
-				PutRock(AshRock, At + Aim(Turn) * 1480., Size);
-			}
+			// One great group, its fires close around it. The rest of the place stays bare.
+			constexpr double Big = 1.45;
+			Put(Basalt, At, Here.Axis, 1.1 * Big, 0., 1.25);
+			for (int32 I = 0; I < 3; ++I) Put(Shards, At + Aim(Here.Axis + 120. * I) * 255. * Big, Here.Axis + 120. * I, .7 * Big, 16.);
+			for (int32 I = 0; I < 3; ++I) Put(Brazier, At + Aim(Here.Axis + 60. + 120. * I) * 740., Here.Axis + 60. + 120. * I, .9);
 			Done();
 		}
 
@@ -662,26 +658,31 @@ namespace DuckDeep
 			}
 			Done();
 			// Those close to it lie flat, all away from it. Those behind them still stand, and grow tall where it was far.
-			constexpr double Gap = 480.;
-			for (int32 Y = -11; Y <= 11; ++Y)
+			for (int32 I = 0; I < 11; ++I)
 			{
-				for (int32 X = -11; X <= 11; ++X)
+				const double Away = I * 32.7 + Pick(-14., 14.), Far = Pick(720., 1250.), Dice = Pick(0., 1.), Size = Pick(.76, 1.14);
+				if (Dice < .85) PutFallen(Charred, At + Aim(Away) * Far, Away + 12. * (Size - 1.), Size);
+				Done();
+			}
+			// They stand in families of three to six round their eldest, close together near the middle and scattered at the rim
+			TArray<FVector2D> Families;
+			for (int32 Try = 0; Try < 700; ++Try)
+			{
+				const double Share = Pick(0., 1.), Turn = Spin(), Dice = Pick(.8, 1.35);
+				const double Far = 1450. + 3250. * FMath::Pow(Share, .7), Apart = Dice * FMath::GetMappedRangeValueClamped(FVector2D(1500., 4500.), FVector2D(900., 1350.), Far);
+				const FVector2D Mid = At + Aim(Turn) * Far;
+				double Inside = 0.;
+				if (Land.PlaceAt(Mid, &Inside) != Index || Inside < 120. || Families.ContainsByPredicate([&](const FVector2D& F) { return FVector2D::Distance(F, Mid) < Apart; })) continue;
+				Families.Add(Mid);
+				const double Tall = FMath::GetMappedRangeValueClamped(FVector2D(1500., 2500.), FVector2D(.8, 1.45), Far) * FMath::Clamp(Inside / 500., .55, 1.);
+				const int32 Num = Roll(3, 6);
+				const double First = Spin();
+				for (int32 I = 0; I < Num; ++I)
 				{
-					const double JX = Pick(-.14, .14), JY = Pick(-.14, .14), Dice = Pick(0., 1.), Size = Pick(.8, 1.2), Yaw = Spin();
-					const FVector2D P = At + FVector2D(X + (Y & 1 ? .5 : 0.) + JX, .87 * Y + JY) * Gap;
-					const double Far = FVector2D::Distance(P, At), Away = FMath::RadiansToDegrees(FMath::Atan2(P.Y - At.Y, P.X - At.X));
-					double Inside = 0.;
-					if (Far < 700. || Far > 4700. || Land.PlaceAt(P, &Inside) != Index) continue;
-					if (Far < 1300.)
-					{
-						if (Dice < .5) PutFallen(Charred, P, Away + 12. * (Size - 1.), .95 * Size);
-						Done();
-					}
-					else if (Dice < .96 * FMath::Clamp(Inside / 700., .15, 1.) * FMath::GetMappedRangeValueClamped(FVector2D(3300., 4700.), FVector2D(1., .5), Far))
-					{
-						const double Tall = FMath::GetMappedRangeValueClamped(FVector2D(1500., 2500.), FVector2D(.8, 1.45), Far) * FMath::Clamp(Inside / 500., .55, 1.);
-						Put(Charred, P, Dice < .3 ? Away : Yaw, Tall * Size, Far < 2100. ? 14. : 3.);
-					}
+					const double Side = First + 360. / (Num - 1) * I + Pick(-20., 20.), Off = I ? Pick(375., 640.) : 0., Size = I ? Pick(.7, 1.05) : 1.2, Yaw = Spin();
+					const FVector2D P = Mid + Aim(Side) * Off;
+					if (FVector2D::Distance(P, At) < 1300. || Land.PlaceAt(P) != Index) continue;
+					Put(Charred, P, Yaw, Tall * Size, Far < 2100. ? 14. : 3.);
 				}
 			}
 			Done();
@@ -930,7 +931,23 @@ namespace DuckDeep
 		/** Half a wall stands. The other half lies where it stood, its stones smaller the further it fell. No corner between them: enemies would walk into it. */
 		bool Collapse(const FVector2D& At, int32 Quarter)
 		{
-			const FVector2D Out = AimQuarter(Quarter), Along(-Out.Y, Out.X);
+			// All of it or nothing: a wall without its stones, or stones without a wall, tell nothing
+			const FVector2D Out = AimQuarter(Quarter);
+			FVector2D Along(-Out.Y, Out.X);
+			auto Fits = [&]
+			{
+				for (double S = -1200.; S < 1150.; S += 150.)
+				{
+					const FVector2D P = At + Along * S + Out * 40.;
+					if (Land.PlaceAt(P) != Index || !MayStand(D.Probe(P), S < 200. ? 170. : 70.) || !D.Room.IsFree(P, S < 200. ? 340. : 240.)) return false;
+				}
+				return true;
+			};
+			if (!Fits())
+			{
+				Along *= -1.;
+				if (!Fits()) return false;
+			}
 			const double Yaw = 90. * Quarter;
 			if (!PutLong(SpireWall, At + Along * 680., Yaw + 90., 1.35)) return false;
 			Put(Rubble, At + Out * 40., Yaw + 90., 2.);
@@ -1088,7 +1105,6 @@ namespace DuckScenery
 			const double FellX = W.Chance(.5) ? 1. : -1., FellY = W.Chance(.5) ? 1. : -1.;
 			const FVector2D Fell(FellX, FellY);
 			const double Turn = W.Chance(.5) ? 0. : 90.;
-			bool bDown = false;
 			W.Yards(.6, [&](const FVector2D& At)
 			{
 				// The shell of a house. One wall fell into it.
@@ -1105,18 +1121,34 @@ namespace DuckScenery
 						W.PutLong(SpireWall, P, 90. * A + 90., 1.35);
 					}
 				}
-				bDown |= W.Collapse(At + Gone * 1200., (Turn > 0. ? 1 : 0) + (Fell.X > 0. ? 2 : 0));
+				W.Collapse(At + Gone * 1200., (Turn > 0. ? 1 : 0) + (Fell.X > 0. ? 2 : 0));
 				W.Put(SpirePillar, At - Gone * 1000., 0., .75);
 			});
+			// The court itself always shows it, whatever lies in its yards: with the wall's back to a house if that fits
+			bool bDown = false;
 			W.Corners([&](const FVector2D& At, const FVector2D& Out)
 			{
-				// Once in a court, with the wall's back to a house
-				for (const double Far : {1950., 2300., 1600., 2700.})
+				for (const double Far : {1950., 2300., 1600.})
 				{
-					for (const double Off : {1900., 1500., 2400.})
+					for (const double Off : {1900., 1500., 2300.})
 					{
 						if (!bDown) bDown = W.Collapse(At + Out * FVector2D(Off, Far), Out.Y > 0. ? 3 : 1);
 						if (!bDown) bDown = W.Collapse(At + Out * FVector2D(Far, Off), Out.X > 0. ? 2 : 0);
+					}
+				}
+			});
+			// No room for that? Then a statue still stands in the stones of what it stood before.
+			W.Corners([&](const FVector2D& At, const FVector2D& Out)
+			{
+				for (const double Far : {1500., 1250., 1900., 2300.})
+				{
+					for (const double Off : {1500., 1100., 1900.})
+					{
+						const FVector2D P = At + Out * FVector2D(Off, Far);
+						if (bDown || !W.Put(Statue, P, Out.Y > 0. ? -90. : 90., 1.9)) continue;
+						bDown = true;
+						for (const double Hand : {-1., 1.}) W.Put(Rubble, P + FVector2D(Hand * 270., 40. * Hand), 90. + 20. * Hand, 1.2);
+						W.Put(Rubble, P + FVector2D(540., 0.), 75., .9);
 					}
 				}
 			});
