@@ -25,6 +25,7 @@ namespace DuckDeep
 		bool bSolid = true;
 		bool bPress = false;	// the mesh itself is pressed into the box too
 		double Tall = 1.;		// steeper than it was made, so that nobody strolls over it
+		double Least = 0.;		// smaller would be a step
 	};
 
 #define DUCK_MI(Name) TEXT("/Game/Duck/Materials/Campaign/" Name "." Name)
@@ -52,9 +53,9 @@ namespace DuckDeep
 	// Stage 5
 	const FThing Hedge{TEXT("Hedge"), TEXT("SM_SpireHedge"), {400., 120., 150.}, 60., TEXT("SM_SanctumPier"), DUCK_MI("MI_SpirePlum"), DUCK_MI("MI_SpirePlum")};
 	const FThing Statue{TEXT("Statue"), TEXT("SM_SpireStatue"), {160., 160., 420.}, 85., TEXT("SM_BossPylon"), DUCK_MI("MI_SpireObsidian"), DUCK_MI("MI_SpireGoldTrim")};
-	const FThing Rubble{TEXT("Rubble"), TEXT("SM_SpireRubble"), {300., 260., 130.}, 135., TEXT("SM_IslandRock"), DUCK_MI("MI_SpireWall"), DUCK_MI("MI_SpireWall"), true, false, 1.5};
+	const FThing Rubble{TEXT("Rubble"), TEXT("SM_SpireRubble"), {300., 260., 130.}, 135., TEXT("SM_IslandRock"), DUCK_MI("MI_SpireWall"), DUCK_MI("MI_SpireWall"), true, false, 1.5, .9};
 	const FThing SpireWall{TEXT("SpireWall"), TEXT("SM_SpireWallBroken"), {600., 90., 340.}, 45., TEXT("SM_SanctumPier"), DUCK_MI("MI_SpireWall"), DUCK_MI("MI_SpireWall")};
-	const FThing Fountain{TEXT("Fountain"), TEXT("SM_SpireFountain"), {440., 440., 240.}, 220., TEXT("SM_DuckFountain"), DUCK_MI("MI_SpireObsidian"), DUCK_MI("MI_SpireGlow")};
+	const FThing Fountain{TEXT("Fountain"), TEXT("SM_SpireFountain"), {440., 460., 240.}, 235., TEXT("SM_DuckFountain"), DUCK_MI("MI_SpireObsidian"), DUCK_MI("MI_SpireGlow")};
 	const FThing Crates{TEXT("Crates"), TEXT("SM_SpireCrates"), {220., 180., 170.}, 105., TEXT("SM_SanctumPier"), DUCK_MI("MI_SpirePlum"), DUCK_MI("MI_SpireGoldTrim")};
 	const FThing Buttress{TEXT("Buttress"), TEXT("SM_SpireButtress"), {320., 320., 1201.}, 160.};
 	const FThing SpirePillar{TEXT("SpirePillar"), TEXT("SM_SanctumColossusPillar"), {566., 566., 1884.}, 270.};
@@ -132,6 +133,7 @@ namespace DuckDeep
 		/** Puts one thing down if it may stand there. Lean tips it over towards Yaw. */
 		bool Put(const FThing& T, const FVector2D& XY, double Yaw, double Scale = 1., double Lean = 0., double Tall = 1.)
 		{
+			Scale = FMath::Max(Scale, T.Least);
 			const double Foot = T.Foot * Scale;
 			const FSpot S = D.Probe(XY);
 			if (!MayStand(S, FMath::Max(Foot, 40.)) || (T.bSolid && !HasRoom(XY, Foot))) return false;
@@ -602,7 +604,7 @@ namespace DuckDeep
 			const double Yaw = Here.Axis + Pick(-35., 35.), Size = Pick(1.5, 1.9);
 			PutLong(Ribs, At, Yaw, Size, false);
 			// The head lay before it, the tail behind
-			PutRock(AshRock, At + Way(Yaw) * (400. * Size + 420.), 1.5);
+			PutRock(AshRock, At + Way(Yaw) * (435. * Size + 640.), 1.5);	// far enough to walk in under the ribs
 			for (int32 I = 0; I < 4; ++I) PutRock(AshRock, At - Way(Yaw + 5. * I) * (400. * Size + 330. + 290. * I), .62 - .1 * I);
 			Done();
 			for (int32 I = 0; I < 6; ++I)
