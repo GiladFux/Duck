@@ -153,6 +153,55 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			if (At.Z - Land.Sample(Land.Height, FVector2D(At)) < 1700.) Room.Take(FVector2D(At), 260.);
 		}
 	}
+	// Where a narrow arch leaves the ground, growth and rocks close in on both sides of it
+	for (int32 I = 0; I < Land.Decks.Num() && bWoods; ++I)
+	{
+		const FDuckRegion::FDeck& Deck = Land.Decks[I];
+		if (Deck.Kind != FDuckRegion::EDeck::Arch || Deck.Half >= 280.) continue;
+		FKind& Bush = Dresser.Kind(TEXT("Bush"), bGold ? TEXT("SM_BerryBush") : TEXT("SM_SnowBush"));
+		FKind& Fern = bGold ? Dresser.Kind(TEXT("Fern"), TEXT("SM_FernClump"), false) : None;
+		for (const bool bFar : {false, true})
+		{
+			const FVector End = bFar ? Deck.B : Deck.A;
+			const FVector2D Back = FVector2D(bFar ? Deck.B - Deck.A : Deck.A - Deck.B).GetSafeNormal();	// away from the arch
+			const int32 Leafy = Rng.RandRange(0, 1);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FVector2D Out = Back.GetRotated(Side ? 90. : -90.);
+				const double Size = Rng.FRand(), Yaw = Spin(), Along = Pick(40., 200.);
+				const bool bTree = Side == Leafy;
+				const double Foot = bTree ? 48. * (.9 + .5 * Size) : 115. * (.7 + .5 * Size);
+				// As close to the arch as the ground allows
+				for (double Off = Deck.Half + 90. + Foot; Off < Deck.Half + 420.; Off += 60.)
+				{
+					const FVector2D XY = FVector2D(End) + Back * Along + Out * Off;
+					const FSpot At = Probe(XY);
+					if (At.N.Z < .78 || FMath::Abs(At.P.Z - End.Z) > 260. || !Dresser.MayStand(At, Foot) || !IsFirm(At.P, Foot, 60.) || !Room.IsFree(XY, Foot + 60.)) continue;
+					bool bFree = true;
+					for (const FVector& Point : Busy) bFree &= FVector2D::Distance(FVector2D(Point), XY) > Foot + 260.;
+					for (int32 K = 0; K < Land.Decks.Num(); ++K)
+					{
+						const FDuckRegion::FDeck& Other = Land.Decks[K];
+						double Floor;
+						if (K != I) bFree &= !Other.Covers(XY, -200., Floor) && FVector2D::Distance(FVector2D(Other.A), XY) > Foot + 260. && FVector2D::Distance(FVector2D(Other.B), XY) > Foot + 260.;
+					}
+					if (!bFree) continue;
+					if (bTree) Tree.Add(At.P - Up * 18., Yaw, .9 + .5 * Size);
+					else Dresser.AddRock(At.P, At.N, .7 + .5 * Size, Yaw, 0.);
+					// A bush leans on it, on the side away from the arch
+					const FSpot Beside = Probe(XY + Out * (Foot + 80.) + Back * 40.);
+					if (Beside.N.Z > .78 && Dresser.MayStand(Beside, 100.) && IsFirm(Beside.P, 80., 60.) && Room.IsFree(FVector2D(Beside.P), 160.))
+					{
+						Bush.Add(Beside.P - Up * 8., Yaw + 70., 1. + .25 * Size);
+						Room.Take(FVector2D(Beside.P), 240.);
+					}
+					for (int32 K = 0; K < 4; ++K) Dresser.Strew(Fern, XY + Back.GetRotated(Yaw + K * 90.) * (Foot + 120.), Yaw + 50. * K, 1. + .3 * Size);
+					Room.Take(XY, Foot + 140.);
+					break;
+				}
+			}
+		}
+	}
 	for (const FDuckRegion::FDeck& Deck : Land.Decks)
 	{
 		if (Deck.IsRound())
@@ -482,6 +531,34 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		}
 	}
 
+	// A narrow arch keeps its whole width to walk on: only what a foot goes through grows along its edges, in patches
+	for (const FDuckRegion::FDeck& Deck : Land.Decks)
+	{
+		if (!bWoods || Deck.Kind != FDuckRegion::EDeck::Arch || Deck.Half >= 280.) continue;
+		FKind& Fern = bGold ? Dresser.Kind(TEXT("Fern"), TEXT("SM_FernClump"), false) : None;
+		const double Tall = Fern.Mesh ? 45. / FMath::Max(1., Fern.Mesh->GetStaticMesh()->GetBoundingBox().Max.Z) : 1.;
+		const FVector2D A(Deck.A), B(Deck.B), Way = (B - A).GetSafeNormal(), Right(-Way.Y, Way.X);
+		const double Length = FVector2D::Distance(A, B), Phase = Pick(0., 6.);
+		for (double S = 120.; S < Length - 120.; S += 95.)
+		{
+			for (const double Hand : {-1., 1.})
+			{
+				const double Share = Rng.FRand(), Size = Rng.FRand(), Yaw = Spin(), In = Pick(20., 75.);
+				// Thick near the ends, now on the left and now on the right further out
+				const double Near = 1. - FMath::Min(S, Length - S) / (.5 * Length);
+				if (Share > .25 + .5 * Near + .45 * Hand * FMath::Sin(S / 330. + Phase)) continue;
+				const double T = S / Length;
+				const FVector P(FMath::Lerp(A, B, T) + Right * Hand * (Deck.Half - In), Deck.HeightAt(T));
+				if (Share < .12 || !bGold) Crumb.Add(P - Up * 6., FRotator(0., Yaw, 0.), FVector(1., .85, .8) * (.14 + .1 * Size));
+				else
+				{
+					const double High = FMath::Min(.8 + .6 * Size, Tall);
+					Fern.Add(P - Up * 5., FRotator(0., Yaw, 0.), FVector(FMath::Min(.8 + .6 * Size, High * 1.7), FMath::Min(.8 + .6 * Size, High * 1.7), High));
+				}
+			}
+		}
+	}
+
 	// Roots grow tall: not where they would come through an island or a bridge
 	auto IsRoofed = [&](const FVector& P)
 	{
@@ -490,6 +567,8 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	};
 
 	// --- Hilltops: a crown at the back shows from below which place the hill stands in ---
+	FKind& HillBush = bWoods ? Dresser.Kind(TEXT("Bush"), bGold ? TEXT("SM_BerryBush") : TEXT("SM_SnowBush")) : None;
+	FKind& HillFern = bGold ? Dresser.Kind(TEXT("Fern"), TEXT("SM_FernClump"), false) : None;
 	for (int32 I = 0; I < Land.Hills.Num() && !bKeep; ++I)
 	{
 		const FDuckRegion::FHill& Hill = Land.Hills[I];
@@ -525,11 +604,36 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				if (Around == EPlace::Open ? Aside > 34. : Roll > (bStones ? .75 : .9)) continue;
 				if (!May(XY, bStones ? Theme.AccentRadius : 60.) || !Room.Claim(XY, bStones ? 230. : 200.)) continue;
 				const FVector P(XY, Probe(XY).P.Z);
-				if (!bStones) Crown.Add(P - Up * 16., Yaw, .9 + .6 * Size);
+				if (!bStones)
+				{
+					Crown.Add(P - Up * 16., Yaw, .9 + .6 * Size);
+					// Growth gathers at its foot
+					const double Beside = Yaw + 130.;
+					const FVector2D ByIt = XY + FVector2D(150., 0.).GetRotated(Beside);
+					if (Roll < .4 && May(ByIt, 70.)) HillBush.Add(Probe(ByIt).P - Up * 8., Yaw, 1.05 + .2 * Size);
+					for (int32 F = 0; F < 4; ++F)
+					{
+						const FVector2D Under = XY + FVector2D(150. + 45. * F, 0.).GetRotated(Yaw + F * 65.);
+						if (Land.HillPart(Under) == FDuckRegion::EHillPart::Top) Dresser.Strew(HillFern, Under, Yaw + F * 80., 1. + .5 * Size);
+					}
+				}
 				else if (Around == EPlace::Stone && bWoods && K % 3) Dresser.AddRock(P, Up, .6 + 1.1 * Size, Angle + 90., 0.);
 				else Accent.Add(P - Up * 28., Angle, FMath::Lerp(Theme.AccentMin, Theme.AccentMax, .2 + .3 * Size) * (Roll > .6 ? .55 : 1.));
 			}
 			if (bStones) break;	// one row
+		}
+		// A few tufts of growth on the rim, close together, and nothing in the middle
+		for (int32 K = 0; K < 5 && bWoods; ++K)
+		{
+			const double Angle = Start + 72. * K + Between(-18., 18.), Size = Between(0., 1.), Yaw = Between(0., 360.);
+			const FVector2D Out = FVector2D(1., 0.).GetRotated(Angle), Rim = Hill.At + Out * (Land.HillRadius(Hill, Angle) - 190.);
+			if (!May(Rim, 90.) || !Room.Claim(Rim, 240.)) continue;
+			HillBush.Add(Probe(Rim).P - Up * 8., Yaw, 1.05 + .25 * Size);
+			for (int32 F = 0; F < 4; ++F)
+			{
+				const FVector2D Under = Rim - Out * 30. + Out.GetRotated(90.) * (F < 2 ? -1. : 1.) * (130. + 85. * (F % 2));
+				if (Land.HillPart(Under) == FDuckRegion::EHillPart::Top) Dresser.Strew(HillFern, Under, Yaw + F * 80., .9 + .5 * Size);
+			}
 		}
 	}
 
