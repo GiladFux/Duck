@@ -106,6 +106,38 @@ namespace DuckDeck
 			});
 		}
 
+		/** A stretch of land left standing across a gorge: grass over thick broken rock, and the belly springs from both walls */
+		void LandBridge(const FDuckRegion::FDeck& Deck)
+		{
+			const FLine Line(Deck);
+			const int32 Rows = FMath::Clamp(FMath::CeilToInt32(Line.Length / 120.), 10, 60);
+			const FVector2D Own(Deck.A.X * .0017, Deck.A.Y * .0017);
+			auto Away = [&](int32 U) { return FMath::Abs(2. * U / Rows - 1.); };	// 1 at the ends
+			auto Wide = [&](int32 U, double Side)
+			{
+				return Deck.Half + 95. + 260. * FMath::Pow(Away(U), 3.) + 75. * FMath::PerlinNoise2D(FVector2D(U * .23 + Side * 9.3, 0.) + Own) + 40. * FMath::PerlinNoise2D(FVector2D(U * .71, Side * 5.1) + Own);
+			};
+			// Level as far as anyone is promised a floor, then it rounds off
+			static constexpr double Across[] = {-1., -.9, -.75, -.4, 0., .4, .75, .9, 1.};
+			auto Top = [&](int32 U, int32 V)
+			{
+				const double Out = FMath::Abs(Across[V]), Edge = Wide(U, FMath::Sign(Across[V]));
+				const double Reach = Out <= .75 ? Out / .75 * Deck.Half : FMath::Lerp(Deck.Half, Edge, (Out - .75) / .25);
+				const double Sag = Out <= .75 ? 0. : Out < .95 ? 16. : 62.;
+				return Line.At(Line.Length * U / Rows, FMath::Sign(Across[V]) * Reach, -Sag);
+			};
+			Sheet(Out[DuckDeck::Top], Rows, 8, .1, Top);
+			constexpr int32 Ribs = 12;
+			Sheet(Out[Body], Rows, Ribs, .6, [&](int32 U, int32 V)
+			{
+				const double Angle = UE_DOUBLE_PI * V / Ribs, C = FMath::Cos(Angle);
+				const double Rough = 1. + .3 * FMath::PerlinNoise2D(FVector2D(U * .37, V * .55) + Own) + .16 * FMath::PerlinNoise2D(FVector2D(U * .9, V * 1.3) - Own);
+				const double Thick = (215. + 620. * FMath::Pow(Away(U), 2.3)) * Rough;
+				const double Bulge = V == 0 || V == Ribs ? 1. : 1. + .1 * FMath::Sin(Angle * 2.) * FMath::Sign(C);
+				return Line.At(Line.Length * U / Rows, C * Wide(U, FMath::Sign(C)) * Bulge, -62. - Thick * FMath::Pow(FMath::Sin(Angle), .62));
+			});
+		}
+
 		/** Walls, belly and rim of a stone bridge around a floor. Soffit is the thickness at a distance. */
 		void Vault(const FDuckRegion::FDeck& Deck, FSurface& Floor, double Lip, TFunctionRef<double(double)> Soffit)
 		{
@@ -218,6 +250,7 @@ void ADuckWorldBuilder::BuildDecks(int32 Seed)
 		switch (Deck.Kind)
 		{
 		case FDuckRegion::EDeck::Arch: Build.RockArch(Deck); break;
+		case FDuckRegion::EDeck::Land: Build.LandBridge(Deck); break;
 		case FDuckRegion::EDeck::Aqueduct: Build.Aqueduct(Deck); break;
 		case FDuckRegion::EDeck::Chain: Build.Slabs(Deck, Chain); break;
 		case FDuckRegion::EDeck::Rampart: Build.Rampart(Deck); break;
