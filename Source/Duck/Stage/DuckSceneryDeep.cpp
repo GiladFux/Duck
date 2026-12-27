@@ -739,10 +739,10 @@ namespace DuckDeep
 			if (Land.Sample(Land.Road, At + Dir * 900.) > Land.Sample(Land.Road, At - Dir * 900.)) Dir *= -1.;
 			const FVector2D Side(-Dir.Y, Dir.X);
 			const double Front = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
-			const int32 Lost = Roll(0, 2), Half = Roll(1, 2);
+			const int32 Lost = Roll(0, 2);
 			constexpr double Big = 1.35;
-			const double W = (600. * Half + 300.) * Big, Deep = 1150.;
-			for (int32 I = -Half; I <= Half; ++I) PutLong(ForgeWall, At - Dir * Deep + Side * (600. * Big * I), Front + 90., Big);
+			constexpr double Apart = 1190., W = Apart + 300. * Big, Deep = 1150.;	// doors on both sides of the furnace
+			for (int32 I = -1; I <= 1; ++I) PutLong(ForgeWall, At - Dir * Deep + Side * (Apart * I), Front + 90., Big);
 			for (const double Hand : {-1., 1.})
 			{
 				for (int32 I = 1; I < 3; ++I)	// the corners at the back are open, or enemies get caught in them
@@ -773,14 +773,14 @@ namespace DuckDeep
 			const FVector2D Dir = Aim(Here.Axis), Side = Aim(Here.Axis + 90.);
 			const double Hand = Land.Sample(Land.Road, At + Side * 700.) < Land.Sample(Land.Road, At - Side * 700.) ? 1. : -1.;
 			constexpr double Big = 1.35;
-			for (int32 I = -1; I <= 1; ++I) PutLong(ForgeWall, At + Dir * (810. * I) - Side * Hand * 380., Here.Axis, Big);
+			for (int32 I = -1; I <= 1; ++I) PutLong(ForgeWall, At + Dir * (1190. * I) - Side * Hand * 380., Here.Axis, Big);
 			Put(Vent, At, Here.Axis, 1.35);
 			for (int32 I = 0; I < 2; ++I) PutLong(Channel, At + Side * Hand * (500. + 385. * I), Here.Axis + 90., 1., false);
 			Put(Anvil, At + Side * Hand * 660. + Dir * 440., Here.Axis, 1.6);
 			for (const double End : {-1., 1.})
 			{
 				for (int32 K = 0; K < 2; ++K) Put(Shards, At + Dir * End * (850. + 160. * K) - Side * Hand * 210., Here.Axis + 90. * K, 1.2 - .25 * K, 8.);
-				Put(Brazier, At + Dir * End * 1650. - Side * Hand * 380., Here.Axis, .85);
+				Put(Brazier, At + Dir * End * 1850. - Side * Hand * 380., Here.Axis, .85);
 			}
 			Done();
 		}
@@ -919,7 +919,7 @@ namespace DuckDeep
 		/** Hedges around a square with an opening in the middle of each side */
 		void HedgeSquare(const FVector2D& At, double Half, int32 Pieces, double Open)
 		{
-			// One long hedge on each side. All four corners are open: enemies do not see hedges and slide along them, a closed corner would hold them.
+			// A hedge on each side and all four corners open: the ways of enemies ignore scenery, they feel along it. A closed corner would hold them.
 			const double Long = 2. * (Half - Open) / Pieces;
 			for (int32 A = 0; A < 4; ++A)
 			{
@@ -927,13 +927,12 @@ namespace DuckDeep
 				for (int32 I = 0; I < Pieces; ++I) PutLong(Hedge, At + Out * Half + Along * (Long * (I + .5) - Half + Open), 90. * A + 90., Long / Hedge.Size.X);
 			}
 		}
-		/** A wall gave way in the middle. Its stones run out of the breach, the largest first. */
+		/** Half a wall stands. The other half is the heap beside it, its stones run out from there, the largest first. */
 		bool Collapse(const FVector2D& At, int32 Quarter)
 		{
 			const FVector2D Out = AimQuarter(Quarter), Along(-Out.Y, Out.X);
 			const double Yaw = 90. * Quarter;
 			if (!PutLong(SpireWall, At + Along * 680., Yaw + 90., 1.35)) return false;
-			if (!PutLong(SpireWall, At - Along * 680., Yaw - 90., 1.35)) PutLong(SpireWall, At - Along * 580., Yaw - 90., 1.);
 			Put(Rubble, At + Out * 90., Yaw + 90., 2.);
 			for (const double Hand : {-1., 1.}) Put(Rubble, At + Out * 410. + Along * Hand * 165., Yaw + 20. * Hand, 1.3);
 			for (const double Hand : {-1., 1.}) Put(Rubble, At + Out * 890. + Along * Hand * 500., Yaw + 40. * Hand, .9);
@@ -1049,7 +1048,7 @@ namespace DuckScenery
 				if (Piece % 2) W.HedgeSquare(At, 735., 2, 295.);
 				else for (const double Hand : {-1., 1.}) for (int32 I = -1; I <= 1; ++I)
 				{
-					// Long beds on both sides of the walk
+					// Beds on both sides of the walk
 					const FVector2D P(FCity::Bed * I, Hand * 640.);
 					W.PutLong(Hedge, At + (bTurned ? P : FVector2D(P.Y, P.X)), bTurned ? 0. : 90., FCity::Bed / 400.);
 				}
@@ -1063,8 +1062,10 @@ namespace DuckScenery
 				{
 					W.PutLong(Hedge, At + Out * FVector2D(1360. + FCity::Bed * I, 880.), 0., FCity::Bed / 400.);
 					W.PutLong(Hedge, At + Out * FVector2D(880., 1360. + FCity::Bed * I), 90., FCity::Bed / 400.);
-					// A second bed behind the first, with a walk between them
+					// More beds behind the first, with a walk between them and a gate in the middle
+					if (I == 2) continue;
 					if (bBeds && I) W.PutLong(Hedge, At + Out * FVector2D(1360. + FCity::Bed * I, 1380.), 0., FCity::Bed / 400.);
+					if (bBeds && I) W.PutLong(Hedge, At + Out * FVector2D(1360. + FCity::Bed * I, 1880.), 0., FCity::Bed / 400.);
 					if (bBeds && I > 1) W.PutLong(Hedge, At + Out * FVector2D(1380., 1360. + FCity::Bed * I), 90., FCity::Bed / 400.);
 				}
 			});
@@ -1099,6 +1100,7 @@ namespace DuckScenery
 					{
 						const FVector2D P = At + Out * 1200. + Along * (810. * I);
 						if ((Out | Gone) > .5) continue;
+						if (!I) continue;	// doors. Enemies feel along a wall, a long one would hold them
 						if ((A & 1) && (Along | Gone) * I < .5) continue;	// only the front of the sides still stands, a closed corner would catch enemies
 						W.PutLong(SpireWall, P, 90. * A + 90., 1.35);
 					}
@@ -1109,7 +1111,14 @@ namespace DuckScenery
 			W.Corners([&](const FVector2D& At, const FVector2D& Out)
 			{
 				// Once in a court, with the wall's back to a house
-				if (!bDown) bDown = W.Collapse(At + Out * FVector2D(1900., 1950.), Out.Y > 0. ? 3 : 1);
+				for (const double Far : {1950., 2300., 1600., 2700.})
+				{
+					for (const double Off : {1900., 1500., 2400.})
+					{
+						if (!bDown) bDown = W.Collapse(At + Out * FVector2D(Off, Far), Out.Y > 0. ? 3 : 1);
+						if (!bDown) bDown = W.Collapse(At + Out * FVector2D(Far, Off), Out.X > 0. ? 2 : 0);
+					}
+				}
 			});
 			break;
 		}
