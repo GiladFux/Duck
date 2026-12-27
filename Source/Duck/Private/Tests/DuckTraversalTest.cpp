@@ -8,10 +8,12 @@
 #include "Enemies/DuckEnemyAIController.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "GAS/DuckAbilitySystemComponent.h"
@@ -50,6 +52,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 	{
 		TWeakObjectPtr<ADuckEnemyCharacter> Foe;
 		double Walk = 0.;
+		double NextTrace = 0.;
 		double Closest = MAX_dbl;
 		FVector From = FVector::ZeroVector;
 		bool bArrived = false;
@@ -178,6 +181,15 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 							*Foe->GetLastMovementInputVector().ToCompactString(), bWay, *Way.ToCompactString(),
 							!World->LineTraceTestByObjectType(At, To, FCollisionObjectQueryParams(ECC_WorldStatic)), Foe->IsOverVoid(), *GetNameSafe(Stop.GetComponent()));
 					}
+					if (bTrace && !Foe->IsFlyer() && World->GetTimeSeconds() - Data->Started > 12. && World->GetTimeSeconds() >= Hunter.NextTrace)
+					{
+						Hunter.NextTrace = World->GetTimeSeconds() + .25;
+						const FVector At = Foe->GetActorLocation(), To = Hero()->GetActorLocation();
+						FVector Way;
+						const bool bWay = Paths->Steer(At, To, (To - At).GetSafeNormal2D(), false, Way);
+						UE_LOG(LogTemp, Display, TEXT("FEET %s %.2f at %s speed %.0f input %s way %d %s"), *Foe->EnemyId.ToString(), World->GetTimeSeconds() - Data->Started, *At.ToCompactString(),
+							Foe->GetVelocity().Size(), *Foe->GetLastMovementInputVector().ToCompactString(), bWay, *Way.ToCompactString());
+					}
 					Hunter.Closest = FMath::Min(Hunter.Closest, FVector::Dist(Foe->GetActorLocation(), Hero()->GetActorLocation()));
 					// Close enough to touch, or a shooter with the hero in range and in sight
 					Hunter.bArrived = Foe->IsAttackCommitted() || Hunter.Closest < 700. ||
@@ -200,6 +212,16 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 					AddInfo(FString::Printf(TEXT("Stage %d: lost %.0f on foot, way %d %s, speed %.0f, input %s, reachable %d"), Stage,
 						Field ? Paths->GetWalk(*Field, At) : -2., bWay, *Way.ToCompactString(), Foe->GetVelocity().Size(),
 						*Foe->GetLastMovementInputVector().ToCompactString(), Land->IsReachable(FVector2D(At))));
+					// What holds it: everything solid within a step, with the place and turn of each piece
+					TArray<FOverlapResult> Near;
+					World->OverlapMultiByObjectType(Near, At, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(Foe->GetCapsuleComponent()->GetScaledCapsuleRadius() + 700.f));
+					for (const FOverlapResult& Hit : Near)
+					{
+						const auto* Many = Cast<UInstancedStaticMeshComponent>(Hit.GetComponent());
+						FTransform Pose = Hit.GetComponent() ? Hit.GetComponent()->GetComponentTransform() : FTransform::Identity;
+						if (Many) Many->GetInstanceTransform(Hit.ItemIndex, Pose, true);
+						AddInfo(FString::Printf(TEXT("Stage %d: held by %s #%d at %s turned %.0f scale %s"), Stage, *GetNameSafe(Hit.GetComponent()), Hit.ItemIndex, *Pose.GetLocation().ToCompactString(), Pose.Rotator().Yaw, *Pose.GetScale3D().ToCompactString()));
+					}
 				}
 				TestTrue(FString::Printf(TEXT("Stage %d: %s from %s found its way over %.0f (closest %.0f, now %s)"), Stage,
 					Foe && Foe->EnemyData ? *Foe->EnemyData->EnemyId.ToString() : TEXT("a lost one"), *Hunter.From.ToCompactString(), Hunter.Walk, Hunter.Closest,

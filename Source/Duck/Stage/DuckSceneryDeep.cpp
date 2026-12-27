@@ -935,8 +935,6 @@ namespace DuckDeep
 			if (!PutLong(SpireWall, At + Along * 680., Yaw + 90., 1.35)) return false;
 			Put(Rubble, At + Out * 40., Yaw + 90., 2.);
 			Put(Rubble, At - Along * 430. + Out * 60., Yaw + 70., 1.6);
-			Put(Rubble, At - Along * 800. + Out * 90., Yaw + 110., 1.2);
-			Put(Rubble, At - Along * 1080. + Out * 60., Yaw + 80., .8);
 			return true;
 		}
 		/** Half of a court stays empty: the two corners on this side of it are built on */

@@ -54,6 +54,10 @@ protected:
 	FVector LastProbe = FVector::ZeroVector;
 	int32 StillProbes = 0;
 	float SidestepLeft = 0.f;
+	/** The side on which it passes what is in the way, kept until it has got nowhere for a while */
+	float PassSide = 0.f;
+	float PassKept = 0.f;
+	FVector PassFrom = FVector::ZeroVector;
 	float SidestepYaw = 100.f;
 
 	void ProbeRoute(const FVector& Origin, const FVector& Target, const FVector& Direction, const FCollisionShape& Clearance);

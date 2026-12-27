@@ -46,6 +46,7 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 	const FVector Origin = Enemy->GetActorLocation();
 	ProbeIn -= DeltaTime;
 	SidestepLeft -= DeltaTime;
+	PassKept += DeltaTime;
 	if (ProbeIn <= 0.f)
 	{
 		ProbeIn = FMath::FRandRange(.105f, .155f);
@@ -130,8 +131,25 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 		return;
 	}
 	// Keep a consistent passing side while sliding around a large trunk or arch.
-	const float PreferredSide = AvoidanceYaw == 0.f ? StrafeDir : FMath::Sign(AvoidanceYaw);
-	for (float Offset : {52.f, -52.f, 93.f, -93.f, 130.f, -130.f})
+	float PreferredSide = AvoidanceYaw == 0.f ? StrafeDir : FMath::Sign(AvoidanceYaw);
+	if (bOnPath)
+	{
+		// Along a broad wall every touch would otherwise turn it around. Whoever has come away from here meets something else.
+		if (PassSide == 0.f || FVector::DistSquared2D(Origin, PassFrom) > FMath::Square(1400.))
+		{
+			PassSide = PreferredSide;
+			PassFrom = Origin;
+			PassKept = 0.f;
+		}
+		else if (PassKept > 5.f)
+		{
+			PassSide = -PassSide;
+			PassKept = 0.f;
+		}
+		PreferredSide = PassSide;
+	}
+	const float Near[] = {52.f, -52.f, 93.f, -93.f, 130.f, -130.f}, Kept[] = {52.f, 93.f, 130.f, -52.f, -93.f, -130.f};
+	for (const float Offset : bOnPath ? Kept : Near)
 	{
 		if (!Blocked(PreferredSide * Offset))
 		{
