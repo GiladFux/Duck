@@ -88,6 +88,7 @@ namespace DuckRegionGen
 
 	constexpr double HubLevel = 1650.;	// a clearing is level this far, and nothing is built there
 
+	uint32 Hash(int32 X, int32 Y, int32 Seed);
 	inline double Noise(const FVector2D& P) { return FMath::PerlinNoise2D(P); }
 	inline double AngleOf(const FVector2D& Way) { return FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X)); }
 	inline FVector2D WayOf(double Degrees) { return FVector2D(1., 0.).GetRotated(Degrees); }

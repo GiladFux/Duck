@@ -34,12 +34,23 @@ namespace DuckDistrict
 	void BuildGround(const FDuckRegion& Land, FSurface (&Out)[Count])
 	{
 		constexpr int32 Grid = FDuckRegion::Grid;
-		auto At = [&Land](int32 X, int32 Y)
+		// The face of a ledge is one square wide and hardly shows in the smooth light of its corners: ask the squares too
+		TArray<float> Face;
+		Face.Init(1.f, Grid * Grid);
+		for (int32 I = 0; I < Grid * (Grid - 1); ++I)
+		{
+			if (I % Grid == Grid - 1) continue;
+			const float A = Land.Height[I], B = Land.Height[I + 1], C = Land.Height[I + Grid], P = Land.Height[I + Grid + 1];
+			const float Rise = .5f * (FMath::Square(B - A) + FMath::Square(P - C) + FMath::Square(C - A) + FMath::Square(P - B));
+			const float Up = FMath::InvSqrt(1.f + Rise / FMath::Square(float(FDuckRegion::Pitch)));
+			for (const int32 K : {I, I + 1, I + Grid, I + Grid + 1}) Face[K] = FMath::Min(Face[K], Up);
+		}
+		auto At = [&Land, &Face](int32 X, int32 Y)
 		{
 			const int32 I = Y * Grid + X;
 			const FVector N(Land.Normal[I]);
 			// Roads and level clearings stay paved. Bare rock starts where nobody can walk.
-			return FCorner{FVector(FDuckRegion::PointXY(X, Y), Land.Height[I]), N, .755 - N.Z, Land.Lane[I]};
+			return FCorner{FVector(FDuckRegion::PointXY(X, Y), Land.Height[I]), N, .755 - .5 * (N.Z + Face[I]), Land.Lane[I]};
 		};
 		for (FSurface& S : Out) S.Shared.Init(INDEX_NONE, Grid * Grid);
 		for (int32 Y = 0; Y + 1 < Grid; ++Y)

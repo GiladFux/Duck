@@ -9,11 +9,9 @@
  */
 namespace DuckRegionGen
 {
-	uint32 Hash(int32 X, int32 Y, int32 Seed);
-
 	constexpr double Wall = 430.;	// from the foot of a ravine's wall to its rim, without shelves
 	constexpr double Descent = 2.6;	// length of a ramp in depths
-	constexpr double Bearing = 320.;	// how far a land bridge reaches onto the rim
+	constexpr double Bearing = 500.;	// how far a land bridge reaches onto the rim
 
 	FVector2D Snap(const FVector2D& P) { return FVector2D(FMath::RoundToDouble(P.X), FMath::RoundToDouble(P.Y)); }
 }
@@ -64,6 +62,13 @@ double FDuckRegion::FRavine::Deep(double Along) const
 	return Depth * FMath::Lerp(T, DuckRegionGen::Smooth(0., 1., T), .4);
 }
 
+double FDuckRegion::FRavine::FloorAt(double Along) const
+{
+	const double At = FMath::Clamp(Along / Stride, 0., Floor.Num() - 1.);
+	const int32 I = FMath::Min(FMath::FloorToInt32(At), Floor.Num() - 2);
+	return FMath::Lerp(Floor[I], Floor[I + 1], At - I);
+}
+
 double FDuckRegion::FRavine::Width(double Along, double Side) const
 {
 	using namespace DuckRegionGen;
@@ -91,6 +96,78 @@ int32 FDuckRegion::RavineAt(const FVector2D& XY, double& OutBeside, double& OutD
 	return Best;
 }
 
+bool FDuckRegion::LayFloor(FRavine& Ravine, const FRavine* From) const
+{
+	using namespace DuckRegionGen;
+	constexpr double Grade = .46;
+	const double Length = Ravine.Length();
+	const int32 Num = FMath::CeilToInt32(Length / FRavine::Stride) + 1;
+	TArray<double> Land;
+	FVector2D Way;
+	for (int32 I = 0; I < Num; ++I)
+	{
+		const double Along = FMath::Min(I * FRavine::Stride, Length);
+		const FVector2D XY = Ravine.At(Along, Way);
+		Land.Add(Corridor(XY).Elevation);
+		double Z = FMath::Max(Land.Last() - Ravine.Deep(Along), FMath::Min(Land.Last(), 20.));
+		if (From)
+		{
+			double There, Side;
+			if (From->Distance(XY, There, Side) < From->Width(There, Side)) Z = From->FloorAt(There);
+		}
+		Ravine.Floor.Add(Z);
+	}
+	// Where the land falls too fast the ravine lies deeper before
+	for (int32 I = 1; I < Num; ++I) Ravine.Floor[I] = FMath::Min(Ravine.Floor[I], Ravine.Floor[I - 1] + Grade * FRavine::Stride);
+	for (int32 I = Num - 2; I >= 0; --I) Ravine.Floor[I] = FMath::Min(Ravine.Floor[I], Ravine.Floor[I + 1] + Grade * FRavine::Stride);
+	for (double& Z : Ravine.Floor) Z = FMath::RoundToDouble(Z);
+	// At the ends the land itself must not be steeper than a ramp
+	for (int32 I = 0; I < Num; ++I)
+	{
+		const double Deep = Ravine.Deep(FMath::Min(I * FRavine::Stride, Length));
+		if (Deep < 260. && Ravine.Floor[I] < Land[I] - Deep - 25.) return false;
+	}
+	// Land on both sides, or it is a terrace and no ravine
+	for (double Along = From ? From->Half + 600. : 0.; Along <= Length; Along += 600.)
+	{
+		const FVector2D XY = Ravine.At(Along, Way), Aside(-Way.Y, Way.X);
+		const double Least = Ravine.FloorAt(Along) + FMath::Min(500., .8 * Ravine.Deep(Along)) - 60.;
+		for (const double Side : {1., -1.}) if (Corridor(XY + Aside * Side * (Ravine.Width(Along, Side) + 550.)).Elevation < Least) return false;
+	}
+	return Ravine.Floor.Last() > Land.Last() - 40. && (From || Ravine.Floor[0] > Land[0] - 40.) && FMath::Min(Ravine.Floor) >= 10.;
+}
+
+bool FDuckRegion::IsPassable(const FRavine& Ravine) const
+{
+	const double Length = Ravine.Length();
+	FVector2D Way;
+	float Last = Sample(Height, Ravine.At(0., Way));
+	for (double Along = 0.; Along <= Length; Along += 100.)
+	{
+		const FVector2D XY = Ravine.At(Along, Way);
+		const float Z = Sample(Height, XY);
+		if (!IsReachable(XY) || FMath::Abs(Z - Last) > 75.f) return false;
+		Last = Z;
+	}
+	return true;
+}
+
+void FDuckRegion::DropRavine(int32 Index)
+{
+	// Its side way goes with it, and so do the bridges
+	do
+	{
+		const FRavine Gone = Ravines[Index];
+		Ravines.RemoveAt(Index);
+		Carried.RemoveAll([&](const FDeck& Bridge)
+		{
+			double Along, Side;
+			return Gone.Distance(FVector2D(Bridge.A + Bridge.B) * .5, Along, Side) < Gone.Half + 200.;
+		});
+	}
+	while (Ravines.IsValidIndex(Index) && Ravines[Index].bSide);
+}
+
 bool FDuckRegion::PlanBridges(FRavine& Ravine, int32 Most, FRandomStream& Rng)
 {
 	using namespace DuckRegionGen;
@@ -101,7 +178,7 @@ bool FDuckRegion::PlanBridges(FRavine& Ravine, int32 Most, FRandomStream& Rng)
 	{
 		const double Along = FMath::RoundToDouble(FMath::Lerp(First, Last, FMath::Frac(Phase + Try * .381966)));
 		const double Skew = Rng.FRandRange(-15.f, 15.f);
-		const double Broad = Rng.FRandRange(360.f, 490.f);
+		const double Broad = Rng.FRandRange(400.f, 540.f);
 		const double Bow = Rng.FRandRange(110.f, 200.f);
 		if (Ravine.Narrows.ContainsByPredicate([=](double Other) { return FMath::Abs(Other - Along) < 3000.; })) continue;
 		Ravine.Narrows.Add(Along);
@@ -112,11 +189,11 @@ bool FDuckRegion::PlanBridges(FRavine& Ravine, int32 Most, FRandomStream& Rng)
 		Deck.Half = FMath::RoundToDouble(Broad);
 		Deck.Bow = FMath::RoundToDouble(Bow);
 		const FVector2D A = Snap(Mid - Across * (Ravine.Width(Along, -1.) + Wall + Bearing)), B = Snap(Mid + Across * (Ravine.Width(Along, 1.) + Wall + Bearing));
-		const double Far = FVector2D::Distance(A, B), Floor = Corridor(Mid).Elevation - Ravine.Deep(Along);
+		const double Far = FVector2D::Distance(A, B), Floor = Ravine.FloorAt(Along);
 		double Low = Corridor(A).Elevation + 60., High = Corridor(B).Elevation + 60.;
 		// The land at both ends gives in to the bridge, but not without limit
 		const double Even = .5 * (Low + High), Lean = FMath::Clamp(High - Low, -.2 * Far, .2 * Far);
-		bool bFits = FMath::Abs(High - Low) < .2 * Far + 420. && Even + Deck.Bow - 340. - Floor > 380.;
+		bool bFits = FMath::Abs(High - Low) < .2 * Far + 420. && Even + Deck.Bow - 480. - Floor > 370.;
 		for (const FVector2D& End : {A, B}) bFits = bFits && FreeGround(End) > 150. && FreeGround(End + (End - Mid).GetSafeNormal() * 700.) > -150.;
 		if (!bFits)
 		{
@@ -177,7 +254,7 @@ void FDuckRegion::SinkRoad(const FDuckPlan& Plan)
 			for (const FZone& Zone : Zones) bFree &= Zone.Distance(P) > Need + 700.;
 			bFree &= P.Size() < 21500. - Need;
 		}
-		if (!bFree || !PlanBridges(Ravine, Length - 2. * Ravine.Ramp > 3400. ? 2 : 1, Rng)) continue;
+		if (!bFree || !LayFloor(Ravine, nullptr) || !PlanBridges(Ravine, Length - 2. * Ravine.Ramp > 3400. ? 2 : 1, Rng)) continue;
 		Ravines.Add(Ravine);
 		return;
 	}
@@ -189,8 +266,15 @@ void FDuckRegion::CutRavines(int32 Most)
 	FRandomStream Rng(int32(Hash(Seed, Chapter, 7331) & MAX_int32));
 	auto Free = [this](const FVector2D& P)
 	{
-		double Out = FreeGround(P);
-		for (const FZone& Zone : Zones) if (Zone.Kind == EZone::Flat) Out = FMath::Min(Out, Zone.Distance(P) - 300.);
+		double Out = FMath::Min(FreeGround(P), 21200. - P.Size());	// the rim of the world is ragged
+		for (const FZone& Zone : Zones) Out = FMath::Min(Out, Zone.Distance(P) - (Zone.Kind == EZone::Flat ? 300. : 900.));	// so are drops and ridges
+		for (const FCave& Cave : Caves)
+		{
+			FVector2D Way;
+			const FVector2D A = AlongLink(Cave.Link, Cave.From, Way), B = AlongLink(Cave.Link, Cave.To, Way);
+			Out = FMath::Min(Out, SegmentDistance(P, A, B) - (Cave.bArch ? 2200. : 3500.));
+		}
+		for (const FHill& Hill : Hills) Out = FMath::Min(Out, FVector2D::Distance(P, Hill.At) - FDuckPlan::Extent(Hill.Radius, Hill.Rise) - 250.);
 		return Out;
 	};
 	constexpr double Stride = 1200.;
@@ -217,7 +301,7 @@ void FDuckRegion::CutRavines(int32 Most)
 		for (int32 I = 0; I < 2; ++I)
 		{
 			const FVector2D P = Snap(Line.Last() + WayOf(Heading) * Stride * .6);
-			if (Free(P) < 350.) break;
+			if (Free(P) < 600.) break;
 			Line.Add(P);
 		}
 	};
@@ -267,6 +351,9 @@ void FDuckRegion::CutRavines(int32 Most)
 			New.Depth = FMath::RoundToDouble(FMath::Min3(Lowest(New) - 20., (Length - 1600.) / (2. * Descent), 1050.));
 			const double Score = FMath::Min(Length, 11500.) + 6. * New.Depth;
 			if (New.Depth < 690. || Score <= Finest) continue;
+			New.Ramp = FMath::RoundToDouble(New.Depth * Descent);
+			if (!LayFloor(New, nullptr)) continue;
+			New.Floor.Reset();
 			Finest = Score;
 			Best = MoveTemp(New);
 		}
@@ -274,7 +361,7 @@ void FDuckRegion::CutRavines(int32 Most)
 		Round(Best.Line);
 		Best.Ramp = FMath::RoundToDouble(Best.Depth * Descent);
 		const double Length = Best.Length();
-		if (!PlanBridges(Best, Length - 2. * Best.Ramp > 3000. ? 2 : 1, Rng)) break;
+		if (!LayFloor(Best, nullptr) || !PlanBridges(Best, Length - 2. * Best.Ramp > 3000. ? 2 : 1, Rng)) break;
 		// A second way out half way along, where the country has room for one
 		FRavine Way;
 		for (int32 Try = 0; Try < 24 && Way.Line.Num() == 0; ++Try)
@@ -293,14 +380,20 @@ void FDuckRegion::CutRavines(int32 Most)
 			const double Heading = AngleOf(Way.Line[1] - From);
 			if (Free(Way.Line[1]) > 1000.) Grow(Way.Line, Heading, 0., 1000., 2);
 			if (Way.Length() < Best.Half + .9 * Way.Ramp) Way.Line.Reset();
-			else Way.Ramp = FMath::RoundToDouble(FMath::Min(Way.Ramp, Way.Length() - Best.Half));
+			else
+			{
+				Way.Ramp = FMath::RoundToDouble(FMath::Min(Way.Ramp, Way.Length() - Best.Half));
+				Way.Floor.Reset();
+				// It joins the ravine at the height that has already
+				if (!LayFloor(Way, &Best) || Way.Floor[0] < Best.FloorAt(Along) - 5.) Way.Line.Reset();
+			}
 		}
 		Ravines.Add(Best);
 		if (Way.Line.Num()) { Ravines.Add(Way); ++Most; }
 	}
 }
 
-double FDuckRegion::Carve(const FVector2D& XY, double Z, double Elevation) const
+double FDuckRegion::Carve(const FVector2D& XY, double Z) const
 {
 	using namespace DuckRegionGen;
 	if (Ravines.IsEmpty()) return Z;
@@ -309,8 +402,8 @@ double FDuckRegion::Carve(const FVector2D& XY, double Z, double Elevation) const
 		const FVector2D A(Bridge.A), Way = FVector2D(Bridge.B) - A;
 		const double Length = Way.Size(), Along = ((XY - A) | Way) / Length, Aside = FMath::Abs((XY - A) ^ Way) / Length;
 		const double Beyond = FMath::Max(-Along, Along - Length);
-		if (Beyond > 1500. || Aside > Bridge.Half + 900.) continue;
-		Z = FMath::Lerp(Z, FMath::Lerp(Bridge.A.Z, Bridge.B.Z, FMath::Clamp(Along / Length, 0., 1.)), Smooth(1500., 150., Beyond) * Smooth(Bridge.Half + 900., Bridge.Half + 220., Aside));
+		if (Beyond > 1300. || Aside > Bridge.Half + 900.) continue;
+		Z = FMath::Lerp(Z, FMath::Lerp(Bridge.A.Z, Bridge.B.Z, FMath::Clamp(Along / Length, 0., 1.)), Smooth(1300., 100., Beyond) * Smooth(Bridge.Half + 900., Bridge.Half + 220., Aside));
 	}
 	const double Rim = Z;
 	for (const FRavine& Ravine : Ravines)
@@ -327,7 +420,7 @@ double FDuckRegion::Carve(const FVector2D& XY, double Z, double Elevation) const
 		const double Shelf = (1. - Close) * FMath::Clamp(1100. * Noise(FVector2D(Along / 1700., Side * 4.7 + Ravine.Line[0].Y * .0011)) - 60., 0., 480.);
 		const double Up = .52 * Smooth(-40., 190., Beside) + .48 * Smooth(190. + Shelf, Wall + Shelf, Beside);
 		if (Up >= 1.) continue;
-		const double Floor = Elevation - Deep + 45. * Noise(XY / 1300. + Shift[4]) + .1 * Deep * Smooth(-420., 0., Beside);
+		const double Floor = Ravine.FloorAt(Along) + 45. * Noise(XY / 1300. + Shift[4]) + .1 * Deep * Smooth(-420., 0., Beside);
 		Z = FMath::Min(Z, FMath::Lerp(Rim, FMath::Min(Rim, Floor), (1. - Up) * Smooth(0., 160., Deep)));
 	}
 	return Z;
@@ -357,11 +450,11 @@ double FDuckRegion::Relief(const FVector2D& XY, double Elevation) const
 			Z = Roll * (170. * Noise(XY / 2700. + Shift[3]) + 85. * Noise(XY / 1500. + Shift[5]));
 			break;
 		case EPlace::Stone:
-			if (Size > 1200.)
+			if (Size > 1600.)
 			{
 				// Beds of rock that tilt out of the ground: up the back anyone walks, at the front they break off in steps
 				const FVector2D Tilt = From.GetRotated(-Place.Tilt);
-				const int32 Beds = Size > 2100. ? 3 : 2;
+				const int32 Beds = Size > 2300. ? 3 : 2;
 				const double Tall = Beds * 290., Into = 1. - FVector2D(Tilt.X / (Size * .95), Tilt.Y / (Size * .8)).Size() + .22 * Noise(From / 1500. + Own);
 				const double Back = Tall * FMath::Clamp((Tilt.X + .72 * Size) / (1.12 * Size), 0., 1.);
 				double Steps = 0.;
@@ -374,10 +467,10 @@ double FDuckRegion::Relief(const FVector2D& XY, double Elevation) const
 			if (Size > 900.) Z = FMath::Lerp(Z, FMath::Clamp(Place.Level + 70. - Elevation, -420., 420.), Smooth(Ragged, .62 * Ragged, R));
 			break;
 		case EPlace::Hollow:
-			if (Size > 1400.)
+			if (Size > 1650.)
 			{
 				// One dell. Rock stands over it on the far side, elsewhere the ground runs down gently.
-				const double Deep = FMath::Clamp(.23 * Size, 320., FMath::Clamp(Place.Level - 80., 320., 620.));
+				const double Deep = FMath::Clamp(.25 * Size, 400., FMath::Clamp(Place.Level - 60., 400., 700.));
 				const double Bluff = Smooth(.1, .75, (From / FMath::Max(R, 1.)) | WayOf(Place.Tilt));
 				const double Rim = FMath::Lerp(1., .72, Bluff) * Ragged;
 				Z = .5 * Z - Deep * Smooth(Rim, FMath::Lerp(.2, .52, Bluff) * Ragged, R) + 90. * Bluff * Smooth(1.25 * Rim, Rim, R);

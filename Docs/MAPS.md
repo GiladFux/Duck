@@ -1,6 +1,6 @@
 # Duck - How Our Maps Are Built, and Why
 
-Read this before touching a stage. Code: `Source/Duck/Stage/DuckRegionPlans.cpp` (the 15 drawings), `DuckRegion.cpp` (ground), `DuckDecks.cpp` (second floor), `DuckRegionDressing.cpp` (scenery). Tests: `Duck.Terrain`, `Duck.HighGround`.
+Read this before touching a stage. Code: `Source/Duck/Stage/DuckRegionPlans.cpp` (the 15 drawings), `DuckRegion.cpp` (ground), `DuckRegionPlaces.cpp` (places), `DuckRegionRelief.cpp` (how each place lies, ravines), `DuckDecks.cpp` (second floor), `DuckRegionDressing.cpp` (scenery). Tests: `Duck.Terrain`, `Duck.HighGround`.
 
 ## What makes a map interesting
 Learned from Risk of Rain 2 (Titanic Plains, Distant Roost, Abandoned Aqueduct, Scorched Acres, Rallypoint Delta, Abyssal Depths, Sundered Grove, Siren's Call).
@@ -10,7 +10,7 @@ Learned from Risk of Rain 2 (Titanic Plains, Distant Roost, Abandoned Aqueduct, 
 3. **Jump pads are the third way.** They throw anyone onto a hill, an island or across a gap. They save time, they are never the only way.
 4. **One sentence describes the map.** "The one with the islands", "the one with two lakes and the aqueduct". If the sentence would fit another stage too, the map is not done.
 5. **Open country, few corridors.** Fights need room, and a player should choose where to go instead of following a road. Narrow places (a cave, a pass, a bridge) are special because they are few.
-6. **Layers.** Something to walk over and under: bridge, aqueduct, island on a pillar, roof, cave.
+6. **Layers.** Something to walk over and under: ravine, land bridge, aqueduct, island on a pillar, rock shelf, roof, cave.
 7. **Landmarks you can steer by**, visible from most of the map.
 8. **Reward the detour.** All large chests and a quarter (stages 1-3) to about half (stages 4 and 5) of all chests sit on high places.
 
@@ -36,6 +36,28 @@ A variation moves the big pieces. It never drops the sentence above.
 
 On top of that every seed turns and mirrors the drawing, bends it a little, picks other spots for spawn and rift, closes some ways and changes the hills.
 
+## Places: why the ground looks as it does
+`DividePlaces` cuts the land into 10 to 17 places. Each has one kind, one focal spot (`Heart`, the widest free ground in it, `Room` across) and a direction (`Tilt`, towards the road). Ground and scenery both follow it. Nothing in the open country is smaller than about 12 m, and neighbours blend over some 20 m.
+
+| Kind | Ground |
+|---|---|
+| Open | Long calm swells |
+| Wood | Soft rolling |
+| Stone | Tilted beds of rock at the heart: walk up the back, 2-3 steps break off at the front |
+| Ruin | A levelled terrace |
+| Hollow | One dell, 4-7 m deep: gentle ways in, rock over it on the far side |
+
+A place without room for its feature has only the rolling ground of its kind. The kind never depends on where the rift is.
+
+## Ravines and other layers (stages 1, 2, 4 and invented maps)
+* **Ravine** (`FRavine`): a gorge of 10-20 m by 7-10 m with a floor to walk on, a ramp at both ends, sometimes a third way out. One kind winds through the widest country between the roads (`CutRavines`), the other has a road on its floor (`SinkRoad`, never a road from the start). `RavineAt` tells floor from wall. No road crosses one: enemies on the height grid cannot see bridges.
+* **Land bridge** (`EDeck::Land`): 7-10 m wide, thick, grown over. It crosses a ravine from rim to rim, spans the bays of stage 1 and ties the larger islets of stage 3 on.
+* **Shelf** (`EDeck::Shelf`): rock that juts out from a hilltop, with shelter below. Up to two on a map.
+* There is a chest place on every land bridge of a ravine, on each shelf and in each ravine.
+* The lowest land of stages 1, 2 and 4 lies 4-5 m above 0, so that there is something to cut into. A ravine's floor stays above 0.
+
+Hills have lobes, shoulders and broken ledges, but every ledge is `LedgeRise` high and overlaps the next one, and the top is level.
+
 ## Numbers to build with
 What a hero can do decides every height and gap.
 | | |
@@ -48,14 +70,14 @@ What a hero can do decides every height and gap.
 | Slope anyone walks | up to 50 degrees |
 | Headroom under a bridge | 3.3 m or more |
 
-Colours in the plan pictures: green can be walked, brown is too steep, white is the start, red the rift, yellow the great tree, violet a cave, blue an arch over the road, cyan a jump pad and its flight, orange a bridge or island reached on foot, magenta a place for a chest. **A red bridge or island cannot be reached on foot: fix it.**
+Colours in the plan pictures: green can be walked, brown is too steep, white is the start, red the rift, yellow the great tree, violet a cave, blue an arch over the road, cyan a jump pad and its flight, orange a bridge or island reached on foot, magenta a place for a chest, purple the floor of a ravine. The tint of the ground is the kind of place (yellow open, dark green wood, grey stone, red-brown ruin, blue-green hollow) and the black dot its heart. **A red bridge or island cannot be reached on foot: fix it.**
 
 ## Adding or changing a map
 1. Write its one sentence into the tables above first.
 2. Draw it in `DuckRegionPlans.cpp`: clearings (`Hub`), roads (`Path`), then what makes it itself (`Zone` for ridges, seas and lakes, `AddHill`, `AddIsle`, `Span`, `Throw`). Units are shares of 215 m, heights go from 0 to 1. A new variation also needs a case in `Draw` and a higher `NumVariants`.
 3. Look at it from above in two minutes, without playing: run `Duck.Terrain` with `-DuckSketch` and open `Saved/DuckQA/<run>/plan-<stage>-<variation>.png`.
 4. Then in the game: `Duck.Terrain -DuckShots -DuckChapter=N`. In the editor, `Duck.LayoutVariant N` and `Duck.LayoutSeed N` pin a map.
-5. `Duck.Terrain` (every place reachable, at least 6 high places, 2 pads and a cave), `Duck.HighGround` (chests up there, pads land, enemies climb), `Duck.Scenery` and `Duck.Traversal` must pass.
+5. `Duck.Terrain` (every place reachable, at least 6 high places, 2 pads and a cave; ravine floors walkable, headroom under bridges), `Duck.HighGround` (chests up there, pads land, enemies climb), `Duck.Scenery` and `Duck.Traversal` must pass.
 
 Scenery (`DuckRegionDressing.cpp`) stays off hill roads, ledges, pads and their flights, bridge ends and chest places. Chests (`DuckHighlandRewards.cpp`, `PlaceHigh`) go to high places first, up to 60 % of them.
 

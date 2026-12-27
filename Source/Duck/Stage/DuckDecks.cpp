@@ -115,26 +115,63 @@ namespace DuckDeck
 			auto Away = [&](int32 U) { return FMath::Abs(2. * U / Rows - 1.); };	// 1 at the ends
 			auto Wide = [&](int32 U, double Side)
 			{
-				return Deck.Half + 95. + 260. * FMath::Pow(Away(U), 3.) + 75. * FMath::PerlinNoise2D(FVector2D(U * .23 + Side * 9.3, 0.) + Own) + 40. * FMath::PerlinNoise2D(FVector2D(U * .71, Side * 5.1) + Own);
+				return Deck.Half + 95. + 420. * FMath::Pow(Away(U), 2.4) + 75. * FMath::PerlinNoise2D(FVector2D(U * .23 + Side * 9.3, 0.) + Own) + 40. * FMath::PerlinNoise2D(FVector2D(U * .71, Side * 5.1) + Own);
 			};
+			// The shoulders lean into the land instead of sticking out over it
+			auto Lean = [&](int32 U, double Side) { return 190. * FMath::Pow(Away(U), 2.4) * FMath::Clamp((FMath::Abs(Side) - .75) / .25, 0., 1.); };
 			// Level as far as anyone is promised a floor, then it rounds off
 			static constexpr double Across[] = {-1., -.9, -.75, -.4, 0., .4, .75, .9, 1.};
 			auto Top = [&](int32 U, int32 V)
 			{
-				const double Out = FMath::Abs(Across[V]), Edge = Wide(U, FMath::Sign(Across[V]));
-				const double Reach = Out <= .75 ? Out / .75 * Deck.Half : FMath::Lerp(Deck.Half, Edge, (Out - .75) / .25);
-				const double Sag = Out <= .75 ? 0. : Out < .95 ? 16. : 62.;
-				return Line.At(Line.Length * U / Rows, FMath::Sign(Across[V]) * Reach, -Sag);
+				const double Off = FMath::Abs(Across[V]), Edge = Wide(U, FMath::Sign(Across[V]));
+				const double Reach = Off <= .75 ? Off / .75 * Deck.Half : FMath::Lerp(Deck.Half, Edge, (Off - .75) / .25);
+				const double Sag = (Off <= .75 ? 0. : Off < .95 ? 16. : 62.) + Lean(U, Off);
+				// Both ends dive under the turf
+				if (U == 0 || U == Rows)
+				{
+					FVector Under = Line.At(U ? Line.Length + 180. : -180., FMath::Sign(Across[V]) * Reach, -45. - Sag);
+					Under.Z = FMath::Min(Under.Z, Ground(FVector2D(Under)) - 40.);
+					return Under;
+				}
+				return Line.At(Line.Length * FMath::Clamp((U - 1.) / (Rows - 2.), 0., 1.), FMath::Sign(Across[V]) * Reach, -Sag);
 			};
 			Sheet(Out[DuckDeck::Top], Rows, 8, .1, Top);
 			constexpr int32 Ribs = 12;
 			Sheet(Out[Body], Rows, Ribs, .6, [&](int32 U, int32 V)
 			{
 				const double Angle = UE_DOUBLE_PI * V / Ribs, C = FMath::Cos(Angle);
-				const double Rough = 1. + .3 * FMath::PerlinNoise2D(FVector2D(U * .37, V * .55) + Own) + .16 * FMath::PerlinNoise2D(FVector2D(U * .9, V * 1.3) - Own);
-				const double Thick = (215. + 620. * FMath::Pow(Away(U), 2.3)) * Rough;
+				const double Rough = FMath::Min(1.15, 1. + .3 * FMath::PerlinNoise2D(FVector2D(U * .37, V * .55) + Own) + .16 * FMath::PerlinNoise2D(FVector2D(U * .9, V * 1.3) - Own));
+				const double Thick = (270. + 900. * FMath::Pow(Away(U), 1.9)) * Rough;
 				const double Bulge = V == 0 || V == Ribs ? 1. : 1. + .1 * FMath::Sin(Angle * 2.) * FMath::Sign(C);
-				return Line.At(Line.Length * U / Rows, C * Wide(U, FMath::Sign(C)) * Bulge, -62. - Thick * FMath::Pow(FMath::Sin(Angle), .62));
+				return Line.At(Line.Length * U / Rows, C * Wide(U, FMath::Sign(C)) * Bulge, -62. - Lean(U, C) - Thick * FMath::Pow(FMath::Sin(Angle), .62));
+			});
+		}
+
+		/** A slab of rock that sticks out of a cliff, thick where it grows from the hill and thin at the tip */
+		void Shelf(const FDuckRegion::FDeck& Deck)
+		{
+			const FLine Line(Deck);
+			constexpr int32 Rows = 14, Ribs = 12;
+			const FVector2D Own(Deck.B.X * .0017, Deck.B.Y * .0017);
+			// Past the promised floor the tip rounds off within two steps
+			auto Run = [&](int32 U) { return U == 0 ? -80. : U <= 10 ? Line.Length * (U - 1.) / 9. : Line.Length + 210. * FMath::Sin((U - 10) / 4. * UE_DOUBLE_HALF_PI); };
+			auto Wide = [&](int32 U, double Side)
+			{
+				const double Tip = U <= 10 ? 1. : FMath::Sqrt(FMath::Max(0., 1. - FMath::Square((U - 10) / 4.)));
+				return (Deck.Half + 85. + 110. * FMath::PerlinNoise2D(FVector2D(U * .33 + Side * 7.1, 0.) + Own) + 200. * FMath::Square(FMath::Max(0., 1. - U / 9.))) * FMath::Lerp(.22, 1., Tip);
+			};
+			static constexpr double Across[] = {-1., -.88, -.5, 0., .5, .88, 1.};
+			Sheet(Out[DuckDeck::Top], Rows, 6, .1, [&](int32 U, int32 V)
+			{
+				const double Sag = U == 0 || U == Rows || FMath::Abs(Across[V]) > .95 ? 46. : 0.;
+				return Line.At(Run(U), Across[V] * Wide(U, FMath::Sign(Across[V])), -Sag);
+			});
+			Sheet(Out[Body], Rows, Ribs, .65, [&](int32 U, int32 V)
+			{
+				const double Angle = UE_DOUBLE_PI * V / Ribs, C = FMath::Cos(Angle), T = FMath::Min(1., U / 11.);
+				const double Rough = 1. + .55 * FMath::PerlinNoise2D(FVector2D(U * .41, V * .6) + Own);
+				const double Thick = U == Rows ? 0. : FMath::Lerp(230., 900., FMath::Pow(1. - T, 1.25)) * Rough;
+				return Line.At(Run(U), C * Wide(U, FMath::Sign(C)), -46. - Thick * FMath::Pow(FMath::Sin(Angle), .55));
 			});
 		}
 
@@ -222,7 +259,12 @@ namespace DuckDeck
 					const FVector At = Line.At(S, Side * (Deck.Half + 92.), -26.), Ahead = Line.At(S + 40., Side * (Deck.Half + 92.), -26.);
 					const FQuat Along = (Ahead - At).Rotation().Quaternion();
 					// Nobody bumps into the ones in the air
-					const bool bLow = At.Z - Ground(FVector2D(At)) < 290.;
+					// A link is as long as a man, and the ground may rise beside its middle
+					double Highest = Ground(FVector2D(At));
+					for (int32 Turn = 0; Turn < 8; ++Turn) Highest = FMath::Max(Highest, Ground(FVector2D(At) + FVector2D(150., 0.).GetRotated(Turn * 45.)));
+					// Where the slabs still lie on the ground people step onto them from the side as well
+					if (At.Z - Highest < 95.) continue;
+					const bool bLow = At.Z - Highest < 290.;
 					Chain[bLow].Emplace(Along * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(I % 2 ? 52. : -38.)), At, FVector(1.));
 				}
 			}
@@ -251,6 +293,7 @@ void ADuckWorldBuilder::BuildDecks(int32 Seed)
 		{
 		case FDuckRegion::EDeck::Arch: Build.RockArch(Deck); break;
 		case FDuckRegion::EDeck::Land: Build.LandBridge(Deck); break;
+		case FDuckRegion::EDeck::Shelf: Build.Shelf(Deck); break;
 		case FDuckRegion::EDeck::Aqueduct: Build.Aqueduct(Deck); break;
 		case FDuckRegion::EDeck::Chain: Build.Slabs(Deck, Chain); break;
 		case FDuckRegion::EDeck::Rampart: Build.Rampart(Deck); break;

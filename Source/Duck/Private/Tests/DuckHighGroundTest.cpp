@@ -19,6 +19,7 @@
 #include "Stage/DuckRegion.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
+#include "Engine/OverlapResult.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckShop.h"
 
@@ -129,6 +130,11 @@ bool FDuckHighGroundTest::RunTest(const FString& Parameters)
 					const FVector Feet = Hero()->GetCharacterMovement()->GetActorFeetLocation();
 					Data->bUp |= Feet.Z > Pad.From.Z + 250.;
 					if (Past < 9. && !(Data->bUp && Hero()->GetCharacterMovement()->IsMovingOnGround())) return false;
+					if (FVector::Dist2D(Feet, Pad.To) >= 160.)
+					{
+						const UPrimitiveComponent* Base = Hero()->GetMovementBase();
+						AddInfo(FString::Printf(TEXT("%s pad %d ends at %s on %s"), *Tag, I, *Feet.ToCompactString(), *GetNameSafe(Base)));
+					}
 					TestTrue(FString::Printf(TEXT("%s pad %d from %s to %s lands there (%.0f beside, %.0f above, %.1f s)"), *Tag, I, *Pad.From.ToCompactString(), *Pad.To.ToCompactString(),
 						FVector::Dist2D(Feet, Pad.To), Feet.Z - Pad.To.Z, Past), Data->bUp && FVector::Dist2D(Feet, Pad.To) < 160. && FMath::Abs(Feet.Z - Pad.To.Z) < 60.);
 					return true;
@@ -189,9 +195,24 @@ bool FDuckHighGroundTest::RunTest(const FString& Parameters)
 					bAll &= Hunter.bArrived;
 				}
 				if (!bAll && World->GetTimeSeconds() - Data->Started < 45.) return false;
+				const auto* Land = Mode->GetWorldBuilder();
+				const FDuckRegion* Region = Land->GetRegion();
 				for (const FHunter& Hunter : Data->Hunters)
 				{
 					const auto* Foe = Hunter.Foe.Get();
+					if (Foe && !Hunter.bArrived)
+					{
+						// What stands in its way
+						const FVector At = Foe->GetActorLocation();
+						FString Beside;
+						TArray<FOverlapResult> Found;
+						FCollisionQueryParams Query(SCENE_QUERY_STAT(DuckHighGround), false, Foe);
+						World->OverlapMultiByChannel(Found, At, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(220.f), Query);
+						for (const FOverlapResult& Each : Found) if (Each.GetComponent()) Beside += Each.GetComponent()->GetName() + (Each.bBlockingHit ? TEXT("! ") : TEXT(" "));
+						double Along = 0., Side = 0.;
+						for (const auto& Ravine : Region->Ravines) Beside += FString::Printf(TEXT("| ravine %.0f away at %.0f of %.0f, bridges %d "), Ravine.Distance(FVector2D(At), Along, Side), Along, Ravine.Length(), Ravine.Narrows.Num());
+						AddInfo(FString::Printf(TEXT("%s: stuck at %s, ground %.0f, speed %.0f, beside %s"), *Tag, *At.ToCompactString(), Land->SampleGroundZ(FVector2D(At), -1.e4f), Foe->GetVelocity().Size(), *Beside));
+					}
 					TestTrue(FString::Printf(TEXT("%s: %s climbs %.0f to %s (closest %.0f, now %s)"), *Tag, Foe ? *Foe->EnemyData->EnemyId.ToString() : TEXT("a lost one"), Hunter.Walk,
 						*Here.ToCompactString(), Hunter.Closest, Foe ? *Foe->GetActorLocation().ToCompactString() : TEXT("gone")), Hunter.bArrived);
 				}

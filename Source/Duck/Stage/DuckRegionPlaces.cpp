@@ -67,7 +67,7 @@ void FDuckRegion::DividePlaces()
 	else
 	{
 		constexpr int32 Most = 19;
-		constexpr double Spacing = 6600.;
+		constexpr double Spacing = 7300.;
 		for (int32 N = 0; N < Most; ++N)
 		{
 			FVector2D Best = FVector2D::ZeroVector;
@@ -125,8 +125,8 @@ void FDuckRegion::DividePlaces()
 		Want[int32(EPlace::Stone)] += (Place.Room > 1700. ? .35 : 0.) + (HillNear < 1200. ? .15 : 0.);
 		Want[int32(EPlace::Ruin)] += (HubNear < 3400. ? .2 : -.1) + (Place.Room < 900. ? -.5 : 0.);
 		// A sunken place needs ground that belongs to no road, clearing or hill
-		Want[int32(EPlace::Hollow)] += Chapter == 3 || Chapter == 5 || Place.Room < 1500. || Lake < 1500. ? -9. : .5;
-		for (int32 J = 0; J < I; ++J) if (FVector2D::Distance(Places[J].At, Place.At) < 10500.) Want[int32(Places[J].Kind)] -= .5;
+		Want[int32(EPlace::Hollow)] += Chapter == 3 || Chapter == 5 || Place.Room < 1750. || Lake < 1500. ? -9. : .5;
+		for (int32 J = 0; J < I; ++J) if (FVector2D::Distance(Places[J].At, Place.At) < 10500.) Want[int32(Places[J].Kind)] -= .8;
 		int32 Best = 0;
 		for (int32 K = 1; K < Kinds; ++K) if (Want[K] > Want[Best]) Best = K;
 		Place.Kind = EPlace(Best);
