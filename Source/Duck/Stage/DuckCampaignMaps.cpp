@@ -1,4 +1,5 @@
 #include "Stage/DuckWorldBuilder.h"
+#include "Stage/DuckRegion.h"
 #include "Stage/DuckHighlandPaths.h"
 #include "ProceduralMeshComponent.h"
 #include "Core/DuckCampaign.h"
@@ -280,7 +281,16 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 	{
 		// Shattered, empty Dawn Egg shrine behind the Abbey Gate (sculpted stone + halo, zero BasicShapes).
 		const FVector2D Entry = IsClassicHighlands() ? Clearings[Start] : FVector2D(Districts[0]);
-		const FVector2D ShrineXY = Entry - FVector2D(SpawnFacingRotation.Vector()) * 1110.0;
+		// Behind the party, turned aside until no road runs through it
+		FVector2D Away = -FVector2D(SpawnFacingRotation.Vector());
+		if (Region)
+		{
+			for (int32 I = 1; I <= 16 && Region->Sample(Region->Road, Entry + Away * 1110.0) < 520.f; ++I)
+			{
+				Away = -FVector2D(SpawnFacingRotation.Vector()).GetRotated((I % 2 ? 11.25 : -11.25) * ((I + 1) / 2));
+			}
+		}
+		const FVector2D ShrineXY = Entry + Away * 1110.0;
 		const FVector Shrine(ShrineXY, SampleGroundZ(IsClassicHighlands() ? Entry : ShrineXY));
 		bSolid = true;
 		PlaceVistaProp(Pier, Pillar, Shrine - FVector(0, 0, 12), FVector(1.15f, 1.15f, 0.92f), SpawnFacingRotation);
