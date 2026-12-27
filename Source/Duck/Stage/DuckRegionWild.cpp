@@ -531,7 +531,7 @@ namespace DuckWild
 				{
 					if (Roads.ContainsByPredicate([&](const FRoad& Old) { return Old.A == R.A && Old.B == R.B; })) continue;
 					const double Around = Walk(R.A, R.B);
-					if (bNeeded ? Around < 1.e5 : Around < Patience * R.Length || !Loops.IsEmpty() && Loops.Num() > 6) continue;
+					if (bNeeded ? Around < 1.e5 : Around < Patience * R.Length || Loops.Num() > 6) continue;
 					if (!Fits(R)) continue;
 					Roads.Add(R);
 					if (!bNeeded) Loops.Add(R);

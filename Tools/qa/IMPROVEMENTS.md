@@ -61,3 +61,5 @@ The four default co-op scenarios did not capture the guest's view. The opt-in `p
 **Verification.** `python3 -B Tools/qa/test_workflow.py` 4/4 PASS; `Tools/duck_hooks.py` SessionStart `< 250` chars; zero broken links; removed files verified unreferenced.
 
 **Rollback.** `git checkout b0a680d -- AGENTS.md GEMINI.md AI_WORKFLOW.md HANDOFF.md NEXT_AGENT.md Docs Tools/qa/README.md Tools/qa/IMPROVEMENTS.md Tools/qa/IMPROVEMENTS_ARCHIVE.md` and `rm -f SELF_IMPROVMENT_PROMPT.md`.
+
+- 2026-12-27 DuckEditor Linux Development failed on mixed logical operators in DuckRegionWild.cpp line 534. Removed redundant emptiness check. Rebuild linked successfully. Rollback restores `!Loops.IsEmpty() &&` before `Loops.Num() > 6`.
