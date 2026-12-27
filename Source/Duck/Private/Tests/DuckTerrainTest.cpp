@@ -166,6 +166,7 @@ namespace DuckTerrainQA
 		for (const FDuckRegion::FDeck& Deck : Land.Decks)
 		{
 			if (!Deck.bOnFoot || Deck.IsRound() || Deck.Kind == FDuckRegion::EDeck::Shelf || Land.Chapter == 5) continue;
+			if (Deck.Kind == FDuckRegion::EDeck::Chain && FMath::Abs(Deck.A.Z - Deck.B.Z) + 4. * Deck.Bow > .505 * FVector::Dist2D(Deck.A, Deck.B)) Wrong += FString::Printf(TEXT("The chain bridge at %s is too steep. "), *Deck.A.ToCompactString());
 			const FVector2D Along = FVector2D(Deck.B - Deck.A).GetSafeNormal(), Right(-Along.Y, Along.X);
 			for (const FVector& End : {Deck.A, Deck.B})
 			{

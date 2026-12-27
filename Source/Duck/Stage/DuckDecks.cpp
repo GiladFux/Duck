@@ -243,7 +243,9 @@ namespace DuckDeck
 		void Slabs(const FDuckRegion::FDeck& Deck, TArray<FTransform> (&Chain)[2])
 		{
 			const FLine Line(Deck);
-			const int32 Rows = FMath::Max(2, FMath::RoundToInt32(Line.Length / 165.));
+			// Every slab lies flat: short ones where it climbs, so that none is too high a step
+			const double Climb = (FMath::Abs(Deck.B.Z - Deck.A.Z) + 4. * FMath::Abs(Deck.Bow)) / Line.Length;
+			const int32 Rows = FMath::Max(2, FMath::CeilToInt32(Line.Length / FMath::Min(165., 30. / FMath::Max(Climb, .01))));
 			for (int32 I = 0; I < Rows; ++I)
 			{
 				const double Loose = FMath::PerlinNoise2D(FVector2D(I * .73, Deck.A.X * .003));
