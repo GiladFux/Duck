@@ -25,7 +25,7 @@ for slot, colour in {
     "IvyLight": (.18, .24, .05), "LanternGlow": (1, .5, .1), "Canvas": (.62, .47, .28), "CanvasDark": (.36, .1, .05),
     "Berry": (.6, .02, .03), "ToadCap": (.68, .09, .03), "ToadStem": (.75, .68, .52), "Char": (.03, .027, .025),
     "Bone": (.68, .6, .46), "LilyLeaf": (.06, .16, .16), "OldWood": (.2, .13, .09), "PaleBark": (.62, .62, .7), "Blossom": (.45, .2, .8), "BlossomLight": (.75, .5, 1),
-    "Hedge": (.03, .07, .05), "HedgeLight": (.09, .16, .08), "MireTrim": (.36, .42, .5), "MoonGem": (.4, .25, .75),
+    "Hedge": (.03, .07, .05), "HedgeLight": (.09, .16, .08), "HedgeCore": (.02, .05, .035), "MireTrim": (.36, .42, .5), "MoonGem": (.4, .25, .75),
     "MoonBridge": (.3, .28, .42), "Iron": (.12, .12, .14), "BoneDark": (.4, .33, .25), "CalderaCliff": (.09, .06, .06),
     "CalderaTrim": (.45, .25, .1), "CalderaAsh": (.2, .15, .13), "SpireWall": (.12, .11, .18), "SpireStone": (.27, .25, .34),
     "SpireGoldTrim": (.8, .52, .15), "BlackWater": (.01, .012, .03),
@@ -1165,7 +1165,7 @@ def forge_anvil():
 # ------------------------------------------------------------------ stage 5, Malcor's Obsidian Spire
 
 def spire_hedge():
-    p = Prop("SM_SpireHedge", ["SpireWall", "SpireGoldTrim", "Hedge", "HedgeLight", "BarkLight"], 61)
+    p = Prop("SM_SpireHedge", ["SpireWall", "SpireGoldTrim", "HedgeCore", "Hedge", "HedgeLight", "BarkLight"], 61)
     # The trough
     for s in (-1, 1):
         for x, w in ((-1.34, 1.3), (0, 1.36), (1.34, 1.3)):
@@ -1174,8 +1174,8 @@ def spire_hedge():
         p.stone((s * 1.92, 0, .13), (.17, 1.2, .62), "SpireWall", bevel=.035, wear=.05)
     p.box((0, 0, .18), (3.7, .86, .3), "M_BarkLight", bevel=0)
     # Clipped long ago: the box is still there, but it has grown shaggy and has a bare spot
-    p.box((-.72, 0, .82), (2.05, .7, .98), "M_Hedge", bevel=.1)
-    p.box((1.25, 0, .76), (1.05, .7, .86), "M_Hedge", bevel=.1)
+    p.box((-.72, 0, .82), (2.05, .7, .98), "M_HedgeCore", bevel=.1)
+    p.box((1.25, 0, .76), (1.05, .7, .86), "M_HedgeCore", bevel=.1)
     blocks = (((-.72, 0, .84), (1.13, .47, .6), 420), ((1.27, 0, .77), (.58, .46, .54), 240))
     for c, half, count in blocks:
         c = Vector(c)

@@ -101,6 +101,8 @@ def instance(name, parent, **values):
 
 
 def material(slot):
+    # The body inside a hedge looks like its leaves, but one bumps into it
+    slot = slot.removesuffix("Core")
     if slot in SURFACES:
         scan, tile, tint, relief, gloss, metal = SURFACES[slot]
         maps = {f"{k}Map": f"/Game/Duck/Textures/Highlands/T_{scan}_{k}" for k in ("Color", "Normal", "Rough")}
@@ -154,7 +156,7 @@ def check(name, solid):
     if not -40 <= low[2] <= -5 or not all(b.startswith("MI_") for b in bound):
         raise RuntimeError(f"{name}: foot {low[2]}, materials {bound}")
     flag = mesh.get_editor_property("body_setup").get_editor_property("collision_trace_flag")
-    solid_slots = [b[3:] for i, b in enumerate(bound) if library.is_section_collision_enabled(mesh, 0, i)]
+    solid_slots = [str(s.get_editor_property("imported_material_slot_name"))[2:] for i, s in enumerate(mesh.static_materials) if library.is_section_collision_enabled(mesh, 0, i)]
     simple = library.get_simple_collision_count(mesh)
     if solid == EXACT and (flag != ue.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE or not solid_slots) or isinstance(solid, list) and simple != len(solid) or solid == NONE and (simple or solid_slots):
         raise RuntimeError(f"{name}: collision {flag} {simple} {solid_slots}")
