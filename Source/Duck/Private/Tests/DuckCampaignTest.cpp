@@ -129,11 +129,15 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 					const bool bHanging = ISM->GetStaticMesh()->GetName() == TEXT("SM_CragPeak") && Tx.GetUnitAxis(EAxis::Z).Z < -.99;
 					// The pivot of a chain link is its middle, not its foot.
 					const bool bCentred = ISM->GetStaticMesh()->GetName() == TEXT("SM_ChainLink");
-					const FVector Target = Tx.GetLocation() + FVector(0., 0., bCentred ? 0. : bHanging ? -90. : 90.);
+					FVector Target = Tx.GetLocation() + FVector(0., 0., bCentred ? 0. : bHanging ? -90. : 90.);
+					// What fell lies beside its foot, and a low kerb has no chest: sample the middle of their body
+					const FBox Body = LocalBounds.TransformBy(Tx);
+					const bool bFallen = !bHanging && !bCentred && FMath::Abs(Tx.GetUnitAxis(EAxis::Z).Z) < .6;
+					if (bFallen || (!bHanging && !bCentred && Body.Max.Z < Target.Z)) Target = Tx.TransformPosition(LocalBounds.GetCenter());
 					const FVector ScaledSize = LocalBounds.GetSize() * Tx.GetScale3D().GetAbs();
 					const float OuterR = bIsTree
 						? FMath::Clamp(180.f * Tx.GetScale3D().GetAbsMax() + 120.f, 220.f, 440.f)
-						: FMath::Clamp(FVector2D(ScaledSize.X, ScaledSize.Y).Size() * 0.55f + 120.f, 240.f, 900.f);
+						: FMath::Clamp((bFallen ? float(ScaledSize.Size()) : float(FVector2D(ScaledSize.X, ScaledSize.Y).Size())) * 0.55f + 120.f, 240.f, bFallen ? 1500.f : 900.f);
 					bool bBlockedBeforeCenter = false;
 					for (int32 DirIdx = 0; DirIdx < 8; ++DirIdx)
 					{
