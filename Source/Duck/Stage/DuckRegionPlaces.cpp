@@ -1,0 +1,106 @@
+#include "Stage/DuckRegion.h"
+#include "Stage/DuckRegionPlan.h"
+
+/*
+ * Divides the land into places. Scenery and the shape of the ground both ask which place they are in, so a wood, a field
+ * of stones or a ruin is one thing with a middle and an edge, and not a share of everything everywhere.
+ *
+ * Draws from a stream of its own: roads, hills and everything else stay as they were for a seed.
+ */
+namespace DuckPlaces
+{
+	using EPlace = FDuckRegion::EPlace;
+	constexpr int32 Kinds = int32(EPlace::Num);
+
+	/** Borders wander, so that nobody sees the straight edges between two middles */
+	FVector2D Bend(const FVector2D& XY, int32 Seed)
+	{
+		const FVector2D Off(Seed % 173 + .37, Seed % 211 + .81);
+		return XY + FVector2D(FMath::PerlinNoise2D(XY / 3900. + Off), FMath::PerlinNoise2D(XY / 3900. - Off)) * 1900.
+			+ FVector2D(FMath::PerlinNoise2D(XY / 1100. - Off), FMath::PerlinNoise2D(XY / 1100. + Off)) * 420.;
+	}
+}
+
+int32 FDuckRegion::PlaceAt(const FVector2D& XY, double* OutInside) const
+{
+	const FVector2D P = Chapter == 5 ? XY : DuckPlaces::Bend(XY, Seed);
+	double Near = MAX_dbl, Next = MAX_dbl;
+	int32 Best = INDEX_NONE;
+	for (int32 I = 0; I < Places.Num(); ++I)
+	{
+		const double D = Chapter == 5 ? (P - Places[I].At).GetAbsMax() : FVector2D::Distance(P, Places[I].At);
+		if (D < Near) { Next = Near; Near = D; Best = I; }
+		else Next = FMath::Min(Next, D);
+	}
+	if (OutInside) *OutInside = Next < 1.e9 ? .5 * (Next - Near) : 1.e4;
+	return Best;
+}
+
+void FDuckRegion::DividePlaces()
+{
+	using namespace DuckPlaces;
+	Places.Reset();
+	FRandomStream Rng(int32((uint32(Seed) * 2654435761u ^ uint32(Chapter) * 40503u) & uint32(MAX_int32)));
+	auto Add = [&](const FVector2D& XY)
+	{
+		FPlace& New = Places.AddDefaulted_GetRef();
+		New.At = FVector2D(FMath::RoundToDouble(XY.X), FMath::RoundToDouble(XY.Y));
+		New.Seed = Rng.RandRange(1, MAX_int32 - 1);
+	};
+	if (Chapter == 3 || Chapter == 5)
+	{
+		// An island or a court is a place already
+		for (const FVector& Hub : Hubs) Add(FVector2D(Hub));
+	}
+	else
+	{
+		constexpr int32 Most = 19;
+		constexpr double Spacing = 6600.;
+		for (int32 N = 0; N < Most; ++N)
+		{
+			FVector2D Best = FVector2D::ZeroVector;
+			double Widest = -1.;
+			for (int32 Draw = 0; Draw < 40; ++Draw)
+			{
+				const double Out = 21000. * FMath::Sqrt(Rng.FRand());
+				const FVector2D XY = FVector2D(Out, 0.).GetRotated(360. * Rng.FRand());
+				double Free = 1.e5;
+				for (const FPlace& Other : Places) Free = FMath::Min(Free, FVector2D::Distance(XY, Other.At));
+				if (Free > Widest) { Widest = Free; Best = XY; }
+			}
+			if (Widest < Spacing) break;
+			Add(Best);
+		}
+	}
+
+	// What suits a place best, and is neither next to its like nor all over the map
+	int32 Used[Kinds] = {};
+	for (int32 I = 0; I < Places.Num(); ++I)
+	{
+		FPlace& Place = Places[I];
+		double Near = MAX_dbl;
+		for (const FPlace& Other : Places) if (&Other != &Place) Near = FMath::Min(Near, FVector2D::Distance(Other.At, Place.At));
+		Place.Radius = .5 * Near;
+		const int32 Link = ClosestLink(Place.At);
+		const FVector2D Way(Hubs[Links[Link].Y] - Hubs[Links[Link].X]);
+		Place.Axis = FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X));
+
+		double HubNear = MAX_dbl, HillNear = MAX_dbl, Lake = MAX_dbl;
+		for (const FVector& Hub : Hubs) HubNear = FMath::Min(HubNear, FVector2D::Distance(Place.At, FVector2D(Hub)));
+		for (const FHill& Hill : Hills) if (Hill.Radius > 0.) HillNear = FMath::Min(HillNear, FVector2D::Distance(Place.At, Hill.At) - Hill.Radius);
+		for (const FZone& Zone : Zones) if (Zone.Kind == EZone::Flat) Lake = FMath::Min(Lake, Zone.Distance(Place.At));
+		double Want[Kinds];
+		for (int32 K = 0; K < Kinds; ++K) Want[K] = .9 * Rng.FRand() - .55 * Used[K] * Kinds / FMath::Max(8., double(Places.Num()));
+		Want[int32(EPlace::Open)] += (HubNear < 2600. ? .35 : 0.) + (Lake < 0. ? 3. : 0.);
+		Want[int32(EPlace::Wood)] += .3;
+		Want[int32(EPlace::Stone)] += HillNear < 1200. ? .4 : 0.;
+		Want[int32(EPlace::Ruin)] += HubNear < 3400. ? .3 : -.1;
+		// A sunken place needs ground that belongs to no clearing and no hill
+		Want[int32(EPlace::Hollow)] += Chapter == 3 || Chapter == 5 || HubNear < 3300. || HillNear < 1500. || Lake < 1500. ? -9. : .5;
+		for (int32 J = 0; J < I; ++J) if (FVector2D::Distance(Places[J].At, Place.At) < 10500.) Want[int32(Places[J].Kind)] -= .5;
+		int32 Best = 0;
+		for (int32 K = 1; K < Kinds; ++K) if (Want[K] > Want[Best]) Best = K;
+		Place.Kind = EPlace(Best);
+		++Used[Best];
+	}
+}

@@ -14,6 +14,7 @@ class UNiagaraComponent;
 class UProceduralMeshComponent;
 class UDuckLandscapeMesh;
 struct FDuckRegion;
+namespace DuckDressing { struct FDresser; }
 
 /**
  * Generates or locates the Stage Island + Dedicated Boss Arena layout.
@@ -25,6 +26,8 @@ UCLASS()
 class DUCK_API ADuckWorldBuilder : public AActor
 {
 	GENERATED_BODY()
+
+	friend struct DuckDressing::FDresser;
 
 public:
 	ADuckWorldBuilder();

@@ -386,6 +386,7 @@ void FDuckRegion::BuildLayout(int32 InChapter, int32 InSeed, bool bInWild, int32
 	if (Apart(FirstLink) < GateRoom) for (const int32 I : Ways) if (Apart(I) > Apart(FirstLink)) FirstLink = I;
 	PlaceCaves(Plan, Rng);
 	PlaceHills(Plan, Rng);
+	DividePlaces();
 	if (!TreeSite.IsZero())
 	{
 		// The first road leads the eye to the great tree

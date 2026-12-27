@@ -106,6 +106,26 @@ struct FDuckRegion
 		int32 Hill = INDEX_NONE, Deck = INDEX_NONE;
 	};
 
+	/** What a part of the land is. Every stage has its own idea of each, see Docs/MAPS.md. */
+	enum class EPlace : uint8
+	{
+		Open,	// wide and nearly bare, with one thing to look at
+		Wood,	// growth: thick in the middle, thin at the edge, glades inside
+		Stone,	// broken ground, shelves and boulders
+		Ruin,	// something was built here once
+		Hollow,	// sunken and overgrown
+		Num
+	};
+	/** The land falls into places, each a few dozen steps across, that border on each other */
+	struct FPlace
+	{
+		FVector2D At;
+		EPlace Kind = EPlace::Open;
+		double Radius = 0.;		// about, half the way to the neighbours
+		double Axis = 0.;		// degrees. What was built or laid here follows it: the way of the closest road.
+		int32 Seed = 0;
+	};
+
 	int32 Chapter = 1;
 	int32 Seed = 1;
 	int32 Variant = 0;
@@ -119,6 +139,7 @@ struct FDuckRegion
 	TArray<FCave> Caves;
 	TArray<FZone> Zones;
 	TArray<FHill> Hills;
+	TArray<FPlace> Places;
 	// Known once the ground is built
 	TArray<FDeck> Decks;
 	TArray<FDuckJumpPad> Pads;
@@ -167,9 +188,11 @@ struct FDuckRegion
 	double PathLength(int32 A, int32 B) const;
 	/** The part of a hill that lies here, and which hill that is */
 	EHillPart HillPart(const FVector2D& XY, int32* OutHill = nullptr) const;
-	/** The floor above the ground here that is closest to Z and not more than Above over it */
+	/** The place XY belongs to, and how far inside it lies: 0 on the border, growing inwards */
+	int32 PlaceAt(const FVector2D& XY, double* OutInside = nullptr) const;
 	/** Somebody thrown by a pad comes low past here, or takes off or lands within Room */
 	bool IsUnderFlight(const FVector2D& XY, double Room) const;
+	/** The floor above the ground here that is closest to Z and not more than Above over it */
 	bool FindDeck(const FVector2D& XY, double Z, double Above, double& OutZ, double Inset = 0., bool bOnFoot = false) const;
 	/** Position and direction of a distance along a link */
 	FVector2D AlongLink(int32 Link, double Distance, FVector2D& OutDirection) const;
@@ -180,6 +203,7 @@ private:
 	/** Distance to the closest ridge, drop or rim of the world. Side is above zero where rock rises there. */
 	double Openness(const FVector2D& XY, double& OutSide, double& OutFlat, double& OutLevel) const;
 	EHillPart OnHill(const FHill& Hill, const FVector2D& XY, double Floor, double& OutZ) const;
+	void DividePlaces();
 	void PlaceHills(struct FDuckPlan& Plan, FRandomStream& Rng);
 	void Shape();
 	void PlaceDecks(const struct FDuckPlan& Plan);
