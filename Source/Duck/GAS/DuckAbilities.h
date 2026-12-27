@@ -49,14 +49,16 @@ public:
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
-	/** The shot after a roll: how many rounds, their share of the normal damage and the seconds between them. */
+	/** The shot after a roll: how many rounds, their share of the normal damage and the seconds between them at 100% attack speed. */
 	static constexpr int32 RollShotCount = 6;
 	static constexpr float RollShotRatio = 0.4f;
 	static constexpr float FanInterval = 0.075f;
 
 protected:
 	FTimerHandle FanTimer;
+	static float GetFanInterval(const UAbilitySystemComponent* ASC);
 	void FireRound(ADuckPlayerCharacter& Char, int32 FanShots, bool bFirst);
+	virtual float GetBusySeconds(const FGameplayAbilityActorInfo* ActorInfo) const override;
 	virtual void AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const override;
 	virtual TArray<FDuckDamagePart> GetDamageParts(float DurationScale) const override;
 };

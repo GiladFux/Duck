@@ -387,6 +387,11 @@ void ADuckPlayerCharacter::ServerAirJump_Implementation(FVector_NetQuantize Laun
 	LaunchPredicted(LaunchVelocity.GetClampedToMaxSize(7000.f), bOverrideXY, true);
 }
 
+void ADuckPlayerCharacter::ServerPadFlight_Implementation()
+{
+	if (!IsDead()) GetDuckMovement()->FollowOwnerFlight();
+}
+
 void ADuckPlayerCharacter::ServerConfirmPunch_Implementation(float Score)
 {
 	ConfirmedPunch = Score;

@@ -1,5 +1,5 @@
 #include "Character/DuckPlayerMovement.h"
-#include "Character/DuckCharacterBase.h"
+#include "Character/DuckPlayerCharacter.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "Stage/DuckRegion.h"
@@ -248,7 +248,7 @@ void UDuckPlayerMovement::StartPunch()
 	Velocity = PunchDirection * PunchSpeed;
 }
 
-const FDuckJumpPad* UDuckPlayerMovement::FindPad()
+const FDuckJumpPad* UDuckPlayerMovement::FindPad(double Reach, double Height)
 {
 	if (!Land.IsValid())
 	{
@@ -257,13 +257,20 @@ const FDuckJumpPad* UDuckPlayerMovement::FindPad()
 	const FDuckRegion* Region = Land.IsValid() ? Land->GetRegion() : nullptr;
 	if (!Region) return nullptr;
 	const FVector Feet = GetActorFeetLocation();
-	// The server is generous: it hears of the same step from slightly elsewhere
-	const bool bRemote = CharacterOwner->HasAuthority() && !CharacterOwner->IsLocallyControlled();
-	const double Reach = FDuckJumpPad::Radius + (bRemote ? 45. : 0.);
 	return Region->Pads.FindByPredicate([&](const FDuckJumpPad& Pad)
 	{
-		return FVector::DistSquared2D(Pad.From, Feet) < FMath::Square(Reach) && FMath::Abs(Pad.From.Z - Feet.Z) < 90.;
+		return FVector::DistSquared2D(Pad.From, Feet) < FMath::Square(Reach) && FMath::Abs(Pad.From.Z - Feet.Z) < Height;
 	});
+}
+
+void UDuckPlayerMovement::FollowOwnerFlight()
+{
+	// The owner may be a few steps ahead of what the server has heard
+	const FDuckJumpPad* Pad = FindPad(900., 500.);
+	if (!Pad) return;
+	StartFlight(*Pad);
+	// Until it has landed, wherever the server thinks the arc leads
+	TrustOwner(Pad->GetSeconds() + .5f);
 }
 
 void UDuckPlayerMovement::StartFlight(const FDuckJumpPad& Pad)
@@ -275,7 +282,10 @@ void UDuckPlayerMovement::StartFlight(const FDuckJumpPad& Pad)
 	Arc.From = GetActorFeetLocation();
 	FlightLaunch = Velocity = Arc.GetLaunch();
 	SetMovementMode(MOVE_Falling);
-	if (auto* Duck = Cast<ADuckCharacterBase>(CharacterOwner); Duck && Duck->HasAuthority())
+	auto* Duck = Cast<ADuckPlayerCharacter>(CharacterOwner);
+	if (!Duck) return;
+	if (!Duck->HasAuthority()) Duck->ServerPadFlight();
+	else
 	{
 		Duck->MulticastSpawnVfx(Pad.From + FVector(0., 0., 30.), FLinearColor(.35f, 1.f, .9f), 60.f, 330.f, .4f, EDuckVfxShape::ShockwaveRing);
 		Duck->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_GaleCast.SFX_GaleCast"), Pad.From, .8f, 1.3f);
@@ -364,9 +374,11 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 	}
 
 	PadRest = FMath::Max(0.f, PadRest - DeltaTime);
-	if (Move == EDuckMove::None && PadRest <= 0.f && IsMovingOnGround())
+	// Only the owner decides when its feet are on a pad. A server that guesses takes off a step
+	// too early or too late, loses the flight and then pulls the owner out of the air.
+	if (Move == EDuckMove::None && PadRest <= 0.f && IsMovingOnGround() && CharacterOwner->IsLocallyControlled())
 	{
-		if (const FDuckJumpPad* Pad = FindPad()) StartFlight(*Pad);
+		if (const FDuckJumpPad* Pad = FindPad(FDuckJumpPad::Radius, 90.)) StartFlight(*Pad);
 	}
 
 	DiveWindow = FMath::Max(0.f, DiveWindow - DeltaTime);

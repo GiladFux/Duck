@@ -76,6 +76,10 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerAirJump(FVector_NetQuantize LaunchVelocity, bool bOverrideXY);
 
+	/** A jump pad has thrown the owner. */
+	UFUNCTION(Server, Reliable)
+	void ServerPadFlight();
+
 	/** How far the owner had turned away from the flight when the punch began. */
 	UFUNCTION(Server, Reliable)
 	void ServerConfirmPunch(float Score);

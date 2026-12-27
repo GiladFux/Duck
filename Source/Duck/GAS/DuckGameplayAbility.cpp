@@ -95,7 +95,7 @@ void UDuckGameplayAbility::ApplyCooldown(const FGameplayAbilitySpecHandle Handle
 	}
 
 	FGameplayEffectSpec Spec(GetDefault<UDuckTimedTagEffect>(), ASC->MakeEffectContext(), 1.0f);
-	Spec.SetDuration(GetEffectiveCooldown(ASC), true);
+	Spec.SetDuration(GetEffectiveCooldown(ASC) + GetBusySeconds(ActorInfo), true);
 	Spec.DynamicGrantedTags.AddTag(CooldownTag);
 	ASC->ApplyGameplayEffectSpecToSelf(Spec);
 }

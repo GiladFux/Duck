@@ -1341,20 +1341,6 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				PartL2Rot.Pitch += 18.f * Arch;
 				PartR2Rot.Pitch += 18.f * Arch;
 			}
-
-			// Soft golden rim pulse on custom character materials during triumph pose
-			if (HitFlashTimer <= 0.f)
-			{
-				const float RimGlow = 0.42f * Arch;
-				for (UMaterialInstanceDynamic* CustomMID : CustomMeshMIDs)
-				{
-					if (CustomMID)
-					{
-						CustomMID->SetScalarParameterValue(TEXT("HitFlash"), RimGlow);
-						CustomMID->SetVectorParameterValue(TEXT("HitFlashColor"), FLinearColor(1.0f, 0.85f, 0.32f, 1.f));
-					}
-				}
-			}
 			break;
 		}
 		case EDuckAnimAction::EnemyTelegraph:
@@ -1568,13 +1554,6 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 
 		if (Alpha >= 1.f && ActiveAnimAction != EDuckAnimAction::DeathFall)
 		{
-			if (ActiveAnimAction == EDuckAnimAction::ItemReceive && HitFlashTimer <= 0.f)
-			{
-				for (UMaterialInstanceDynamic* CustomMID : CustomMeshMIDs)
-				{
-					if (CustomMID) CustomMID->SetScalarParameterValue(TEXT("HitFlash"), 0.0f);
-				}
-			}
 			ActiveAnimAction = EDuckAnimAction::None;
 		}
 	}

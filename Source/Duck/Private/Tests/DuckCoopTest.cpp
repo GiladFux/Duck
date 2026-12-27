@@ -8,6 +8,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Character/DuckPlayerMovement.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckCommsComponent.h"
 #include "Core/DuckContentRegistry.h"
@@ -48,6 +50,7 @@
 #include "Haven/DuckHavenComponent.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckItemData.h"
+#include "Stage/DuckRegion.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckShop.h"
 
@@ -1139,6 +1142,127 @@ namespace DuckCoopQA
 		}
 	};
 
+	// The guest walks or jumps onto jump pads as Bramble, with a slow connection, and must land where they lead.
+	struct FPadScenario : FLateScenario
+	{
+		struct FTry { FDuckJumpPad Pad; FVector Start; };
+		static constexpr int32 Wanted = 6;
+		static constexpr double Each = 8.;
+		TArray<FTry> Tries;
+		int32 At = 0, Flights = 0, Pulls = 0, Good = 0;
+		bool bFlying = false, bJumped = false, bWalking = false;
+		FVector Before = FVector::ZeroVector;
+
+		/** Both sides build the same land, so they find the same pads and the same ways onto them. */
+		void FindTries(const ADuckWorldBuilder& Land)
+		{
+			for (const FDuckJumpPad& Pad : Land.GetRegion()->Pads)
+			{
+				for (int32 I = 0; I < 12 && Tries.Num() < Wanted; ++I)
+				{
+					const FVector Way = FVector(Pad.From - Pad.To).GetSafeNormal2D().RotateAngleAxis((I + 1) / 2 * (I % 2 ? 30. : -30.), FVector::UpVector);
+					bool bOpen = true;
+					FVector Spot = Pad.From;
+					for (double Away = 100.; Away <= 500. && bOpen; Away += 50.)
+					{
+						Spot = Pad.From + Way * Away;
+						Spot.Z = Land.SampleFloorZ(Spot, -10000.f);
+						bOpen = FMath::Abs(Spot.Z - Pad.From.Z) < 60. && Land.IsClearOfFoliage(Spot, 130.f) && Land.IsReachable(FVector2D(Spot));
+					}
+					if (!bOpen) continue;
+					Tries.Add({Pad, Spot});
+					break;
+				}
+			}
+		}
+
+		bool Tick()
+		{
+			if (Now() > Deadline) return Finish(false);
+			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			if (!World || World->GetNetMode() != (bHost ? NM_ListenServer : NM_Client)) return !(bHost && Step > 3);
+			auto* GS = World->GetGameState<ADuckGameState>();
+			auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+			auto* PS = Local ? Local->GetPlayerState<ADuckPlayerState>() : nullptr;
+			if (!GS || !PS) return true;
+			if (Step < 2)
+			{
+				if (GS->StagePhase == EDuckStagePhase::Exploring) { Step = 2; StepTime = Now(); }
+				else if (GS->PlayerArray.Num() != 2 || GS->PartySize != 2 || !Local->IsInLobby() || !PS->GetSelectedClass()) return true;
+				else if (bHost && Step == 0 && Local->CanStartRun()) { Local->ConfirmChampion(); Step = 1; }
+				else if (!bHost && Step == 0) { Local->ServerSelectClassByIndex(4); Step = 1; }
+				else if (!bHost && !PS->IsReady() && PS->GetSelectedClass()->ClassId == TEXT("VerdantWarden")) Local->ConfirmChampion();
+				return true;
+			}
+			TActorIterator<ADuckWorldBuilder> Land(World);
+			if (!Land || !Land->GetRegion() || Now() - StepTime < 4.) return true;
+			if (Step == 2)
+			{
+				FindTries(**Land);
+				FScenario::Check(Tries.Num() >= 3, TEXT("jump pads with a way onto them"));
+				if (Tries.IsEmpty()) return Finish(false);
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop pads %d of %d, ping %.0f ms"), Tries.Num(), Land->GetRegion()->Pads.Num(), PS->GetPingInMilliseconds());
+				At = bHost ? INDEX_NONE : 0;
+				Step = 3;
+				if (bHost) World->GetAuthGameMode<ADuckGameMode>()->ThreatDirector->SetDirectorPaused(true);
+				return true;
+			}
+
+			if (bHost)
+			{
+				World->GetAuthGameMode<ADuckGameMode>()->ThreatDirector->ClearAllNonBossEnemies();
+				ADuckPlayerController* Guest = nullptr;
+				for (auto It = World->GetPlayerControllerIterator(); It; ++It) if (!It->Get()->IsLocalController()) Guest = Cast<ADuckPlayerController>(It->Get());
+				if (!Guest) return Finish(At == Tries.Num() - 1);
+				const int32 Turn = FMath::Min(Tries.Num() - 1, int32((Now() - StepTime - 4.) / Each));
+				if (Turn == At || !Guest->GetPawn()) return true;
+				At = Turn;
+				auto* Hero = CastChecked<ADuckPlayerCharacter>(Guest->GetPawn());
+				Hero->GetDuckMovement()->StopMovementImmediately();
+				Hero->SetActorLocation(Tries[At].Start + FVector(0., 0., Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.), false, nullptr, ETeleportType::TeleportPhysics);
+				return true;
+			}
+
+			auto* Hero = Cast<ADuckPlayerCharacter>(Local->GetPawn());
+			if (!Hero) return true;
+			auto* Move = Hero->GetDuckMovement();
+			const FTry& Try = Tries[At];
+			const FVector Feet = Move->GetActorFeetLocation();
+			const bool bFly = Move->GetMove() == EDuckMove::Flight;
+			if (!bWalking && !Flights)
+			{
+				bWalking = Move->IsMovingOnGround() && FVector::Dist(Feet, Try.Start) < 60.;
+				return true;
+			}
+			if (bWalking)
+			{
+				const FVector Way = (Try.Pad.From - Feet).GetSafeNormal2D();
+				Hero->AddMovementInput(Way, 1.f);
+				// Every other time it jumps onto the pad.
+				if (At % 2 && !bJumped && FVector::Dist2D(Feet, Try.Pad.From) < 330.) { bJumped = true; Hero->DoDuckJump(); }
+				if (bJumped) Hero->StopJumping();
+			}
+			if (bFly && !bFlying) { ++Flights; bWalking = false; }
+			// The way moved since the last look must fit the speed, or the server has pulled.
+			else if (bFlying && FVector::Dist(Feet, Before) > Move->Velocity.Size() * .1 + 60.) ++Pulls;
+			bFlying = bFly;
+			Before = Feet;
+			if (bFly || !Flights || !Move->IsMovingOnGround())
+			{
+				if (Now() - StepTime - 4. < (At + 1) * Each + 2.) return true;
+			}
+			const bool bLanded = Flights == 1 && !Pulls && FVector::Dist2D(Feet, Try.Pad.To) < 200. && FMath::Abs(Feet.Z - Try.Pad.To.Z) < 90.;
+			UE_LOG(LogTemp, Display, TEXT("DuckCoop pad %d %s: %d flights, %d pulls, ended %.0f beside and %.0f above the goal"), At, At % 2 ? TEXT("jumping") : TEXT("walking"),
+				Flights, Pulls, FVector::Dist2D(Feet, Try.Pad.To), Feet.Z - Try.Pad.To.Z);
+			Good += bLanded;
+			Flights = Pulls = 0;
+			bFlying = bJumped = bWalking = false;
+			if (++At < Tries.Num()) return true;
+			FScenario::Check(Good == Tries.Num(), TEXT("every jump pad carries the guest to its goal"));
+			return Finish(true);
+		}
+	};
+
 	static FAutoConsoleCommand Start(TEXT("Duck.CoopQA"), TEXT("Local co-op smoke test via Tools/qa/coop.py"),
 		FConsoleCommandDelegate::CreateLambda([]()
 		{
@@ -1153,6 +1277,11 @@ namespace DuckCoopQA
 			{
 				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 					[Scenario = FLateScenario{bHost}](float) mutable { return Scenario.Tick(); });
+			}
+			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopPads")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+					[Scenario = FPadScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
 			}
 			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopHaven")))
 			{

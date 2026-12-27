@@ -532,6 +532,26 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		R.Near(TEXT("Six quick rounds, 40% of a shot each"), R.Dealt[0], 3.84f, .08f);
 		R.T.TestEqual(TEXT("Then it is empty"), R.Hero->GetRollShots(), 0);
 	}, {.15f, .85f, 1.f}});
+	Cases.Add({Ricochet, TEXT("roll-held"), 1.9f, [](FRun& R)
+	{
+		R.AddFoe(800.f);
+		FDuckStatBonus Fast;
+		Fast.AttackSpeed = 1.5f;
+		R.ASC->ApplyStatBonusesEffect(Fast, 1.f, 6.f);
+	}, [=](FRun& R)
+	{
+		Once(R, [&] { R.Hero->LoadRollShots(6); });
+		R.LookAt(R.Foes[0]->GetActorLocation());
+		// The trigger stays down all the time.
+		if (R.Age > .1f) R.Use(Primary);
+		if (R.Dealt[0] < 3.9f) R.A = R.Dealt[0];
+		if (R.B == 0.f && R.Dealt[0] > 3.7f) R.B = R.Age;
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("Nothing but the six rounds at first"), R.A, 3.84f, .08f);
+		R.T.TestTrue(FString::Printf(TEXT("Attack speed quickens the six (all in by %.2f s)"), R.B), R.B > 0.f && R.B < .42f);
+		R.T.TestTrue(TEXT("Heavy rounds follow"), R.Dealt[0] > R.A + 1.5f);
+	}, {}});
 	Cases.Add({Ricochet, TEXT("glaive"), 2.6f, [](FRun& R) { R.AddFoe(700.f); R.AddFoe(850.f, 260.f); }, [=](FRun& R)
 	{
 		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
@@ -635,7 +655,7 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 	{
 		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
 		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Primary); }, 1);
-	}, [](FRun& R) { R.Near(TEXT("Four spores"), R.Dealt[0], 1.6f, .05f); }, {.25f}});
+	}, [](FRun& R) { R.Near(TEXT("Three spores"), R.Dealt[0], 1.2f, .05f); }, {.25f}});
 	Cases.Add({Bramble, TEXT("flask"), 2.4f, [](FRun& R) { R.AddFoe(260.f); }, [=](FRun& R)
 	{
 		Once(R, [&]

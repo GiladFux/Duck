@@ -2,6 +2,19 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-27 Guest jump pads, Ricochet's six, Bramble's three, golden glow
+
+| Area | Before | After |
+|---|---|---|
+| Guest (Bramble, 90 ms lag) on 5 pads | 0 of 5 reach the goal, one pull each | 5 of 5, within 26 cm, no pulls |
+| Held trigger after a roll, fast attack speed | heavy rounds between the six | six, then the normal pause; the six also speed up with attack speed |
+| Venom Spore-Volley | 4 spores every 0.4 s | 3 spores every 0.4 s (user's choice, 25% less damage per second) |
+| Picking up a relic | gold body glow, stuck when an attack cut it off | no glow: gold only means invulnerable |
+
+**Cause of the pads.** The server looked for pads with 45 cm more reach, took off before the guest, was put back on the ground by the guest's next move and then refused the real flight. Now the owner reports the flight (`ServerPadFlight`).
+**Open.** One crash in a packaged run after 38 min: Niagara sprite render data freed a bad pointer (0x0000040000000000). Not reproduced, no cause found, nothing changed for it.
+**Verified.** `coop.py --pads` (new; fails on the old code), Duck.HeroKits cases roll, deadeye-rolled and spores, Duck.HighGround. The glow was not looked at on screen. **Rollback.** Restore Source/Duck and Tools/qa from 90642cb.
+
 ## 2026-12-27 Maps remade, random map test
 
 **Hypothesis.** The stages feel like one flat maze because high ground is only a wall beside the road. Hills that can be climbed, two ways up, a second floor and chests on top give jumps and dashes a use, and one clear idea per stage tells them apart ([MAPS.md](../../Docs/MAPS.md)).

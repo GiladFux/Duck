@@ -75,6 +75,8 @@ public:
 	virtual bool IsBlockedFor(const ADuckCharacterBase& Hero) const { return false; }
 
 	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+	/** How long this use keeps firing by itself. The cooldown begins after that. */
+	virtual float GetBusySeconds(const FGameplayAbilityActorInfo* ActorInfo) const { return 0.f; }
 	virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
 
 protected:

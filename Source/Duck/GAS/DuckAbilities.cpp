@@ -271,6 +271,19 @@ void UGA_DuckProjectileAttack::AddDescriptionArguments(FFormatNamedArguments& Ar
 	Args.Add(TEXT("FanDamage"), FText::AsPercent(AttackPowerScale * RollShotRatio));
 }
 
+float UGA_DuckProjectileAttack::GetFanInterval(const UAbilitySystemComponent* ASC)
+{
+	const auto* Stats = ASC ? ASC->GetSet<UDuckAttributeSet>() : nullptr;
+	return FanInterval / FMath::Max(0.25f, Stats ? Stats->GetAttackSpeed() : 1.f);
+}
+
+float UGA_DuckProjectileAttack::GetBusySeconds(const FGameplayAbilityActorInfo* ActorInfo) const
+{
+	// Without this a held trigger slips heavy rounds in between the six quick ones.
+	const auto* Char = ActorInfo ? Cast<ADuckPlayerCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
+	return Char && Char->GetRollShots() > 0 ? (Char->GetRollShots() - 1) * GetFanInterval(Char->GetDuckASC()) : 0.f;
+}
+
 TArray<FDuckDamagePart> UGA_DuckProjectileAttack::GetDamageParts(float DurationScale) const
 {
 	return {
@@ -305,7 +318,7 @@ void UGA_DuckProjectileAttack::ActivateAbility(
 					if (!WeakThis.IsValid() || Char->IsDead() || Left <= 0) return;
 					FireRound(*Char, RollShotCount, false);
 					if (--Left <= 0) Char->GetWorldTimerManager().ClearTimer(FanTimer);
-				}), FanInterval, true);
+				}), GetFanInterval(Char->GetDuckASC()), true);
 		}
 		BroadcastAbilityUsedEvent();
 	}
@@ -348,7 +361,7 @@ void UGA_DuckProjectileAttack::FireRound(ADuckPlayerCharacter& Char, int32 FanSh
 		RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 	}
 
-	Char.MulticastPlayAnimAction(EDuckAnimAction::RangedShot, bFan ? FanInterval : 0.34f, AbilityAccentColor);
+	Char.MulticastPlayAnimAction(EDuckAnimAction::RangedShot, bFan ? GetFanInterval(Char.GetDuckASC()) : 0.34f, AbilityAccentColor);
 	Char.MulticastMuzzleFlash(StartLoc, ShotRot, AbilityAccentColor, bFan ? 0.55f : 0.95f);
 	Char.ClientPunchCamera(-AimDir, bFan ? 7.f : 17.f, bFan ? 0.07f : 0.15f, bFan ? -1.4f : -3.2f);
 	if (!bFirst)
@@ -2696,12 +2709,11 @@ UGA_DuckThornLance::UGA_DuckThornLance()
 	ShortKeyLabel = TEXT("LMB");
 	AbilityInputTag = DuckTags::Ability_Primary;
 	CooldownTag = DuckTags::Cooldown_Primary;
-	// Four spores instead of three: weaker and slower shots with the same damage per second.
 	BaseCooldown = 0.4f;
 	bScaleCooldownWithAttackSpeed = true;
 	AttackPowerScale = 0.4f;
 	ProjectileSpeed = 2100.f;
-	ProjectileCount = 4;
+	ProjectileCount = 3;
 	SpreadDegrees = 12.f;
 	ExplosionRadius = 120.f;
 	bHoming = true;

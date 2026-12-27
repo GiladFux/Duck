@@ -72,6 +72,8 @@ public:
 	void StartPunchCharge();
 	/** Follows the arc of a jump pad exactly, until something else moves the duck. */
 	void StartFlight(const struct FDuckJumpPad& Pad);
+	/** Server: the owner has just been thrown by the pad it stands on. */
+	void FollowOwnerFlight();
 	/** The current move stops. The duck keeps the speed it has. */
 	void StopMove();
 
@@ -110,8 +112,8 @@ private:
 	void TickHook(float DeltaTime);
 	void TickPunch(float DeltaTime);
 	void TickFlight(float DeltaTime);
-	/** The jump pad under the feet, if any */
-	const struct FDuckJumpPad* FindPad();
+	/** The jump pad this close to the feet, if any */
+	const struct FDuckJumpPad* FindPad(double Reach, double Height);
 	void StartDive();
 	void CutPhaseDash();
 	void StartPunch();
