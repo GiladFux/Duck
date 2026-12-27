@@ -482,6 +482,13 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		}
 	}
 
+	// Roots grow tall: not where they would come through an island or a bridge
+	auto IsRoofed = [&](const FVector& P)
+	{
+		double Floor;
+		return Land.Decks.ContainsByPredicate([&](const FDuckRegion::FDeck& Deck) { return Deck.Covers(FVector2D(P), -400., Floor) && Floor > P.Z && Floor < P.Z + 2500.; });
+	};
+
 	// --- Hilltops: a crown at the back shows from below which place the hill stands in ---
 	for (int32 I = 0; I < Land.Hills.Num() && !bKeep; ++I)
 	{
@@ -584,7 +591,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			else if (Roll > (Chapter == 3 ? .85 : .915) && Room.Claim(XY, 330.))
 			{
 				if (bBeside) { if (S.N.Z > .6 && S.Road > 480. + 150. * (1.3 + Size)) Dresser.AddRock(S.P, S.N, 1.3 + Size, Yaw, Lean); }
-				else if (Root.Mesh && Roll > .955) Root.Add(S.P + Sink(S.N, 260.), FRotator(0., Yaw, 0.), FVector(.6 + .5 * Size));
+				else if (Root.Mesh && Roll > .955 && !IsRoofed(S.P)) Root.Add(S.P + Sink(S.N, 260.), FRotator(0., Yaw, 0.), FVector(.6 + .5 * Size));
 				else if (!bGold && IsFirm(S.P, Theme.AccentRadius, Chapter == 2 ? 170. : 110.)) HighAccent.Add(S.P - Up * 60., FRotator(Lean, Yaw, 0.), FVector(FMath::Lerp(Theme.AccentMin, Theme.AccentMax, Size) * 1.5));
 			}
 		}

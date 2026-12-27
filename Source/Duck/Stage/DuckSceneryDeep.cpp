@@ -927,16 +927,16 @@ namespace DuckDeep
 				for (int32 I = 0; I < Pieces; ++I) PutLong(Hedge, At + Out * Half + Along * (Long * (I + .5) - Half + Open), 90. * A + 90., Long / Hedge.Size.X);
 			}
 		}
-		/** Half a wall stands. The other half is the heap beside it, its stones run out from there, the largest first. */
+		/** Half a wall stands. The other half lies where it stood, its stones smaller the further it fell. No corner between them: enemies would walk into it. */
 		bool Collapse(const FVector2D& At, int32 Quarter)
 		{
 			const FVector2D Out = AimQuarter(Quarter), Along(-Out.Y, Out.X);
 			const double Yaw = 90. * Quarter;
 			if (!PutLong(SpireWall, At + Along * 680., Yaw + 90., 1.35)) return false;
-			Put(Rubble, At + Out * 90., Yaw + 90., 2.);
-			for (const double Hand : {-1., 1.}) Put(Rubble, At + Out * 410. + Along * Hand * 165., Yaw + 20. * Hand, 1.3);
-			for (const double Hand : {-1., 1.}) Put(Rubble, At + Out * 890. + Along * Hand * 500., Yaw + 40. * Hand, .9);
-			Put(Rubble, At + Out * 1000., Yaw, .9);
+			Put(Rubble, At + Out * 40., Yaw + 90., 2.);
+			Put(Rubble, At - Along * 430. + Out * 60., Yaw + 70., 1.6);
+			Put(Rubble, At - Along * 800. + Out * 90., Yaw + 110., 1.2);
+			Put(Rubble, At - Along * 1080. + Out * 60., Yaw + 80., .8);
 			return true;
 		}
 		/** Half of a court stays empty: the two corners on this side of it are built on */
