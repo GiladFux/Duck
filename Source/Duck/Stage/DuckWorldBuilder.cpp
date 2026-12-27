@@ -320,6 +320,15 @@ bool ADuckWorldBuilder::IsClearOfFoliage(const FVector& GroundLoc, float Radius)
 	// Whoever stands on a bridge or an island is not in its way
 	double Floor;
 	const bool bOnDeck = Region && Region->FindDeck(FVector2D(GroundLoc), GroundLoc.Z, 60., Floor) && FMath::Abs(Floor - GroundLoc.Z) < 60.;
+	// Inside a big rock nothing touches its skin, but it lies overhead
+	if (Region)
+	{
+		FCollisionQueryParams Inside(SCENE_QUERY_STAT(DuckInsideRock), true);
+		for (const UPrimitiveComponent* Land : {static_cast<UPrimitiveComponent*>(LandscapeMesh), static_cast<UPrimitiveComponent*>(CaveMesh), static_cast<UPrimitiveComponent*>(DeckMesh)}) if (Land) Inside.AddIgnoredComponent(Land);
+		FHitResult Over;
+		if (GetWorld()->LineTraceSingleByObjectType(Over, GroundLoc + FVector(0.f, 0.f, 1800.f), GroundLoc + FVector(0.f, 0.f, 20.f), FCollisionObjectQueryParams(ECC_WorldStatic), Inside)
+			&& Over.GetActor() == this && Over.GetComponent() && Over.GetComponent()->GetName().StartsWith(TEXT("ChISM"))) return false;
+	}
 	// Check both the solid hulls and the visible mesh, including protruding roots.
 	for (const bool bTraceComplex : { false, true })
 	{
