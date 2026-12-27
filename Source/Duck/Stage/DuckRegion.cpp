@@ -1168,6 +1168,8 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 		}
 		Deck.Bow += Lack;
 		if (Deck.Bow > .13 * Length) return false;
+		// Its slabs are steps
+		if (Deck.Kind == EDeck::Chain && FMath::Abs(A.Z - B.Z) + 4. * Deck.Bow > .5 * Length) return false;
 		// Too low for that much rock: a thin arch after all
 		for (double T = .25; T < .76 && Deck.Kind == EDeck::Land; T += .05)
 		{

@@ -166,6 +166,7 @@ namespace DuckTerrainQA
 		for (const FDuckRegion::FDeck& Deck : Land.Decks)
 		{
 			if (!Deck.bOnFoot || Deck.IsRound() || Deck.Kind == FDuckRegion::EDeck::Shelf || Land.Chapter == 5) continue;
+			if (Deck.Kind == FDuckRegion::EDeck::Chain && FMath::Abs(Deck.A.Z - Deck.B.Z) + 4. * Deck.Bow > .505 * FVector::Dist2D(Deck.A, Deck.B)) Wrong += FString::Printf(TEXT("The chain bridge at %s is too steep. "), *Deck.A.ToCompactString());
 			const FVector2D Along = FVector2D(Deck.B - Deck.A).GetSafeNormal(), Right(-Along.Y, Along.X);
 			for (const FVector& End : {Deck.A, Deck.B})
 			{
@@ -967,12 +968,12 @@ bool FDuckSceneryTest::RunTest(const FString& Parameters)
 								FVector Spot = At.TransformPosition(FVector(Points.VertexPosition(V)));
 								if (bTree) { Spot = At.GetLocation(); Spot.Z = GroundAt(Spot) + 90.; }
 								double Ground = GroundAt(Spot);
-								// A tree on a land bridge stands on that floor
+								// A tree on a bridge is met on that floor, not in the ravine below
 								double Floor;
-								if (bTree && Layout->GetRegion()->FindDeck(FVector2D(Spot), At.GetLocation().Z, 100., Floor) && At.GetLocation().Z > Floor - 100.)
+								if ((bTree || Name.Contains(TEXT("Tree"))) && Layout->GetRegion()->FindDeck(FVector2D(Spot), At.GetLocation().Z, 100., Floor) && At.GetLocation().Z > Floor - 100.)
 								{
 									Ground = Floor;
-									Spot.Z = Floor + 90.;
+									if (bTree) Spot.Z = Floor + 90.;
 								}
 								if (Ground < ADuckWorldBuilder::FallRescueZ || Spot.Z < Ground + 55. || Spot.Z > Ground + 150.) continue;
 								FVector Out = (Spot - At.GetLocation()).GetSafeNormal2D();
