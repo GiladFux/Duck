@@ -17,7 +17,7 @@ ASSETS, MEL = ue.EditorAssetLibrary, ue.MaterialEditingLibrary
 MATERIALS = "/Game/Duck/Materials"
 OWN = f"{MATERIALS}/Places"
 WEATHERED, WIND = f"{MATERIALS}/Highlands/M_Weathered", f"{MATERIALS}/M_FieldWind"
-LEAVES = {"Fern", "Amber", "Russet", "Honey", "Pine", "Sage", "Ivy", "IvyLight", "FrostPine", "Blossom", "BlossomLight", "Hedge", "HedgeLight"}
+LEAVES = {"Fern", "Amber", "Russet", "Honey", "Pine", "Sage", "Ivy", "IvyLight", "FrostPine", "LilyLeaf", "Blossom", "BlossomLight", "Hedge", "HedgeLight"}
 
 # Only what the maps did not have yet. (texture scan, tile size, tint, relief, gloss, metal), or a leaf's (shade, sun, height, travel)
 SURFACES = {
@@ -30,17 +30,20 @@ SURFACES = {
     "PaleBark": ("japanese_cedar_bark", 210, (3.9, 4.3, 5.6), .7, 0., 0.),
     "Bone": ("rock_face_03", 160, (3.1, 2.7, 2.05), .45, 0., 0.),
     "BoneDark": ("rock_face_03", 160, (1.9, 1.5, 1.05), .55, .05, 0.),
-    "Iron": ("rock_face_03", 110, (.62, .62, .72), .35, -.22, .75),
-    "SpireStone": ("rock_face_03", 210, (1.0, .92, 1.36), .7, -.12, 0.),
+    "OldWood": ("japanese_cedar_bark", 170, (1.7, 1.35, 1.15), .5, .05, 0.),
+    "Iron": ("rock_face_03", 110, (.3, .35, .48), .35, -.2, .7),
+    "SpireStone": ("rock_face_03", 210, (.52, .48, .76), .7, -.15, 0.),
     "BlackWater": ("rock_face_03", 400, (.05, .06, .13), .05, -.6, 0.),
     "Char": ("japanese_cedar_bark", 120, (.4, .4, .42), .9, .1, 0.),
 }
 FOLIAGE = {
     "Fern": ((.016, .05, .01), (.15, .27, .05), 190, 9),
-    "Blossom": ((.09, .035, .2), (.5, .25, .82), 650, 10),
+    # Taller than 2 m the leaf material cuts gaps into a crown. These crowns are drawn leaf by leaf, so they stay below
+    "LilyLeaf": ((.008, .035, .04), (.07, .19, .19), 190, 6),
+    "Blossom": ((.09, .035, .2), (.5, .25, .82), 195, 6),
     "Hedge": ((.008, .022, .018), (.05, .1, .055), 190, 3),
-    "HedgeLight": ((.05, .022, .06), (.2, .1, .24), 190, 3),
-    "BlossomLight": ((.3, .15, .5), (.85, .62, 1.), 650, 10),
+    "HedgeLight": ((.03, .02, .045), (.1, .065, .15), 190, 3),
+    "BlossomLight": ((.3, .15, .5), (.85, .62, 1.), 195, 6),
 }
 GEMS = {
     "MoonGem": dict(DeepColor=(.13, .045, .4), RimColor=(.7, .5, 1.), CrackColor=(.82, .66, 1.), RoughnessMin=.14, TileCM=170, EmissiveStrength=.5),
