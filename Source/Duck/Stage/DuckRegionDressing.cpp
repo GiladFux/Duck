@@ -9,7 +9,6 @@
 
 namespace DuckDressing
 {
-#define DUCK_MESH(Name) TEXT("/Game/Duck/Meshes/" Name "." Name)
 #define DUCK_CAMPAIGN_MI(Name) TEXT("/Game/Duck/Materials/Campaign/" Name "." Name)
 
 	struct FLook
@@ -29,19 +28,19 @@ namespace DuckDressing
 	{
 		static const FLook Looks[] = {
 			{DUCK_CAMPAIGN_MI("MI_HighlandsCrag"), DUCK_CAMPAIGN_MI("MI_HighlandsCragTop"), DUCK_CAMPAIGN_MI("MI_HighlandsCrag"),
-				DUCK_MESH("SM_RuinPillar"), DUCK_MESH("SM_IslandRock"), DUCK_MESH("SM_AbbeyGate"), DUCK_MESH("SM_Votive"),
+				TEXT("SM_RuinPillar"), TEXT("SM_IslandRock"), TEXT("SM_AbbeyGate"), TEXT("SM_Votive"),
 				90., 1.3, 2.5, {1.f, .38f, .095f}, {1.f, .55f, .20f}},
 			{DUCK_CAMPAIGN_MI("MI_MireCliff"), DUCK_CAMPAIGN_MI("MI_MireSnow"), DUCK_CAMPAIGN_MI("MI_MireFar"),
-				DUCK_MESH("SM_GlacierSpire"), DUCK_MESH("SM_IslandRock"), DUCK_MESH("SM_GlacierArch"), DUCK_MESH("SM_Votive"),
+				TEXT("SM_GlacierSpire"), TEXT("SM_IslandRock"), TEXT("SM_GlacierArch"), TEXT("SM_Votive"),
 				190., .7, 1.7, {1.f, .78f, .44f}, {.30f, .80f, 1.f}},
 			{DUCK_CAMPAIGN_MI("MI_MoonCliff"), DUCK_CAMPAIGN_MI("MI_MoonGround"), DUCK_CAMPAIGN_MI("MI_MoonFar"),
-				DUCK_MESH("SM_MoonObelisk"), DUCK_MESH("SM_EldenMonument"), DUCK_MESH("SM_MoonArch"), DUCK_MESH("SM_MoonBridgePier"),
+				TEXT("SM_MoonObelisk"), TEXT("SM_EldenMonument"), TEXT("SM_MoonArch"), TEXT("SM_MoonBridgePier"),
 				130., .8, 1.8, {.68f, .48f, 1.f}, {.62f, .36f, 1.f}},
 			{DUCK_CAMPAIGN_MI("MI_CalderaCliff"), DUCK_CAMPAIGN_MI("MI_CalderaAsh"), DUCK_CAMPAIGN_MI("MI_CalderaFar"),
-				DUCK_MESH("SM_BasaltCluster"), DUCK_MESH("SM_IslandRock"), DUCK_MESH("SM_CalderaGate"), DUCK_MESH("SM_SanctumBrazierTower"),
+				TEXT("SM_BasaltCluster"), TEXT("SM_IslandRock"), TEXT("SM_CalderaGate"), TEXT("SM_SanctumBrazierTower"),
 				180., .7, 1.7, {1.f, .36f, .08f}, {1.f, .32f, .07f}},
 			{DUCK_CAMPAIGN_MI("MI_SpireWall"), DUCK_CAMPAIGN_MI("MI_SpireFar"), DUCK_CAMPAIGN_MI("MI_SpireFar"),
-				DUCK_MESH("SM_SpireButtress"), DUCK_MESH("SM_RuinPillar"), DUCK_MESH("SM_SpireGate"), DUCK_MESH("SM_SanctumBrazierTower"),
+				TEXT("SM_SpireButtress"), TEXT("SM_RuinPillar"), TEXT("SM_SpireGate"), TEXT("SM_SanctumBrazierTower"),
 				170., .9, 1.3, {1.f, .64f, .16f}, {1.f, .58f, .16f}},
 		};
 		return Looks[FMath::Clamp(Chapter, 1, 5) - 1];
@@ -64,62 +63,41 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	const bool bVisual = GetNetMode() != NM_DedicatedServer;
 	const FVector Up = FVector::UpVector;
 
-	auto Make = [&](const TCHAR* Tag, const TCHAR* Mesh, const TCHAR* Fallback, bool bSolid, const TCHAR* Mat0 = nullptr, const TCHAR* Mat1 = nullptr)
-	{
-		FKind Kind;
-		if (!bSolid && !bVisual) return Kind;
-		Kind.Mesh = CreateChapterISM(*FString::Printf(TEXT("%s_%d_%d_%s"), bSolid ? TEXT("ChISM") : TEXT("ChVista"), Chapter, Seed, Tag),
-			Mesh, Fallback, bSolid, true, true, Mat0, Mat1);
-		return Kind;
-	};
-	// The mossy boulder belongs to the green stages. Elsewhere splinters of crag lie about.
-	const bool bMoss = Chapter == 1;
-	FKind Boulder = bMoss ? Make(TEXT("Boulder"), DUCK_MESH("SM_IslandRock"), nullptr, true)
-		: Make(TEXT("Boulder"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), true, Theme.Cliff, Theme.Top);
-	FKind Crag = Make(TEXT("Crag"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), true, Theme.Cliff, Theme.Top);
-	FKind HighCrag = Make(TEXT("HighCrag"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), true, Theme.Cliff, Theme.Top);
+	FKind& None = Dresser.Adopt(TEXT("None"), nullptr);
+	FKind& Boulder = bGold ? Dresser.Kind(TEXT("Boulder"), TEXT("SM_IslandRock"))
+		: Dresser.Kind(TEXT("Boulder"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
+	FKind& Crag = Dresser.Kind(TEXT("Crag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
+	FKind& HighCrag = Dresser.Kind(TEXT("HighCrag"), TEXT("SM_CragPeak"), true, TEXT("SM_IslandRock"), Theme.Cliff, Theme.Top);
 	// Crags are broken from the walls beside them
 	for (FKind* Kind : {&Boulder, &Crag, &HighCrag})
 	{
-		if (!bMoss && bVisual && Kind->Mesh && CaveMesh && CaveMesh->GetMaterial(0)) Kind->Mesh->SetMaterial(0, CaveMesh->GetMaterial(0));
+		if (!bGold && bVisual && Kind->Mesh && CaveMesh && CaveMesh->GetMaterial(0)) Kind->Mesh->SetMaterial(0, CaveMesh->GetMaterial(0));
 	}
-	FKind Accent = Make(TEXT("Accent"), Theme.Accent, Theme.AccentFallback, true);
-	FKind HighAccent = Make(TEXT("HighAccent"), Theme.Accent, Theme.AccentFallback, true);
-	FKind Lamp = Make(TEXT("Lamp"), Theme.Lamp, DUCK_MESH("SM_Votive"), true);
-	FKind Gate = Make(TEXT("Arch"), Theme.Gate, DUCK_MESH("SM_AbbeyGate"), true);
-	FKind Monument;
-	Monument.Mesh = MonumentsISM;
-	FKind Tower, Colossus, Root;
-	if (bGold) Tower.Mesh = WatchtowersISM;
-	if (bKeep) Colossus = Make(TEXT("Colossus"), DUCK_MESH("SM_SanctumColossusPillar"), DUCK_MESH("SM_RuinPillar"), true);
-	if (Chapter == 3 || Chapter == 4) Root = Make(TEXT("Root"), DUCK_MESH("SM_SanctumGnarledRoot"), nullptr, true);
-	FKind Vent;
-	if (Chapter == 4) Vent = Make(TEXT("Vent"), DUCK_MESH("SM_VolcanicVent"), nullptr, true);
+	FKind& Accent = Dresser.Kind(TEXT("Accent"), Theme.Accent, true, Theme.AccentFallback);
+	FKind& HighAccent = Dresser.Kind(TEXT("HighAccent"), Theme.Accent, true, Theme.AccentFallback);
+	FKind& Lamp = Dresser.Kind(TEXT("Lamp"), Theme.Lamp, true, TEXT("SM_Votive"));
+	FKind& Gate = Dresser.Kind(TEXT("Gate"), Theme.Gate, true, TEXT("SM_AbbeyGate"));
+	FKind& Monument = Dresser.Adopt(TEXT("Monument"), MonumentsISM);
+	FKind& Tower = Dresser.Adopt(TEXT("Tower"), bGold ? WatchtowersISM.Get() : nullptr);
+	FKind& Colossus = bKeep ? Dresser.Kind(TEXT("Colossus"), TEXT("SM_SanctumColossusPillar"), true, TEXT("SM_RuinPillar")) : None;
+	FKind& Root = Chapter == 3 || Chapter == 4 ? Dresser.Kind(TEXT("Root"), TEXT("SM_SanctumGnarledRoot")) : None;
 	// Something huge for the open country
-	FKind Ring, Giant;
-	double GiantFoot = 0., GiantMin = 1., GiantMax = 1., RingTurn = 0.;
-	if (bGold) Ring = Make(TEXT("Ring"), DUCK_MESH("SM_GreatRing"), nullptr, true, Theme.Cliff, Theme.Top);
-	if (Chapter == 2) { Giant = Make(TEXT("Giant"), DUCK_MESH("SM_GlacierSpire"), nullptr, true); GiantFoot = 190.; GiantMin = 2.4; GiantMax = 3.6; }
-	if (Chapter == 3) { Giant = Make(TEXT("Giant"), DUCK_MESH("SM_SanctumEclipseMonolith"), nullptr, true); GiantFoot = 260.; GiantMin = .9; GiantMax = 1.4; }
-	if (Chapter == 4) { Giant = Make(TEXT("Giant"), DUCK_MESH("SM_BasaltCluster"), nullptr, true); GiantFoot = 180.; GiantMin = 2.6; GiantMax = 4.6; }
-	if (bKeep) { Giant = Make(TEXT("Giant"), DUCK_MESH("SM_SanctumColossusPillar"), nullptr, true); GiantFoot = 230.; GiantMin = 1.2; GiantMax = 1.7; }
+	FKind& Ring = bGold ? Dresser.Kind(TEXT("Ring"), TEXT("SM_GreatRing"), true, nullptr, Theme.Cliff, Theme.Top) : None;
+	const TCHAR* const Giants[] = {nullptr, nullptr, TEXT("SM_SanctumEclipseMonolith"), TEXT("SM_BasaltCluster"), TEXT("SM_SanctumColossusPillar")};
+	FKind& Giant = Giants[Chapter - 1] ? Dresser.Kind(TEXT("Giant"), Giants[Chapter - 1]) : None;
+	const double GiantFoot = Chapter == 3 ? 260. : Chapter == 4 ? 180. : 230.;
+	const double GiantMin = Chapter == 3 ? .9 : Chapter == 4 ? 2.6 : 1.2, GiantMax = Chapter == 3 ? 1.4 : Chapter == 4 ? 4.6 : 1.7;
+	double RingTurn = 0.;
 	if (Ring.Mesh)
 	{
 		const FVector Size = Ring.Mesh->GetStaticMesh()->GetBoundingBox().GetSize();
 		if (Size.X > Size.Y) RingTurn = 90.;
 	}
-	FKind Tree, Maple, HighTree, HighMaple, Leaves;
-	if (bWoods)
-	{
-		Tree.Mesh = TreesISM;
-		HighTree = Make(TEXT("HighTree"), bGold ? DUCK_MESH("SM_BlackPine") : DUCK_MESH("SM_SnowPine"), nullptr, true);
-	}
-	if (bGold)
-	{
-		Maple.Mesh = GoldenTreesISM;
-		HighMaple = Make(TEXT("HighMaple"), DUCK_MESH("SM_AmberMaple"), nullptr, true);
-		Leaves.Mesh = FallingLeaves;
-	}
+	FKind& Tree = Dresser.Adopt(TEXT("Tree"), bWoods ? TreesISM.Get() : nullptr);
+	FKind& HighTree = bWoods ? Dresser.Kind(TEXT("HighTree"), bGold ? TEXT("SM_BlackPine") : TEXT("SM_SnowPine")) : None;
+	FKind& Maple = Dresser.Adopt(TEXT("Maple"), bGold ? GoldenTreesISM.Get() : nullptr);
+	FKind& HighMaple = bGold ? Dresser.Kind(TEXT("HighMaple"), TEXT("SM_AmberMaple")) : None;
+	FKind& Leaves = Dresser.Adopt(TEXT("Leaves"), bGold ? FallingLeaves.Get() : nullptr);
 	for (FKind* Kind : {&HighTree, &HighMaple})
 	{
 		if (Kind->Mesh) Kind->Mesh->SetWorldPositionOffsetDisableDistance(6000);
@@ -138,11 +116,6 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 
 	// Deep enough that the downhill side of a foot this wide does not hang in the air
 	auto Sink = [](const FVector& N, double Radius) { return FDresser::Sink(N, Radius); };
-	auto PutRock = [&](const FVector& P, const FVector& N, double Size, double Yaw, double Lean)
-	{
-		if (bMoss) Boulder.Add(P + Sink(N, 95. * Size) - Up * 22. * Size, FRotator(Lean, Yaw, -Lean), FVector(Size, Size * (.9 + .02 * Lean), Size * (1. + .03 * Lean)));
-		else Boulder.Add(P + Sink(N, 90. * Size) - Up * 40. * Size, FRotator(Lean * 5., Yaw, Lean * 4.), FVector(.24, .24, .16) * Size);
-	};
 	auto PutCrag = [&](FKind& Kind, const FVector& P, const FVector& N, double Wide, double Tall, double Yaw, double Lean)
 	{
 		Kind.Add(P + Sink(N, 430. * Wide) - Up * 70. * Wide, FRotator(Lean, Yaw, Lean * .5), FVector(Wide, Wide * .9, Tall));
@@ -407,7 +380,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			for (const FVector& Point : Busy) bFree &= FVector::DistSquared2D(Point, P) > FMath::Square(560.) || FMath::Abs(Point.Z - P.Z) > 400.;
 			if (!bFree) continue;
 			if (I % 3 == 0) Accent.Add(P - Up * 40., Yaw, FMath::Lerp(Theme.AccentMin, Theme.AccentMax, Size) * .55);
-			else PutRock(P, Up, .8 + .9 * Size, Yaw, 0.);
+			else Dresser.AddRock(P, Up, .8 + .9 * Size, Yaw, 0.);
 		}
 	}
 
@@ -491,7 +464,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			}
 			else if (Roll > (Chapter == 3 ? .85 : .915) && Room.Claim(XY, 330.))
 			{
-				if (bBeside) { if (S.N.Z > .6) PutRock(S.P, S.N, 1.3 + Size, Yaw, Lean); }
+				if (bBeside) { if (S.N.Z > .6) Dresser.AddRock(S.P, S.N, 1.3 + Size, Yaw, Lean); }
 				else if (Root.Mesh && Roll > .955) Root.Add(S.P + Sink(S.N, 260.), FRotator(0., Yaw, 0.), FVector(.6 + .5 * Size));
 				else if (!bGold && IsFirm(S.P, Theme.AccentRadius, Chapter == 2 ? 170. : 110.)) HighAccent.Add(S.P - Up * 60., FRotator(Lean, Yaw, 0.), FVector(FMath::Lerp(Theme.AccentMin, Theme.AccentMax, Size) * 1.5));
 			}
@@ -502,8 +475,6 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	{
 		for (const FTransform& T : Maple.At) Leaves.At.Emplace(FQuat::Identity, T.GetLocation(), T.GetScale3D());
 	}
-	for (FKind* Kind : {&Boulder, &Crag, &HighCrag, &Accent, &HighAccent, &Lamp, &Gate, &Monument, &Tower, &Colossus, &Root, &Vent, &Ring, &Giant,
-		&Tree, &Maple, &HighTree, &HighMaple, &Leaves}) Kind->Flush();
 	for (auto& [Tag, Kind] : Dresser.Kinds) Kind->Flush();
 
 	if (!bVisual) return;
@@ -552,12 +523,11 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 
 	// --- The far horizon, beyond anything that can be reached ---
 	FRandomStream Vista(Seed ^ 0x56495354);
-	FKind FarCrag = Make(TEXT("FarCrag"), DUCK_MESH("SM_CragPeak"), DUCK_MESH("SM_IslandRock"), false, Theme.Far, Theme.Top);
-	FKind FarAccent = Make(TEXT("FarAccent"), bKeep ? DUCK_MESH("SM_SpireButtress") : Theme.Accent, Theme.AccentFallback, false);
-	FKind FarColossus, FarEclipse, Floes;
-	if (bKeep) FarColossus = Make(TEXT("FarColossus"), DUCK_MESH("SM_SanctumColossusPillar"), nullptr, false);
-	if (Chapter == 3) FarEclipse = Make(TEXT("FarEclipse"), DUCK_MESH("SM_SanctumEclipseMonolith"), nullptr, false);
-	if (Chapter == 2) Floes = Make(TEXT("Floes"), DUCK_MESH("SM_FrozenFloe"), nullptr, false);
+	FKind& FarCrag = Dresser.Kind(TEXT("FarCrag"), TEXT("SM_CragPeak"), false, TEXT("SM_IslandRock"), Theme.Far, Theme.Top);
+	FKind& FarAccent = Dresser.Kind(TEXT("FarAccent"), bKeep ? TEXT("SM_SpireButtress") : Theme.Accent, false, Theme.AccentFallback);
+	FKind& FarColossus = bKeep ? Dresser.Kind(TEXT("FarColossus"), TEXT("SM_SanctumColossusPillar"), false) : None;
+	FKind& FarEclipse = Chapter == 3 ? Dresser.Kind(TEXT("FarEclipse"), TEXT("SM_SanctumEclipseMonolith"), false) : None;
+	FKind& Floes = Chapter == 2 ? Dresser.Kind(TEXT("Floes"), TEXT("SM_FrozenFloe"), false) : None;
 	auto Horizon = [&](FKind& Kind, int32 Num, double Near, double Far, double Foot, double Small, double Big, double Tall)
 	{
 		if (!Kind.Mesh) return;
@@ -594,6 +564,5 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		break;
 	}
 	for (FKind* Kind : {&FarCrag, &FarAccent, &FarColossus, &FarEclipse, &Floes}) Kind->Flush();
-#undef DUCK_MESH
 #undef DUCK_CAMPAIGN_MI
 }
