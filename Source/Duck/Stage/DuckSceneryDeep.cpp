@@ -1116,8 +1116,9 @@ namespace DuckScenery
 					{
 						const FVector2D P = At + Out * 1200. + Along * (810. * I);
 						if ((Out | Gone) > .5) continue;
-						if (!I) continue;	// doors. Enemies feel along a wall, a long one would hold them
-						if ((A & 1) && (Along | Gone) * I < .5) continue;	// only the front of the sides still stands, a closed corner would catch enemies
+						// All four corners are open and the back has a door. Enemies feel along walls, a closed corner would hold them.
+						const bool bBack = (Out | Gone) < -.5;
+						if (bBack == (I == 0)) continue;
 						W.PutLong(SpireWall, P, 90. * A + 90., 1.35);
 					}
 				}
