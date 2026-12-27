@@ -108,9 +108,11 @@ namespace DuckDressing
 
 	bool FDresser::OnClimb(const FVector2D& XY, double Radius) const
 	{
-		for (int32 I = 0; I < 17; ++I)
+		// Wide feet are probed closely, or a ledge fits between the probes
+		const int32 Probes = Radius > 450. ? 16 : 8;
+		for (int32 I = 0; I <= 2 * Probes; ++I)
 		{
-			const FDuckRegion::EHillPart Part = Land.HillPart(I ? XY + FVector2D(I < 9 ? Radius : .5 * Radius, 0.).GetRotated(I * 45.) : XY);
+			const FDuckRegion::EHillPart Part = Land.HillPart(I ? XY + FVector2D(I <= Probes ? Radius : .5 * Radius, 0.).GetRotated(I * 360. / Probes) : XY);
 			if (Part == FDuckRegion::EHillPart::Road || Part == FDuckRegion::EHillPart::Ledge) return true;
 		}
 		return false;
