@@ -115,7 +115,9 @@ namespace DuckDeck
 			auto Away = [&](int32 U) { return FMath::Abs(2. * U / Rows - 1.); };	// 1 at the ends
 			auto Wide = [&](int32 U, double Side)
 			{
-				return Deck.Half + 95. + 420. * FMath::Pow(Away(U), 2.4) + 75. * FMath::PerlinNoise2D(FVector2D(U * .23 + Side * 9.3, 0.) + Own) + 40. * FMath::PerlinNoise2D(FVector2D(U * .71, Side * 5.1) + Own);
+				// The roof of a cave stays inside its block, anything else spreads onto the rim
+				const double Spread = Deck.bLevel ? -FMath::Max(0., .2 * Deck.Half - 90.) * FMath::Pow(Away(U), 1.5) : 420. * FMath::Pow(Away(U), 2.4);
+				return Deck.Half + 95. + Spread + 75. * FMath::PerlinNoise2D(FVector2D(U * .23 + Side * 9.3, 0.) + Own) + 40. * FMath::PerlinNoise2D(FVector2D(U * .71, Side * 5.1) + Own);
 			};
 			// The shoulders lean into the land instead of sticking out over it
 			auto Lean = [&](int32 U, double Side) { return 190. * FMath::Pow(Away(U), 2.4) * FMath::Clamp((FMath::Abs(Side) - .75) / .25, 0., 1.); };
@@ -124,7 +126,8 @@ namespace DuckDeck
 			auto Top = [&](int32 U, int32 V)
 			{
 				const double Off = FMath::Abs(Across[V]), Edge = Wide(U, FMath::Sign(Across[V]));
-				const double Reach = Off <= .75 ? Off / .75 * Deck.Half : FMath::Lerp(Deck.Half, Edge, (Off - .75) / .25);
+				const double Floor = Deck.bLevel ? FMath::Min(Deck.Half, Edge - 60.) : Deck.Half;
+				const double Reach = Off <= .75 ? Off / .75 * Floor : FMath::Lerp(Floor, Edge, (Off - .75) / .25);
 				const double Sag = (Off <= .75 ? 0. : Off < .95 ? 16. : 62.) + Lean(U, Off);
 				// Both ends dive under the turf
 				if (U == 0 || U == Rows)
@@ -244,7 +247,7 @@ namespace DuckDeck
 		{
 			const FLine Line(Deck);
 			// Every slab lies flat: short ones where it climbs, so that none is too high a step
-			const double Climb = (FMath::Abs(Deck.B.Z - Deck.A.Z) + 4. * FMath::Abs(Deck.Bow)) / Line.Length;
+			const double Climb = (FMath::Abs(Deck.B.Z - Deck.A.Z) + 4. * FMath::Abs(Deck.Bow)) / (Line.Length * (1. - Deck.FlatA - Deck.FlatB));
 			const int32 Rows = FMath::Max(2, FMath::CeilToInt32(Line.Length / FMath::Min(165., 30. / FMath::Max(Climb, .01))));
 			for (int32 I = 0; I < Rows; ++I)
 			{

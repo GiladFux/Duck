@@ -1053,7 +1053,7 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 	const FVector2D GreatTreeXY(1440.f, -15400.f);
 	const float GreatTreeGroundZ = SampleGroundZ(GreatTreeXY, 0.f);
 	GreatTreeLocation = FVector(GreatTreeXY.X, GreatTreeXY.Y, GreatTreeGroundZ - 120.f);
-	GreatTreeMesh->SetWorldLocation(GreatTreeLocation);
+	GreatTreeMesh->SetWorldLocationAndRotation(GreatTreeLocation, FRotator(0., -24., 0.));
 	GreatTreeLight->SetWorldLocation(GreatTreeLocation + FVector(0.f, 0.f, 1550.f));
 	GreatTreeMotes->SetWorldLocation(GreatTreeLocation + FVector(0.f, 0.f, 1650.f));
 	RiftHalo->SetVisibility(true);

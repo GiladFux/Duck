@@ -74,7 +74,8 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 		ProbeRoute(Origin, TargetLocation, CrossingHeading.IsNearlyZero() ? DesiredDirection : CrossingHeading, Clearance);
 		StillProbes = !CrossingHeading.IsNearlyZero() && FVector::DistSquared(Origin, LastProbe) < FMath::Square(12.) ? StillProbes + 1 : 0;
 		LastProbe = Origin;
-		if (StillProbes >= 5)
+		auto* Bridges = StillProbes >= 5 ? UDuckPathfinder::Get(GetWorld()) : nullptr;
+		if (StillProbes >= 5 && !(Bridges && Bridges->IsOnNarrowBridge(Origin)))
 		{
 			StillProbes = 0;
 			SidestepYaw = -SidestepYaw;
@@ -125,7 +126,9 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 		}
 		return true;
 	};
-	if (Approach.IsNearlyZero() || !Blocked(0.f))
+	// The slabs of a steep bridge look like a wall from below
+	auto* Paths = bOnPath && !Self->IsFlyer() ? UDuckPathfinder::Get(GetWorld()) : nullptr;
+	if (Approach.IsNearlyZero() || (Paths && Paths->IsOnNarrowBridge(Origin)) || !Blocked(0.f))
 	{
 		AvoidanceYaw = 0.f;
 		return;
@@ -224,7 +227,7 @@ bool ADuckEnemyAIController::CanStroll(const ADuckEnemyCharacter& Enemy, const F
 {
 	const auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>();
 	const ADuckWorldBuilder* Land = Mode ? Mode->GetWorldBuilder() : nullptr;
-	if (!Land || Spot.Size2D() > Land->GetPlayableStageRadius()) return false;
+	if (!Land || !Land->IsOnStage(FVector2D(Spot))) return false;
 	const FVector Here = Enemy.GetActorLocation();
 	const FVector2D From(Here), To(Spot);
 	auto* Paths = UDuckPathfinder::Get(GetWorld());

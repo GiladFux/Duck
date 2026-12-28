@@ -373,7 +373,7 @@ namespace DuckPlans
 	void Courts(FDuckPlan& P, std::initializer_list<FIntVector> List) { for (const FIntVector& C : List) P.Hub(C.X, C.Y, C.Z / 100.); }
 
 	/** Houses stand where four courts meet. Ramparts join neighbours of about one height */
-	void Houses(FDuckPlan& P, FRandomStream& Rng, double Share)
+	void Houses(FDuckPlan& P, FRandomStream& Rng, double Share, const TSet<FIntPoint>* Plots)
 	{
 		TMap<FIntPoint, int32> Built;
 		for (int32 Y = -3; Y < 3; ++Y)
@@ -384,7 +384,7 @@ namespace DuckPlans
 				const double Wide = Rng.FRand();
 				const double Tall = Rng.FRand();
 				const double Throw = Rng.FRand();
-				if (Pick > Share) continue;
+				if (Pick > Share || (Plots && !Plots->Contains(FIntPoint(X, Y)))) continue;
 				Built.Add(FIntPoint(X, Y), P.AddHill(X + .5, Y + .5, 1200. + 200. * FMath::RoundToDouble(2. * Wide), 560. + 285. * FMath::FloorToDouble(2.6 * Tall)));
 				P.Hills.Last().bPad = Throw < .4;
 			}

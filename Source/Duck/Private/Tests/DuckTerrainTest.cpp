@@ -261,8 +261,12 @@ namespace DuckTerrainQA
 			float Ground = 0.f;
 			Land.SampleGround(XY, Ground, N);
 			const float Light = FMath::Clamp(.35f + .75f * float(N | FVector(-.55, -.45, .7)), .08f, 1.2f);
-			FLinearColor C = FMath::Lerp(FLinearColor(.10f, .16f, .08f), FLinearColor(.95f, .92f, .85f), FMath::Clamp(Z / 5000.f, 0.f, 1.f));
-			C = Land.IsReachable(XY) ? FMath::Lerp(C, FLinearColor(.2f, .75f, .25f), .35f) : FMath::Lerp(C, FLinearColor(.45f, .2f, .15f), .35f);
+			// Green lowland, yellow, red, violet, white. A line every ten metres.
+			static const FLinearColor Heights[] = {FLinearColor(.05f, .2f, .06f), FLinearColor(.22f, .5f, .12f), FLinearColor(.75f, .65f, .16f), FLinearColor(.65f, .25f, .08f), FLinearColor(.36f, .12f, .3f), FLinearColor(.95f, .93f, .95f)};
+			const float Step = FMath::Clamp(Z / 2100.f, 0.f, 4.99f);
+			FLinearColor C = FMath::Lerp(Heights[int32(Step)], Heights[int32(Step) + 1], FMath::Frac(Step));
+			if (!Land.IsReachable(XY)) C = FMath::Lerp(C, FLinearColor(.12f, .11f, .1f), .62f);
+			if (FMath::FloorToInt32(Z / 1000.f) != FMath::FloorToInt32(Land.Sample(Land.Height, XY + FVector2D(FDuckRegion::Pitch / Fine, 0.)) / 1000.f)) C *= .55f;
 			if (Land.Sample(Land.Lane, XY) > 0.f && Land.Sample(Land.Margin, XY) > 0.f) C = FMath::Lerp(C, FLinearColor(.75f, .55f, .3f), .6f);
 			// Each kind of place in a colour of its own, with a line around it
 			double Inside = 1.e4;
@@ -270,7 +274,7 @@ namespace DuckTerrainQA
 			if (Place != INDEX_NONE)
 			{
 				static const FLinearColor Kinds[] = {FLinearColor(.85f, .8f, .3f), FLinearColor(.05f, .4f, .1f), FLinearColor(.45f, .45f, .5f), FLinearColor(.75f, .35f, .25f), FLinearColor(.1f, .45f, .6f)};
-				C = FMath::Lerp(C, Kinds[int32(Land.Places[Place].Kind)], Inside < 60. ? .75f : .28f);
+				if (!Land.bWild) C = FMath::Lerp(C, Kinds[int32(Land.Places[Place].Kind)], Inside < 60. ? .75f : .28f);
 				if (FVector2D::Distance(XY, Land.Places[Place].Heart) < 130.) C = FLinearColor::Black;
 			}
 			if (Z < Land.Sea) C = FLinearColor(.03f, .1f, .25f);
@@ -621,6 +625,11 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 						{
 							if (Hit.GetActor() != Layout) continue;
 							AddError(FString::Printf(TEXT("%s road %d-%d blocked at %s by %s"), *Tag, Link.X, Link.Y, *XY.ToString(), *GetNameSafe(Hit.GetComponent())));
+							for (const FDuckRegion::FDeck& Deck : Land->Decks)
+							{
+								double Floor;
+								if (Deck.Covers(XY, -300., Floor)) AddInfo(FString::Printf(TEXT("%s: a deck of kind %d from %s to %s, %.0f above the road"), *Tag, int32(Deck.Kind), *Deck.A.ToCompactString(), *Deck.B.ToCompactString(), Floor - Z));
+							}
 							bBlocked = true;
 							break;
 						}
@@ -691,6 +700,8 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 						}
 					}
 				}
+				// The cave through a block of rock is one as well: its roof was checked with the bridges
+				for (const auto& Pass : Land->Ravines) Tunnels += Pass.bPass;
 				TestTrue(Tag + TEXT(" tunnels built"), Tunnels >= 1);
 				int32 Pieces = 0, Crowding = 0;
 				for (UActorComponent* Part : Layout->GetComponents())
@@ -703,12 +714,26 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 					for (int32 I = 0; Mesh->IsCollisionEnabled() && I < Mesh->GetInstanceCount(); ++I)
 					{
 						Mesh->GetInstanceTransform(I, At, true);
-						for (int32 Hub = 1; Hub < Points.Num(); ++Hub) Crowding += FVector::Dist2D(At.GetLocation(), Points[Hub]) < 1000.;
+						for (int32 Hub = 1; Hub < Points.Num(); ++Hub)
+						{
+							if (FVector::Dist2D(At.GetLocation(), Points[Hub]) >= 1000.) continue;
+							++Crowding;
+							AddInfo(FString::Printf(TEXT("%s: %s at %s in clearing %d"), *Tag, *Mesh->GetName(), *At.GetLocation().ToCompactString(), Hub));
+						}
 					}
 				}
 				TestEqual(Tag + TEXT(" scenery in the middle of clearings"), Crowding, 0);
 				AddInfo(FString::Printf(TEXT("%s scenery %d, grass %d"), *Tag, Pieces, Layout->GrassISM->GetInstanceCount()));
-				TestTrue(Tag + FString::Printf(TEXT(" scenery count %d"), Pieces), Pieces >= 500 && Pieces <= 9000);
+				// As dense as 500 pieces on a round map, however much land this one has
+				int32 Inside = 0, Round = 0;
+				for (int32 I = 0; I < FDuckRegion::Grid * FDuckRegion::Grid; ++I)
+				{
+					const FVector2D XY = FDuckRegion::PointXY(I % FDuckRegion::Grid, I / FDuckRegion::Grid);
+					Inside += Land->Inland(XY) > 0.;
+					Round += (Chapter == 5 ? FDuckRegion::SquareRim - XY.GetAbsMax() : FDuckRegion::RoundRim - XY.Size()) > 0.;
+				}
+				const int32 Least = 500. * FMath::Min(1., double(Inside) / Round);
+				TestTrue(Tag + FString::Printf(TEXT(" scenery count %d of %d"), Pieces, Least), Pieces >= Least && Pieces <= 9000);
 				if (PC->MyHUD) PC->MyHUD->bShowHUD = false;
 
 				// Enemies find their way: walk the routing from anywhere to anywhere, only over ground a walker can cross
@@ -757,9 +782,9 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 			}));
 
 			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]() { FrameCount = GFrameCounter; FrameStart = FPlatformTime::Seconds(); return true; }));
-			enum { Overview, Start, Mouth, Inside, Middle, Vista, Climb, High, Ravine, Rim, Bridge, Beneath, Outcrop, Hollow, Ruin, Shelf, Views };
+			enum { Overview, Start, Mouth, Inside, Middle, Vista, Climb, High, Ravine, Rim, Bridge, Beneath, Outcrop, Hollow, Ruin, Shelf, Foot, Summit, Hall, Views };
 			static const TCHAR* Names[] = {TEXT("over"), TEXT("start"), TEXT("mouth"), TEXT("cave"), TEXT("mid"), TEXT("vista"), TEXT("climb"), TEXT("high"),
-				TEXT("ravine"), TEXT("rim"), TEXT("bridge"), TEXT("beneath"), TEXT("outcrop"), TEXT("hollow"), TEXT("ruin"), TEXT("shelf")};
+				TEXT("ravine"), TEXT("rim"), TEXT("bridge"), TEXT("beneath"), TEXT("outcrop"), TEXT("hollow"), TEXT("ruin"), TEXT("shelf"), TEXT("foot"), TEXT("summit"), TEXT("hall")};
 			for (int32 View = 0; View < Views; ++View)
 			{
 				// Four views of each map unless asked for all: every kind still shows up in every chapter
@@ -846,6 +871,26 @@ bool FDuckTerrainTest::RunTest(const FString& Parameters)
 						const auto* Slab = Land->Decks.FindByPredicate([](const auto& Deck) { return Deck.Kind == FDuckRegion::EDeck::Shelf; });
 						Eye = Stand(FVector2D(Slab->B) + FVector2D(Slab->B - Slab->A).GetSafeNormal().GetRotated(50.) * 2000., 200.);
 						At = Slab->B - FVector(0., 0., 250.);
+					}
+					else if (View == Foot || View == Summit)
+					{
+						// Up from the lowest clearing, or down from the highest one
+						int32 Low = 0, High = 0;
+						for (int32 I = 1; I < Points.Num(); ++I)
+						{
+							if (Points[I].Z < Points[Low].Z) Low = I;
+							if (Points[I].Z > Points[High].Z) High = I;
+						}
+						const FVector From = Points[View == Foot ? Low : High], To = Points[View == Foot ? High : Low];
+						const FVector2D Look = FVector2D(To - From).GetSafeNormal();
+						Eye = Stand(FVector2D(From) + Look * (View == Foot ? -900. : 1200.), View == Foot ? 700. : 1100.);
+						At = FMath::Lerp(Eye, To, .5);
+					}
+					else if (View == Hall && Land->Blocks.Num())
+					{
+						const auto& Block = Land->Blocks[0];
+						Eye = Stand(Block.At + Block.Way.GetRotated(78.) * (Block.Half + 2300.), 330.);
+						At = FVector(Block.At, Block.Base + 500.);
 					}
 					else if (View == Outcrop || View == Hollow || View == Ruin)
 					{

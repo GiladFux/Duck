@@ -129,6 +129,13 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	double ChestSpacing = bDistrictMap ? 1700. : 1800.;
 	double ShrineSpacing = bDistrictMap ? 3400. : 2600.;
 	auto* Paths = UDuckPathfinder::Get(World);
+	// Enemies come after whoever stands there, so not where hardly any ground lies within their reach
+	auto IsNook = [&](const FVector& Feet)
+	{
+		if (!bDistrictMap || !Paths) return false;
+		const auto* Around = Paths->FindField(Feet);
+		return !Around || Around->Reached.Num() <= 420;
+	};
 	auto LaneDistance = [this](const FVector2D& XY)
 	{
 		double Best = MAX_dbl;
@@ -143,7 +150,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	// The middle of every hub stays free, not only the one with the rift. A gap there tells nobody where it is.
 	auto IsOpenPlace = [&](const FVector2D& XY, double HubGapWanted)
 	{
-		if (XY.Size() > GetPlayableStageRadius() || !IsReachable(XY) || (Paths && !Paths->IsConnected(XY)) || LaneDistance(XY) < 330.) return false;
+		if (!IsOnStage(XY) || !IsReachable(XY) || (Paths && !Paths->IsConnected(XY)) || LaneDistance(XY) < 330.) return false;
 		for (int32 I = 1; I < Districts.Num(); ++I)
 		{
 			if (FVector2D::Distance(FVector2D(Districts[I]), XY) < HubGapWanted) return false;
@@ -158,16 +165,10 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	{
 		const bool bShrine = Kind == EReward::Shrine;
 		const double SpawnBuffer = bShrine ? 2000. : (Kind == EReward::Starter ? 850. : 1300.);
-		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16500.) || FVector2D::Distance(Spawn, XY) < SpawnBuffer ||
+		if ((bDistrictMap ? !IsOnStage(XY) : XY.Size() > 16500.) || FVector2D::Distance(Spawn, XY) < SpawnBuffer ||
 			(bDistrictMap ? !High && Kind != EReward::Starter && !IsOpenPlace(XY, bShrine ? 1150. : 1000.) :
 				FVector2D::Distance(Portal, XY) < (bShrine ? 1400. : 1200.))) return false;
 		if (High ? Paths && !Paths->IsConnected(*High) : bDistrictMap && (!IsReachable(XY) || (Paths && !Paths->IsConnected(XY)))) return false;
-		// Enemies come after whoever stands there, so not where hardly any ground lies within their reach
-		if (High && Paths)
-		{
-			const auto* Around = Paths->FindField(*High);
-			if (!Around || Around->Reached.Num() <= 420) return false;
-		}
 		if (!High && GetRegion() && GetRegion()->IsUnderFlight(XY, bShrine ? 520. : 380.)) return false;
 		// Guards of a shrine must not stand on top of a chest.
 		const double MixedSpacing = FMath::Min(ChestSpacing, 1400.);
@@ -188,8 +189,11 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			Normal = FVector::UpVector;
 		}
 		const FVector Ground(XY, Z);
+		// Not on the end of a bridge, where it would stand in the way
+		double Deck;
+		if (!High && GetRegion() && GetRegion()->FindDeck(XY, Z, 60., Deck, -150., true)) return false;
 		if (Z < (High ? MinLandZ : -180.f) || Normal.Z < (bShrine ? 0.9f : bDistrictMap ? 0.86f : 0.78f) ||
-			!IsClearOfFoliage(Ground, bShrine ? 260.f : 140.f) || !IsSafeStandingSpot(Ground)) return false;
+			!IsClearOfFoliage(Ground, bShrine ? 260.f : 140.f) || !IsSafeStandingSpot(Ground) || IsNook(Ground)) return false;
 		const FRotator Facing = FVector(FaceTowards - XY, 0.).Rotation();
 		if (bShrine)
 		{
@@ -263,7 +267,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		{
 			const double Angle = Stream.FRandRange(0.f, 360.f);
 			const double Reach = GetPlayableStageRadius() * FMath::Sqrt(Stream.FRand());
-			const FVector2D XY = FVector2D(Reach, 0.).GetRotated(Angle);
+			const FVector2D XY = GetRegion() && GetRegion()->Coast.Num() ? GetRegion()->PickLand(Stream, 0.) : FVector2D(Reach, 0.).GetRotated(Angle);
 			if (FVector2D::Distance(XY, Spawn) < 1300. || !IsOpenPlace(XY, 1000.)) continue;
 			FVector Normal;
 			const FVector Ground(XY, SampleGroundZWithNormal(XY, -500.f, Normal));
@@ -339,7 +343,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			};
 			for (const FVector& At : ByReach)
 			{
-				if (Vaults >= VaultCount) break;
+				if (Vaults >= VaultCount || FVector2D::Distance(FVector2D(At), Spawn) < 6000.) break;	// a journey away, nearest ones last
 				if (VaultSpots.ContainsByPredicate([&](const FVector2D& Vault) { return FVector2D::Distance(Vault, FVector2D(At)) < 7000.; })) continue;
 				Use(EReward::Vault, At);
 			}
@@ -349,7 +353,15 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			for (const FVector& At : Places)
 			{
 				if (High >= Share || Chests.Num() >= ChestCount - (VaultCount - Vaults)) break;
-				High += Use(EReward::Chest, At);
+				bool bPlaced = Use(EReward::Chest, At);
+				// On firm ground a step aside is as good
+				for (int32 I = 0; I < 8 && !bPlaced && FMath::Abs(SampleGroundZ(FVector2D(At), -1.e4f) - At.Z) < 40.; ++I)
+				{
+					const FVector2D XY = FVector2D(At) + FVector2D(190., 0.).GetRotated(45. * I);
+					const FVector Aside(XY, SampleGroundZ(XY, -1.e4f));
+					if (FMath::Abs(Aside.Z - At.Z) < 120.) bPlaced = Use(EReward::Chest, Aside);
+				}
+				High += bPlaced;
 			}
 		};
 		// The spacing gives way only when a stage has no room left at all.
@@ -578,7 +590,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	TArray<FVector2D> Stations;
 	auto FindStationGround = [&](const FVector2D& XY, float Clearance, FVector& Ground) -> bool
 	{
-		if (XY.Size() > (bDistrictMap ? GetPlayableStageRadius() : 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || (bDistrictMap ? !IsOpenPlace(XY, 1000.) : FVector2D::Distance(Portal, XY) < 1400.))
+		if ((bDistrictMap ? !IsOnStage(XY) : XY.Size() > 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || (bDistrictMap ? !IsOpenPlace(XY, 1000.) : FVector2D::Distance(Portal, XY) < 1400.))
 		{
 			return false;
 		}
@@ -605,10 +617,40 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		Ground = FVector(XY, Z);
 		return Z >= -180.f && Normal.Z >= 0.84f && IsClearOfFoliage(Ground, Clearance) && IsSafeStandingSpot(Ground);
 	};
+	/** How many rewards nobody can walk to */
+	auto CountCutOff = [&]()
+	{
+		int32 Num = 0;
+		if (!bDistrictMap || !Paths) return Num;
+		Paths->InvalidateObstacles();
+		for (const FVector& Feet : ChestFeet) Num += !Paths->IsConnected(Feet);
+		for (const FVector2D& Shrine : Shrines) Num += !Paths->IsConnected(Shrine);
+		for (int32 I = 0; I < FMath::Min(2, Stations.Num()); ++I) Num += !Paths->IsConnected(Stations[I]);	// the forges
+		return Num + !Paths->IsConnected(Portal);
+	};
+	const int32 CutOff = CountCutOff();	// before any station
+	if (CutOff)
+	{
+		FString Which;
+		for (const FVector& Feet : ChestFeet) if (!Paths->IsConnected(Feet)) Which += TEXT(" chest ") + Feet.ToCompactString();
+		for (const FVector2D& Shrine : Shrines) if (!Paths->IsConnected(Shrine)) Which += TEXT(" shrine ") + Shrine.ToString();
+		if (!Paths->IsConnected(Portal)) Which += TEXT(" rift ") + Portal.ToString();
+		UE_LOG(LogTemp, Warning, TEXT("Out of reach in stage %d, seed %d:%s"), StageIndex, StageLayoutSeed, *Which);
+	}
+	int32 Sealed = 0;	// stations taken away again. Each costs a whole new flood of the map.
+	// A station can fit on level ground and still seal the only approach to a chest
+	auto SealsOff = [&](const FVector& Feet)
+	{
+		bool bSeals = CountCutOff() > CutOff;
+		// Or it leaves a chest close by with hardly any ground around
+		for (int32 I = 0; I < ChestFeet.Num() && !bSeals; ++I) bSeals = FVector::Dist2D(ChestFeet[I], Feet) < 3500. && IsNook(ChestFeet[I]);
+		Sealed += bSeals;
+		return bSeals;
+	};
 	auto TryPlaceForge = [&](EDuckStationAction Action, const FVector2D& XY, const FVector2D& FaceTowards) -> bool
 	{
 		FVector Ground;
-		if (!FindStationGround(XY, 220.f, Ground)) return false;
+		if (Sealed > 40 || !FindStationGround(XY, 220.f, Ground)) return false;
 
 		const FRotator Facing = FVector(FaceTowards - XY, 0.).Rotation();
 		const FTransform Pose(Facing, Ground);
@@ -617,12 +659,16 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		if (!Forge) return false;
 		Forge->StationAction = Action;
 		Forge->FinishSpawning(Pose);
+		if (SealsOff(Ground) || IsNook(Ground))
+		{
+			Forge->Destroy();
+			Paths->InvalidateObstacles();
+			return false;
+		}
 		DynamicStageActors.Add(Forge);
 		Stations.Add(XY);
 		return true;
 	};
-	TArray<FVector2D> ForgeSites;
-	int32 Sealed = 0;	// carts taken away again. Each costs a whole new flood of the map.
 	auto TryPlaceShop = [&](const FVector2D& XY, const FVector2D& FaceTowards) -> bool
 	{
 		FVector Ground;
@@ -634,20 +680,12 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		ADuckShop* Shop = ADuckShop::Open(World, FTransform(FVector(FaceTowards - XY, 0.).Rotation(), Ground), Roll->Rarity,
 			Registry->RollShopRelics(Roll->Rarity, ADuckShop::Slots));
 		if (!Shop) return false;
-		if (bDistrictMap && Paths)
+		// Checks the actual footprint of the stall
+		if (SealsOff(Ground) || IsNook(Ground))
 		{
-			// A cart can fit on level ground and still seal the only approach
-			// to a chest. Check the actual stall footprint before accepting it.
+			Shop->Destroy(); // also removes its offers
 			Paths->InvalidateObstacles();
-			auto CutOff = [Paths](const FVector2D& Stop) { return !Paths->IsConnected(Stop); };
-			if (ChestFeet.ContainsByPredicate([Paths](const FVector& Feet) { return !Paths->IsConnected(Feet); }) || Shrines.ContainsByPredicate(CutOff) ||
-				ForgeSites.ContainsByPredicate(CutOff) || CutOff(Portal))
-			{
-				Shop->Destroy(); // also removes its offers
-				++Sealed;
-				Paths->InvalidateObstacles();
-				return false;
-			}
+			return false;
 		}
 		DynamicStageActors.Add(Shop);
 		Stations.Add(XY);
@@ -685,7 +723,6 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		PlaceStation(0.25, [&](const FVector2D& XY, const FVector2D& Face) { return TryPlaceForge(EDuckStationAction::UpgradeWeapon, XY, Face); });
 		PlaceStation(0.8, [&](const FVector2D& XY, const FVector2D& Face) { return TryPlaceForge(EDuckStationAction::ForgeRandomRelic, XY, Face); });
 		ensureMsgf(Stations.Num() == 2, TEXT("District forge placement incomplete in stage %d"), StageIndex);
-		ForgeSites = Stations;
 		for (int32 Shop = 0; Shop < ShopTarget; ++Shop)
 		{
 			if (!PlaceStation(0.35 + 0.5 * Shop / FMath::Max(1, ShopTarget - 1), TryPlaceShop))

@@ -48,6 +48,46 @@ double FDuckRegion::PlaceDistances(const FVector2D& XY, TArray<double, TInlineAl
 	return Near;
 }
 
+void FDuckRegion::DropPlaces()
+{
+	if (!bWild) return;
+	TArray<int32> Room;
+	Room.Init(0, Places.Num());
+	for (int32 I = 0; I < Grid * Grid; ++I)
+	{
+		if (!Reach[I]) continue;
+		if (const int32 Place = PlaceAt(PointXY(I % Grid, I / Grid)); Place != INDEX_NONE) ++Room[Place];
+	}
+	const int32 Least = Chapter == 3 || Chapter == 5 ? 5 : 8;
+	TArray<int32, TInlineAllocator<8>> Used;
+	Used.Init(0, 5);
+	for (const FPlace& Place : Places) ++Used[int32(Place.Kind)];
+	for (int32 I = Places.Num() - 1; I >= 0; --I)
+	{
+		if (Room[I] >= 130 || Places.Num() <= Least || Used[int32(Places[I].Kind)] < 2) continue;
+		--Used[int32(Places[I].Kind)];
+		Places.RemoveAt(I);
+		Room.RemoveAt(I);
+	}
+	if (Chapter > 2) return;
+	// Green country without a proper wood: a wide open or stony place far from the small ones becomes one
+	int32 Woods = 0, Widest = INDEX_NONE;
+	double Most = 0.;
+	for (int32 I = 0; I < Places.Num(); ++I)
+	{
+		const EPlace Kind = Places[I].Kind;
+		if (Kind == EPlace::Wood) Woods = FMath::Max(Woods, Room[I]);
+		if ((Kind != EPlace::Open && Kind != EPlace::Stone) || Used[int32(Kind)] < 2) continue;
+		double Away = 14000.;
+		for (const FPlace& Other : Places) if (Other.Kind == EPlace::Wood) Away = FMath::Min(Away, FVector2D::Distance(Other.At, Places[I].At));
+		const double Score = FMath::Min(Room[I], 2600) + .2 * FMath::RoundToDouble(Away);
+		if (Score <= Most) continue;
+		Most = Score;
+		Widest = I;
+	}
+	if (Woods < 2000 && Widest != INDEX_NONE) Places[Widest].Kind = EPlace::Wood;
+}
+
 void FDuckRegion::DividePlaces()
 {
 	using namespace DuckPlaces;
@@ -74,13 +114,13 @@ void FDuckRegion::DividePlaces()
 			double Widest = -1.;
 			for (int32 Draw = 0; Draw < 40; ++Draw)
 			{
-				const double Out = 21000. * FMath::Sqrt(Rng.FRand());
-				const FVector2D XY = FVector2D(Out, 0.).GetRotated(360. * Rng.FRand());
+				const FVector2D XY = PickLand(Rng, 2600.);
 				double Free = 1.e5;
 				for (const FPlace& Other : Places) Free = FMath::Min(Free, FVector2D::Distance(XY, Other.At));
 				if (Free > Widest) { Widest = Free; Best = XY; }
 			}
-			if (Widest < Spacing) break;
+			// A narrow land has few wide spots. Then they may lie closer.
+			if (Widest < (bWild && N < 10 ? 5000. : Spacing)) break;
 			Add(Best);
 		}
 	}
@@ -124,9 +164,23 @@ void FDuckRegion::DividePlaces()
 		Want[int32(EPlace::Wood)] += .3;
 		Want[int32(EPlace::Stone)] += (Place.Room > 1700. ? .35 : 0.) + (HillNear < 1200. ? .15 : 0.);
 		Want[int32(EPlace::Ruin)] += (HubNear < 3400. ? .2 : -.1) + (Place.Room < 900. ? -.5 : 0.);
+		// Nothing takes root on ice
+		int32 Own = 0, Ice = 0;
+		for (int32 Q = 0; Q < 80 && bWild && Chapter == 2; ++Q)
+		{
+			const FVector2D XY = Place.At + DuckRegionGen::WayOf(137.508 * Q) * (2.4 * Place.Radius * FMath::Sqrt(Q / 79.));
+			if (Inland(XY) < 0. || PlaceAt(XY) != I) continue;
+			++Own;
+			Ice += Zones.ContainsByPredicate([&](const FZone& Zone) { return Zone.Kind == EZone::Flat && Zone.Distance(XY) < 200.; });
+		}
+		if (Own) Want[int32(EPlace::Wood)] -= 4. * Ice / Own;
 		// A sunken place needs ground that belongs to no road, clearing or hill
 		Want[int32(EPlace::Hollow)] += Chapter == 3 || Chapter == 5 || Place.Room < 1750. || Lake < 1500. ? -9. : .5;
 		for (int32 J = 0; J < I; ++J) if (FVector2D::Distance(Places[J].At, Place.At) < 10500.) Want[int32(Places[J].Kind)] -= .8;
+		// At least four kinds on every map
+		int32 Known = 0;
+		for (const int32 N : Used) Known += N > 0;
+		if (bWild && Places.Num() - I <= 4 - Known) for (int32 K = 0; K < Kinds; ++K) Want[K] += Used[K] ? 0. : 4.;
 		int32 Best = 0;
 		for (int32 K = 1; K < Kinds; ++K) if (Want[K] > Want[Best]) Best = K;
 		Place.Kind = EPlace(Best);

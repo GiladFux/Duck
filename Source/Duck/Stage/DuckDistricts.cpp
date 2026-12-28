@@ -303,8 +303,8 @@ void ADuckWorldBuilder::BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& 
 	BuildDecks(Seed);
 	const double Meshed = FPlatformTime::Seconds();
 	DressRegion(Seed);
-	UE_LOG(LogTemp, Display, TEXT("Stage land %d variant %d seed %d: shape %.0f ms, mesh %.0f ms, scenery %.0f ms, %d corners, %d caves"),
-		Chapter, Region->Variant, Seed, (Shaped - Began) * 1000., (Meshed - Shaped) * 1000., (FPlatformTime::Seconds() - Meshed) * 1000.,
+	UE_LOG(LogTemp, Display, TEXT("Stage land %d variant %d outline %d seed %d: shape %.0f ms, mesh %.0f ms, scenery %.0f ms, %d corners, %d caves"),
+		Chapter, Region->Variant, Region->Outline, Seed, (Shaped - Began) * 1000., (Meshed - Shaped) * 1000., (FPlatformTime::Seconds() - Meshed) * 1000.,
 		Surfaces[Ground].Vertices.Num() + Surfaces[Lane].Vertices.Num() + Surfaces[Rock].Vertices.Num(), Region->Caves.Num());
 }
 

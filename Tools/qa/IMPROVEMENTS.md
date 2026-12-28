@@ -2,6 +2,72 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-28 High ground that stays high, more caves
+
+**Hypothesis.** The maps have levels but still feel flat, because the land falls back to the same height after every rise. If the clearings themselves climb, each stretch of country above the last, high ground is a region and not a bump. ([MAPS.md](../../Docs/MAPS.md))
+
+| Area | Before (entry below) | After |
+|---|---|---|
+| Lowest to highest clearing | 43 to 46 m on average | 77 / 65 / 71 / 78 / 63 m on stages 1 to 5, under 28 m is thrown away (`RaiseHubs`, `IsSound`) |
+| Caves | about 1 on large maps, narrow | 2 to 8 on every built map (`IsSound` throws away less than 2), up to 20 m wide, lamps and rocks at the mouths, never with their rock in another road |
+| Ways up | a level could hang on a gap of 2 or 3 squares with a rock in it | trails run down the middle of narrow places, rock shelves and cave rims stay off paths |
+| Bridges and islands | could hang over each other or lead from one closed roof to the next | never crossing (`Crowded`), and none without a way up (`IsUseful`) |
+| Enemies at a bridge end | turned back and forth for ever where no open square lies between ground and slab | go on (`UDuckPathfinder::Steer`, `Under`) |
+| Places | tiny ones, stage 2 ruins full of pines, thin woods on steep land | tiny ones join a neighbour (`DropPlaces`), rubble, wall corners, shards and stumps, woods filled up |
+
+**Changed checks.** `Duck.WildMap`: new, every map climbs 28 m (45 m on average), has two caves or more, and no bridge without a way up. `Duck.HighGround`: a pad flight starts again (at most 3 times) if a frame of more than .4 s falls into it, because a flight in one step cuts the corner of a wall; it names what is cut off. `Duck.Places` prints the mix of things when places are too alike.
+**Passed on Windows, 0 errors.** `Duck.WildMap` (144 built maps, 27 thrown away, at most 2 in a row, up to 2.3 s for one), `Duck.HighGround`, `Duck.Terrain` with `-DuckWild`, `Duck.Places`, `Duck.Scenery`, `Duck.PartyScaling`, `Duck.Traversal`, `Duck.WayOut`, `Duck.StageEvents`, `Duck.Campaign`, `Duck.FrameCost -DuckWild` (GPU ms stage 1 5.93, stage 2 5.78, stage 4 5.53; 5.73, 5.58, 5.41 before). `Duck.Sandbox.Levels` too. `Duck.WildMap`, `Duck.HighGround`, `Duck.Terrain`, `Duck.Campaign` and `Duck.Sandbox.Levels` ran again after the last map change (`IsUseful`), the others did not. `Duck.Terrain` on drawn maps passed on an earlier state of this round.
+**Unsteady.** On stage 3 an enemy fell off the land on its way up in 2 of about 10 runs of `Duck.HighGround`. Not looked into.
+**Not checked.** Co-op between two machines and between Windows and Linux, `Duck.Enemies`, `Duck.HeroKits`, frame cost of stages 3 and 5, a packaged build, play by people.
+**Rollback.** Restore Source/Duck and Docs from 11ea93b (also undoes the two entries below), delete `DuckRegionLay.cpp` and `DuckSceneryOpen.cpp`.
+
+## 2026-12-28 The land itself: levels, cave blocks, three sizes
+
+**Hypothesis.** With an outline of its own a map still feels simple if the ground inside is flat land with a few hills. If every stage forms its whole ground in its own way (tables, valleys, broken islands, craters, city blocks), random maps get complex and still stay recognisable. ([MAPS.md](../../Docs/MAPS.md))
+
+| Area | Before (entry below) | After |
+|---|---|---|
+| Ground between the hills | gentle swells | 3 to 5 levels with cliffs, one style per stage (`DuckRegionLay.cpp`); every level of 70 squares or more has a slope, the rest is filled up |
+| Over and under | hills, bridges, ravines | also blocks of rock with a road's cave through them and paths over the top: about 3 on small maps, 1 on large ones |
+| Size | one | large = as before and the most there is, medium .89, small .78 with more layers |
+| Open country | empty | big things of the stage in every wide gap (`DuckSceneryOpen.cpp`) |
+| Narrow passages | trees and rocks could close them | kept open along trails (`FindTrails`) |
+| Steep chain bridges | ran into the island's rock a metre below its top; enemies dodged off the side | level out before the rim; on a narrow bridge enemies keep to the middle |
+
+**Changed checks.** `Duck.WildMap`: 9 big features instead of 8, limits scaled by `Breadth`, `-DuckQuick` for 6 maps a stage. `Duck.Campaign`: clearings at least 11 / 9 / 6 by size. `Duck.Terrain`: a cave through a block counts as a tunnel. `Duck.Traversal`: heroes start 15 m apart. `Duck.Places`: the big things in open country do not count as clutter there; "things stand in groups" now counts squares from a third of free ground on, against what that ground would hold (whole squares alone were too few on small maps), and as that brings all values closer to 1 (rain) the limit is 1.1 instead of 1.2 (lowest map 1.17). The old scatter was not measured again with it.
+**Passed on Windows, 0 errors.** `Duck.WildMap` (144 built maps, 64 thrown away, at most 4 in a row, up to 2.2 s for one), `Duck.Terrain` with and without `-DuckWild`, `Duck.Places` (15 drawn, 20 invented), `Duck.HighGround`, `Duck.PartyScaling`, `Duck.Traversal`, `Duck.WayOut`, `Duck.StageEvents`, `Duck.Scenery`, `Duck.Campaign`, `Duck.Sandbox.Levels`. Frame, GPU ms (`Duck.FrameCost -DuckWild`): stage 1 5.73, stage 2 5.58, stage 4 5.41 (7.17, 5.94, 5.62 before).
+**Unsteady.** `Duck.PartyScaling` "split players both draw patrols" failed once in five runs (1 and 10 patrol members, else 3 or more each). Not looked into.
+**Not checked.** Co-op between two machines and between Windows and Linux, `Duck.Enemies`, `Duck.HeroKits`, frame cost of stages 3 and 5, a packaged build, play by people.
+**Rollback.** Restore Source/Duck and Docs from 11ea93b (also undoes the entry below), delete `DuckRegionLay.cpp` and `DuckSceneryOpen.cpp`.
+
+## 2026-12-28 Every stage invented, each with an outline of its own
+
+**Hypothesis.** Round maps all feel alike however good the ground inside is. If the land as a whole has a shape (crescent, fork, two lands, a city with wings), a player knows where they are and stages stop repeating. ([MAPS.md](../../Docs/MAPS.md))
+
+| Area | Before (11ea93b) | After |
+|---|---|---|
+| Outline | one disc (square on stage 5), all stages | 10 kinds of coast, 9 city shapes, any turn; bays are sea, lava, drop or rock |
+| Maps of a run | drawn by hand, 3 per stage | invented for every stage, menu and sandbox too. `[R] OLD MAPS (TEST)` plays the drawings, no achievements |
+| "How far from the rim" | distance from the middle, in 12 places | `FDuckRegion::Inland`, `PickLand`, `ADuckWorldBuilder::IsOnStage` |
+| Bad maps | not checked | `IsSound`: thrown away and drawn anew (35 for 144 built, at most 3 in a row) |
+| Shops, forges, chests | could shut off a path, or stand in a nook | taken back if anything gets cut off or hardly any ground lies around |
+
+**Fixed on the way.** Walkways between roofs too low over a stair (enemies jammed), a hero on a rock out at sea was never fetched, roots of the great tree on a chest place, isles hanging into roads, chests on bridge ends. The failures of 11ea93b in `Duck.PartyScaling` and `Duck.Terrain` (5-1) are gone.
+**Changed checks.** `Duck.Terrain`: 500 pieces of scenery are asked of a full round map, less in proportion to its land. `Duck.Campaign`: 11 clearings instead of 12. `Duck.HighGround`: a hero shoved off the high place is put back, so that the slower enemies still have to climb. `Duck.WayOut`: no hero is dropped beside a drop into the sea, where a rescue is right. `Duck.Traversal`, `Duck.PartyScaling` and `Duck.Places` run on invented maps.
+**Passed on Windows, 0 errors.** `Duck.WildMap` (600 layouts, 144 built maps, run start, F6, stages 2-6), `Duck.Terrain` with and without `-DuckWild`, `Duck.HighGround`, `Duck.PartyScaling`, `Duck.Traversal`, `Duck.WayOut`, `Duck.StageEvents`, `Duck.Scenery`, `Duck.Campaign`, `Duck.Sandbox.Levels`. Frame, GPU ms (`Duck.FrameCost`, drawn / `-DuckWild`): stage 1 6.94 / 7.17, stage 2 6.03 / 5.94, stage 4 5.83 / 5.62.
+**Still failing.** `Duck.Places`: on 1 of 20 invented maps (stage 2, seed 5000) one wide wood is too thin (0.7 against open country 0.4, wants 2.5 times). More trees there made them stand too evenly.
+**Not checked.** Co-op between two machines and between Windows and Linux on invented maps, `Duck.Enemies`, `Duck.HeroKits`, frame cost of stages 3 and 5, a packaged build, play by people.
+**Rollback.** Restore Source/Duck and Docs from 11ea93b, or play `[R] OLD MAPS (TEST)`.
+
+## 2026-12-27 Level select in the sandbox, Windows build fix
+
+| Area | Before (11ea93b) | After |
+|---|---|---|
+| Sandbox levels | stage 1 only | LEVELS tab: stages 1-5, a new map per visit, build kept, enemies at starting strength |
+| Windows link of DuckEditor | 4 unresolved externals (`Duck.Places`, `Duck.FrameCost`) | `RHI` and `PhysicsCore` listed in `Duck.Build.cs`, links |
+
+**Checked.** `Duck.Sandbox.Levels` (new) and `Duck.Sandbox.Followup` pass on Windows, 0 errors. **Rollback.** Restore Source/Duck from 11ea93b.
+
 ## 2026-12-27 Maps divided into places, ravines with land bridges
 
 **Hypothesis.** Objects placed by dice, each for itself, look like clutter. If the map is first divided into places that each have a kind, a middle and a reason, and ground and scenery both follow the place, it reads as a landscape. ([MAPS.md](../../Docs/MAPS.md))

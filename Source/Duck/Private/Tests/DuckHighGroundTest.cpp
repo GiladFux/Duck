@@ -43,7 +43,7 @@ bool FDuckHighGroundTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	struct FHunter { TWeakObjectPtr<ADuckEnemyCharacter> Foe; double Walk = 0., Closest = MAX_dbl; bool bArrived = false; };
-	struct FShared { TArray<FDuckJumpPad> Pads; TArray<FHunter> Hunters; FVector Perch; double Started = 0.; bool bUp = false; };
+	struct FShared { TArray<FDuckJumpPad> Pads; TArray<FHunter> Hunters; FVector Perch; double Started = 0.; bool bUp = false; int32 Hitches = 0; };
 	const TSharedRef<FShared> Data = MakeShared<FShared>();
 	auto Hero = [PC]() { return CastChecked<ADuckPlayerCharacter>(PC->GetPawn()); };
 	auto PutHero = [=](const FVector& Feet)
@@ -98,7 +98,11 @@ bool FDuckHighGroundTest::RunTest(const FString& Parameters)
 				int32 Lone = 0, Rough = 0, Grown = 0;
 				for (const FDuckRegion::FPerch& Perch : Region->Perches)
 				{
-					Lone += !Paths->IsConnected(Perch.At);
+					if (!Paths->IsConnected(Perch.At))
+					{
+						++Lone;
+						AddInfo(FString::Printf(TEXT("%s: cannot walk to %s, hill %d bridge %d (kind %d)"), *Tag, *Perch.At.ToCompactString(), Perch.Hill, Perch.Deck, Region->Decks.IsValidIndex(Perch.Deck) ? int32(Region->Decks[Perch.Deck].Kind) : -1));
+					}
 					Rough += !Land->IsSafeStandingSpot(Perch.At);
 					Grown += !Land->IsClearOfFoliage(Perch.At, 140.f);
 				}
@@ -118,6 +122,7 @@ bool FDuckHighGroundTest::RunTest(const FString& Parameters)
 				{
 					Data->Started = World->GetTimeSeconds();
 					Data->bUp = false;
+					Data->Hitches = 0;
 					Haste(3.f);
 					if (Data->Pads.IsValidIndex(I)) PutHero(Data->Pads[I].From);
 					return true;
@@ -126,6 +131,15 @@ bool FDuckHighGroundTest::RunTest(const FString& Parameters)
 				{
 					if (!Data->Pads.IsValidIndex(I)) return true;
 					const FDuckJumpPad& Pad = Data->Pads[I];
+					if (World->GetDeltaSeconds() > .4 && Data->Hitches < 3)
+					{
+						// Seen for the first time a place may take that long to draw. Nobody flies an arc in one step, so off again.
+						++Data->Hitches;
+						Data->Started = World->GetTimeSeconds();
+						Data->bUp = false;
+						PutHero(Pad.From);
+						return false;
+					}
 					const double Past = World->GetTimeSeconds() - Data->Started;
 					const FVector Feet = Hero()->GetCharacterMovement()->GetActorFeetLocation();
 					Data->bUp |= Feet.Z > Pad.From.Z + 250.;
@@ -183,6 +197,8 @@ bool FDuckHighGroundTest::RunTest(const FString& Parameters)
 			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=, this]()
 			{
 				const FVector Here = Hero()->GetActorLocation();
+				// The first ones up may shove the hero off. The others still have to come up here.
+				if (FVector::Dist(Here, Data->Perch) > 600.) PutHero(Data->Perch);
 				bool bAll = true;
 				for (FHunter& Hunter : Data->Hunters)
 				{

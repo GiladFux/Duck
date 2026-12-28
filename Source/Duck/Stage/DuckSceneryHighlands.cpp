@@ -31,6 +31,8 @@ namespace DuckScenery
 		/** Thickets near the border of open ground, so that it has an end */
 		void Hem(FComposer& S, FKind& Tree, FKind& Bush, int32 Count, double Small, double Big)
 		{
+			// The places of an invented map are smaller, and open country has to stay open
+			if (S.Land.bWild && S.Place.Kind == EPlace::Open) --Count;
 			for (int32 I = 0, Try = 0; I < Count && Try < 40; ++Try)
 			{
 				const double Out = S.Place.Radius * S.In(.75, 1.3), Angle = S.Turn();
@@ -41,6 +43,41 @@ namespace DuckScenery
 				Thicket(S, Tree, Bush, XY, Size);
 				++I;
 			}
+		}
+
+		/** On steep land little of a set piece finds room. Small groups all over it keep a stony place stony and a ruin a ruin. */
+		void Rubble(FComposer& S, EPlace Kind, TFunctionRef<void(const FVector2D&, double, double)> Set)
+		{
+			if (!S.Land.bWild || S.Place.Kind != Kind) return;
+			const int32 Most = FMath::Clamp(FMath::RoundToInt32(1.2 * FMath::Square(S.Place.Radius / 1000.)), 5, 16);
+			TArray<FVector2D> Stood;
+			for (int32 Try = 0; Try < 90 && Stood.Num() < Most; ++Try)
+			{
+				const double Share = S.In(0., 1.), Angle = S.Turn();
+				const double Big = S.In(1.2, 2.7), Yaw = S.Turn();
+				const FVector2D XY = S.Place.At + FVector2D(2. * S.Place.Radius * FMath::Sqrt(Share), 0.).GetRotated(Angle);
+				double Inside;
+				if (S.Land.PlaceAt(XY, &Inside) != S.Index || Inside < 150. || !S.D.Room.IsFree(XY, 420.) || Stood.ContainsByPredicate([&](const FVector2D& Other) { return FVector2D::Distance(Other, XY) < 1400.; })) continue;
+				Set(XY, Big, Yaw);
+				Stood.Add(XY);
+			}
+		}
+
+		/** What is left of a house: a corner, and a column that stood by its door */
+		void Corners(FComposer& S, const FMasonry& M)
+		{
+			Rubble(S, EPlace::Ruin, [&](const FVector2D& XY, double Big, double Yaw)
+			{
+				const FVector2D X = FVector2D(1., 0.).GetRotated(Yaw), Y = X.GetRotated(90.);
+				const double Half = 300. * M.WallSize;
+				S.Open();
+				if (S.Wall(M, XY, Yaw))
+				{
+					if (Big > 1.7) S.Wall(M, XY - X * Half + Y * Half, Yaw + 90.);
+					if (M.Broken) S.Stand(*M.Broken, XY + X * (Half + M.ColumnFoot), {.Foot = M.ColumnFoot, .Uneven = 80., .Bury = 20.}, Yaw, M.BrokenSize);
+				}
+				S.Close();
+			});
 		}
 
 		/** Tent, fire and seats round it, near the road. Everybody sits with his back to the wild. */
@@ -361,7 +398,8 @@ namespace DuckScenery
 				});
 			}
 			S.Glades.Emplace(At.X, At.Y, 1850.);
-			S.Grow({.Tree = &Maple, .Bush = &Bush, .Pitch = 500., .Fill = .5, .Young = .7, .Small = .8, .Big = 1.2, .Edge = 1500.});
+			Corners(S, Abbey);
+			S.Grow({.Tree = &Maple, .Bush = &Bush, .Pitch = 500., .Fill = S.Land.bWild ? .38 : .5, .Young = .7, .Small = .8, .Big = 1.2, .Edge = 1500.});
 			break;
 
 		case EPlace::Hollow:
@@ -395,6 +433,7 @@ namespace DuckScenery
 		default:
 			break;
 		}
+		Rubble(S, EPlace::Stone, [&](const FVector2D& XY, double Big, double Yaw) { S.Boulders(XY, Big, Yaw); });
 	}
 
 	// ---------------------------------------------------------------- 2 Frostbound Mire
@@ -514,10 +553,11 @@ namespace DuckScenery
 			if (Turn == 1)
 			{
 				// Old giants, each with its young ones around it, and clear snow between the families
-				for (int32 I = 0; I < 7; ++I)
+				// In a wide place further out as well
+				for (int32 I = 0; I < 19; ++I)
 				{
-					const double Out = I == 0 ? 0. : S.Place.Radius * .85, Tall = S.In(2., 2.7), Yaw = S.Turn();
-					const FVector2D XY = S.Place.Heart + FVector2D(Out, 0.).GetRotated(I * 60. + S.In(-16., 16.));
+					const double Out = I == 0 ? 0. : S.Place.Radius * (I < 7 ? .85 : 1.7), Tall = S.In(2., 2.7), Yaw = S.Turn();
+					const FVector2D XY = S.Place.Heart + FVector2D(Out, 0.).GetRotated(I * (I < 7 ? 60. : 30.) + S.In(-16., 16.));
 					if (Rooted(XY) <= 0. || !S.Stand(Pine, XY, {.Foot = 50. * Tall, .Gap = 200., .Steep = .76, .Uneven = 110., .Bury = 25.}, Yaw, Tall)) continue;
 					const int32 Young = S.Num(8, 12);
 					for (int32 K = 0; K < Young; ++K)
@@ -528,6 +568,8 @@ namespace DuckScenery
 						if (Rooted(At2) > 0.) S.Stand(Pine, At2, {.Foot = 50. * Size, .Steep = .74, .Uneven = 75.}, Turned, Size);
 					}
 				}
+				// Between cliffs there is no room for whole families: whatever they left free
+				if (S.Land.bWild) S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 420., .Fill = .85, .Small = 1., .Big = 1.8, .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			}
 			else
 			{
@@ -537,7 +579,7 @@ namespace DuckScenery
 					S.Glades.Emplace(At.X, At.Y, 450.);
 					S.FallenTree(Stump, Log, At - FVector2D(330., 0.).GetRotated(S.Place.Axis), S.Place.Axis, 1.35);
 				}
-				S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 450., .Small = 1., .Big = 1.9, .BushSize = 1.42, .BushFoot = 75.}, Rooted);
+				S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = S.Land.bWild ? 410. : 450., .Small = 1., .Big = 1.9, .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			}
 			break;
 
@@ -608,7 +650,9 @@ namespace DuckScenery
 				});
 			}
 			S.Glades.Emplace(At.X, At.Y, 1850.);
-			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 520., .Fill = .7, .Young = .6, .Small = .8, .Big = 1.2, .Edge = 1500., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
+			Corners(S, Watch);
+			// The places of an invented map are smaller, and a ruin among too many pines is just one more wood
+			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 520., .Fill = S.Land.bWild ? .42 : .7, .Young = .6, .Small = .8, .Big = 1.2, .Edge = 1500., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			break;
 
 		case EPlace::Hollow:
@@ -628,11 +672,35 @@ namespace DuckScenery
 					S.Ring(At, 1080., 8, [&](const FVector2D& XY, double Angle, int32 I) { const double Size = S.In(.8, 1.4); if (I % 4) Pillar(XY, Size, Angle + 180., 10.); });
 				}
 			}
-			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 460., .Fill = Turn == 1 ? .85 : .45, .Young = .65, .Small = 1.1, .Big = 2.1, .Edge = 900., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
+			Rubble(S, EPlace::Hollow, [&](const FVector2D& XY, double Big, double Yaw)
+			{
+				S.Open();
+				if (Turn == 1)
+				{
+					S.Stand(Stump, XY, {.Foot = 60. * (.6 + .3 * Big), .Uneven = 70., .Bury = 10.}, Yaw, .6 + .3 * Big);
+					S.Lay(Log, XY + FVector2D(330., 0.).GetRotated(Yaw), Yaw + 70., 250., 60., .9, true);
+				}
+				else
+				{
+					Shard(XY, .5 * Big, Yaw, 16.);
+					Shard(XY + FVector2D(105. * Big, 0.).GetRotated(Yaw + 70.), .35 * Big, Yaw + 50., 20.);
+				}
+				S.Close();
+			});
+			S.Grow({.Tree = &Pine, .Bush = &Bush, .Pitch = 460., .Fill = (Turn == 1 ? .85 : .45) * (S.Land.bWild ? .8 : 1.), .Young = .65, .Small = 1.1, .Big = 2.1, .Edge = 900., .BushSize = 1.42, .BushFoot = 75.}, Rooted);
 			break;
 
 		default:
 			break;
 		}
+		Rubble(S, EPlace::Stone, [&](const FVector2D& XY, double Big, double Yaw)
+		{
+			S.Open();
+			Pillar(XY, .55 * Big, Yaw, 6.);
+			// So close that nobody gets stuck between them
+			Shard(XY + FVector2D(130. * Big, 0.).GetRotated(Yaw + 25.), .4 * Big, Yaw + 25., 16.);
+			Shard(XY + FVector2D(125. * Big, 0.).GetRotated(Yaw - 25.), .3 * Big, Yaw - 25., 20.);
+			S.Close();
+		});
 	}
 }

@@ -666,9 +666,9 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 			RequestLeaveParty(PC);
 			return true;
 		}
-		if (Small(666.f, TEXT("[R] RANDOM MAP (TEST)"), PartyView.bCanStart))
+		if (Small(666.f, TEXT("[R] OLD MAPS (TEST)"), PartyView.bCanStart))
 		{
-			PC->EmbarkRandomMap();
+			PC->EmbarkOldMaps();
 			return true;
 		}
 	}

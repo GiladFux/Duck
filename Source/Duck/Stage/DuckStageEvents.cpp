@@ -18,6 +18,7 @@
 #include "Items/DuckRelicData.h"
 #include "Stage/DuckHighlandPaths.h"
 #include "Stage/DuckPathfinder.h"
+#include "Stage/DuckRegion.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "World/DuckEventSites.h"
@@ -296,6 +297,11 @@ bool UDuckStageEventComponent::FindSpot(FVector& OutGround) const
 			// Anywhere on the stage: side valleys, terraces and caves as well as the hubs.
 			const double Reach = World->GetPlayableStageRadius() * FMath::Sqrt(FMath::FRand());
 			XY = FVector2D(Reach, 0.).GetRotated(FMath::FRandRange(0.f, 360.f));
+			if (const FDuckRegion* Land = World->GetRegion(); Land && Land->Coast.Num())
+			{
+				FRandomStream Dice(FMath::Rand());
+				XY = Land->PickLand(Dice, 0.);
+			}
 		}
 		else if (bHubs)
 		{
@@ -311,7 +317,7 @@ bool UDuckStageEventComponent::FindSpot(FVector& OutGround) const
 		}
 		// Crowded maps have to give a little.
 		const double Space = Try < Strict ? 950. : 650.;
-		if (XY.Size() > World->GetPlayableStageRadius() - 1000. || FVector2D::Distance(XY, Start) < 3000. || FVector2D::Distance(XY, Portal) < 2000.) continue;
+		if (!World->IsOnStage(XY, 1000.) || FVector2D::Distance(XY, Start) < 3000. || FVector2D::Distance(XY, Portal) < 2000.) continue;
 		if (Taken.ContainsByPredicate([&](const FVector2D& Other) { return FVector2D::Distance(XY, Other) < Space; })) continue;
 		if (bHubs && (!World->IsReachable(XY) || (Paths && !Paths->IsConnected(XY)))) continue;
 		FVector Normal;
@@ -371,7 +377,7 @@ bool UDuckStageEventComponent::PlanFeathers(const FVector& From, TArray<FVector>
 			const double Turn = FMath::FRandRange(-1.f, 1.f) * (35. + (Try % 26) * 6.);
 			const FVector2D Way = FVector2D(1., 0.).GetRotated(Heading + Turn);
 			const FVector2D XY = FVector2D(Last) + Way * FMath::FRandRange(750.f, 1300.f);
-			if (XY.Size() > World->GetPlayableStageRadius() || Route.ContainsByPredicate([&](const FVector& Other) { return FVector2D::Distance(XY, FVector2D(Other)) < 650.; })) continue;
+			if (!World->IsOnStage(XY) || Route.ContainsByPredicate([&](const FVector& Other) { return FVector2D::Distance(XY, FVector2D(Other)) < 650.; })) continue;
 			FVector Normal;
 			const FVector Ground(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
 			if (!World->IsClearOfFoliage(Ground, 130.f) || !World->IsSafeStandingSpot(Ground)) continue;

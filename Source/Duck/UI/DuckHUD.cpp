@@ -8,6 +8,7 @@
 #include "Misc/PackageName.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckGameState.h"
+#include "Stage/DuckStageThemeData.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckProgression.h"
 #include "Core/DuckPlayerController.h"
@@ -2745,13 +2746,54 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 	DrawRect(InkDeep(0.68f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 	DrawOrnatePanel(X, Y, 1240.f * S, 680.f * S, AgedGold());
 	Label(TEXT("Sandbox"), 28.f, 42.f, 182.f, 28.f, BurnishedGold(), EDuckTextStyle::HeroTitle);
-	for (int32 Tab = 0; Tab < 2; ++Tab)
+	const TCHAR* TabNames[] = {TEXT("RELICS"), TEXT("GEAR"), TEXT("LEVELS")};
+	for (int32 Tab = 0; Tab < UE_ARRAY_COUNT(TabNames); ++Tab)
 	{
-		if (Button(220.f + 128.f * Tab, 21.f, 120.f, Tab ? TEXT("GEAR") : TEXT("RELICS"), PC->SandboxTab == Tab))
+		if (Button(206.f + 90.f * Tab, 21.f, 84.f, TabNames[Tab], PC->SandboxTab == Tab))
 		{
 			PC->SandboxTab = Tab;
+			PC->bSandboxSearching = false;
 			SandboxSelection = 0;
 		}
+	}
+	auto DrawFooter = [&](const FString& DefaultHint)
+	{
+		const FString Hint = PC->SandboxFeedback.IsEmpty() ? DefaultHint : PC->SandboxFeedback;
+		Label(Hint, 24.f, 591.f, 1192.f, 14.f, PC->SandboxFeedback.IsEmpty() ? MutedStone() : BurnishedGold());
+		if (Button(24.f, 614.f, 126.f, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
+		if (Button(160.f, 614.f, 136.f, TEXT("Clear relics"))) PC->ClearSandboxRelics();
+		if (Button(306.f, 614.f, 150.f, TEXT("Reset combat"))) PC->ResetSandboxCombat();
+		if (Button(466.f, 614.f, 238.f, PC->bSandboxImmortal ? TEXT("Death protection ON") : TEXT("Death protection OFF"), PC->bSandboxImmortal))
+			PC->bSandboxImmortal = !PC->bSandboxImmortal;
+		if (Button(714.f, 614.f, 136.f, TEXT("Spawn pack"))) PC->SpawnSandboxPack();
+		if (Button(860.f, 614.f, 176.f, TEXT("Spawn miniboss"))) PC->SpawnSandboxMiniboss();
+		if (Button(1046.f, 614.f, 170.f, TEXT("[B]  Resume"), true)) PC->ToggleSandboxPanel();
+	};
+	if (PC->SandboxTab == 2)
+	{
+		DrawInkRule(X + 24.f * S, Y + 75.f * S, 1192.f * S, AgedGold(0.7f));
+		const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+		int32 Chosen = 0;
+		for (int32 Stage = 1; Stage <= DuckCampaign::Length; ++Stage)
+		{
+			const auto* Theme = Registry->GetThemeForStage(Stage);
+			if (!Theme) continue;
+			const float T = 90.f + 96.f * (Stage - 1);
+			const bool bHere = GS && GS->StageIndex == Stage;
+			const bool bHot = Hover(24.f, T, 1192.f, 88.f);
+			if (bHot && bAdd) Chosen = Stage;
+			Rect(24.f, T, 1192.f, 88.f, bHot ? AgedGold(0.22f) : bHere ? AgedGold(0.13f) : IronRim(0.4f));
+			Rect(24.f, T, 4.f, 88.f, bHot || bHere ? BurnishedGold() : WeatheredSlate());
+			Label(FString::FromInt(Stage), 66.f, T + 44.f, 50.f, 34.f, BurnishedGold(), EDuckTextStyle::HeroTitle, EDuckTextAlign::Center);
+			Label(Theme->DisplayName.ToString(), 110.f, T + 28.f, 800.f, 21.f, ParchmentIvory(), EDuckTextStyle::SectionHeader);
+			Label(Theme->Description.ToString(), 110.f, T + 60.f, 880.f, 14.f, MutedStone());
+			Label(bHere ? TEXT("You are here · New map") : TEXT("Go"), 1196.f, T + 44.f, 200.f, 14.f,
+				bHot || bHere ? BurnishedGold() : MutedStone(), EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right);
+		}
+		DrawFooter(TEXT("Click a level to go there   ·   You keep your relics and gear   ·   Every visit makes a new map   ·   Paused"));
+		// Last: this replaces the world the panel was drawn over.
+		if (Chosen && PC->bSandboxPanelOpen) PC->GoToSandboxStage(Chosen);
+		return;
 	}
 	const bool bGear = PC->SandboxTab == 1;
 	auto& Filter = PC->SandboxFilters[PC->SandboxTab];
@@ -2954,16 +2996,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 	const FString DefaultHint = bGear
 		? FString::Printf(TEXT("%s   ·   Click to equip (weapons change stats and Echoing Armory shots)   ·   Paused"), *MatchLabel)
 		: FString::Printf(TEXT("%s   ·   LMB +1  ·  RMB -1   ·   Any/All filters   ·   AP = Attack Power   ·   [+] per extra copy   ·   Paused"), *MatchLabel);
-	const FString Hint = PC->SandboxFeedback.IsEmpty() ? DefaultHint : PC->SandboxFeedback;
-	Label(Hint, 24.f, 591.f, 1192.f, 14.f, PC->SandboxFeedback.IsEmpty() ? MutedStone() : BurnishedGold());
-	if (Button(24.f, 614.f, 126.f, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
-	if (Button(160.f, 614.f, 136.f, TEXT("Clear relics"))) PC->ClearSandboxRelics();
-	if (Button(306.f, 614.f, 150.f, TEXT("Reset combat"))) PC->ResetSandboxCombat();
-	if (Button(466.f, 614.f, 238.f, PC->bSandboxImmortal ? TEXT("Death protection ON") : TEXT("Death protection OFF"), PC->bSandboxImmortal))
-		PC->bSandboxImmortal = !PC->bSandboxImmortal;
-	if (Button(714.f, 614.f, 136.f, TEXT("Spawn pack"))) PC->SpawnSandboxPack();
-	if (Button(860.f, 614.f, 176.f, TEXT("Spawn miniboss"))) PC->SpawnSandboxMiniboss();
-	if (Button(1046.f, 614.f, 170.f, TEXT("[B]  Resume"), true)) PC->ToggleSandboxPanel();
+	DrawFooter(DefaultHint);
 }
 
 void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
@@ -3896,9 +3929,9 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 			PC->EmbarkSandbox();
 			return;
 		}
-		if (Small(666.f, TEXT("[R] RANDOM MAP (TEST)")))
+		if (Small(666.f, TEXT("[R] OLD MAPS (TEST)")))
 		{
-			PC->EmbarkRandomMap();
+			PC->EmbarkOldMaps();
 			return;
 		}
 		const float EmbarkW = InnerW * 0.38f;

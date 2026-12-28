@@ -887,7 +887,7 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 		}
 		if (WasInputKeyJustPressed(EKeys::R))
 		{
-			EmbarkRandomMap();
+			EmbarkOldMaps();
 			return;
 		}
 		UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
@@ -1291,7 +1291,7 @@ void ADuckPlayerController::PreviewMenuClass(int32 ClassIndex)
 	}
 }
 
-void ADuckPlayerController::EmbarkRandomMap()
+void ADuckPlayerController::EmbarkOldMaps()
 {
 	if (ActiveMenuScreen != EDuckMenuScreen::CharacterSelect || (IsInParty() && !(IsPartyHost() && CanStartRun()))) return;
 	CancelRebind();
@@ -1927,14 +1927,14 @@ void ADuckPlayerController::ServerSelectClassByIndex_Implementation(int32 ClassI
 	}
 }
 
-void ADuckPlayerController::ServerStartSinglePlayerRun_Implementation(int32 ClassIndex, bool bWild)
+void ADuckPlayerController::ServerStartSinglePlayerRun_Implementation(int32 ClassIndex, bool bOldMaps)
 {
 	if (!MayCommandRun() || (IsInParty() && !CanStartRun())) return;
 	if (ADuckGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ADuckGameMode>() : nullptr)
 	{
 		if (ADuckPlayerState* Initiator = GetPlayerState<ADuckPlayerState>())
 		{
-			GM->StartPartyRun(ClassIndex, Initiator, false, bWild);
+			GM->StartPartyRun(ClassIndex, Initiator, false, bOldMaps);
 		}
 	}
 }

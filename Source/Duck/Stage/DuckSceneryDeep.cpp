@@ -322,6 +322,25 @@ namespace DuckDeep
 			}
 		}
 
+		/** An island of an invented map is no circle. Single trees where the rows of a grove did not get to. */
+		void Fill()
+		{
+			constexpr double Gap = 620.;
+			const int32 Span = Land.bWild ? FMath::CeilToInt32(FMath::Min(2.2 * Here.Radius, 8000.) / Gap) : -1;
+			for (int32 Y = -Span; Y <= Span; ++Y)
+			{
+				for (int32 X = -Span; X <= Span; ++X)
+				{
+					const double JX = Pick(-.35, .35), JY = Pick(-.35, .35), Dice = Pick(0., 1.), Size = Pick(.6, 1.05), Yaw = Spin();
+					const FVector2D P = Here.At + FVector2D(X + JX, Y + JY) * Gap;
+					double Inside = 0.;
+					if (Dice > .75 || Land.PlaceAt(P, &Inside) != Index || Inside < 80. || Land.Sample(Land.Road, P) < 880. || !D.Room.IsFree(P, 340.)) continue;
+					Put(PaleTree, P, Yaw, Size, 4.);
+					Done();
+				}
+			}
+		}
+
 		/** Pale trees between two roads: tall inside, young ones outside, all bent away from the wind that comes up the drop */
 		void Grove(const FArc& Arc, double Spacing, bool bOld)
 		{
@@ -669,7 +688,7 @@ namespace DuckDeep
 			for (int32 Try = 0; Try < 700; ++Try)
 			{
 				const double Share = Pick(0., 1.), Turn = Spin(), Dice = Pick(.8, 1.35);
-				const double Far = 1450. + 3250. * FMath::Pow(Share, .7), Apart = Dice * FMath::GetMappedRangeValueClamped(FVector2D(1500., 4500.), FVector2D(900., 1350.), Far);
+				const double Far = 1450. + 3250. * FMath::Pow(Share, .7), Apart = Dice * FMath::GetMappedRangeValueClamped(FVector2D(1500., 4500.), FVector2D(900., 1350.), Far) * (Land.bWild ? .72 : 1.);	// narrower woods
 				const FVector2D Mid = At + Aim(Turn) * Far;
 				double Inside = 0.;
 				if (Land.PlaceAt(Mid, &Inside) != Index || Inside < 120. || Families.ContainsByPredicate([&](const FVector2D& F) { return FVector2D::Distance(F, Mid) < Apart; })) continue;
@@ -686,6 +705,21 @@ namespace DuckDeep
 				}
 			}
 			Done();
+			// On steep land whole families rarely fit. Single ones close the gaps they leave.
+			constexpr double Gap = 640.;
+			const int32 Span = Land.bWild ? FMath::CeilToInt32(FMath::Min(2.1 * Here.Radius, 9000.) / Gap) : -1;
+			for (int32 Y = -Span; Y <= Span; ++Y)
+			{
+				for (int32 X = -Span; X <= Span; ++X)
+				{
+					const double JX = Pick(-.4, .4), JY = Pick(-.4, .4), Dice = Pick(0., 1.), Size = Pick(.6, 1.15), Yaw = Spin();
+					const FVector2D P = Here.At + FVector2D(X + JX, Y + JY) * Gap;
+					double Inside = 0.;
+					if (Dice > .8 || FVector2D::Distance(P, At) < 1500. || Land.PlaceAt(P, &Inside) != Index || Inside < 60.) continue;
+					Put(Charred, P, Yaw, Size * FMath::Clamp(Inside / 700., .6, 1.15), 4.);
+					Done();
+				}
+			}
 		}
 
 		// ---- Stone: basalt
@@ -887,7 +921,7 @@ namespace DuckDeep
 					const FVector2D Plot = C + FVector2D(X, Y) * (.5 * Lattice);
 					const bool bCourt = FMath::Abs(X) == 1 && FMath::Abs(Y) == 1;
 					const FVector2D At = bCourt ? C + FVector2D(X, Y) * 2200. : Plot;
-					if (Plot.GetAbsMax() > 21500. || Land.HillPart(Plot) != EHillPart::None) continue;
+					if (Land.Inland(Plot) < 1700. || Land.HillPart(Plot) != EHillPart::None) continue;
 					bool bMine = true;
 					for (int32 A = 0; A < 4; ++A)
 					{
@@ -982,11 +1016,12 @@ namespace DuckScenery
 			for (int32 I = 0; I < W.Arcs.Num(); ++I)
 			{
 				// One wood, and on the other side of the road only its outliers
-				if (!I || Piece > 2) { W.Grove(W.Arcs[I], I ? 480. : 440., !I); continue; }
+				if (!I || Piece > 2) { W.Grove(W.Arcs[I], I ? 440. : 410., !I); continue; }
 				const FArc& Arc = W.Arcs[I];
 				if (W.Put(PaleTree, W.At(Arc.Rim - 420., Arc.Mid), Arc.Mid + 180., 1.9, 9.)) W.Sprinkle(Lily, W.At(Arc.Rim - 420., Arc.Mid), 430., 16, .7, 1.3);
 				W.Done();
 			}
+			W.Fill();
 			W.Edge(1);
 			break;
 		case EPlace::Stone:
@@ -1001,7 +1036,7 @@ namespace DuckScenery
 			break;
 		default:
 			if (Piece % 2) W.StoneCircle(); else { W.LilyMoon(); W.Gateways(Obelisk, .6, 0.); }
-			W.Edge(2);
+			W.Edge(1);
 			break;
 		}
 	}
@@ -1055,8 +1090,10 @@ namespace DuckScenery
 		case EPlace::Wood:
 		{
 			// A walled garden: clipped hedges along every street, beds in the corners, a maze where a house is missing
+			bool bMaze = false;
 			W.Yards(1., [&](const FVector2D& At)
 			{
+				bMaze = true;
 				// Hedged on every side, in at the corners, and the fountain in the middle
 				const bool bTurned = W.Chance(.5);
 				W.HedgeSquare(At, 1225., 4, 325.);
@@ -1071,8 +1108,8 @@ namespace DuckScenery
 			});
 			W.Corners([&](const FVector2D& At, const FVector2D& Out)
 			{
-				// The street is hedged on both sides, only one half is planted behind it
-				const bool bBeds = W.IsBuilt(Out);
+				// The street is hedged on both sides, only one half is planted behind it. All of it where there is no room for a maze.
+				const bool bBeds = !bMaze || W.IsBuilt(Out) || (W.Land.bWild && Out.X * Out.Y > 0.);
 				for (int32 I = 0; I < 5; ++I)
 				{
 					W.PutLong(Hedge, At + Out * FVector2D(1360. + FCity::Bed * I, 880.), 0., FCity::Bed / 400.);
@@ -1090,6 +1127,19 @@ namespace DuckScenery
 				for (int32 I = -2; I <= 2; ++I) W.PutLong(Hedge, At + Out * 600. + Side * (FCity::Bed * I), Yaw + 90., FCity::Bed / 400.);
 				W.Put(Fountain, At, Yaw + 180.);
 			});
+			// A last hedge where the garden ends at the rim of the city. Its corners stay open.
+			for (int32 A = 0; A < 4 && W.Land.bWild; ++A)
+			{
+				const FVector2D Out = AimQuarter(A), Along(-Out.Y, Out.X);
+				for (int32 I = -14; I <= 14; ++I)
+				{
+					FVector2D P = C + Along * (FCity::Bed * I);
+					if (W.Land.Inland(P) < 600.) continue;
+					for (int32 K = 0; K < 80 && W.Land.Inland(P + Out * 100.) >= 600.; ++K) P += Out * 100.;
+					if (W.Land.Inland(P) < 720. && W.Land.Inland(P + Along * 900.) > 590. && W.Land.Inland(P - Along * 900.) > 590.) W.PutLong(Hedge, P, 90. * A + 90., FCity::Bed / 400.);
+				}
+				W.Done();
+			}
 			// Beds under the walls of the houses
 			W.Walls([&](const FVector2D& At, const FVector2D& Out, const FVector2D& Along)
 			{

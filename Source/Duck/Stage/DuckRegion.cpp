@@ -5,11 +5,6 @@
 
 namespace DuckRegionGen
 {
-	// Neighbours on the grid, straight ones first. The way back is Way ^ 1, or 11 - Way slantwise.
-	constexpr int32 WayX[] = {1, -1, 0, 0, 1, 1, -1, -1};
-	constexpr int32 WayY[] = {0, 0, 1, -1, 1, -1, 1, -1};
-
-	constexpr double HubPad = 1100.;	// a link leaves its clearing level for this long
 	constexpr double MaxGrade = .36;
 
 	/** Sharp crests with smooth valleys, about 0..1 */
@@ -69,6 +64,8 @@ namespace DuckRegionGen
 		return Styles[FMath::Clamp(Chapter, 1, 5) - 1];
 	}
 
+	double LowestLand(int32 Chapter) { return Style(Chapter).Low; }
+
 	double Cross(const FVector2D& A, const FVector2D& B, const FVector2D& C) { return (B - A) ^ (C - A); }
 	bool SegmentsCross(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
 	{
@@ -126,6 +123,42 @@ double FDuckRegion::FZone::Distance(const FVector2D& XY) const
 	const FVector2D Way = B - A;
 	const double T = Way.IsNearlyZero() ? 0. : FMath::Clamp(((XY - A) | Way) / Way.SizeSquared(), 0., 1.);
 	return FVector2D::Distance(XY, A + Way * T) - Radius * FMath::Lerp(1., Widen, T);
+}
+
+double FDuckRegion::FZone::SquareDistance(const FVector2D& XY) const
+{
+	return (XY - FMath::ClosestPointOnSegment2D(XY, A, B)).GetAbsMax() - Radius;
+}
+
+double FDuckRegion::Inland(const FVector2D& XY) const
+{
+	const bool bKeep = Chapter == 5;
+	if (Coast.IsEmpty()) return bKeep ? SquareRim - XY.GetAbsMax() : RoundRim - XY.Size();
+	double Inside = -MAX_dbl;
+	for (const FZone& Lobe : Coast) Inside = FMath::Max(Inside, -(bKeep ? Lobe.SquareDistance(XY) : Lobe.Distance(XY)));
+	return Inside;
+}
+
+FVector2D FDuckRegion::PickLand(FRandomStream& Rng, double Inside) const
+{
+	if (Coast.IsEmpty())
+	{
+		const double Out = (RoundRim - Inside) * FMath::Sqrt(Rng.FRand());
+		const double Angle = Rng.FRand() * 360.;
+		return DuckRegionGen::WayOf(Angle) * Out;
+	}
+	FVector2D Best = Coast[0].A;
+	double Widest = -MAX_dbl;
+	for (int32 Try = 0; Try < 24; ++Try)
+	{
+		const float Half = 24000.f * float(Breadth);
+		const double X = Rng.FRandRange(-Half, Half);
+		const FVector2D XY(X, Rng.FRandRange(-Half, Half));
+		const double Far = Inland(XY);
+		if (Far > Widest) { Widest = Far; Best = XY; }
+		if (Far >= Inside) return XY;
+	}
+	return Best;
 }
 
 double FDuckRegion::PathLength(int32 A, int32 B) const
@@ -230,12 +263,13 @@ void FDuckRegion::BuildLayout(int32 InChapter, int32 InSeed, bool bInWild, int32
 
 	Drawing = MakeShared<FDuckPlan>();
 	FDuckPlan& Plan = *Drawing;
-	bWild = bInWild && Chapter == 1;
-	if (bWild) Variant = Plan.Invent(Rng);
+	bWild = bInWild;
+	if (bWild) Variant = Plan.Invent(Chapter, Rng);
 	else Plan.Draw(Chapter, Variant, Rng);
 
 	// Turn, mirror and bend the drawing as far as it stays a good map
-	const double Turn = bKeep ? 90. * Rng.RandRange(0, 3) : Rng.FRandRange(0.f, 360.f);
+	const bool bCoast = !Plan.Coast.IsEmpty();
+	const double Turn = bKeep || bCoast ? 90. * Rng.RandRange(0, 3) : Rng.FRandRange(0.f, 360.f);
 	const double Mirror = Rng.FRand() < .5f ? -1. : 1.;
 	FVector2D Bend[2];
 	for (FVector2D& Offset : Bend)
@@ -256,18 +290,32 @@ void FDuckRegion::BuildLayout(int32 InChapter, int32 InSeed, bool bInWild, int32
 	{
 		Nudge = bKeep || bWild ? 0. : .15 * (1. - Attempt / 11.);
 		At.Reset();
-		for (const FVector2D& Unit : Plan.At) At.Add(Place(Unit).GetClampedToMaxSize(bKeep ? 1.e6 : .96 * Scale));
+		for (const FVector2D& Unit : Plan.At) At.Add(Place(Unit).GetClampedToMaxSize(bKeep || bCoast ? 1.e6 : .96 * Scale));
 		if (IsTidy(At, Plan.Links, 5500., 3700.)) break;
 	}
 	for (FVector2D& XY : At) XY = FVector2D(FMath::RoundToDouble(XY.X), FMath::RoundToDouble(XY.Y));
 	Zones.Reset();
 	for (const FZone& Zone : Plan.Zones) Zones.Add({Place(Zone.A), Place(Zone.B), Zone.Radius, Zone.Kind, 0., Zone.Widen});
+	Coast.Reset();
+	for (const FZone& Lobe : Plan.Coast) Coast.Add({Place(Lobe.A), Place(Lobe.B), Lobe.Radius, Lobe.Kind, 0., Lobe.Widen});
+	Core = Plan.Core;
+	Outline = Plan.Outline;
+	Breadth = bWild ? Plan.Breadth : 1.;
+	const double Scope = FMath::Min(1., Breadth);
 	for (FDuckPlan::FHill& Hill : Plan.Hills)
 	{
 		if (!Hill.Face.IsZero()) Hill.Face = Place(Hill.Face);
 		Hill.At = Place(Hill.At);
 	}
 	for (FDuckPlan::FIsle& Isle : Plan.Isles) Isle.At = Place(Isle.At);
+	for (FDuckPlan::FBlock& Block : Plan.Blocks) { Block.A = Place(Block.A); Block.B = Place(Block.B); }
+	Gates.Reset();
+	for (const FDuckPlan::FSpan& Span : Plan.Spans)
+	{
+		if (!bCoast) break;
+		auto Middle = [&](const FDuckPlan::FEnd& End) { return End.Kind == FDuckPlan::FEnd::Hub ? At[End.Index] : End.Kind == FDuckPlan::FEnd::Hill ? Plan.Hills[End.Index].At : Plan.Isles[End.Index].At; };
+		Gates.Add({Middle(Span.A), Middle(Span.B), 1300., EZone::Flat});
+	}
 
 	Links = Plan.Links;
 	// Close some of the optional ways, a different set each run
@@ -284,38 +332,67 @@ void FDuckRegion::BuildLayout(int32 InChapter, int32 InSeed, bool bInWild, int32
 		if (Ways[0] > 2 && Ways[1] > 2) Links.RemoveAt(I);
 	}
 
+	DrawLay();
 	Hubs.Reset();
 	for (int32 I = 0; I < At.Num(); ++I)
 	{
 		const double Level = FMath::Clamp(Plan.Level[I] + Rng.FRandRange(-.05f, .05f), 0., 1.05);
-		Hubs.Emplace(At[I], S.Low + S.Relief * Level);
+		Hubs.Emplace(At[I], S.Low + S.Relief * Level * (!bWild ? 1. : Chapter == 3 ? 1.4 : bKeep ? 1.35 : 1.));
 	}
+	// Steps between clearings that a walker can climb. A lake is level right to its shore, so the way out of one is steeper.
+	TArray<double> Grade;
+	for (const FIntPoint& L : Links)
+	{
+		double Most = bWild ? WildGrade : MaxGrade;
+		for (const FZone& Zone : Zones)
+		{
+			if (!bWild || Zone.Kind != EZone::Flat || Zone.Radius < 1700. || FMath::Min(Zone.Distance(FVector2D(Hubs[L.X])), Zone.Distance(FVector2D(Hubs[L.Y]))) > -1000.) continue;
+			Most = FMath::Min(Most, .66 / (1. + 1.5 * (Zone.Radius - 1100.) / 1900.));
+		}
+		Grade.Add(Most);
+	}
+	if (bWild) RaiseHubs(Plan, Grade);
 
 	// The party arrives at the outer rim. The rift is any clearing far enough away.
 	TArray<int32> Rim;
+	TArray<double> Ends;	// the longest way from each. On a land with a shape of its own the party arrives where that is long.
+	for (int32 I = 0; I < Hubs.Num(); ++I)
+	{
+		double Way = 0.;
+		for (int32 J = 0; J < Hubs.Num() && bCoast; ++J) Way = FMath::Max(Way, PathLength(I, J));
+		Ends.Add(Way);
+	}
 	for (int32 I = 0; I < Hubs.Num(); ++I)
 	{
 		bool bFar = false;
-		for (const FVector& Other : Hubs) bFar |= FVector::Dist2D(Hubs[I], Other) >= 17000.;
-		if (bFar && Hubs[I].Size2D() > .55 * Scale) Rim.Add(I);
+		for (const FVector& Other : Hubs) bFar |= FVector::Dist2D(Hubs[I], Other) >= 17000. * Scope;
+		if (bFar && (bCoast ? Ends[I] >= .78 * FMath::Max(Ends) : Hubs[I].Size2D() > .55 * Scale)) Rim.Add(I);
 	}
+	if (Rim.IsEmpty()) Rim.Add(0);
 	const int32 Start = Rim[Rng.RandRange(0, Rim.Num() - 1)];
 	double Longest = 0.;
 	for (int32 I = 0; I < Hubs.Num(); ++I) Longest = FMath::Max(Longest, PathLength(Start, I));
 	TArray<int32> Far;
 	for (int32 I = 0; I < Hubs.Num(); ++I)
 	{
-		if (FVector::Dist2D(Hubs[Start], Hubs[I]) >= 14000. && PathLength(Start, I) >= FMath::Min(20000., .6 * Longest)) Far.Add(I);
+		if (FVector::Dist2D(Hubs[Start], Hubs[I]) < 14000. * Scope || PathLength(Start, I) < FMath::Min(20000., FMath::Max(.6 * Longest, bWild ? FMath::Min(16500. * Scope, .95 * Longest) : 0.))) continue;
+		// Nobody has to walk a long land from one end to the other
+		if (!bCoast || PathLength(Start, I) <= 58000.) Far.Add(I);
+	}
+	if (Far.IsEmpty())
+	{
+		Far.Add(Start ? 0 : 1);
+		for (int32 I = 0; I < Hubs.Num(); ++I) if (PathLength(Start, I) > PathLength(Start, Far[0])) Far[0] = I;
 	}
 	const int32 Rift = Far[Rng.RandRange(0, Far.Num() - 1)];
 
-	// Steps between clearings that a walker can climb
-	for (int32 Pass = 0; Pass < 200; ++Pass)
+	for (int32 Pass = 0; Pass < 200 && !bWild; ++Pass)
 	{
 		double Worst = 0.;
-		for (const FIntPoint& L : Links)
+		for (int32 I = 0; I < Links.Num(); ++I)
 		{
-			const double Limit = MaxGrade * (FVector::Dist2D(Hubs[L.X], Hubs[L.Y]) - 2. * HubPad);
+			const FIntPoint& L = Links[I];
+			const double Limit = Grade[I] * (FVector::Dist2D(Hubs[L.X], Hubs[L.Y]) - 2. * HubPad);
 			const double Step = Hubs[L.Y].Z - Hubs[L.X].Z;
 			const double Excess = FMath::Abs(Step) - Limit;
 			if (Excess <= 0.) continue;
@@ -344,7 +421,7 @@ void FDuckRegion::BuildLayout(int32 InChapter, int32 InSeed, bool bInWild, int32
 	Trade(Rift == 0 ? Start : Rift, Hubs.Num() - 1);
 
 	HubRadius.Reset();
-	for (int32 I = 0; I < Hubs.Num(); ++I) HubRadius.Add(Rng.FRandRange(S.HubMin, S.HubMax));
+	for (int32 I = 0; I < Hubs.Num(); ++I) HubRadius.Add(Rng.FRandRange(S.HubMin, S.HubMax) + (bWild && Chapter == 3 ? 650. : 0.));	// more room for its levels
 	LinkWidth.Reset();
 	for (int32 I = 0; I < Links.Num(); ++I) LinkWidth.Add(Rng.FRandRange(S.WidthMin, S.WidthMax));
 	for (FVector2D& Offset : Shift)
@@ -361,6 +438,24 @@ void FDuckRegion::BuildLayout(int32 InChapter, int32 InSeed, bool bInWild, int32
 		{
 			const double D = SegmentDistance(FVector2D(Hub), Zone.A, Zone.B);
 			if (D < Near) { Near = D; Zone.Level = Hub.Z; }
+		}
+	}
+
+	FitLay();
+	if (Lay.Range > 0.)
+	{
+		// The land runs down to the ice, and stays clear of what hangs on chains
+		for (const FZone& Zone : Zones) if (Zone.Kind == EZone::Flat && Zone.Radius > 1700.) Lay.Dips.Add({Zone.A, Zone.B, Zone.Radius, EZone::Flat, Zone.Level + 130.});
+		for (const FDuckPlan::FSpan& Span : Plan.Spans)
+		{
+			if (Chapter != 4 || Span.A.Kind != FDuckPlan::FEnd::Hub || Span.B.Kind != FDuckPlan::FEnd::Isle) continue;
+			const double Level = FMath::Max(Hubs[Span.A.Index].Z - 1000., S.Low);
+			for (int32 I = Span.B.Index; I < Plan.Isles.Num() && (I == Span.B.Index || Plan.Spans.ContainsByPredicate([&](const FDuckPlan::FSpan& Next) { return Next.A.Kind == FDuckPlan::FEnd::Isle && Next.A.Index == I - 1 && Next.B.Kind == FDuckPlan::FEnd::Isle && Next.B.Index == I; })); ++I)
+			{
+				Lay.Dips.Add({Plan.Isles[I].At, Plan.Isles[I].At, Plan.Isles[I].Radius + 700., EZone::Flat, Level});
+				// Nothing rises between the clearing and the first one
+				if (I == Span.B.Index) Lay.Dips.Add({FVector2D(Hubs[Span.A.Index]), Plan.Isles[I].At, 750., EZone::Flat, Hubs[Span.A.Index].Z});
+			}
 		}
 	}
 
@@ -383,6 +478,7 @@ void FDuckRegion::BuildLayout(int32 InChapter, int32 InSeed, bool bInWild, int32
 	Caves.Reset();
 	if (S.Ravines) SinkRoad(Plan);
 	PlaceCaves(Plan, Rng);
+	DrawPlots();
 	PlaceHills(Plan, Rng);
 	DividePlaces();
 	if (!TreeSite.IsZero())
@@ -408,6 +504,9 @@ void FDuckRegion::PlaceCaves(const FDuckPlan& Plan, FRandomStream& Rng)
 		const double Lift = Rng.FRand();
 		const double Half = Rng.FRand();
 		double Run = Rng.FRandRange(2600.f, 3500.f);
+		// On an invented map a cave is a place of its own: long, and some of them are halls
+		const bool bHall = bWild && Chapter != 5;
+		if (bHall) Run = 1.45 * Run;
 		const FVector2D A(Hubs[Links[Link].X]), B(Hubs[Links[Link].Y]);
 		const double Length = FVector2D::Distance(A, B);
 		double Mid = Length * .5;
@@ -426,8 +525,24 @@ void FDuckRegion::PlaceCaves(const FDuckPlan& Plan, FRandomStream& Rng)
 		Cave.Link = Link;
 		Cave.From = FMath::RoundToDouble(Mid - Run * .5);
 		Cave.To = FMath::RoundToDouble(Mid + Run * .5);
-		Cave.Height = 820. + 170. * Lift;
-		Cave.HalfWidth = 560. + 90. * Half;
+		// The rock over a mouth is 40 m wide. Where two roads part it would hang into the other one.
+		auto InTheWay = [&](double Along)
+		{
+			FVector2D Way;
+			const FVector2D Mouth = AlongLink(Link, Along, Way), Side = FVector2D(-Way.Y, Way.X) * 2000.;
+			for (int32 I = 0; I < Links.Num(); ++I)
+			{
+				if (I == Link) continue;
+				const FVector2D From(Hubs[Links[I].X]), To(Hubs[Links[I].Y]);
+				if (SegmentsCross(From, To, Mouth - Side, Mouth + Side) || SegmentDistance(Mouth - Side, From, To) < 450. || SegmentDistance(Mouth + Side, From, To) < 450.) return true;
+			}
+			return false;
+		};
+		while (bHall && Cave.To - Cave.From >= 1500. && InTheWay(Cave.From)) Cave.From += 100.;
+		while (bHall && Cave.To - Cave.From >= 1500. && InTheWay(Cave.To)) Cave.To -= 100.;
+		if (Cave.To - Cave.From < 1500.) continue;
+		Cave.Height = bHall ? 900. + 330. * FMath::Max(Lift, Half) : 820. + 170. * Lift;
+		Cave.HalfWidth = bHall ? 620. + 360. * Half : 560. + 90. * Half;
 		Caves.Add(Cave);
 	}
 	const int32 First = Rng.RandRange(0, Links.Num() - 1);
@@ -464,6 +579,8 @@ void FDuckRegion::PlaceHills(FDuckPlan& Plan, FRandomStream& Rng)
 	Hills.Reset();
 	TreeSite = FVector::ZeroVector;
 
+	RaiseBlocks(Plan);
+
 	auto Room = [this](const FVector2D& XY) { return FreeGround(XY); };
 	auto Raise = [&](FHill& Hill, const FVector2D& Face)
 	{
@@ -480,6 +597,9 @@ void FDuckRegion::PlaceHills(FDuckPlan& Plan, FRandomStream& Rng)
 				if (Ground[Q] > Ground[Best] + 1.) Best = Q;
 				High = FMath::Max(High, Ground[Q]);
 			}
+			// On a raised block the way up starts where no stair of the block is
+			const FPlot* Plot = Plots.FindByPredicate([&](const FPlot& Other) { return FVector2D::Distance(Other.At, Hill.At) < 100.; });
+			if (Plot) { Best = (Plot->bAlongX ? 0 : 1) + (Side > 0. ? 2 : 0); High = Plot->Z; }
 			Hill.Road = 90. * Best;
 			Hill.Wind = 90. * Side;
 			Hill.Face = FRotator::ClampAxis(Hill.Road + 180.);
@@ -510,12 +630,25 @@ void FDuckRegion::PlaceHills(FDuckPlan& Plan, FRandomStream& Rng)
 		Hill.bTree = Drawn.bTree;
 		Hill.bSummit = Drawn.bSummit;
 		if (bKeep && Room(Hill.At) < 900.) Hill.Radius = 0.;	// a tunnel runs here
+		// A walk all the way round it, on the level of its block
+		if (Plots.ContainsByPredicate([&](const FPlot& Plot) { return FVector2D::Distance(Plot.At, Hill.At) < 100.; })) Hill.Radius = 1000.;
 		if (Hill.Radius > 0.) Raise(Hill, Drawn.Face.IsZero() ? RoadSide(Hill.At) : Drawn.Face);
 		if (Hill.bTree) TreeSite = FVector(Hill.At, Hill.Top);
 		Hills.Add(Hill);
 	}
+	if (Lay.Range > 0.)
+	{
+		// Room below a bridge from hill to hill
+		for (const FDuckPlan::FSpan& Span : Plan.Spans)
+		{
+			if (Span.A.Kind != FDuckPlan::FEnd::Hill || Span.B.Kind != FDuckPlan::FEnd::Hill) continue;
+			const FHill &A = Hills[Span.A.Index], &B = Hills[Span.B.Index];
+			Lay.Dips.Add({A.At, B.At, 900., EZone::Flat, FMath::Min(A.Top - A.Rise, B.Top - B.Rise) + 60.});
+		}
+	}
 
 	CutRavines(S.Ravines);
+	CutPasses();
 
 	// Small pools in the open. Never between a hill and its road: they come first.
 	for (int32 N = 0; N < Plan.Pools; ++N)
@@ -523,29 +656,25 @@ void FDuckRegion::PlaceHills(FDuckPlan& Plan, FRandomStream& Rng)
 		const double Wide = Rng.FRandRange(520.f, 1150.f);
 		for (int32 Draw = 0; Draw < 50; ++Draw)
 		{
-			const double Out = 20500. * FMath::Sqrt(Rng.FRand());
-			const double Angle = Rng.FRand() * 360.;
-			const FVector2D XY = WayOf(Angle) * Out;
+			const FVector2D XY = PickLand(Rng, 3100.);
 			if (Room(XY) < Wide + 700.) continue;
-			Zones.Add({XY, XY + WayOf(Angle * 7.) * Wide, Wide, EZone::Deep});
+			Zones.Add({XY, XY + WayOf(AngleOf(XY) * 7.) * Wide, Wide, EZone::Deep});
 			break;
 		}
 	}
 
 	// More of them wherever the country is widest
 	TArray<int32> Free;
-	const int32 Extra = Plan.Extra - (Ravines.Num() ? 1 : 0);
+	const int32 Extra = Plan.Extra - (Ravines.Num() > Blocks.Num() ? 1 : 0);
 	for (int32 N = 0; N < Extra; ++N)
 	{
 		FVector2D Best = FVector2D::ZeroVector;
 		double Widest = -MAX_dbl;
 		for (int32 Draw = 0; Draw < 260; ++Draw)
 		{
-			const double Out = 21000. * FMath::Sqrt(Rng.FRand());
-			const double Angle = Rng.FRand() * 360.;
-			const FVector2D XY = WayOf(Angle) * Out;
+			const FVector2D XY = PickLand(Rng, 2600.);
 			// Beyond a certain width more room is no better, or every hill would stand in the far corners
-			const double Wide = FMath::Min(Room(XY), 4300.) - .02 * Out;
+			const double Wide = FMath::Min(Room(XY), 4300.) - .02 * XY.Size();
 			if (Wide > Widest) { Widest = Wide; Best = XY; }
 		}
 		Widest = Room(Best);
@@ -579,6 +708,19 @@ void FDuckRegion::PlaceHills(FDuckPlan& Plan, FRandomStream& Rng)
 		Raise(Hill, RoadSide(Hill.At));
 		Free.Add(Hills.Add(Hill));
 	}
+	if (bIslands && Lay.Range > 0.)
+	{
+		// Where a bridge leaves an island its ground stays as it is
+		for (const FDuckPlan::FSpan& Span : Plan.Spans)
+		{
+			auto Middle = [&](const FDuckPlan::FEnd& End) { return End.Kind == FDuckPlan::FEnd::Hub ? FVector2D(Hubs[End.Index]) : Plan.Isles[End.Index].At; };
+			for (const bool bFar : {false, true})
+			{
+				const FDuckPlan::FEnd &From = bFar ? Span.B : Span.A, &To = bFar ? Span.A : Span.B;
+				if (From.Kind == FDuckPlan::FEnd::Hub) Lay.Gaps.Emplace(From.Index, AngleOf(Middle(To) - Middle(From)));
+			}
+		}
+	}
 	for (int32 N = 0; N < Plan.Pads && !Free.IsEmpty(); ++N)
 	{
 		const int32 Pick = Rng.RandRange(0, Free.Num() - 1);
@@ -591,7 +733,7 @@ double FDuckRegion::FreeGround(const FVector2D& XY) const
 {
 	using namespace DuckRegionGen;
 	const bool bIslands = Style(Chapter).Rim <= 0.;
-	double Free = Chapter == 5 ? 22000. - XY.GetAbsMax() : bIslands ? 21500. - XY.Size() : 22800. - XY.Size();
+	double Free = Inland(XY) - (Chapter == 5 ? 1200. : bIslands ? 2100. : 800.);
 	for (int32 I = 0; I < Hubs.Num(); ++I) Free = FMath::Min(Free, FVector2D::Distance(XY, FVector2D(Hubs[I])) - (bIslands ? HubRadius[I] + 350. : HubLevel));
 	for (int32 I = 0; I < Links.Num(); ++I)
 	{
@@ -599,6 +741,11 @@ double FDuckRegion::FreeGround(const FVector2D& XY) const
 	}
 	for (const FZone& Zone : Zones) if (Zone.Kind != EZone::Flat) Free = FMath::Min(Free, Zone.Distance(XY) - 350.);
 	for (const FHill& Hill : Hills) Free = FMath::Min(Free, FVector2D::Distance(XY, Hill.At) - FDuckPlan::Extent(Hill.Radius, Hill.Rise));
+	for (const FBlock& Block : Blocks)
+	{
+		double Along;
+		Free = FMath::Min(Free, Block.Distance(XY, Along) - FBlock::Skirt);
+	}
 	if (Drawing) for (const FDuckPlan::FIsle& Isle : Drawing->Isles) Free = FMath::Min(Free, FVector2D::Distance(XY, Isle.At) - (bIslands ? Isle.Radius + 1500. : 900.));
 	for (const FCave& Cave : Caves)
 	{
@@ -726,7 +873,25 @@ FDuckRegion::EHillPart FDuckRegion::HillPart(const FVector2D& XY, int32* OutHill
 		if (OutHill) *OutHill = I;
 		return Part;
 	}
+	// The top of a block is like any other country
+	for (const FBlock& Block : Blocks)
+	{
+		double Along;
+		const double Away = Block.Distance(XY, Along);
+		if (Away < -100. || Away > FBlock::Wide + 440.) continue;
+		if (Along > -200. && Along < Block.Length() + 100.) return EHillPart::Road;
+		if (Away < 250.) return EHillPart::Cliff;
+	}
 	return EHillPart::None;
+}
+
+double FDuckRegion::BayBias(const FVector2D& XY) const
+{
+	// The land reaches the edge of the grid all round, so whatever is not land close to the middle lies in a bay of it
+	if (Coast.IsEmpty()) return 0.;
+	double Bias = 1.7 * Core * DuckRegionGen::Smooth(21500. * Breadth, 15500. * Breadth, XY.GetAbsMax());
+	for (const FZone& Gate : Gates) Bias = FMath::Min(Bias, FMath::Lerp(Bias, -5., DuckRegionGen::Smooth(2200., 600., Gate.Distance(XY))));
+	return Bias;
 }
 
 double FDuckRegion::Openness(const FVector2D& XY, double& OutSide, double& OutFlat, double& OutLevel) const
@@ -740,8 +905,8 @@ double FDuckRegion::Openness(const FVector2D& XY, double& OutSide, double& OutFl
 	OutSide = -1.;
 	if (S.Rim > 0.)
 	{
-		Open = S.Rim - (bKeep ? XY.GetAbsMax() : XY.Size() + 1500. * Noise(XY / 5200. + Shift[1]));
-		OutSide = 1.15 * Noise(XY / 7600. + Shift[0]) + .45 * Noise(XY / 3300. + Shift[1]) + S.Bias;
+		Open = Inland(XY) - (bKeep ? 0. : 1500. * Noise(XY / 5200. + Shift[1]));
+		OutSide = 1.15 * Noise(XY / 7600. + Shift[0]) + .45 * Noise(XY / 3300. + Shift[1]) + S.Bias + BayBias(XY);
 	}
 	const FVector2D Bent = bKeep ? XY : XY + FVector2D(Noise(XY / 2300. + Shift[4]), Noise(XY / 2300. + Shift[3])) * 800.;
 	for (const FZone& Zone : Zones)
@@ -769,7 +934,7 @@ double FDuckRegion::Openness(const FVector2D& XY, double& OutSide, double& OutFl
 	return Open;
 }
 
-FDuckRegion::FCorridor FDuckRegion::Corridor(const FVector2D& XY) const
+FDuckRegion::FCorridor FDuckRegion::Corridor(const FVector2D& XY, bool bSoft) const
 {
 	using namespace DuckRegionGen;
 	const FStyle& S = Style(Chapter);
@@ -837,7 +1002,7 @@ FDuckRegion::FCorridor FDuckRegion::Corridor(const FVector2D& XY) const
 	}
 	// The land between two roads takes its height from both. The sharper, the more of a cliff lies between them.
 	double Sum = 0., Weight = 0.;
-	const double Sharp = bKeep ? 2. : S.Sharp;
+	const double Sharp = bKeep || bWild ? 2. : S.Sharp;
 	for (const FVector2D& Way : Roads)
 	{
 		const double W = FMath::Pow(Nearest / Way.X, Sharp);
@@ -846,7 +1011,19 @@ FDuckRegion::FCorridor FDuckRegion::Corridor(const FVector2D& XY) const
 	}
 	Out.Elevation = Sum / Weight;
 	// Streets of the fortress are stairs between level terraces
-	if (bKeep) Out.Elevation = FMath::Lerp(Hubs[Out.Hub].Z, Out.Elevation, Smooth(880., 720., Out.Road));
+	if (bKeep) Out.Elevation = OnPlot(XY, FMath::Lerp(Hubs[Out.Hub].Z, Out.Elevation, Smooth(880., 720., Out.Road)));
+	if (Lay.Range > 0.)
+	{
+		double Beside = MAX_dbl;
+		for (const FRavine& Ravine : Ravines)
+		{
+			double Along, Side;
+			if (!bSoft && !Ravine.bPass) Beside = FMath::Min(Beside, Ravine.Distance(XY, Along, Side) - Ravine.Half);
+		}
+		const double Calm = bSoft ? 1. : Smooth(2900., 1600., Beside);
+		const double Steps = Calm < 1. ? OnLay(XY, Out, false) : 0.;
+		Out.Elevation = Calm > 0. ? FMath::Lerp(Steps, OnLay(XY, Out, true), Calm) : Steps;
+	}
 	// Every clearing has a level middle, whatever it is used for
 	const double Level = Smooth(HubLevel, 1250., Out.HubDistance);
 	Out.Elevation = FMath::Lerp(Out.Elevation, Hubs[Out.Hub].Z, Level);
@@ -881,7 +1058,9 @@ double FDuckRegion::GroundHeight(const FVector2D& XY, float& OutMargin, float& O
 		const double Calm = Smooth(200., 1500., Beside);
 		if (Calm > 0.) Z += Free * Calm * Relief(XY, C.Elevation);
 	}
+	if (Blocks.Num()) Z = OnBlocks(XY, Z, FMath::Min(C.Road, C.HubDistance - 700.));
 	Z = Carve(XY, Z);
+	if (Ramps.Num()) Z = FMath::Lerp(Z, Ramped(XY, Z), Smooth(420., 800., C.Road) * Smooth(1050., 1500., C.HubDistance));
 
 	const double T = -Rim;
 	if (T > 0.)
@@ -892,7 +1071,7 @@ double FDuckRegion::GroundHeight(const FVector2D& XY, float& OutMargin, float& O
 			constexpr double Block = 2000.;	// whole grid cells keep the masonry square
 			const FIntPoint B(FMath::FloorToInt32(XY.X / Block), FMath::FloorToInt32(XY.Y / Block));
 			const FVector2D Centre = FVector2D(B.X + .5, B.Y + .5) * Block;
-			if (Side != 1. && Side != -1.) Side = Noise(Centre / 7800. + Shift[0]) * 1.2 + .5 * Noise(Centre / 3100. + Shift[1]) + S.Bias;
+			if (Side != 1. && Side != -1.) Side = Noise(Centre / 7800. + Shift[0]) * 1.2 + .5 * Noise(Centre / 3100. + Shift[1]) + S.Bias + BayBias(Centre);
 			const FCorridor Middle = Corridor(Centre);
 			const double Floor = Middle.Elevation;
 			const double Tier = FMath::FloorToDouble(3. * Hash01(B.X, B.Y, Seed + 3)) / 2.;
@@ -956,8 +1135,9 @@ double FDuckRegion::GroundHeight(const FVector2D& XY, float& OutMargin, float& O
 	if (Z != Ground) Z = FMath::Lerp(Ground, Z, Smooth(560., 830., C.Road) * Smooth(1250., 1500., C.HubDistance));
 
 	// Very high ground levels off, and the world ends in the water
-	if (Z > 7600.) Z = 7600. + 1500. * (1. - FMath::Exp(-(Z - 7600.) / 1500.));
-	Z = FMath::Lerp(Z, FMath::Min(Z, S.Sea - 1000.), Smooth(25300., 27000., bKeep ? XY.GetAbsMax() : XY.Size() + 500. * Noise(XY / 2600. + Shift[0])));
+	const double Ceiling = bWild ? 12500. : 7600.;
+	if (Z > Ceiling) Z = Ceiling + 1500. * (1. - FMath::Exp(-(Z - Ceiling) / 1500.));
+	Z = FMath::Lerp(Z, FMath::Min(Z, S.Sea - 1000.), bKeep ? Smooth(2100., 3800., -Inland(XY)) : Smooth(1700., 3400., -Inland(XY) + 500. * Noise(XY / 2600. + Shift[0])));
 	return Z;
 }
 
@@ -983,17 +1163,20 @@ void FDuckRegion::Build(int32 InChapter, int32 InSeed, bool bInWild, int32 Draw)
 	Lane.SetNumUninitialized(Count);
 	Road.SetNumUninitialized(Count);
 	Normal.SetNumUninitialized(Count);
-	for (int32 Pass = 0; Pass < 6; ++Pass)
+	// An invented land has levels to be opened first
+	for (int32 Pass = Lay.Range > 0. ? -6 : 0; Pass < 6; ++Pass)
 	{
 		Shape();
 		FindReachable();
+		if (Pass < 0 && CutRamps()) continue;
+		Pass = FMath::Max(Pass, 0);
 		// A hill whose road ends at a wall or a drop gets its road somewhere else
 		bool bAgain = false;
 		for (FHill& Hill : Hills)
 		{
 			if (Hill.Radius <= 0. || Pass >= 4 || IsReachable(Hill.At)) continue;
 			if (Hill.On != INDEX_NONE && !IsReachable(Hills[Hill.On].At + FVector2D(Hills[Hill.On].Radius - 300., 0.))) continue;
-			if (Chapter == 5) Hill.Road = FRotator::ClampAxis(Hill.Road + 90.);
+			if (Chapter == 5) Hill.Road = FRotator::ClampAxis(Hill.Road + (Plots.ContainsByPredicate([&](const FPlot& Plot) { return FVector2D::Distance(Plot.At, Hill.At) < 100.; }) ? 180. : 90.));
 			else if (Pass % 2) { Hill.Face += 75.; Hill.Road += 75.; }
 			else
 			{
@@ -1011,6 +1194,11 @@ void FDuckRegion::Build(int32 InChapter, int32 InSeed, bool bInWild, int32 Draw)
 		}
 		if (!bAgain) break;
 	}
+	for (int32 Pass = 0; Pass < 2 && CutRamps(); ++Pass)
+	{
+		Shape();
+		FindReachable();
+	}
 	FillBasins();
 	SetNormals();
 	FindReachable();
@@ -1026,12 +1214,111 @@ void FDuckRegion::Build(int32 InChapter, int32 InSeed, bool bInWild, int32 Draw)
 		FindReachable();
 	}
 	FindExits();
+	DropPlaces();
 	PlaceDecks(*Drawing);
 	PlacePads(*Drawing);
+	DropLoose();
 	PlacePerches();
 	Drawing.Reset();
+	Draws = Draw;
 	// An invented map that came out poor is thrown away
-	if (bWild && Draw < 4 && (Perches.Num() < 6 || Pads.Num() < 2)) Build(InChapter, InSeed, bInWild, Draw + 1);
+	const bool bLayered = Chapter == 3 || Chapter == 5 || Decks.ContainsByPredicate([](const FDeck& Deck) { return Deck.Kind == EDeck::Land; });
+	if (bWild && Draw < 9 && (!IsSound() || (Draw < 3 && !bLayered))) Build(InChapter, InSeed, bInWild, Draw + 1);
+}
+
+bool FDuckRegion::IsSound() const
+{
+	// The land has to climb. A few short roads around a lake may leave it flat, once in hundreds of maps.
+	double Lowest = MAX_dbl, Highest = -MAX_dbl;
+	for (const FVector& Hub : Hubs)
+	{
+		Lowest = FMath::Min(Lowest, Hub.Z);
+		Highest = FMath::Max(Highest, Hub.Z);
+	}
+	if (Highest - Lowest < 2800.) return false;
+	if (Perches.Num() < 6 || Pads.Num() < 2 || Caves.IsEmpty()) return false;
+	// A cave whose rock would have hung into another road was cut short or left out
+	int32 Hollow = Blocks.Num();
+	for (const auto& Cave : Caves) Hollow += !Cave.bArch;
+	if (bWild && Hollow < 2) return false;
+	for (const FVector& Hub : Hubs)
+	{
+		if (!IsReachable(FVector2D(Hub))) return false;
+		for (int32 I = 0; I < 8; ++I)
+		{
+			float Z = 0.f;
+			FVector Up;
+			if (!SampleGround(FVector2D(Hub) + DuckRegionGen::WayOf(I * 45.) * 950., Z, Up) || FMath::Abs(Z - Hub.Z) > 60. || Up.Z < .95) return false;
+		}
+	}
+	for (int32 I = 0; I < Links.Num(); ++I)
+	{
+		const double Length = FVector::Dist2D(Hubs[Links[I].X], Hubs[Links[I].Y]);
+		FVector2D Way;
+		float Last = Hubs[Links[I].X].Z;
+		for (double Along = 0.; Along < Length; Along += 100.)
+		{
+			const FVector2D XY = AlongLink(I, Along, Way);
+			float Z = 0.f;
+			FVector Up;
+			// Too steep a road stops the small ones
+			if (!IsReachable(XY) || !SampleGround(XY, Z, Up) || Up.Z < .78 || FMath::Abs(Z - Last) > 74.) return false;
+			Last = Z;
+		}
+	}
+	// Enough of the land is for walking
+	int32 Cells = 0, Open = 0;
+	for (int32 I = 0; I < Grid * Grid; ++I)
+	{
+		const FVector2D XY = PointXY(I % Grid, I / Grid);
+		if (Inland(XY) < -400.) continue;
+		++Cells;
+		Open += IsReachable(XY);
+	}
+	static constexpr double Least[] = {.5, .45, .14, .45, .4};
+	if (Open < Cells * Least[FMath::Clamp(Chapter, 1, 5) - 1]) return false;
+	// Islands and bridges that nobody can walk to
+	return (Chapter != 3 && Chapter != 4) || !Decks.ContainsByPredicate([](const FDeck& Deck) { return Deck.Kind != EDeck::Stone && !Deck.bOnFoot; });
+}
+
+void FDuckRegion::StandPillar(const FDeck& Isle)
+{
+	const FVector2D At(Isle.A);
+	const double Wide = Isle.Foot * 1.5;
+	const FIntPoint First = CellOf(At - FVector2D(Wide)), Last = CellOf(At + FVector2D(Wide));
+	for (int32 Y = First.Y; Y <= Last.Y; ++Y)
+	{
+		for (int32 X = First.X; X <= Last.X; ++X) if (InGrid(FIntPoint(X, Y)) && FVector2D::Distance(PointXY(X, Y), At) < Wide) Reach[Y * Grid + X] = false;
+	}
+}
+
+bool FDuckRegion::IsUseful(const FDeck& Deck) const
+{
+	return Deck.bOnFoot || Pads.ContainsByPredicate([&](const FDuckJumpPad& Pad)
+	{
+		// On the same roof as one of its ends
+		for (const FVector& End : {Deck.A, Deck.B}) if (FVector2D::Distance(FVector2D(Pad.To), FVector2D(End)) < 2200. && FMath::Abs(Pad.To.Z - End.Z) < 150.) return true;
+		return false;
+	});
+}
+
+void FDuckRegion::DropLoose()
+{
+	if (!bWild) return;
+	if (Chapter != 3 && Chapter != 4)
+	{
+		// From one roof or hilltop to the next, and no way up to either
+		Decks.RemoveAll([this](const FDeck& Deck) { return Deck.Kind != EDeck::Stone && !IsUseful(Deck); });
+		return;
+	}
+	int32 Kept = 0, Loose = 0;
+	for (const FDeck& Deck : Decks) if (Deck.Kind == EDeck::Isle) ++(Deck.bOnFoot ? Kept : Loose);
+	// If there are more of them something is wrong with the land
+	if (!Loose || Kept < 3 || Loose > Kept) return;
+	Decks.RemoveAll([this](const FDeck& Deck) { return Deck.Kind == EDeck::Stone && Deck.To != INDEX_NONE && !Decks[Deck.To].bOnFoot; });	// the islands come first, so those stay where they are
+	Decks.RemoveAll([](const FDeck& Deck) { return Deck.Kind != EDeck::Stone && !Deck.bOnFoot; });
+	FindReachable();
+	for (const FDeck& Deck : Decks) if (Deck.Foot > 0.) StandPillar(Deck);
 }
 
 void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
@@ -1056,12 +1343,18 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 			for (double Slide = 0.; Slide <= 3000. && Least > Z - 420.; Slide += 200.)
 			{
 				const FVector2D At = Isle.At + Way * Slide;
+				if (bWild && Slide > 0. && Sample(Road, At) < Isle.Radius + 600.) break;	// not over a road
 				if (Plan.Isles.ContainsByPredicate([&](const FDuckPlan::FIsle& Other) { return &Other != &Plan.Isles[Index] && FVector2D::Distance(Other.At, At) < Other.Radius + Isle.Radius + 900.; })) break;
 				double High = -MAX_dbl;
 				for (const double R : {0., .5, 1., 1.4}) for (int32 I = 0; I < 8; ++I) High = FMath::Max(High, Ground(At + WayOf(I * 45.) * R * Isle.Radius));
 				if (High < Least) { Least = High; Best = At; }
 			}
 			Isle.At = FVector2D(FMath::RoundToDouble(Best.X), FMath::RoundToDouble(Best.Y));
+		}
+		else if (const FDuckPlan::FSpan* Last = bWild && Chapter == 4 ? Plan.Spans.FindByPredicate([&](const FDuckPlan::FSpan& Span) { return Span.A.Kind == FDuckPlan::FEnd::Isle && Span.B.Kind == FDuckPlan::FEnd::Isle && Span.B.Index == Index && Span.A.Index < Index; }) : nullptr)
+		{
+			// The rest of the row goes on from there, a little higher or lower
+			Z = Decks[IsleDecks[Last->A.Index]].A.Z + S.Relief * (Isle.Level - .985);
 		}
 		// Clear of whatever lies below
 		for (const double R : {0., .5, 1.}) for (int32 I = 0; I < 8; ++I) Z = FMath::Max(Z, Ground(Isle.At + WayOf(I * 45.) * R * Isle.Radius) + 420.);
@@ -1078,11 +1371,7 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 			if (Clear > Wide * 1.3)
 			{
 				Deck.Foot = Wide;
-				const FIntPoint First = CellOf(Isle.At - FVector2D(Wide * 1.5)), Last = CellOf(Isle.At + FVector2D(Wide * 1.5));
-				for (int32 Y = First.Y; Y <= Last.Y; ++Y)
-				{
-					for (int32 X = First.X; X <= Last.X; ++X) if (InGrid(FIntPoint(X, Y)) && FVector2D::Distance(PointXY(X, Y), Isle.At) < Wide * 1.5) Reach[Y * Grid + X] = false;
-				}
+				StandPillar(Deck);
 			}
 		}
 		IsleDecks.Add(Decks.Add(Deck));
@@ -1137,6 +1426,41 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 	{
 		return End.Kind == FDuckPlan::FEnd::Hub ? FVector2D(Hubs[End.Index]) : End.Kind == FDuckPlan::FEnd::Hill ? Hills[End.Index].At : FVector2D(Decks[IsleDecks[End.Index]].A);
 	};
+	if (bWild && Chapter == 3)
+	{
+		// An islet hangs as high as the place its bridge starts from, not as the middle of that island
+		for (int32 Index = 0; Index < IsleDecks.Num(); ++Index)
+		{
+			const FDuckPlan::FSpan* Span = Plan.Spans.FindByPredicate([&](const FDuckPlan::FSpan& Other) { return Other.A.Kind == FDuckPlan::FEnd::Hub && Other.B.Kind == FDuckPlan::FEnd::Isle && Other.B.Index == Index; });
+			FDeck& Isle = Decks[IsleDecks[Index]];
+			FVector From;
+			if (!Span || !Leave(Span->A, FVector2D(Isle.A), From)) continue;
+			double Z = From.Z + S.Low + S.Relief * Plan.Isles[Index].Level - Hubs[Span->A.Index].Z;
+			for (const double R : {0., .5, 1.}) for (int32 I = 0; I < 8; ++I) Z = FMath::Max(Z, Ground(FVector2D(Isle.A) + WayOf(I * 45.) * R * Isle.Half) + 420.);
+			Isle.A.Z = Isle.B.Z = FMath::RoundToDouble(Z);
+		}
+	}
+	/** Under or over another bridge or island. Enemies know one floor above the ground and no more. */
+	auto Crowded = [&](const FDuckPlan::FSpan& Span, const FDeck& New)
+	{
+		if (!bWild || Chapter == 5) return false;
+		const FVector2D From(New.A), Till(New.B);
+		TArray<int32, TInlineAllocator<2>> Own;
+		for (const FDuckPlan::FEnd& End : {Span.A, Span.B}) if (End.Kind == FDuckPlan::FEnd::Isle) Own.Add(IsleDecks[End.Index]);
+		for (int32 I = 0; I < Decks.Num(); ++I)
+		{
+			const FDeck& Other = Decks[I];
+			if (Own.Contains(I) || Other.Kind == EDeck::Stone) continue;
+			for (double T = 0.; T < 1.01; T += .04)
+			{
+				const FVector2D XY = FMath::Lerp(From, Till, T);
+				if (SegmentDistance(XY, FVector2D(Other.A), FVector2D(Other.B)) > New.Half + Other.Half + 30.) continue;
+				// Those that share an island meet there
+				if (!Own.ContainsByPredicate([&](int32 Isle) { return FVector2D::Distance(XY, FVector2D(Decks[Isle].A)) < Decks[Isle].Half + 60.; })) return true;
+			}
+		}
+		return false;
+	};
 	/** The bridge between two ends, unless it would be too steep or run into the ground */
 	auto Fit = [&](const FDuckPlan::FSpan& Span, const FVector& A, const FVector& B, FDeck& Deck)
 	{
@@ -1148,6 +1472,19 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 		Deck.B = B + FVector(0., 0., 5.);
 		Deck.Half = Span.Half;
 		Deck.Bow = Span.Bow;
+		// An island reaches out past its edge. A steep bridge would run into the rock below its top, so it comes up to it outside.
+		auto Rest = [&](const FDuckPlan::FEnd& End, bool bLast)
+		{
+			if (End.Kind != FDuckPlan::FEnd::Isle) return 0.;
+			const FDeck& Isle = Decks[IsleDecks[End.Index]];
+			const double Share = FMath::Min(.3, (.35 * Isle.Half + 50.) / Length);
+			for (double T = 0.; T <= Share; T += .2 * Share) if (Deck.HeightAt(bLast ? 1. - T : T) < Isle.A.Z - 15.) return Share;
+			return 0.;
+		};
+		const double FlatA = Rest(Span.A, false), FlatB = Rest(Span.B, true);
+		Deck.FlatA = FlatA;
+		Deck.FlatB = FlatB;
+		const double Run = Length * (1. - FlatA - FlatB);
 		// Where there is land enough at both ends, a stretch of it was left standing instead of a thin arch
 		const bool bHubs = Span.A.Kind == FDuckPlan::FEnd::Hub && Span.B.Kind == FDuckPlan::FEnd::Hub;
 		const bool bIslet = Chapter == 3 && Span.B.Kind == FDuckPlan::FEnd::Isle && Decks[IsleDecks[Span.B.Index]].Half > 980. && Length < 5600.;
@@ -1163,13 +1500,26 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 		{
 			const FVector2D XY(FMath::Lerp(A, B, T));
 			const double Clear = Deck.HeightAt(T) - Ground(XY), Ends = FMath::Min(T, 1. - T) * Length;
-			if (Clear < 330. && Ends > 700.) Lack = FMath::Max(Lack, (330. - Clear) / (4. * T * (1. - T)));
+			// A rampart over a street that climbs needs more of it than its middle shows
+			const bool bThick = bWild && Deck.Kind == EDeck::Land && FMath::Abs(T - .5) < .23;	// rock hangs down 2 m and more
+			const double Head = bThick ? 600. : Span.Kind == EDeck::Rampart && Sample(Road, XY) < 700.f ? 420. : 330.;
+			if (Clear < Head && Ends > 700.) Lack = FMath::Max(Lack, (Head - Clear) / (4. * T * (1. - T)));
 			if (Clear < 0.) Lack = FMath::Max(Lack, (60. - Clear) / (4. * T * (1. - T)));
 		}
 		Deck.Bow += Lack;
 		if (Deck.Bow > .13 * Length) return false;
+		// Close to a wall there is less of it. That does where nobody walks, but not over a stair.
+		for (double T = 0.; T < 1.01 && (Span.Kind == EDeck::Rampart || (bWild && Deck.Kind == EDeck::Land)); T += .02)
+		{
+			for (const double Aside : {-1., 0., 1.})
+			{
+				const FVector2D XY = FVector2D(FMath::Lerp(A, B, T)) + FVector2D(-Way.Y, Way.X) * Aside * Deck.Half;
+				const double Clear = Deck.HeightAt(T) - Ground(XY);
+				if (HillPart(XY) == EHillPart::Road && Clear > 30. && Clear < 400.) return false;
+			}
+		}
 		// Its slabs are steps
-		if (Deck.Kind == EDeck::Chain && FMath::Abs(A.Z - B.Z) + 4. * Deck.Bow > .5 * Length) return false;
+		if (Deck.Kind == EDeck::Chain && FMath::Abs(A.Z - B.Z) + 4. * Deck.Bow > .5 * Run) return false;
 		// Too low for that much rock: a thin arch after all
 		for (double T = .25; T < .76 && Deck.Kind == EDeck::Land; T += .05)
 		{
@@ -1177,7 +1527,7 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 			Deck.Kind = Span.Kind;
 			Deck.Half = Span.Half;
 		}
-		return true;
+		return !Crowded(Span, Deck);
 	};
 	TSet<int32> Held;	// islands with a bridge
 	for (const FDuckPlan::FSpan& Span : Plan.Spans)
@@ -1204,6 +1554,8 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 				Deck.Kind = EDeck::Stone;
 				Deck.A = Deck.B = At + FVector(FVector2D(-Way.Y, Way.X) * Sway, 0.);
 				Deck.Half = Span.Half;
+				if (Span.B.Kind == FDuckPlan::FEnd::Isle) Deck.To = IsleDecks[Span.B.Index];
+				Deck.Row = int32(&Span - Plan.Spans.GetData());
 				Decks.Add(Deck);
 			}
 			continue;
@@ -1244,7 +1596,81 @@ void FDuckRegion::PlaceDecks(const FDuckPlan& Plan)
 		Decks.Add(Deck);
 	}
 
+	if (Lay.Range > 0. && Chapter != 3)
+	{
+		// Rock left standing between two levels, with the low ground below it
+		FRandomStream Rng(int32(Hash(Seed, Chapter, 3203) & MAX_int32));
+		int32 Left = Plan.Bridges;
+		auto IsFirm = [&](const FVector2D& XY)
+		{
+			float Z;
+			FVector N;
+			if (!IsReachable(XY) || !SampleGround(XY, Z, N) || N.Z < .95 || Sample(Margin, XY) < 400.f) return false;
+			for (const FVector& Hub : Hubs) if (FVector2D::Distance(XY, FVector2D(Hub)) < HubLevel) return false;
+			const EHillPart Part = HillPart(XY);
+			return Part == EHillPart::None || Part == EHillPart::Top;
+		};
+		for (int32 Try = 0; Try < 2400 && Left > 0; ++Try)
+		{
+			const bool bOver = Try < 1300;	// first of all over a road
+			const FVector2D A = Snap(PickLand(Rng, 1800.));
+			const double Phase = Rng.FRandRange(0.f, 360.f);
+			if (!IsFirm(A) || Decks.ContainsByPredicate([&](const FDeck& Other) { return SegmentDistance(A, FVector2D(Other.A), FVector2D(Other.B)) < 3900.; })) continue;
+			const double High = Ground(A);
+			bool bDone = false;
+			for (int32 Turn = 0; Turn < 12 && !bDone; ++Turn)
+			{
+				const FVector2D Way = WayOf(Phase + 30. * Turn);
+				if (Ground(A + Way * 1100.) > High - 600.) continue;
+				for (double Length = 2600.; Length <= 6400. && !bDone; Length += 200.)
+				{
+					const FVector2D B = Snap(A + Way * Length);
+					if (FMath::Abs(Ground(B) - High) > .17 * Length || !IsFirm(B)) continue;
+					if (bOver && !Links.ContainsByPredicate([&](const FIntPoint& L) { return SegmentsCross(A, B, FVector2D(Hubs[L.X]), FVector2D(Hubs[L.Y])); })) continue;
+					FDeck Deck;
+					Deck.Kind = EDeck::Land;
+					Deck.Half = 430.;
+					Deck.Bow = FMath::RoundToDouble(.035 * Length);
+					Deck.A = FVector(A, High + 5.);
+					Deck.B = FVector(B, Ground(B) + 5.);
+					bool bFits = IsEven(Deck.A, Way, 300.) && IsEven(Deck.B, Way, 300.);
+					for (double T = .04; T < .97 && bFits; T += .04)
+					{
+						const double Ends = FMath::Min(T, 1. - T) * Length;
+						for (const double Aside : {-1., 0., 1.})
+						{
+							const double Clear = Deck.HeightAt(T) - Ground(FVector2D(FMath::Lerp(Deck.A, Deck.B, T)) + FVector2D(-Way.Y, Way.X) * Aside * Deck.Half);
+							if (bWild && Clear > 30. && Clear < 500.) bFits &= HillPart(FVector2D(FMath::Lerp(Deck.A, Deck.B, T)) + FVector2D(-Way.Y, Way.X) * Aside * Deck.Half) != EHillPart::Road;
+							bFits &= Clear > (Ends > 1300. ? 780. : bWild && FMath::Abs(T - .5) < .23 ? 620. : Ends > 800. ? 520. : Aside == 0. ? 0. : -45.);
+						}
+					}
+					for (const FCave& Cave : Caves)
+					{
+						FVector2D Along;
+						const FVector2D From = AlongLink(Cave.Link, Cave.From, Along), To = AlongLink(Cave.Link, Cave.To, Along);
+						for (const double T : {0., .25, .5, .75, 1.}) bFits &= SegmentDistance(FMath::Lerp(A, B, T), From, To) > (Cave.bArch ? 2600. : 3800.);
+					}
+					for (const FDeck& Other : Decks) for (const double T : {.25, .5, .75, 1.}) bFits &= SegmentDistance(FMath::Lerp(A, B, T), FVector2D(Other.A), FVector2D(Other.B)) > Deck.Half + Other.Half + 900.;
+					if (!bFits) continue;
+					Decks.Add(Deck);
+					--Left;
+					bDone = true;
+				}
+			}
+		}
+	}
+
 	PlaceShelves();
+	if (bWild)
+	{
+		// Stepping stones that got in the way of a bridge, and the rest of their row
+		TArray<int32> Blocked;
+		for (const FDeck& Stone : Decks)
+		{
+			if (Stone.Kind == EDeck::Stone && Decks.ContainsByPredicate([&](const FDeck& Bridge) { return !Bridge.IsRound() && SegmentDistance(FVector2D(Stone.A), FVector2D(Bridge.A), FVector2D(Bridge.B)) < Stone.Half + Bridge.Half + 30.; })) Blocked.AddUnique(Stone.Row);
+		}
+		Decks.RemoveAll([&](const FDeck& Deck) { return Deck.Kind == EDeck::Stone && Blocked.Contains(Deck.Row); });
+	}
 
 	// Which of them can be walked to
 	auto Touches = [](const FDeck& Bridge, const FDeck& Isle)
@@ -1307,6 +1733,8 @@ void FDuckRegion::PlaceShelves()
 				for (double D = -400.; D <= Out + 100.; D += 100.) bFits &= Sample(Height, Hill.At + Way * (Rim + D) + Off) < Hill.Top + 6.;
 				for (double D = .55 * Out; D <= Out + 200.; D += 100.) bFits &= Sample(Height, Hill.At + Way * (Rim + D) + Off) < Hill.Top - 640.;
 				bFits &= Sample(Road, FVector2D(Deck.B) + Off) > 500.;
+				// Its root hangs low. A path up the side of a cave block may pass right there.
+				for (double D = 0.; D <= Out + 100. && bWild; D += 100.) bFits &= HillPart(Hill.At + Way * (Rim + D) + Off) != EHillPart::Road;
 			}
 			for (const FDeck& Other : Decks) bFits &= SegmentDistance(FVector2D(Deck.B), FVector2D(Other.A), FVector2D(Other.B)) > Half + Other.Half + 500.;
 			if (!bFits) continue;
@@ -1334,9 +1762,28 @@ void FDuckRegion::PlacePads(const FDuckPlan& Plan)
 		}
 		return true;
 	};
+	/** The rock over a tunnel is no part of the ground: how high it may reach here */
+	auto OverCaves = [&](const FVector2D& XY)
+	{
+		double Top = -MAX_dbl;
+		for (const FCave& Cave : Caves)
+		{
+			FVector2D Way;
+			const FVector2D A = AlongLink(Cave.Link, Cave.From, Way), B = AlongLink(Cave.Link, Cave.To, Way);
+			const FVector2D Mid = FMath::ClosestPointOnSegment2D(XY, A, B), Side = FVector2D(-Way.Y, Way.X) * (Cave.bArch ? 1380. : Chapter == 5 ? 1500. : 2000.);
+			if (FVector2D::Distance(XY, Mid) > Side.Size() + 60.) continue;
+			const double Over = Ground(Mid) + Cave.Height, Wall = FMath::Max(Ground(Mid + Side), Ground(Mid - Side));
+			Top = FMath::Max(Top, Cave.bArch ? Over + 700. : Chapter == 5 ? Over + 560. : FMath::Clamp(Wall, Over + 300., Over + 1500.) + (bWild ? 620. : 400.));
+		}
+		return Top;
+	};
+	// The gate of the first clearing stands across its road
+	const FIntPoint Out = Links[FirstLink];
+	const FVector2D Start(Hubs[0]), Gate = Start + (FVector2D(Hubs[Out.X == 0 ? Out.Y : Out.X]) - Start).GetSafeNormal() * 880.;
 	/** Tries to throw from the ground at From to To */
 	auto Add = [&](const FVector2D& From, const FVector& To)
 	{
+		if (bWild && (FVector2D::Distance(From, Gate) < 1100. || FVector2D::Distance(FVector2D(To), Gate) < 1100.)) return false;
 		FDuckJumpPad Pad;
 		Pad.From = FVector(From, Ground(From));
 		Pad.To = To;
@@ -1349,6 +1796,14 @@ void FDuckRegion::PlacePads(const FDuckPlan& Plan)
 			Pad.Apex = FMath::Max(Pad.From.Z, To.Z) + 320. + .13 * Length + 300. * Higher;
 			const double Seconds = Pad.GetSeconds();
 			bool bClear = true;
+			// Between two of the steps below, and as wide as a body: cliffs are high and thin
+			const FVector2D Aside = (FVector2D(To) - From).GetSafeNormal().GetRotated(90.) * 110.;
+			for (int32 I = 5; I < 116 && bWild && bClear; ++I)
+			{
+				const FVector At = Pad.Along(Seconds * I / 120.);
+				const FVector2D XY(At);
+				bClear = At.Z > FMath::Max3(Ground(XY), Ground(XY + Aside), Ground(XY - Aside)) + (I < 12 || I > 108 ? 20. : 150.);
+			}
 			for (int32 I = 1; I < 40 && bClear; ++I)
 			{
 				const FVector At = Pad.Along(Seconds * I / 40.);
@@ -1356,7 +1811,7 @@ void FDuckRegion::PlacePads(const FDuckPlan& Plan)
 				const bool bEnds = I < 3 || I > 37;
 				double Deck;
 				// Room for the whole body, with the feet at At
-				bClear = At.Z > Ground(XY) + (bEnds ? -5. : 70.);
+				bClear = At.Z > Ground(XY) + (bEnds ? -5. : 70.) && At.Z > OverCaves(XY);
 				if (bClear && FindDeck(XY, At.Z, 260., Deck, -90.) && Deck > At.Z - (I > 36 ? 2. : 60.)) bClear = I > 36 && Deck < At.Z + 40.;
 			}
 			if (!bClear) continue;
@@ -1395,6 +1850,7 @@ void FDuckRegion::PlacePads(const FDuckPlan& Plan)
 		{
 			// The islands are the first decks, in the order of the drawing
 			const FDeck& Isle = Decks[Throw.To.Index];
+			if (bWild && !Isle.bOnFoot) continue;
 			To = Isle.A + FVector((From - FVector2D(Isle.A)).GetSafeNormal() * Isle.Half * .25, 0.);
 		}
 		else
@@ -1413,6 +1869,30 @@ void FDuckRegion::PlacePads(const FDuckPlan& Plan)
 			if (!bFound) continue;
 		}
 		Search(From, AngleOf(FVector2D(To) - From), 1400., 2700., To);
+	}
+	if (Lay.Range <= 0. || Chapter == 3) return;
+	// From the foot of a cliff up to the edge, where the way round is long
+	FRandomStream Rng(int32(Hash(Seed, Chapter, 3307) & MAX_int32));
+	int32 Left = 4;
+	for (int32 Try = 0; Try < 900 && Left > 0; ++Try)
+	{
+		const FVector2D Top = Snap(PickLand(Rng, 1600.));
+		const double Phase = Rng.FRandRange(0.f, 360.f);
+		if (Sample(Road, Top) < 700.f || HillPart(Top) != EHillPart::None || !IsLevel(Top, 330.)) continue;
+		if (Pads.ContainsByPredicate([&](const FDuckJumpPad& Other) { return FVector2D::Distance(FVector2D(Other.From), Top) < 6500. || FVector2D::Distance(FVector2D(Other.To), Top) < 4500.; })) continue;
+		const double High = Ground(Top);
+		bool bDone = false;
+		for (int32 Turn = 0; Turn < 16 && !bDone; ++Turn)
+		{
+			for (double Away = 900.; Away <= 2300. && !bDone; Away += 200.)
+			{
+				const FVector2D From = Snap(Top + WayOf(Phase + 22.5 * Turn) * Away);
+				const double Rise = High - Ground(From);
+				if (Rise < 750. || Rise > 2700. || Sample(Road, From) < 520.f || !IsLevel(From, 240.) || CanWalk(From, Top)) continue;
+				bDone = Add(From, FVector(Top, High));
+			}
+		}
+		Left -= bDone;
 	}
 }
 
@@ -1451,14 +1931,17 @@ void FDuckRegion::PlacePerches()
 		double Lonely = 500.;
 		for (double Along = Ravine.Ramp * .8; Along <= Length - Ravine.Ramp * .8; Along += 200.)
 		{
-			double Free = 3000.;
-			for (const double Narrow : Ravine.Narrows) Free = FMath::Min(Free, FMath::Abs(Along - Narrow));
+			// In a cave right below the roof
+			double Free = Ravine.bPass ? 3000. - FMath::Abs(Along - Ravine.Narrows[0]) : 3000.;
+			if (!Ravine.bPass) for (const double Narrow : Ravine.Narrows) Free = FMath::Min(Free, FMath::Abs(Along - Narrow));
 			for (const double Side : {1., -1.})
 			{
 				FVector2D Way;
 				const FVector2D Mid = Ravine.At(Along, Way);
 				const FVector2D XY = Mid + FVector2D(-Way.Y, Way.X) * Side * (Ravine.Width(Along, Side) - 480.);
 				if (Free <= Lonely || Sample(Road, XY) < 460.) continue;
+				// Chests keep 17 m apart, so a place right below another one stays empty
+				if (bWild && Perches.ContainsByPredicate([&](const FPerch& Other) { return FVector2D::Distance(FVector2D(Other.At), XY) < 1800.; })) continue;
 				float Z;
 				FVector N;
 				if (!IsReachable(XY) || !SampleGround(XY, Z, N) || N.Z < .9) continue;
@@ -1470,6 +1953,47 @@ void FDuckRegion::PlacePerches()
 			}
 		}
 		if (!Best.IsZero()) Perches.Add({FVector(Best, Sample(Height, Best)), INDEX_NONE, INDEX_NONE, I});
+	}
+	for (const FPlot& Plot : Plots)
+	{
+		if (IsReachable(Plot.At) && !Hills.ContainsByPredicate([&](const FHill& Hill) { return Hill.Radius > 0. && FVector2D::Distance(Hill.At, Plot.At) < 100.; })) Perches.Add({FVector(Plot.At, Sample(Height, Plot.At))});
+	}
+	if (Lay.Range <= 0.) return;
+	// The edges with the widest view: high above most of what lies around them
+	const bool bIslands = Chapter == 3;
+	const double Around = bIslands ? 1700. : 2700., Apart = bIslands ? 7000. : 5500.;
+	struct FView { FVector At; double Over; };
+	TArray<FView> Views;
+	for (int32 Y = 4; Y < Grid - 4; Y += 3)
+	{
+		for (int32 X = 4; X < Grid - 4; X += 3)
+		{
+			const int32 I = Y * Grid + X;
+			const FVector2D XY = PointXY(X, Y);
+			if (!Reach[I] || Road[I] < (bIslands ? 900.f : 1100.f) || Margin[I] < 200.f || HillPart(XY) != EHillPart::None) continue;
+			const double Z = Height[I];
+			bool bLevel = true;
+			for (int32 Q = 0; Q < 8 && bLevel; ++Q) bLevel = IsReachable(XY + WayOf(45. * Q) * 330.) && FMath::Abs(Sample(Height, XY + WayOf(45. * Q) * 330.) - Z) < 70.;
+			if (!bLevel) continue;
+			double Sum = 0.;
+			for (int32 Q = 0; Q < 12; ++Q) Sum += FMath::Clamp(double(Sample(Height, XY + WayOf(30. * Q) * Around)), Z - 1500., Z + 700.);
+			const double Over = FMath::RoundToDouble(Z - Sum / 12.);
+			double Roof;
+			if (Over < 330. || FindDeck(XY, Z, 1200., Roof, -200.)) continue;
+			bool bFree = true;
+			for (const FVector& Hub : Hubs) bFree &= FVector2D::Distance(XY, FVector2D(Hub)) > (bIslands ? 1900. : 2400.);
+			for (const FDuckJumpPad& Pad : Pads) bFree &= FVector2D::Distance(XY, FVector2D(Pad.To)) > 520. && FVector2D::Distance(XY, FVector2D(Pad.From)) > 700.;
+			if (bFree) Views.Add({FVector(XY, Z), Over});
+		}
+	}
+	Views.StableSort([](const FView& A, const FView& B) { return A.Over > B.Over; });
+	int32 Left = bIslands ? 5 : 6;
+	for (const FView& View : Views)
+	{
+		if (Left <= 0) break;
+		if (Perches.ContainsByPredicate([&](const FPerch& Other) { return FVector::Dist2D(Other.At, View.At) < Apart; })) continue;
+		Perches.Add({View.At});
+		--Left;
 	}
 }
 
@@ -1493,13 +2017,10 @@ bool FDuckRegion::CanStep(int32 A, int32 B, int32 Way) const
 	return FMath::Abs(Height[A] - Height[B]) <= MaxStep * Run && Height[B] >= ADuckWorldBuilder::MinLandZ && Margin[B] > -800.f;
 }
 
-void FDuckRegion::FindReachable()
+TBitArray<> FDuckRegion::FindSteep() const
 {
-	using namespace DuckRegionGen;
-	constexpr int32 Count = Grid * Grid;
-	Trails.Reset();
 	// Two gentle steps along the grid can cross ground too steep to stand on, so every triangle around a point counts
-	TBitArray<> Steep(false, Count);
+	TBitArray<> Steep(false, Grid * Grid);
 	for (int32 Y = 0; Y < Grid - 1; ++Y)
 	{
 		for (int32 X = 0; X < Grid - 1; ++X)
@@ -1523,6 +2044,15 @@ void FDuckRegion::FindReachable()
 			Mark(FMath::Square(Height[J + 1] - Height[J]) + FMath::Square(Height[J] - Height[I]), {I, J, J + 1});
 		}
 	}
+	return Steep;
+}
+
+void FDuckRegion::FindReachable()
+{
+	using namespace DuckRegionGen;
+	constexpr int32 Count = Grid * Grid;
+	Trails.Reset();
+	const TBitArray<> Steep = FindSteep();
 	Reach.Init(false, Count);
 	const FIntPoint Start = CellOf(FVector2D(Hubs[0]));
 	TArray<int32> Open;

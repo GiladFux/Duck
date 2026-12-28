@@ -111,7 +111,7 @@ namespace DuckEncounters
 	{
 		const bool bWings = Data.BehaviorType == EDuckEnemyBehavior::Spitter || Data.BehaviorType == EDuckEnemyBehavior::StormTengu;
 		const float MinDistance = bShrine ? 520.f : FMath::Clamp(Data.AttackRange + 550.f, 1850.f, 2400.f);
-		if (Candidate.Size2D() > Land.GetPlayableStageRadius()) return false;
+		if (!Land.IsOnStage(FVector2D(Candidate))) return false;
 		for (const ADuckPlayerCharacter* Player : Party)
 		{
 			if (FVector::Dist2D(Candidate, Player->GetActorLocation()) < MinDistance) return false;

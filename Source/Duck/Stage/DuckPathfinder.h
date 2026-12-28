@@ -43,6 +43,8 @@ public:
 	/** Walk between the field's source and Place, or a negative number if there is none within FieldRange */
 	double GetWalk(const FField& Field, const FVector& Place);
 
+	/** Between two edges, with nothing to walk around: here a way aside is a way down */
+	bool IsOnNarrowBridge(const FVector& Location);
 	/** A walker can go straight from one to the other. Only the height of From matters. */
 	bool IsLineOpen(const FVector& From, const FVector& To);
 

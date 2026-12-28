@@ -21,7 +21,7 @@ namespace DuckTerrainQA
 	FString CheckLayers(const FDuckRegion& Land);
 }
 
-/** The made-up maps of the "random map" test run. They have to be as good as the drawn ones of the Gilded Highlands. */
+/** The made-up maps every run is played on. They have to be as good as the drawn ones of the same stage. -DuckChapter=N looks closely at one stage. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckWildMapTest, "Duck.WildMap",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
 
@@ -45,22 +45,39 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 	IFileManager::Get().MakeDirectory(*Output, true);
 	constexpr int32 Grid = FDuckRegion::Grid;
 
+	int32 Only = 0;
+	FParse::Value(FCommandLine::Get(), TEXT("DuckChapter="), Only);
+	const bool bPlans = FParse::Param(FCommandLine::Get(), TEXT("DuckPlans"));
+
+	for (int32 Chapter = 1; Chapter <= 5; ++Chapter)
+	{
+	if (Only && Chapter != Only) continue;
+	const FString Stage = FString::Printf(TEXT("Chapter %d "), Chapter);
 	// --- Drawings alone: every seed gets a map of its own, and the same one twice ---
-	TSet<int32> Headlines;
+	TSet<int32> Headlines, Outlines;
+	TMap<int32, int32> Counts;
 	TSet<uint32> Shapes;
-	constexpr int32 Many = 300;
+	const int32 Many = FParse::Param(FCommandLine::Get(), TEXT("DuckQuick")) ? 0 : Only || Chapter == 1 ? 300 : 100;	// -DuckQuick: a first look, six maps a stage
+	int32 TooFlat = 0;	// thrown away once built
+	double Took = 0., Slowest = 0., Climb = 0., Flattest = MAX_dbl;
 	for (int32 N = 0; N < Many; ++N)
 	{
 		const int32 Seed = 104729 * (N + 1);
 		FDuckRegion Land, Again;
-		Land.BuildLayout(1, Seed, true);
-		Again.BuildLayout(1, Seed, true);
-		const FString Name = FString::Printf(TEXT("Seed %d about %d: "), Seed, Land.Variant);
+		const double Began = FPlatformTime::Seconds();
+		Land.BuildLayout(Chapter, Seed, true);
+		const double Drew = FPlatformTime::Seconds() - Began;
+		Took += Drew;
+		Slowest = FMath::Max(Slowest, Drew);
+		Again.BuildLayout(Chapter, Seed, true);
+		const FString Name = Stage + FString::Printf(TEXT("seed %d about %d, outline %d: "), Seed, Land.Variant, Land.Outline);
 		TestTrue(Name + TEXT("made up, not drawn"), Land.bWild && Land.Variant != INDEX_NONE);
 		TestTrue(Name + TEXT("same seed, same map"), Land.Hubs == Again.Hubs && Land.Links == Again.Links);
 		Headlines.Add(Land.Variant);
+		++Counts.FindOrAdd(Land.Variant);
+		Outlines.Add(Land.Outline);
 		Shapes.Add(FCrc::MemCrc32(Land.Hubs.GetData(), Land.Hubs.Num() * sizeof(FVector)));
-		TestTrue(Name + FString::Printf(TEXT("clearings %d"), Land.Hubs.Num()), Land.Hubs.Num() >= 11 && Land.Hubs.Num() <= 17);
+		TestTrue(Name + FString::Printf(TEXT("clearings %d"), Land.Hubs.Num()), Land.Hubs.Num() >= (Land.Breadth < .85 ? 6 : Land.Breadth < 1. ? 9 : 11) && Land.Hubs.Num() <= 17);
 		double Nearest = 1.e9;
 		for (int32 A = 0; A < Land.Hubs.Num(); ++A)
 		{
@@ -78,26 +95,63 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 				if (FMath::SegmentIntersection2D(Flat(L.X), Flat(L.Y), Flat(M.X), Flat(M.Y), At)) AddError(Name + TEXT("roads cross away from a clearing"));
 			}
 		}
+		// A shape of its own: far from filling the circle around it, which the old maps did
+		TArray<FVector2D> Inside;
+		FVector2D Middle = FVector2D::ZeroVector;
+		for (double Y = -26400.; Y <= 26400.; Y += 800.)
+		{
+			for (double X = -26400.; X <= 26400.; X += 800.)
+			{
+				if (Land.Inland(FVector2D(X, Y)) < 0.) continue;
+				Inside.Emplace(X, Y);
+				Middle += Inside.Last();
+			}
+		}
+		Middle /= FMath::Max(1, Inside.Num());
+		double Far = 1.;
+		for (const FVector2D& XY : Inside) Far = FMath::Max(Far, FVector2D::Distance(XY, Middle));
+		const double Round = Inside.Num() * 640000. / (UE_DOUBLE_PI * Far * Far);
+		TestTrue(Name + FString::Printf(TEXT("not round (%.2f)"), Round), Round < .75);
+		TestTrue(Name + FString::Printf(TEXT("enough land (%.0f squares)"), Inside.Num() * .64), Inside.Num() * .64 >= 900. * Land.Breadth * Land.Breadth);
+		double Lowest = MAX_dbl, Highest = -MAX_dbl;
+		for (const FVector& Hub : Land.Hubs) { Lowest = FMath::Min(Lowest, Hub.Z); Highest = FMath::Max(Highest, Hub.Z); }
+		Climb += Highest - Lowest;
+		Flattest = FMath::Min(Flattest, Highest - Lowest);
+		TooFlat += Highest - Lowest < 2800.;
 		const double Rift = FVector::Dist2D(Land.Hubs[0], Land.Hubs.Last()), Walk = Land.PathLength(0, Land.Hubs.Num() - 1);
-		TestTrue(Name + FString::Printf(TEXT("rift is far (%.0f)"), Rift), Rift >= 14000.);
-		TestTrue(Name + FString::Printf(TEXT("the walk to the rift is long, but not endless (%.0f)"), Walk), Walk >= 16000. && Walk <= 75000.);
-		TestFalse(Name + TEXT("the great tree has a place"), Land.TreeSite.IsZero());
+		TestTrue(Name + FString::Printf(TEXT("rift is far (%.0f)"), Rift), Rift >= 14000. * FMath::Min(1., Land.Breadth));
+		TestTrue(Name + FString::Printf(TEXT("the walk to the rift is long, but not endless (%.0f)"), Walk), Walk >= 16000. * FMath::Min(1., Land.Breadth) && Walk <= 75000.);
+		if (Chapter == 1) TestFalse(Name + TEXT("the great tree has a place"), Land.TreeSite.IsZero());
 	}
-	TestEqual(TEXT("Different seeds, different maps"), Shapes.Num(), Many);
-	TestEqual(TEXT("Every big feature comes up"), Headlines.Num(), 8);
+	TestEqual(Stage + TEXT("different seeds, different maps"), Shapes.Num(), Many);
+	TestEqual(Stage + TEXT("every big feature comes up"), Headlines.Num(), Chapter == 3 || Chapter == 5 ? 1 : 9);
+	TestTrue(Stage + FString::Printf(TEXT("outlines %d"), Outlines.Num()), Outlines.Num() >= (Chapter == 5 ? 9 : 10));
+	AddInfo(Stage + FString::Printf(TEXT("layouts take %.0f ms, the slowest %.0f"), Took * 1000. / Many, Slowest * 1000.));
+	FString Shares;
+	Counts.KeySort(TLess<int32>());
+	for (const TPair<int32, int32>& Count : Counts) Shares += FString::Printf(TEXT(" %d: %d,"), Count.Key, Count.Value);
+	AddInfo(Stage + TEXT("stats: big features") + Shares);
+	AddInfo(Stage + FString::Printf(TEXT("stats: from the lowest clearing to the highest %.0f, at least %.0f, %d too flat"), Climb / FMath::Max(1, Many), Flattest, TooFlat));
+	TestTrue(Stage + FString::Printf(TEXT("%d of %d layouts too flat"), TooFlat, Many), TooFlat <= Many / 50);
+	if (Many) TestTrue(Stage + FString::Printf(TEXT("the land climbs %.0f in the middle"), Climb / Many), Climb / Many >= 4500.);
 
 	// --- Built ground: what Docs/MAPS.md asks of every map, measured like the drawn ones ---
 	int32 Trapped = 0, Area = 0, Layered = 0;
-	for (int32 N = 0; N < 48; ++N)
+	int32 Thrown = 0, Worst = 0;
+	const int32 Built = FParse::Param(FCommandLine::Get(), TEXT("DuckQuick")) ? 6 : Only || Chapter == 1 ? 48 : 24;
+	for (int32 N = 0; N < Built; ++N)
 	{
-		const int32 Seed = 5000 + 7919 * N;
+		int32 Seed = 5000 + 7919 * N;
+		if (N == 0) FParse::Value(FCommandLine::Get(), TEXT("DuckSeed="), Seed);	// a look at one that made trouble
 		FDuckRegion Land;
-		Land.Build(1, Seed, true);
-		const FString Name = FString::Printf(TEXT("Seed %d about %d: "), Seed, Land.Variant);
-		if (N < 6)
+		Land.Build(Chapter, Seed, true);
+		Thrown += Land.Draws;
+		Worst = FMath::Max(Worst, Land.Draws);
+		const FString Name = Stage + FString::Printf(TEXT("seed %d about %d, outline %d: "), Seed, Land.Variant, Land.Outline);
+		if (N < 4)
 		{
 			FDuckRegion Again;
-			Again.Build(1, Seed, true);
+			Again.Build(Chapter, Seed, true);
 			TestTrue(Name + TEXT("same ground twice"), Land.Height == Again.Height && Land.Road == Again.Road && Land.Decks.Num() == Again.Decks.Num() && Land.Pads.Num() == Again.Pads.Num());
 			// Compare these between machines
 			AddInfo(Name + FString::Printf(TEXT("height CRC %08x"), FCrc::MemCrc32(Land.Height.GetData(), Land.Height.Num() * sizeof(float))));
@@ -107,7 +161,7 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 		for (int32 I = 0; I < Land.Height.Num(); ++I)
 		{
 			const FVector2D XY = FDuckRegion::PointXY(I % Grid, I / Grid);
-			if (XY.Size() > 24000.) continue;
+			if (Land.Inland(XY) < -400.) continue;	// as far out as the drawn maps are measured
 			++Cells;
 			if (!Land.IsReachable(XY)) continue;
 			++Open;
@@ -169,19 +223,33 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 		Layered += Land.Ravines.Num() > 0 && Broad > 0;
 		const FString Wrong = DuckTerrainQA::CheckLayers(Land);
 		if (!Wrong.IsEmpty()) AddError(Name + Wrong);
+		const double Least[] = {.5, .45, .14, .45, .4};
+		double Lowest = MAX_dbl, Highest = -MAX_dbl;
+		for (const FVector& Hub : Land.Hubs) { Lowest = FMath::Min(Lowest, Hub.Z); Highest = FMath::Max(Highest, Hub.Z); }
+		TestTrue(Name + FString::Printf(TEXT("the land climbs (%.0f)"), Highest - Lowest), Highest - Lowest >= 2800.);
 		TestTrue(Name + FString::Printf(TEXT("relief on foot %.0f"), High - Low), High - Low >= 1500.);
 		TestTrue(Name + FString::Printf(TEXT("high places %d"), Land.Perches.Num()), Land.Perches.Num() >= 6);
 		TestTrue(Name + FString::Printf(TEXT("pads %d"), Land.Pads.Num()), Land.Pads.Num() >= 2);
+		int32 Loose = 0;
+		for (const auto& Deck : Land.Decks) Loose += Deck.Kind != FDuckRegion::EDeck::Stone && !Deck.bOnFoot;
+		if (Chapter == 3 || Chapter == 4) TestEqual(Name + TEXT("islands and bridges nobody can walk to"), Loose, 0);
+		Loose = 0;
+		for (const auto& Deck : Land.Decks) Loose += Deck.Kind != FDuckRegion::EDeck::Stone && !Land.IsUseful(Deck);
+		TestEqual(Name + TEXT("bridges without a way up"), Loose, 0);
 		TestTrue(Name + TEXT("a cave or an arch over a road"), Land.Caves.Num() >= 1);
-		TestTrue(Name + FString::Printf(TEXT("walkable share %.2f"), double(Open) / Cells), Open >= Cells * .5);
-		AddInfo(Name + FString::Printf(TEXT("clearings %d, roads %d, relief %.0f, walkable %.2f, tunnels %d of %d, hills %d, ravines %d, bridges %d, pads %d, high places %d, walk %.0f"), Land.Hubs.Num(), Land.Links.Num(),
-			High - Low, double(Open) / Cells, Tunnels, Land.Caves.Num(), Land.Hills.Num(), Land.Ravines.Num(), Bridges, Land.Pads.Num(), Land.Perches.Num(), Land.PathLength(0, Land.Hubs.Num() - 1)));
-		if (N < 9 && FParse::Param(FCommandLine::Get(), TEXT("DuckPlans"))) DuckTerrainQA::DrawPlan(Land, Output / FString::Printf(TEXT("wild-%d.png"), N));
+		TestTrue(Name + FString::Printf(TEXT("caves %d, and %d through blocks of rock"), Tunnels, Land.Blocks.Num()), Tunnels + Land.Blocks.Num() >= 2);
+		TestTrue(Name + FString::Printf(TEXT("walkable share %.2f"), double(Open) / Cells), Open >= Cells * Least[Chapter - 1]);
+		AddInfo(Name + FString::Printf(TEXT("clearings %d, roads %d, relief %.0f, walkable %.2f, tunnels %d of %d, blocks %d, hills %d, ravines %d, bridges %d, pads %d, high places %d, walk %.0f"), Land.Hubs.Num(), Land.Links.Num(),
+			High - Low, double(Open) / Cells, Tunnels, Land.Caves.Num(), Land.Blocks.Num(), Land.Hills.Num(), Land.Ravines.Num(), Bridges, Land.Pads.Num(), Land.Perches.Num(), Land.PathLength(0, Land.Hubs.Num() - 1)));
+		if (bPlans && N < (Only ? 24 : 6)) DuckTerrainQA::DrawPlan(Land, Output / FString::Printf(TEXT("wild-%d-%02d.png"), Chapter, N));
 	}
-	TestTrue(FString::Printf(TEXT("A ravine and a land bridge in %d of 48 maps"), Layered), Layered >= 36);
-	TestTrue(FString::Printf(TEXT("%d of %d slopes and floors lead nowhere"), Trapped, Area), Trapped <= Area / 500);
+	AddInfo(Stage + FString::Printf(TEXT("maps thrown away %d for %d, at most %d in a row"), Thrown, Built, Worst));
+	if (Chapter != 3 && Chapter != 5) TestTrue(Stage + FString::Printf(TEXT("a ravine and a land bridge in %d of %d maps"), Layered, Built), Layered >= .75 * Built);
+	TestTrue(Stage + FString::Printf(TEXT("%d of %d slopes and floors lead nowhere"), Trapped, Area), Trapped <= Area / 500);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("DuckSketch"))) return true;
 
-	// --- The run: only the button leads to a made-up map ---
+	// --- The run: only the button leads to a map drawn by hand ---
 	auto Shoot = [this](const FString& Shot, float Settle)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Shot]() { FScreenshotRequest::RequestScreenshot(Shot, true, false); }, Settle));
@@ -192,8 +260,8 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 	auto IsWhatClientsBuild = [Layout]()
 	{
 		FDuckRegion Client;
-		Client.Build(1, Layout->StageLayoutSeed, Layout->IsWild());
 		const FDuckRegion* Land = Layout->GetRegion();
+		if (Land) Client.Build(Land->Chapter, Layout->StageLayoutSeed, Layout->IsWild());
 		return Land && Land->bWild == Layout->IsWild() && Land->Height == Client.Height && Land->Hubs == Client.Hubs;
 	};
 	TSharedRef<int32> First = MakeShared<int32>(0);
@@ -201,11 +269,11 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 	Shoot(Output / TEXT("button.png"), 2.f);
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=, this]()
 	{
-		TestFalse(TEXT("The menu shows a drawn map"), Layout->IsWild());
-		PC->EmbarkRandomMap();
+		TestTrue(TEXT("The menu shows a made-up map"), Layout->IsWild());
 		*First = Layout->StageLayoutSeed;
-		TestTrue(TEXT("The button starts a made-up map"), Mode->IsWildRun() && Layout->IsWild() && IsWhatClientsBuild());
-		TestTrue(TEXT("It counts for nothing"), Mode->IsAssistedRun());
+		PC->EmbarkSelectedClass();
+		TestTrue(TEXT("Embark plays the map of the menu"), !Mode->IsOldMapsRun() && Layout->IsWild() && Layout->StageLayoutSeed == *First && IsWhatClientsBuild());
+		TestFalse(TEXT("It counts"), Mode->IsAssistedRun());
 		if (Mode->ThreatDirector) Mode->ThreatDirector->SetDirectorPaused(true);
 
 		// A walker fits along the middle of every road, and stands on the ground the samples promise
@@ -235,18 +303,26 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=, this]()
 	{
 		Mode->RestartRun();
-		TestTrue(TEXT("F6 makes up another map"), Mode->IsWildRun() && Mode->IsAssistedRun() && Layout->IsWild() && Layout->StageLayoutSeed != *First && IsWhatClientsBuild());
-		Mode->StartStage(2);
-		TestFalse(TEXT("The next stage is a drawn one"), Layout->IsWild());
-		Mode->StartStage(6);
-		TestFalse(TEXT("So are the Highlands of the second loop"), Layout->IsWild());
+		TestTrue(TEXT("F6 makes up another map"), !Mode->IsOldMapsRun() && !Mode->IsAssistedRun() && Layout->IsWild() && Layout->StageLayoutSeed != *First && IsWhatClientsBuild());
+		for (const int32 Stage : {2, 3, 4, 5, 6})
+		{
+			Mode->StartStage(Stage);
+			TestTrue(FString::Printf(TEXT("Stage %d is made up"), Stage), Layout->IsWild() && IsWhatClientsBuild());
+		}
 		Mode->ReturnToMainMenu();
-		TestFalse(TEXT("So is the menu"), Layout->IsWild());
+		PC->OpenCharacterSelect();
+		PC->EmbarkOldMaps();
+		TestTrue(TEXT("The button leads to a drawn map"), Mode->IsOldMapsRun() && !Layout->IsWild() && IsWhatClientsBuild());
+		TestTrue(TEXT("It counts for nothing"), Mode->IsAssistedRun());
+		Mode->RestartRun();
+		TestTrue(TEXT("F6 draws another one"), Mode->IsOldMapsRun() && Mode->IsAssistedRun() && !Layout->IsWild());
+		Mode->StartStage(2);
+		TestFalse(TEXT("So does the next stage"), Layout->IsWild());
+		Mode->ReturnToMainMenu();
+		TestTrue(TEXT("The menu goes back to made-up maps"), Layout->IsWild());
 		PC->OpenCharacterSelect();
 		PC->EmbarkSelectedClass();
-		TestTrue(TEXT("Embark is a normal run"), !Mode->IsWildRun() && !Mode->IsAssistedRun() && !Layout->IsWild() && IsWhatClientsBuild());
-		Mode->RestartRun();
-		TestTrue(TEXT("And stays one after F6"), !Mode->IsWildRun() && !Mode->IsAssistedRun() && !Layout->IsWild());
+		TestTrue(TEXT("Embark is a normal run"), !Mode->IsOldMapsRun() && !Mode->IsAssistedRun() && Layout->IsWild() && IsWhatClientsBuild());
 		return true;
 	}));
 	return true;

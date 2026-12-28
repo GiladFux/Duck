@@ -54,6 +54,8 @@ struct FDuckRegion
 
 		/** Below zero inside */
 		double Distance(const FVector2D& XY) const;
+		/** The same with square corners. The line has to run along X or Y. */
+		double SquareDistance(const FVector2D& XY) const;
 	};
 
 	/**
@@ -76,6 +78,24 @@ struct FDuckRegion
 	};
 	enum class EHillPart : uint8 { None, Top, Road, Ledge, Cliff };
 	static constexpr double HillRoad = 1000.;	// width of the road
+
+	/** A long block of rock of an invented land. It is level on top, has a cave right through its middle, and on each half
+	 *  a path winds up around the end: one way below, one above, and every pack gets to both. */
+	struct FBlock
+	{
+		static constexpr double Skirt = 1450.;	// from its wall to where the country begins: the path and level ground
+		static constexpr double Wide = 960., Grade = .36, First = 1250., Rest = 750.;	// of the path. It starts this far from the cave.
+		FVector2D At, Way;
+		double Reach = 0.;		// from the middle to where an end begins to round
+		double Half = 0.;
+		double Base = 0., Rise = 0.;
+		double Hand[2] = {1., 1.};	// on which side each path starts
+
+		/** From its wall, below zero on top of it. Along the path of this half, from its foot. */
+		double Distance(const FVector2D& XY, double& OutAlong) const;
+		double Length() const { return Rise / Grade + Rest; }
+	};
+	TArray<FBlock> Blocks;
 	/** Degrees the road stays level where it meets the top, so that a whole pack can step over */
 	static double Landing(double Radius) { return FMath::RadiansToDegrees(1100. / (Radius + .5 * HillRoad)); }
 	static constexpr double LedgeRise = 285.;	// out of reach of one jump, within reach of two
@@ -93,11 +113,19 @@ struct FDuckRegion
 		double Bow = 0.;	// how far the middle rises or sags
 		double Foot = 0.;	// radius of the pillar an island stands on, or zero if it floats
 		bool bOnFoot = false;	// a walker gets here
+		bool bLevel = false;	// the ground is level at both ends already
+		int32 To = INDEX_NONE;	// the island this stone leads to
+		int32 Row = INDEX_NONE;	// stones of one row share it
 
 		bool IsRound() const { return Kind == EDeck::Isle || Kind == EDeck::Stone; }
 		/** Height of the floor over XY if it is there, at least Inset from its edge */
 		bool Covers(const FVector2D& XY, double Inset, double& OutZ) const;
-		double HeightAt(double T) const { return FMath::Lerp(A.Z, B.Z, T) + Bow * 4. * T * (1. - T); }
+		double FlatA = 0., FlatB = 0.;	// share of the length that lies level on an island at that end
+		double HeightAt(double T) const
+		{
+			const double Q = FMath::Clamp((T - FlatA) / (1. - FlatA - FlatB), 0., 1.);
+			return FMath::Lerp(A.Z, B.Z, Q) + Bow * 4. * Q * (1. - Q);
+		}
 	};
 
 	/** A gorge with a floor to walk on. Both ends come up to the land as gentle ramps, rock walls close in between. */
@@ -108,6 +136,7 @@ struct FDuckRegion
 		double Depth = 0.;
 		double Ramp = 0.;		// length of the way down at an end
 		int32 Link = INDEX_NONE;	// the road that runs along the floor
+		bool bPass = false;		// a cave through a block of rock
 		bool bSide = false;		// a way out of the ravine before this one: deep from its first point on
 		TArray<double> Narrows;	// distances along it with a land bridge above
 		TArray<double> Floor;	// its height every two steps along the line
@@ -154,10 +183,36 @@ struct FDuckRegion
 		double Tilt = 0.;		// degrees. The steep side of an outcrop or a hollow looks this way.
 	};
 
+	/** The great forms under an invented land, see DuckRegionLay.cpp */
+	struct FLay
+	{
+		double Range = 0.;		// from the lowest to the highest land. Zero where there are none.
+		double Tier = 0.;		// height of one level
+		FVector2D Off[5];
+		TArray<FZone> Craters;
+		TArray<double> Pull;	// for every clearing, how much higher than its form the land has to lie there
+		TArray<FZone> Dips;		// something hangs over the land here: it stays below Level
+		TArray<TPair<int32, double>> Gaps;	// a clearing, and a direction in which its ground stays as it is
+	};
+	/** A way for everyone onto a level that would have none */
+	struct FRamp { FVector A, B; };
+	/** A block of the city between four crossings, on a level of its own */
+	struct FPlot
+	{
+		FVector2D At;
+		double Z = 0.;
+		bool bAlongX = false;	// how its two stairs run
+		double Foot[2] = {}, Hand[2] = {};	// where each of them starts
+		bool bStair[2] = {};
+	};
+
 	int32 Chapter = 1;
 	int32 Seed = 1;
 	int32 Variant = 0;
 	bool bWild = false;	// made up for this seed instead of drawn by hand. Variant is then its big feature.
+	int32 Draws = 0;	// invented maps of this seed that were thrown away
+	double Breadth = 1.;	// of an invented land as a whole. The largest are as wide as the drawn ones.
+	int32 Outline = INDEX_NONE;	// which shape an invented land has as a whole (DuckRegionWild.cpp)
 
 	/** Spawn first, rift last */
 	TArray<FVector> Hubs;
@@ -166,9 +221,16 @@ struct FDuckRegion
 	TArray<double> LinkWidth;
 	TArray<FCave> Caves;
 	TArray<FZone> Zones;
+	/** The whole land is what lies inside any of these. Empty for the drawn maps, which are round, or square in the fortress. */
+	TArray<FZone> Coast;
+	double Core = 0.;	// what fills the bays of the coast: below zero the sea or a drop, above it rock
+	TArray<FZone> Gates;	// no rock along the rim where a bridge leaves the land
 	TArray<FHill> Hills;
 	TArray<FRavine> Ravines;
 	TArray<FPlace> Places;
+	FLay Lay;
+	TArray<FRamp> Ramps;
+	TArray<FPlot> Plots;
 	// Known once the ground is built
 	TArray<FDeck> Decks;
 	TArray<FDuckJumpPad> Pads;
@@ -214,6 +276,12 @@ struct FDuckRegion
 	bool HasTriangle(float A, float B, float C) const { return FMath::Max3(A, B, C) > Sea - 700.; }
 
 	int32 ClosestLink(const FVector2D& XY) const;
+	/** How far inside the rim of the world. Below zero beyond it. */
+	double Inland(const FVector2D& XY) const;
+	/** A random place at least this far inside the rim */
+	FVector2D PickLand(FRandomStream& Rng, double Inside) const;
+	/** The rim of a land without a coast of its own */
+	static constexpr double RoundRim = 23600., SquareRim = 23200.;
 	double PathLength(int32 A, int32 B) const;
 	/** The part of a hill that lies here, and which hill that is */
 	EHillPart HillPart(const FVector2D& XY, int32* OutHill = nullptr) const;
@@ -225,6 +293,8 @@ struct FDuckRegion
 	double HillRadius(const FHill& Hill, double Angle) const;
 	/** Somebody thrown by a pad comes low past here, or takes off or lands within Room */
 	bool IsUnderFlight(const FVector2D& XY, double Room) const;
+	/** Somebody gets onto this bridge or island, on foot or by a pad */
+	bool IsUseful(const FDeck& Deck) const;
 	/** The floor above the ground here that is closest to Z and not more than Above over it */
 	bool FindDeck(const FVector2D& XY, double Z, double Above, double& OutZ, double Inset = 0., bool bOnFoot = false) const;
 	/** Position and direction of a distance along a link */
@@ -232,11 +302,44 @@ struct FDuckRegion
 
 private:
 	struct FCorridor { double Margin, Road, Trail, Elevation, HubDistance, Force; int32 Hub; };
-	FCorridor Corridor(const FVector2D& XY) const;
+	/** Soft leaves the levels out: only slopes, as they lie around a ravine */
+	FCorridor Corridor(const FVector2D& XY, bool bSoft = false) const;
+	void DrawLay();
+	/** Bends the great forms to the clearings */
+	void FitLay();
+	/** How high every clearing lies: the whole land climbs, and no road is steeper than its Grade */
+	void RaiseHubs(const struct FDuckPlan& Plan, const TArray<double>& Grade);
+	/** Height of the great forms above the lowest land */
+	double Form(const FVector2D& XY) const;
+	/** Whether the land breaks off here (above zero), falls in ledges, or slopes */
+	double Hardness(const FVector2D& XY) const;
+	double Stepped(double Z, double Hard) const;
+	double OnLay(const FVector2D& XY, const FCorridor& C, bool bSoft) const;
+	/** The levels of one island, against its middle */
+	double Stack(const FVector2D& XY, const FCorridor& C, double Hard) const;
+	double Ramped(const FVector2D& XY, double Z) const;
+	void DrawPlots();
+	double OnPlot(const FVector2D& XY, double Street) const;
+	/** Finds levels that nobody can walk to and lays a ramp to each. True if there are new ones. */
+	bool CutRamps();
+	TBitArray<> FindSteep() const;
+public:
+	/**
+	 * For every point of the grid, how far it is to a trail through a narrow passage (cm). The trails lead from the start
+	 * into every corner of the land. What stands in their way would cut something off, so scenery keeps clear of them.
+	 */
+	TArray<float> FindTrails() const;
+private:
+	/** Leaning to sea or rock in the bays of the coast, and always to a drop below a bridge */
+	double BayBias(const FVector2D& XY) const;
+	/** Nothing that a run needs is cut off or missing */
+	bool IsSound() const;
 	/** Distance to the closest ridge, drop or rim of the world. Side is above zero where rock rises there. */
 	double Openness(const FVector2D& XY, double& OutSide, double& OutFlat, double& OutLevel) const;
 	EHillPart OnHill(const FHill& Hill, const FVector2D& XY, double Floor, double& OutZ) const;
 	void DividePlaces();
+	/** A place of which only a scrap can be walked on goes to its neighbours */
+	void DropPlaces();
 	/** How far each place is, borders and all. Returns the least. */
 	double PlaceDistances(const FVector2D& XY, TArray<double, TInlineAllocator<24>>& Out) const;
 	/** Free ground around a point, clear of roads, clearings, hills, ravines, drops and caves */
@@ -251,6 +354,11 @@ private:
 	bool IsPassable(const FRavine& Ravine) const;
 	void DropRavine(int32 Index);
 	bool PlanBridges(FRavine& Ravine, int32 Most, FRandomStream& Rng);
+	/** The drawn blocks of rock on their ground */
+	void RaiseBlocks(const FDuckPlan& Plan);
+	/** Their caves, once everything else that is cut into the ground is there */
+	void CutPasses();
+	double OnBlocks(const FVector2D& XY, double Z, double ToRoad) const;
 	/** How the land of the places rolls, rises and sinks */
 	double Relief(const FVector2D& XY, double Elevation) const;
 	/** Cuts the ravines into the land and beds the ends of their bridges */
@@ -261,6 +369,10 @@ private:
 	/** Rock that juts out from a cliff, with shelter below */
 	void PlaceShelves();
 	void PlacePads(const struct FDuckPlan& Plan);
+	/** Takes away the few islands that no bridge came to fit, with their chains, and bridges without a way up */
+	void DropLoose();
+	/** Nobody walks through the pillar an island stands on */
+	void StandPillar(const FDeck& Isle);
 	void PlacePerches();
 	double GroundHeight(const FVector2D& XY, float& OutMargin, float& OutLane, float& OutRoad) const;
 	void PlaceCaves(const struct FDuckPlan& Plan, FRandomStream& Rng);

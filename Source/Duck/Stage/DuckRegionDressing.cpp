@@ -150,7 +150,10 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		for (int32 I = 1; I < 40; ++I)
 		{
 			const FVector At = Pad.Along(Seconds * I / 40.);
-			if (At.Z - Land.Sample(Land.Height, FVector2D(At)) < 1700.) Room.Take(FVector2D(At), 260.);
+			// Beside a cliff it is the upper edge that counts
+			double Floor = Land.Sample(Land.Height, FVector2D(At));
+			for (int32 Turn = 0; Turn < 8; ++Turn) Floor = FMath::Max(Floor, double(Land.Sample(Land.Height, FVector2D(At) + FVector2D(500., 0.).GetRotated(Turn * 45.))));
+			if (At.Z - Floor < 1700.) Room.Take(FVector2D(At), 340.);	// crowns are wider than trunks
 		}
 	}
 	// Where a narrow arch leaves the ground, growth and rocks close in on both sides of it
@@ -206,7 +209,8 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	{
 		if (Deck.IsRound())
 		{
-			const double Clear = Deck.A.Z - Land.Sample(Land.Height, FVector2D(Deck.A));
+			double Clear = Deck.A.Z - Land.Sample(Land.Height, FVector2D(Deck.A));
+			for (int32 I = 0; I < 8; ++I) Clear = FMath::Min(Clear, Deck.A.Z - Land.Sample(Land.Height, FVector2D(Deck.A) + FVector2D(Deck.Half, 0.).GetRotated(I * 45.)));
 			Room.Take(FVector2D(Deck.A), Clear < 1900. ? Deck.Half * 1.1 + 120. : Deck.Foot + 350.);
 			continue;
 		}
@@ -224,7 +228,9 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 	if (bGold)
 	{
 		GreatTreeLocation = Land.TreeSite - Up * 120.;
-		GreatTreeMesh->SetWorldLocation(GreatTreeLocation);
+		// The widest gap between its roots, 240 degrees round, looks at the place for a chest behind it
+		const FDuckRegion::FHill* Hill = Land.Hills.FindByPredicate([](const FDuckRegion::FHill& H) { return H.bTree; });
+		GreatTreeMesh->SetWorldLocationAndRotation(GreatTreeLocation, FRotator(0., Hill ? Hill->Face - 60. : -24., 0.));
 		GreatTreeLight->SetWorldLocation(GreatTreeLocation + Up * 1550.);
 		GreatTreeMotes->SetWorldLocation(GreatTreeLocation + Up * 1650.);
 		Room.Take(FVector2D(GreatTreeLocation), 1000.);
@@ -267,7 +273,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				for (double V = 1250.; V >= Cave.HalfWidth - 20.; V -= 60.)
 				{
 					const FSpot Foot = At(S, Side * V);
-					if (!Foot.bLand || Foot.Margin < (bKeep ? 190. : 60.) || (!bKeep && Foot.Road < 640.)) continue;
+					if (!Foot.bLand || Foot.Margin < (bKeep ? 190. : 60.) || (!bKeep && (Foot.Road < 640. || OnClimb(FVector2D(Foot.P), 420.)))) continue;
 					if (bKeep) { if (IsFirm(Foot.P, 150., 60.)) Accent.Add(Foot.P - Up * 40., Yaw - 90. * Side, 1.05); }
 					else
 					{
@@ -313,6 +319,22 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		}
 	}
 
+	// The caves through the blocks have lamps along both walls
+	for (const FDuckRegion::FRavine& Pass : Land.Ravines)
+	{
+		if (!Pass.bPass) continue;
+		const double Length = Pass.Length();
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const double Along = Length * (I ? .68 : .32), Hand = I ? 1. : -1.;
+			FVector2D Way;
+			const FVector2D Mid = Pass.At(Along, Way), Out = Way.GetRotated(90. * Hand);
+			const FSpot Foot = Probe(Mid + Out * (Pass.Width(Along, Hand) - 60.));
+			Lamp.Add(Foot.P - Up * 10., FVector(Way, 0.).Rotation().Yaw - 90. * Hand, bWoods ? 1.1 : .85);
+			AddChapterPointLight(*FString::Printf(TEXT("CaveLight_%d_%d_%d"), Chapter, Seed, LightIndex++), Probe(Mid + Out * 200.).P + Up * 430., Theme.CaveGlow, bGold ? 42000.f : 52000.f, 2300.f);
+		}
+	}
+
 	// --- Landmarks. Any clearing may get one: they say nothing about the rift. ---
 	for (int32 D = 1; D < Districts.Num(); ++D)
 	{
@@ -331,7 +353,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			const double Angle = First + Try * 25.7;
 			const FVector2D Out = FVector2D(1., 0.).GetRotated(Angle);
 			const FSpot Site = Probe(Hub + Out * (Wide * .72));
-			if (!Site.bLand || Land.HillPart(FVector2D(Site.P)) != FDuckRegion::EHillPart::None || Site.Road < 1050. || Site.N.Z < .9 || Site.Margin < 180. || !Room.IsFree(FVector2D(Site.P), 650.)) continue;
+			if (!Site.bLand || Land.HillPart(FVector2D(Site.P)) != FDuckRegion::EHillPart::None || Site.Road < 1050. || Site.N.Z < .9 || Site.Margin < 180. || !Room.IsFree(FVector2D(Site.P), 650.) || Dresser.OnTrail(FVector2D(Site.P), 700.)) continue;
 			const FVector2D Side = Out.GetRotated(90.);
 			const double Face = Angle + 180.;
 			Room.Take(FVector2D(Site.P), 520.);
@@ -345,7 +367,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				for (int32 I = 0; I < 3; ++I)
 				{
 					const FSpot Foot = Probe(FVector2D(Site.P) + Side * Hand * (560. + 270. * I) - Out * (130. * I * I));
-					if (!Foot.bLand || Foot.Road < 620. || OnClimb(FVector2D(Foot.P), 120. + .75 * Theme.AccentRadius * Theme.AccentMax) || !IsFirm(Foot.P, 110., 45.) || !Room.Claim(FVector2D(Foot.P), 130.)) continue;
+					if (!Foot.bLand || Foot.Road < 620. || OnClimb(FVector2D(Foot.P), 120. + .75 * Theme.AccentRadius * Theme.AccentMax) || !IsFirm(Foot.P, 110., 45.) || Dresser.OnTrail(FVector2D(Foot.P), 400.) || !Room.Claim(FVector2D(Foot.P), I == 1 ? 130. : FMath::Max(130., .75 * Theme.AccentRadius * Theme.AccentMax))) continue;
 					if (I == 1) Lamp.Add(Foot.P - Up * 9., Face, bWoods ? 1. : .8);
 					else
 					{
@@ -415,17 +437,19 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			const double Out = 21000. * FMath::Sqrt(Rng.FRand());
 			const double Size = Rng.FRand();
 			const double Yaw = Spin();
-			const FVector2D XY = FVector2D(Out, 0.).GetRotated(Angle);
+			const FVector2D XY = Land.Coast.IsEmpty() ? FVector2D(Out, 0.).GetRotated(Angle) : Land.PickLand(Rng, 2600.);
 			const EPlace Around = Land.Places[Land.PlaceAt(XY)].Kind;
 			if (Chapter == 4 && Around != EPlace::Stone && Around != EPlace::Hollow) continue;
 			const FSpot Site = Probe(XY);
 			const double Wide = GiantFoot * FMath::Lerp(GiantMin, GiantMax, Size);
 			if (!Site.bLand || Site.Margin < Wide + (Chapter == 3 ? 60. : 250.) || Site.Road < Wide + 560. || Site.Hub < (Chapter == 3 ? 1150. : 1900.) || InTunnel(XY) || InView(XY, 500.)) continue;
-			if (Land.HillPart(XY) != FDuckRegion::EHillPart::None || OnClimb(XY, Wide + 380.) || !IsFirm(Site.P, Wide, .5 * Wide) || !Room.Claim(XY, Wide + 260.)) continue;
+			if (Land.HillPart(XY) != FDuckRegion::EHillPart::None || OnClimb(XY, Wide + 380.) || Dresser.OnTrail(XY, Wide + 260.) || !IsFirm(Site.P, Wide, .5 * Wide) || !Room.Claim(XY, Wide + 260.)) continue;
 			Giant.Add(Site.P - Up * (bKeep ? 30. : .3 * Wide), bKeep ? 90. * FMath::RoundToDouble(Yaw / 90.) : Yaw, FMath::Lerp(GiantMin, GiantMax, Size));
 			--Left;
 		}
 	}
+
+	DuckScenery::DressOpen(Dresser, Busy);
 
 	// --- Islands: a few stones at the edge, away from bridges, landings and the reward ---
 	for (const FDuckRegion::FDeck& Deck : Land.Decks)
@@ -439,7 +463,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			const FVector P = Deck.A + FVector(FVector2D(Deck.Half * .82, 0.).GetRotated(Angle), 0.);
 			bool bFree = Size < .75;
 			for (const FVector& Point : Busy) bFree &= FVector::DistSquared2D(Point, P) > FMath::Square(560.) || FMath::Abs(Point.Z - P.Z) > 400.;
-			if (!bFree) continue;
+			if (!bFree || Dresser.InFlight(P, 330., 700.)) continue;
 			if (I % 3 == 0) Accent.Add(P - Up * 40., Yaw, FMath::Lerp(Theme.AccentMin, Theme.AccentMax, Size) * .55);
 			else Dresser.AddRock(P, Up, .8 + .9 * Size, Yaw, 0.);
 		}
@@ -456,7 +480,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			for (const double Hand : {-1., 1.})
 			{
 				const double Along = S + Pick(-90., 90.), Off = Rng.FRand(), Roll = Rng.FRand(), Size = Rng.FRand(), Yaw = Spin(), Fall = Rng.FRand();
-				if (Ravine.Deep(Along) < 260.) continue;
+				if (Ravine.bPass || Ravine.Deep(Along) < 260.) continue;
 				FVector2D Way;
 				const FVector2D Mid = Ravine.At(Along, Way), Out = Way.GetRotated(90. * Hand);
 				const double Wide = Ravine.Width(Along, Hand);
@@ -522,7 +546,10 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 					if (FMath::Abs(V - Lane) < 185. + Foot || FMath::Abs(V) + .6 * Foot > Deck->Half + 20.) continue;
 					const double T = (S + Off) / Length;
 					const FVector P(FMath::Lerp(A, B, T) + Right * V, Deck->HeightAt(T));
-					if (Busy.ContainsByPredicate([&](const FVector& Point) { return FVector::DistSquared2D(Point, P) < FMath::Square(430.) && FMath::Abs(Point.Z - P.Z) < 600.; })) continue;
+					if (Busy.ContainsByPredicate([&](const FVector& Point) { return FVector::DistSquared2D(Point, P) < FMath::Square(430.) && FMath::Abs(Point.Z - P.Z) < 600.; }) || Dresser.InFlight(P, bTree ? 400. : 250., bTree ? 1700. : 300.)) continue;
+					// Where it meets the land there may be a road at the same height
+					if (Land.Sample(Land.Road, FVector2D(P)) < 660. + Foot && FMath::Abs(Land.Sample(Land.Height, FVector2D(P)) - P.Z) < 400.) continue;
+					if (Land.Hubs.ContainsByPredicate([&](const FVector& Hub) { return FVector::DistSquared2D(Hub, P) < FMath::Square(1100.); })) continue;	// or a clearing
 					if (bTree) Tall.Add(P - Up * 22., Yaw, .8 + .7 * Size);
 					else if (Roll < .72) Dresser.AddRock(P, Up, .35 + .4 * Size, Yaw, 0.);
 					else if (Roll < .92) Low.Add(P - Up * 8., Yaw, 1. + .2 * Size);
@@ -585,7 +612,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			if (FMath::Abs(FRotator::NormalizeAxis(Turn - Hill.Face)) < 62. || FMath::Abs(FRotator::NormalizeAxis(Turn - Hill.Road)) < 50.) return false;
 			if (Land.HillPart(XY, &On) != FDuckRegion::EHillPart::Top || On != I || OnClimb(XY, 330.) || InView(XY, 200.)) return false;
 			const FSpot S = Probe(XY);
-			return S.bLand && S.N.Z > .8 && S.Road > 700. && IsFirm(S.P, Foot, 60.);
+			return S.bLand && S.N.Z > .8 && S.Road > 700. && !Dresser.OnTrail(XY, 250. + Foot) && !Dresser.AtBridge(S.P, 280. + Foot) && IsFirm(S.P, Foot, 60.);
 		};
 		const bool bStones = !bWoods || Around == EPlace::Stone || Around == EPlace::Ruin;
 		// Woods close up along the rim. In the open a few trees stand together. Built or fallen stone keeps to an arc.
@@ -639,7 +666,8 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 
 	// --- The ridges and rims nobody plays on ---
 	const double Gap = Chapter == 5 ? 330. : 300.;
-	const int32 Reach = FMath::FloorToInt32(25800. / Gap);
+	const bool bCoast = !Land.Coast.IsEmpty();
+	const int32 Reach = FMath::FloorToInt32((bCoast ? 27000. : 25800.) / Gap);
 	const FVector2D Drift(Rng.FRandRange(0.f, 150.f), 40.);
 	for (int32 IY = -Reach; IY <= Reach; ++IY)
 	{
@@ -652,14 +680,14 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			const double Yaw = Spin();
 			const double Lean = Rng.FRandRange(-4.f, 4.f);
 			const FVector2D XY = FVector2D(IX + JX, IY + JY) * Gap;
-			if (XY.SizeSquared() > FMath::Square(25800.)) continue;
+			if (bCoast ? Land.Inland(XY) < -2200. : XY.SizeSquared() > FMath::Square(25800.)) continue;
 			const FSpot S = Probe(XY);
 			if (!S.bLand || S.Road < 480. || InTunnel(XY)) continue;
 			// The islands have little ground, so what there is may be fuller
 			const double Dense = Chapter == 3 ? 3.8 : 1.;
 			const double Rare = Roll / Dense;
 			if (S.Margin > -120. || S.Hub < 1500.) continue;
-			if ((InView(XY, 420.) && S.Margin > -900.) || OnClimb(XY, 420.)) continue;
+			if ((InView(XY, 420.) && S.Margin > -900.) || OnClimb(XY, 420.) || Dresser.OnTrail(XY, 400.)) continue;
 			const bool bBeside = S.Margin > -420.;	// close enough to touch
 
 			// Ridges, ledges and spires
@@ -675,7 +703,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			// What grows below climbs up the slopes
 			const int32 Below = bWoods ? Land.PlaceAt(XY) : INDEX_NONE;
 			static constexpr double Wooded[] = {.26, .62, .16, .36, .56};	// by kind of place
-			if (bWoods && S.N.Z > (bGold ? .70 : .74) && Roll < Wooded[int32(Land.Places[Below].Kind)] && Room.Claim(XY, 205. + 90. * Size))
+			if (bWoods && S.N.Z > (bGold ? .70 : .74) && Roll < Wooded[int32(Land.Places[Below].Kind)] && S.Road > 700. && !Dresser.InFlight(S.P, 400., 1900.) && Room.Claim(XY, 205. + 90. * Size))
 			{
 				const bool bMaple = bGold && DuckScenery::IsRed(Dresser, Below);
 				FKind& Kind = bMaple ? (bBeside ? Maple : HighMaple) : (bBeside ? Tree : HighTree);
@@ -686,7 +714,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 				if (Drop > 120.) continue;
 				Kind.Add(S.P - Up * FMath::Max(16., Drop - 5.), FRotator(Lean * .6, Yaw, 0.), FVector(Tall, Tall, Tall * (.95 + .2 * Roll)));
 			}
-			else if (const double Wide = .55 + 1.05 * Size; Roll > .955 && S.N.Z < .86 && S.Road > 500. + 480. * Wide && !OnClimb(XY, 150. + 580. * Wide) && Room.Claim(XY, 620.))
+			else if (const double Wide = .55 + 1.05 * Size; Roll > .955 && S.N.Z < .86 && S.Road > 500. + 480. * Wide && !OnClimb(XY, 150. + 740. * Wide) && Room.Claim(XY, 620.))
 			{
 				// Broken crests and shoulders over the smooth height field
 				FKind& Kind = bBeside ? Crag : HighCrag;
@@ -695,7 +723,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			else if (Roll > (Chapter == 3 ? .85 : .915) && Room.Claim(XY, 330.))
 			{
 				if (bBeside) { if (S.N.Z > .6 && S.Road > 480. + 150. * (1.3 + Size)) Dresser.AddRock(S.P, S.N, 1.3 + Size, Yaw, Lean); }
-				else if (Root.Mesh && Roll > .955 && !IsRoofed(S.P)) Root.Add(S.P + Sink(S.N, 260.), FRotator(0., Yaw, 0.), FVector(.6 + .5 * Size));
+				else if (Root.Mesh && Roll > .955 && S.Road > 500. + 1300. * (.6 + .5 * Size) && !IsRoofed(S.P)) Root.Add(S.P + Sink(S.N, 260.), FRotator(0., Yaw, 0.), FVector(.6 + .5 * Size));
 				else if (!bGold && IsFirm(S.P, Theme.AccentRadius, Chapter == 2 ? 170. : 110.)) HighAccent.Add(S.P - Up * 60., FRotator(Lean, Yaw, 0.), FVector(FMath::Lerp(Theme.AccentMin, Theme.AccentMax, Size) * 1.5));
 			}
 		}
@@ -720,7 +748,7 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 		static constexpr FCover Covers[] = {{1., 1.35, .02}, {.42, .62, .55}, {.5, .7, .3}, {.8, .85, .16}, {1., 1.3, .5}};
 		static constexpr FCover Border = {.85, .95, .22};
 		constexpr double Step = 236.;
-		const int32 Num = FMath::FloorToInt32(25500. / Step);
+		const int32 Num = FMath::FloorToInt32((bCoast ? 26500. : 25500.) / Step);
 		for (int32 Y = -Num; Y <= Num; ++Y)
 		{
 			for (int32 X = -Num; X <= Num; ++X)
@@ -793,6 +821,8 @@ void ADuckWorldBuilder::DressRegion(int32 Seed)
 			const double R = Vista.FRandRange(float(Near), float(Far));
 			const double Wide = Vista.FRandRange(float(Small), float(Big));
 			const double High = Wide * Tall * Vista.FRandRange(.8f, 1.35f);
+			// The corners of the land may reach out this far
+			if (bCoast && Land.Inland(FVector2D(R, 0.).GetRotated(Angle)) > -3600. - 620. * Wide) continue;
 			Kind.Add(FVector(FVector2D(R, 0.).GetRotated(Angle), Foot), FRotator(0., Angle + 180., 0.), FVector(Wide, Wide, High));
 		}
 	};

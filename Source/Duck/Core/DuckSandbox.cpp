@@ -49,7 +49,7 @@ bool ADuckPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 
 	// Capture typed letters before menu shortcuts (B, P) or ability bindings can fire.
-	if (bSandboxPanelOpen && ActiveMenuScreen == EDuckMenuScreen::None &&
+	if (bSandboxPanelOpen && SandboxTab < UE_ARRAY_COUNT(SandboxFilters) && ActiveMenuScreen == EDuckMenuScreen::None &&
 		(Params.Event == IE_Pressed || Params.Event == IE_Repeat))
 	{
 		const bool bCtrl = bSandboxLeftCtrlDown || bSandboxRightCtrlDown
@@ -206,6 +206,15 @@ void ADuckPlayerController::ResetSandboxCombat()
 	ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), PS->GetDuckAttributeSet()->GetMaxHealth());
 	ASC->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), PS->GetSelectedClass()->BaseMaxShield * 0.5f);
 	SandboxFeedback = TEXT("Combat reset. Your build is ready.");
+}
+
+void ADuckPlayerController::GoToSandboxStage(int32 Stage)
+{
+	if (!IsSandbox() || !bSandboxPanelOpen) return;
+	ResetSandboxCombat();
+	// Resume first: the new map settles while the game runs.
+	ToggleSandboxPanel();
+	GetWorld()->GetAuthGameMode<ADuckGameMode>()->GoToSandboxStage(Stage);
 }
 
 void ADuckPlayerController::SpawnSandboxPack()

@@ -51,10 +51,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void StartSinglePlayerRun(int32 ClassIndex);
 
-	/** bInWild: a test run whose first stage is a made-up map. It counts for nothing. */
-	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted = false, bool bInWild = false);
-	bool IsWildRun() const { return bWildRun; }
+	/** Every stage gets a made-up map. bOldMaps: a test run on the maps drawn by hand instead. It counts for nothing. */
+	void StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted = false, bool bOldMaps = false);
+	bool IsOldMapsRun() const { return bOldMapsRun; }
 	bool StartSandbox(int32 ClassIndex);
+	/** Loads a fresh map of a campaign stage (1-5) into the sandbox. The build is kept, and enemies stay at starting strength. */
+	bool GoToSandboxStage(int32 Stage);
 	bool IsSandbox() const { return bSandbox; }
 	/** Debug keys were used: nothing counts for achievements until the next embark. */
 	void MarkAssistedRun() { bAssistedRun = true; }
@@ -114,7 +116,7 @@ protected:
 	/** The sandbox always plays on Normal. */
 	EDuckDifficulty DifficultyBeforeSandbox = EDuckDifficulty::Normal;
 	bool bAssistedRun = false;
-	bool bWildRun = false;
+	bool bOldMapsRun = false;
 	FGuid RunId = FGuid::NewGuid();
 
 	// --- Run summary (DuckRunSummary.cpp) ---

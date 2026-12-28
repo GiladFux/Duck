@@ -32,9 +32,17 @@ struct FDuckPlan
 
 	TArray<FVector2D> At;		// clearings
 	TArray<double> Level;		// 0 lowest, 1 highest
+	TArray<int32> Held;			// clearings that need their Level, whatever the land around them does
 	TArray<FIntPoint> Links;
 	int32 Keep = 0;				// links before this one always stay
 	TArray<FDuckRegion::FZone> Zones;
+	TArray<FDuckRegion::FZone> Coast;	// see FDuckRegion. Fits the grid as it is: it may be turned by quarters only.
+	double Core = 0.;
+	int32 Outline = INDEX_NONE;
+	double Breadth = 1.;			// of the whole land. A small one makes up for it with more layers:
+	struct FBlock { FVector2D A, B; double Half, Rise; };	// see FDuckRegion::FBlock
+	TArray<FBlock> Blocks;
+	int32 Bridges = 0;			// rock from one level to the next, over a road or a valley
 	TArray<FHill> Hills;
 	int32 Extra = 0;			// more hills, wherever there is room
 	int32 Pools = 0;			// small drops in the open
@@ -77,18 +85,34 @@ struct FDuckPlan
 
 	/** The drawing of a chapter's variant. See Docs/MAPS.md for what each must feel like. */
 	void Draw(int32 Chapter, int32 Variant, FRandomStream& Rng);
-	/** Makes one up for the Gilded Highlands (DuckRegionWild.cpp). Returns which big feature it is about. */
-	int32 Invent(FRandomStream& Rng);
+	/** Makes one up (DuckRegionWild.cpp). Returns which big feature it is about. */
+	int32 Invent(int32 Chapter, FRandomStream& Rng);
 };
+
+namespace DuckPlans
+{
+	/** Houses of the fortress, on all plots of the lattice or some of them. In lattice steps. */
+	void Houses(FDuckPlan& P, FRandomStream& Rng, double Share, const TSet<FIntPoint>* Plots = nullptr);
+}
 
 namespace DuckRegionGen
 {
 	constexpr double Scale = 21500.;
 	constexpr double Lattice = 7000.;	// distance between the courts of the fortress
 
+	constexpr double WildGrade = .47, ShortGrade = .56;	// roads of invented maps
+	constexpr double HubPad = 1100.;	// a link leaves its clearing level for this long
 	constexpr double HubLevel = 1650.;	// a clearing is level this far, and nothing is built there
 
+	// Neighbours on the grid, straight ones first. The way back is Way ^ 1, or 11 - Way slantwise.
+	inline constexpr int32 WayX[] = {1, -1, 0, 0, 1, 1, -1, -1};
+	inline constexpr int32 WayY[] = {0, 0, 1, -1, 1, -1, 1, -1};
+
 	uint32 Hash(int32 X, int32 Y, int32 Seed);
+	double Hash01(int32 X, int32 Y, int32 Seed);
+	/** Ravines need something to be cut into */
+	double LowestLand(int32 Chapter);
+	inline FVector2D Snap(const FVector2D& P) { return FVector2D(FMath::RoundToDouble(P.X), FMath::RoundToDouble(P.Y)); }
 	inline double Noise(const FVector2D& P) { return FMath::PerlinNoise2D(P); }
 	inline double AngleOf(const FVector2D& Way) { return FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X)); }
 	inline FVector2D WayOf(double Degrees) { return FVector2D(1., 0.).GetRotated(Degrees); }

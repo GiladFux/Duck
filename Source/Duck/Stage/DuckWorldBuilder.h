@@ -109,6 +109,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	float GetPlayableStageRadius() const { return IsClassicHighlands() ? 17500.f : 26500.f; }
 
+	/** No further out than a map can reach. The land of a campaign stage may fill its square to the corners. */
+	bool IsOnStage(const FVector2D& XY, double Inset = 0.) const { return (IsClassicHighlands() ? XY.Size() : XY.GetAbsMax()) <= GetPlayableStageRadius() - Inset; }
+
 	/** Region 0 is the original hand-made Highlands. Only GenerateStageLayout (older tests) still builds it. */
 	bool IsClassicHighlands() const { return Chapter == 0; }
 
@@ -137,7 +140,7 @@ public:
 	const FDuckRegion* GetRegion() const { return Region.Get(); }
 	FVector FollowDistricts(FVector Origin, FVector Target, FVector Desired) const;
 	void BuildWorldIfNeeded();
-	/** bInWild makes the map up instead of taking a drawn one. Gilded Highlands only. */
+	/** bInWild makes the map up instead of taking a drawn one */
 	void GenerateCampaignLayout(int32 StageIndex, int32 NewSeed, bool bInWild = false);
 	bool IsWild() const { return bWild; }
 	void RefreshDawnCage();
@@ -180,7 +183,7 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed)
 	uint8 Chapter = 1;
-	/** The map is made up from the seed: the random map test. */
+	/** The map is made up from the seed, not drawn by hand */
 	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed)
 	bool bWild = false;
 	int32 AppliedSeed = 0;

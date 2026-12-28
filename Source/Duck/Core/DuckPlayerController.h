@@ -70,6 +70,7 @@ public:
 	bool IsSandbox() const;
 	bool bSandboxPanelOpen = false;
 	bool bSandboxImmortal = true;
+	/** 0 relics, 1 gear, 2 levels. Only the first two have a filter. */
 	int32 SandboxTab = 0;
 	FString SandboxFeedback;
 	DuckSandbox::FFilter SandboxFilters[2];
@@ -109,13 +110,14 @@ public:
 	FVector2D GetWheelAim() const { return WheelAim / WheelReach; }
 
 	void EmbarkSandbox();
-	/** Test run: the first stage is made up from scratch. Solo player or host. */
-	void EmbarkRandomMap();
+	/** Test run on the maps drawn by hand instead of made-up ones. Solo player or host. */
+	void EmbarkOldMaps();
 	void ToggleSandboxPanel();
 	void AdjustSandboxRelic(UDuckRelicData* Relic, int32 Delta);
 	void EquipSandboxItem(UDuckItemData* Item);
 	void ClearSandboxRelics();
 	void ResetSandboxCombat();
+	void GoToSandboxStage(int32 Stage);
 	void SpawnSandboxPack();
 	/** One after another, each press brings the next kind. */
 	void SpawnSandboxMiniboss();
@@ -327,7 +329,7 @@ public:
 	void ServerSelectClassByIndex(int32 ClassIndex);
 
 	UFUNCTION(Server, Reliable)
-	void ServerStartSinglePlayerRun(int32 ClassIndex, bool bWild = false);
+	void ServerStartSinglePlayerRun(int32 ClassIndex, bool bOldMaps = false);
 
 	UFUNCTION(Server, Reliable)
 	void ServerSetDifficulty(EDuckDifficulty NewDifficulty);

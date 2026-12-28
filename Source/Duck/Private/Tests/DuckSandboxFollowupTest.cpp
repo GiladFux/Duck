@@ -9,6 +9,10 @@
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
 #include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "Enemies/DuckEnemyCharacter.h"
+#include "GameFramework/Pawn.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "Engine/GameViewportClient.h"
 #include "InputKeyEventArgs.h"
 #include "Items/DuckInventoryComponent.h"
@@ -625,6 +629,94 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckSandboxLevelsTest, "Duck.Sandbox.Levels",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+
+/** The level tab of the sandbox: every stage loads, keeps the build and leaves nothing behind. */
+bool FDuckSandboxLevelsTest::RunTest(const FString& Parameters)
+{
+	using namespace DuckSandboxFollowupHelpers;
+	FString Tag = TEXT("local");
+	FParse::Value(FCommandLine::Get(), TEXT("DuckQA="), Tag);
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / Tag);
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	auto Controller = []()
+	{
+		UWorld* Game = FindGameWorld();
+		return Game ? Cast<ADuckPlayerController>(Game->GetFirstPlayerController()) : nullptr;
+	};
+	auto Shoot = [Dir](const FString& Name, float Delay)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Dir, Name]()
+		{
+			FScreenshotRequest::RequestScreenshot(Dir / Name, true, false);
+		}, Delay));
+	};
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Controller]()
+	{
+		auto* PC = Controller();
+		if (!TestNotNull(TEXT("PlayerController"), PC)) return;
+		PC->ServerReturnToMainMenu();
+		PC->OpenCharacterSelect();
+		PC->EmbarkSandbox();
+		if (!TestTrue(TEXT("Sandbox open"), PC->IsSandbox() && PC->bSandboxPanelOpen)) return;
+		PC->AdjustSandboxRelic(UDuckContentRegistry::Get(PC)->GetAllRelics()[0], 1);
+		PC->SandboxTab = 2;
+		// There is no search here, so it must not swallow keys.
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Slash, IE_Pressed, 1.f));
+		TestFalse(TEXT("No search on the level tab"), PC->bSandboxSearching);
+	}, 3.f));
+	Shoot(TEXT("levels-tab.png"), 0.5f);
+	for (const int32 Stage : {2, 3, 4, 5, 5, 1})
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Controller, Stage]()
+		{
+			auto* PC = Controller();
+			if (!PC || !PC->IsSandbox()) return;
+			if (!PC->bSandboxPanelOpen) PC->ToggleSandboxPanel();
+			PC->GoToSandboxStage(Stage);
+		}, 0.5f));
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Controller, Stage]()
+		{
+			auto* PC = Controller();
+			auto* Game = PC ? PC->GetWorld() : nullptr;
+			const auto* GS = Game ? Game->GetGameState<ADuckGameState>() : nullptr;
+			if (!GS || !PC->GetPawn()) { AddError(TEXT("No game")); return; }
+			const FString Where = FString::Printf(TEXT("Level %d: "), Stage);
+			TestTrue(Where + TEXT("loaded, playing and still the sandbox"), GS->StageIndex == Stage && PC->IsSandbox() &&
+				!PC->bSandboxPanelOpen && !Game->IsPaused() && GS->StagePhase == EDuckStagePhase::Exploring);
+			TActorIterator<ADuckWorldBuilder> Land(Game);
+			const FVector Feet = PC->GetPawn()->GetActorLocation();
+			TestTrue(Where + TEXT("hero stands at the start"), Land && FVector::Dist2D(Feet, Land->StageSpawnCenter) < 300.f &&
+				FMath::Abs(Feet.Z - Land->SampleGroundZ(FVector2D(Feet), Feet.Z)) < 250.f);
+			TestEqual(Where + TEXT("relics kept"), PC->GetPlayerState<ADuckPlayerState>()->GetRelicComponent()->GetTotalRelicCount(), 1);
+			TestFalse(Where + TEXT("no enemies from before"), static_cast<bool>(TActorIterator<ADuckEnemyCharacter>(Game)));
+		}, 2.f));
+		Shoot(FString::Printf(TEXT("level-%d.png"), Stage), 0.2f);
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Controller, Stage]()
+		{
+			auto* PC = Controller();
+			if (!PC || !PC->IsSandbox()) return;
+			PC->ToggleSandboxPanel();
+			PC->SpawnSandboxPack();
+			TestTrue(FString::Printf(TEXT("Level %d: a pack spawns"), Stage), static_cast<bool>(TActorIterator<ADuckEnemyCharacter>(PC->GetWorld())));
+		}, 0.5f));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([this, Controller]()
+	{
+		auto* PC = Controller();
+		if (!PC || !PC->IsSandbox()) return;
+		PC->ToggleSandboxPanel();
+		PC->GoToSandboxStage(4);
+		PC->ServerReturnToMainMenu();
+		PC->EmbarkSelectedClass();
+		const auto* GS = PC->GetWorld()->GetGameState<ADuckGameState>();
+		TestTrue(TEXT("A normal run afterwards starts on stage 1"), !PC->IsSandbox() && GS->StageIndex == 1 &&
+			!PC->GetPlayerState<ADuckPlayerState>()->GetRelicComponent()->GetTotalRelicCount());
+	}, 0.5f));
 	return true;
 }
 

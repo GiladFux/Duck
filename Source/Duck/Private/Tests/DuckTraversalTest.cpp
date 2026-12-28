@@ -384,6 +384,7 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 		double Limit = 0., HeldSince = 0., TurnUntil = 0., Home = -1.;
 		float Turn = 0.f;
 		int32 Rescues = 0;
+		double Lowest = MAX_dbl;
 	};
 	struct FShared
 	{
@@ -410,7 +411,7 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 			auto* Land = const_cast<ADuckWorldBuilder*>(Mode->GetWorldBuilder());
 			Mode->ThreatDirector->SetDirectorPaused(true);
 			Mode->ThreatDirector->ClearAllNonBossEnemies();
-			Land->GenerateCampaignLayout(Chapter, 5200 + Round);
+			Land->GenerateCampaignLayout(Chapter, 5200 + Round, true);
 			PC->GetPawn()->SetActorLocation(Land->StageSpawnCenter, false, nullptr, ETeleportType::TeleportPhysics);
 		}, .1f));
 
@@ -478,6 +479,12 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 				const FVector2D XY = FDuckRegion::PointXY(I % Grid, I / Grid);
 				const FVector Feet(XY, Region.Height[I]);
 				if (XY.Size() > 23000. || Region.IsReachable(XY) || Data->Steps[I] == MAX_int32 || Data->Steps[I] < 2 || Region.Normal[I].Z < .93f || Feet.Z < ADuckWorldBuilder::MinLandZ || !Land->IsClearOfFoliage(Feet, 260.f)) continue;
+				// Who fights on a cliff may fall into the sea, and is fetched out of it at once
+				bool bCliff = false;
+				for (int32 Turn = 0; Turn < 24; ++Turn) bCliff |= Region.Sample(Region.Height, XY + FVector2D(350. * (1 + Turn % 3), 0.).GetRotated(Turn * 45.)) < ADuckWorldBuilder::MinLandZ;
+				if (bCliff) continue;
+				// Nobody stands in the walls put up around another one
+				if (Data->Heroes.ContainsByPredicate([&](const FHero& Other) { return FVector::Dist2D(Other.From, Feet) < 1500.; })) continue;
 				const ERole Roles[] = {ERole::Idle, ERole::Fighter, ERole::Penned, ERole::Wedged, ERole::Idle, ERole::Fighter};
 				const ERole Role = Roles[Level++];
 				if (Role == ERole::Penned) for (int32 Turn = 0; Turn < 4; ++Turn)
@@ -505,6 +512,7 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 				if (!Pawn || Hero.Home >= 0.) continue;
 				const FVector At = Pawn->GetActorLocation();
 				if (FVector::Dist(At, Hero.Last) > 500.) ++Hero.Rescues;
+				Hero.Lowest = FMath::Min(Hero.Lowest, At.Z);
 				Hero.Last = At;
 				if (Hero.Role != ERole::Idle && Hero.Role != ERole::Fighter && IsHome(Pawn)) { Hero.Home = Age; Pawn->SetActorEnableCollision(false); Pawn->GetCharacterMovement()->DisableMovement(); continue; }
 				if (Age > Hero.Limit) continue;
@@ -542,7 +550,7 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 			{
 				auto* Pawn = Hero.Pawn.Get();
 				if (!Pawn) { AddError(TEXT("A hero is gone")); continue; }
-				const FString Who = FString::Printf(TEXT("Chapter %d round %d, dropped at %s, now at %s"), Chapter, Round, *Hero.From.ToCompactString(), *Pawn->GetActorLocation().ToCompactString());
+				const FString Who = FString::Printf(TEXT("Chapter %d round %d, dropped at %s, down to %.0f, now at %s"), Chapter, Round, *Hero.From.ToCompactString(), Hero.Lowest, *Pawn->GetActorLocation().ToCompactString());
 				switch (Hero.Role)
 				{
 				case ERole::Idle:

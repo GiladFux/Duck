@@ -182,7 +182,7 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 		for (const int32 Seed : Seeds)
 		{
 			GS->PartySize = 1;
-			Land->GenerateCampaignLayout(Stage, Seed);
+			Land->GenerateCampaignLayout(Stage, Seed, true);
 			const FWalkable Walkable(*Land);
 			// Guards the check itself: open sea and cliffs must stay out of reach.
 			const int32 WalkableCells = Walkable.Reached.CountSetBits();
@@ -284,7 +284,7 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 					auto* Paths = UDuckPathfinder::Get(World);
 					const auto* Field = Paths ? Paths->FindField(Stop) : nullptr;
 					const int32 Around = Field ? Field->Reached.Num() : 0;
-					TestTrue(FString::Printf(TEXT("%s: %s is cut off (%d cells)"), *Label, *Stop.ToCompactString(), Around), Around > 400);
+					TestTrue(FString::Printf(TEXT("%s: %s %s is cut off (%d cells)"), *Label, I < Rewards ? TEXT("reward") : TEXT("station"), *Stop.ToCompactString(), Around), Around > 400);
 					if ((bHigh ? Paths && Paths->IsConnected(Stop) : bWalk && bReach) && bSafe) continue;
 					++Unreachable;
 					AddInfo(FString::Printf(TEXT("%s: bad stop %s walk %d reach %d safe %d"), *Label, *Stop.ToCompactString(), bWalk, bReach, bSafe));
@@ -485,7 +485,7 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 	// 6. The stage built behind the menu is topped up for the party that starts the run,
 	// then patrols go to both of two players who split up.
 	GS->PartySize = 1;
-	Land->GenerateCampaignLayout(1, 33);
+	Land->GenerateCampaignLayout(1, 33, true);
 	GS->PartySize = 2;
 	const int32 MenuChests = Live<ADuckLootChest>(World).Num();
 	Mode->StartSinglePlayerRun(0);

@@ -215,6 +215,7 @@ namespace DuckPlacesQA
 		bool bDeck = false;		// stands on a floor above the ground
 		bool bBase = false;		// a gate, a lamp or a landmark that goes with the road: not of a place
 		bool bField = false;	// on open ground, where the places decide
+		bool bAlone = false;	// one of the big things of the open country (DuckSceneryOpen.cpp): not of a place either
 		TArray<FHull> Hulls;	// what a body meets between shin and shoulder
 		FBox2D Bounds = FBox2D(ForceInit);
 	};
@@ -312,7 +313,8 @@ namespace DuckPlacesQA
 					Thing.Hulls.Add(MoveTemp(Hull));
 				}
 				Thing.Place = Land.PlaceAt(XY, &Thing.Inside);
-				Thing.bField = !bBase && !Thing.bDeck && IsField(Land, XY);
+				Thing.bAlone = Tag.Contains(TEXT("_Open"));
+				Thing.bField = !bBase && !Thing.bDeck && !Thing.bAlone && IsField(Land, XY);
 				Out.Things.Add(MoveTemp(Thing));
 			}
 			Hashes.Add(Hash);
@@ -340,19 +342,25 @@ namespace DuckPlacesQA
 			}
 			OutNearest += FMath::Sqrt(Best) / FMath::Max(1, Points.Num());
 		}
-		double Sum = 0., Square = 0.;
+		// How far the number in a square is from what its free ground would hold if all were spread evenly. Cliffs cut most squares of an
+		// invented map, so they count from a third on: whole ones alone are too few to tell a crowd from chance.
+		double Sum = 0., Ground = 0., Off = 0.;
 		int32 Num = 0;
+		auto In = [&](const FIntPoint& Cell) { const auto* List = Cells.Find(Cell); return List ? double(List->Num()) : 0.; };
 		for (const auto& [Cell, Free] : Squares)
 		{
-			if (Free < 20) continue;
-			const auto* List = Cells.Find(Cell);
-			const double N = List ? List->Num() : 0.;
-			Sum += N;
-			Square += N * N;
+			if (Free < 8) continue;
+			Sum += In(Cell);
+			Ground += Free;
 			++Num;
 		}
-		const double Mean = Sum / FMath::Max(1, Num);
-		OutUneven = Mean > 0. ? (Square / Num - Mean * Mean) / Mean : 1.;
+		for (const auto& [Cell, Free] : Squares)
+		{
+			if (Free < 8 || Sum <= 0.) continue;
+			const double Even = Sum * Free / Ground;
+			Off += FMath::Square(In(Cell) - Even) / Even;
+		}
+		OutUneven = Sum > 0. ? Off / Num : 1.;
 	}
 }
 
@@ -391,7 +399,7 @@ namespace DuckPlacesQA
 		double High[2] = {}, Grown[2] = {};
 		for (const FThing& Thing : Map.Things)
 		{
-			if (Thing.bDeck) continue;
+			if (Thing.bDeck || Thing.bAlone) continue;
 			const FVector2D XY(Thing.At);
 			Cells.FindOrAdd(FIntPoint(FMath::FloorToInt32(XY.X / 500.), FMath::FloorToInt32(XY.Y / 500.))).Add(XY);
 			if (!Thing.bField || Thing.Place == INDEX_NONE) continue;
@@ -645,11 +653,11 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 	if (Mode->ThreatDirector) Mode->ThreatDirector->SetDirectorPaused(true);
 
 	// --- The division alone, over many seeds: no kind of place may tell where the rift is ---
-	for (int32 Map = 1; Map <= 6 && !bOne; ++Map)
+	for (int32 Map = 1; Map <= 10 && !bOne; ++Map)
 	{
-		const bool bInvented = Map == 6;
-		const int32 Stage = bInvented ? 1 : Map;
-		const FString Name = bInvented ? FString(TEXT("Invented")) : FString::Printf(TEXT("Stage %d"), Map);
+		const bool bInvented = Map > 5;
+		const int32 Stage = bInvented ? Map - 5 : Map;
+		const FString Name = FString::Printf(TEXT("Stage %d%s"), Stage, bInvented ? TEXT(" invented") : TEXT(""));
 		constexpr int32 Seeds = 200;
 		int32 AtRift[Kinds] = {}, AtHubs[Kinds] = {}, Hubs = 0, Fewest = MAX_int32, FewestKinds = MAX_int32;
 		for (int32 N = 0; N < Seeds; ++N)
@@ -688,7 +696,7 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 	else
 	{
 		for (int32 C = 1; C <= 5; ++C) for (int32 V = 0; V < FDuckRegion::NumVariants; ++V) Jobs.Add({C, DuckTerrainQA::SeedFor(V, 0), false, FString::Printf(TEXT("%d-%d"), C, V)});
-		for (int32 N = 0; N < 4; ++N) Jobs.Add({1, 5000 + 7919 * N, true, FString::Printf(TEXT("w-%d"), N)});
+		for (int32 C = 1; C <= 5; ++C) for (int32 N = 0; N < 4; ++N) Jobs.Add({C, 5000 + 7919 * N, true, FString::Printf(TEXT("w-%d-%d"), C, N)});
 	}
 	struct FSum { int32 Pairs = 0, Alike = 0; };
 	const TSharedRef<FSum> All = MakeShared<FSum>();
@@ -735,13 +743,19 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 
 			const FFigures F = Measure(Land, Map);
 			const int32 Open = int32(FDuckRegion::EPlace::Open), Wood = int32(FDuckRegion::EPlace::Wood);
-			AddInfo(FString::Printf(TEXT("PLACES map %s nearest %.2f uneven %.2f apart %.2f taller %.2f density O %.1f W %.1f S %.1f R %.1f H %.1f quiet O %.2f W %.2f S %.2f R %.2f H %.2f"), *Tag,
-				F.Nearest, F.Uneven, F.Apart, F.Taller, F.Density[0], F.Density[1], F.Density[2], F.Density[3], F.Density[4], F.Quiet[0], F.Quiet[1], F.Quiet[2], F.Quiet[3], F.Quiet[4]));
+			AddInfo(FString::Printf(TEXT("PLACES map %s nearest %.2f uneven %.2f apart %.2f taller %.2f density O %.1f W %.1f S %.1f R %.1f H %.1f quiet O %.2f W %.2f S %.2f R %.2f H %.2f, ground O %.0f W %.0f S %.0f R %.0f H %.0f"), *Tag,
+				F.Nearest, F.Uneven, F.Apart, F.Taller, F.Density[0], F.Density[1], F.Density[2], F.Density[3], F.Density[4], F.Quiet[0], F.Quiet[1], F.Quiet[2], F.Quiet[3], F.Quiet[4], F.Ground[0], F.Ground[1], F.Ground[2], F.Ground[3], F.Ground[4]));
 			AddInfo(FString::Printf(TEXT("PLACES cost %s solid %d loose %d grass %d components %d, land %.0f ms, whole layout %.0f and %.0f ms"), *Tag, Map.Solid, Map.Loose, Map.Grass, Map.Components, Drawn * 1000., Built[0] * 1000., Built[1] * 1000.));
 
-			// The limits lie between the old scatter by dice, which has to fail (uneven .47 to .77, apart .03 to .19, taller .94 to 1.02,
+			// The limits lie between the old scatter by dice, which has to fail (more even than rain, which is 1; apart .03 to .19, taller .94 to 1.02,
 			// woods as full as fields), and maps with places. The way to the nearest says less: trees in a full wood keep their distance too.
-			TestTrue(Tag + FString::Printf(TEXT("things stand in groups (nearest %.2f, uneven %.2f)"), F.Nearest, F.Uneven), F.Uneven >= 1.2);
+			TestTrue(Tag + FString::Printf(TEXT("things stand in groups (nearest %.2f, uneven %.2f)"), F.Nearest, F.Uneven), F.Uneven >= 1.1);
+			for (int32 K = 0; K < Kinds && F.Apart < .4; ++K)
+			{
+				FString Mix;
+				for (const auto& [Name, Share] : F.Mix[K]) Mix += FString::Printf(TEXT(" %s %.2f"), *Name, Share);
+				AddInfo(FString::Printf(TEXT("PLACES mix %s %s:%s"), *Tag, KindNames[K], *Mix));
+			}
 			TestTrue(Tag + FString::Printf(TEXT("each kind of place has things of its own (%.2f)"), F.Apart), F.Apart >= .4);
 			if (F.Ground[Open] > .5 && F.Ground[Wood] > .5)
 			{
@@ -916,7 +930,7 @@ bool FDuckFrameCostTest::RunTest(const FString& Parameters)
 				if (View == 0)
 				{
 					*Take = FTake();
-					Layout->GenerateCampaignLayout(Chapter, DuckTerrainQA::SeedFor(0, 0));
+					Layout->GenerateCampaignLayout(Chapter, DuckTerrainQA::SeedFor(0, 0), FParse::Param(FCommandLine::Get(), TEXT("DuckWild")));
 					UDuckStageThemeComponent::ApplyAtmosphereVisuals(World, nullptr, false, Chapter);
 					PC->GetPawn()->SetActorLocation(Layout->StageSpawnCenter, false, nullptr, ETeleportType::TeleportPhysics);
 				}

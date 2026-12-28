@@ -81,6 +81,12 @@ namespace DuckDressing
 		bool InView(const FVector2D& XY, double Pad) const;
 		/** The road or the ledges of a hill are within Radius */
 		bool OnClimb(const FVector2D& XY, double Radius) const;
+		/** Where a bridge meets the ground */
+		bool AtBridge(const FVector& Foot, double Radius) const;
+		/** Within Radius of a trail through a narrow passage: whatever stands there cuts off what lies behind */
+		bool OnTrail(const FVector2D& XY, double Radius) const { return Trails.Num() && Land.Sample(Trails, XY) < Radius; }
+		/** Somebody from a jump pad passes within Radius, not more than Tall above it */
+		bool InFlight(const FVector& Foot, double Radius, double Tall) const;
 		/** Something solid with a foot this wide may stand here: dry, off roads, ways up, tunnels and the first view. Takes nothing. */
 		bool MayStand(const FSpot& S, double Radius) const;
 		/** Moves a foot down so that its low side does not hang in the air */
@@ -88,6 +94,7 @@ namespace DuckDressing
 
 		struct FTunnel { FVector2D A, B; double Wide; };
 		TArray<FTunnel> Tunnels;
+		TArray<float> Trails;	// FDuckRegion::FindTrails, on invented maps
 
 		/** Ground where grass grows only this thick, from 0 to 1: a floor, a camp, under a thicket. X, Y, radius. */
 		struct FWorn { FVector At; double Grass; };
@@ -229,6 +236,8 @@ namespace DuckDressing
 /** Fill one place with what belongs there. Everything random comes from Rng, in the same order on every machine. */
 namespace DuckScenery
 {
+	/** Wherever the country is widest and nothing tall is near: something big that belongs to the stage. Keeps clear of Busy, where bridges and flights end. */
+	void DressOpen(DuckDressing::FDresser& D, TConstArrayView<FVector> Busy);
 	void DressHighlands(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);	// stage 1
 	/** Maples grow in this place of stage 1, and black pines in the others */
 	bool IsRed(const DuckDressing::FDresser& D, int32 Place);

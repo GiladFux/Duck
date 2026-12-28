@@ -197,7 +197,8 @@ bool UDuckPathfinder::CanGetOut(const FVector& Feet, const AActor* Hero, bool bS
 					if (!bSteep && IsReachable(Next) && IsConnected(Next)) return true;
 				}
 				else if (FVector::DistSquared2D(Next, Feet) >= FMath::Square(400.)) return true;
-				if (Seen.Num() > Enough) return true;
+				// But a rock out at sea is one, however wide
+				if (Seen.Num() > (bStranded ? 2 * Enough : Enough)) return !bStranded;
 				Heap.HeapPush({Next, bSteep}, Lower);
 			}
 		}
@@ -319,7 +320,10 @@ int32 UDuckPathfinder::Under(const FVector2D& XY, double Feet)
 	const int32 Here = ToIndex(XY);
 	double Z;
 	if (Here == INDEX_NONE || !Land->GetRegion() || !Land->GetRegion()->FindDeck(XY, Feet, 60., Z, 0., true)) return Here;
-	return Feet - Z < Feet - Land->SampleGroundZ(XY, -1.e5f) ? Here + Layer : Here;
+	const double Ground = Land->SampleGroundZ(XY, -1.e5f);
+	const int32 Closer = Z > Ground ? Here + Layer : Here, Other = Z > Ground ? Here : Here + Layer;
+	// At its ends a bridge lies in the ground. One is as good as the other there, so take the one that leads on.
+	return FMath::Abs(Z - Ground) < Flush && !IsOpen(Closer) && IsOpen(Other) ? Other : Closer;
 }
 
 int32 UDuckPathfinder::FindOpenCell(const FVector2D& XY, const double* Feet)
@@ -427,6 +431,18 @@ double UDuckPathfinder::GetWalk(const FField& Field, const FVector& Place)
 	return Index == INDEX_NONE || Field.Cost[Index] == MAX_flt ? -1. : Field.Length[Index];
 }
 
+bool UDuckPathfinder::IsOnNarrowBridge(const FVector& Location)
+{
+	if (!Sync() || !Land->GetRegion()) return false;
+	for (const FDuckRegion::FDeck& Deck : Land->GetRegion()->Decks)
+	{
+		double Floor;
+		if (Deck.IsRound() || Deck.Half > 320. || Deck.Kind == FDuckRegion::EDeck::Land || Deck.Kind == FDuckRegion::EDeck::Shelf || !Deck.Covers(FVector2D(Location), 0., Floor)) continue;
+		if (Location.Z > Floor - 50. && Location.Z < Floor + 260.) return true;
+	}
+	return false;
+}
+
 bool UDuckPathfinder::IsLineOpen(const FVector& From, const FVector& To)
 {
 	if (!Sync()) return false;
@@ -436,8 +452,13 @@ bool UDuckPathfinder::IsLineOpen(const FVector& From, const FVector& To)
 	if (!IsOpen(Last)) return false;
 	for (int32 I = 1; I <= Steps; ++I)
 	{
-		int32 Next = ToIndex(FMath::Lerp(Start, End, double(I) / Steps));
+		const FVector2D XY = FMath::Lerp(Start, End, double(I) / Steps);
+		int32 Next = ToIndex(XY);
 		if (Next == INDEX_NONE) return false;
+		// The cells of a narrow bridge that runs aslant stick out over its edge
+		double Floor;
+		if (Last >= Layer && !Land->GetRegion()->FindDeck(XY, Heights[Last] + 250., 0., Floor, I > 1 ? 45. : 0., true)
+			&& (!IsOpen(Next) || FMath::Abs(Heights[Next] - Heights[Last]) > 130.)) return false;
 		if (Last >= Layer) Next += Layer;
 		if (!CanStep(Last, Next))
 		{
@@ -479,7 +500,21 @@ bool UDuckPathfinder::Steer(const FVector& From, const FVector& Target, const FV
 	FVector2D Aim = ToWorld(Node);
 	const bool bOnGrid = IsOpen(Under(Here, From.Z));
 	// Off the grid, get back onto it first.
-	const bool bReturn = !bOnGrid && FVector2D::DistSquared(Here, Aim) > FMath::Square(90.);
+	bool bReturn = !bOnGrid && FVector2D::DistSquared(Here, Aim) > FMath::Square(90.);
+	if (bReturn)
+	{
+		// Between the last firm ground and the first slab of a bridge there may be no square at all. Going back to the closest one would never end.
+		for (const TPair<int32, int32>& Gate : Gates)
+		{
+			if (Gate.Key >= Layer || FMath::Abs(Heights[Gate.Key] - Feet) > 200.) continue;
+			const FVector2D On = ToWorld(Gate.Key), Off = ToWorld(Gate.Value);
+			if (FMath::PointDistToSegmentSquared(FVector(Here, 0.), FVector(On, 0.), FVector(Off, 0.)) > FMath::Square(130.)) continue;
+			const int32 Ahead = Field->Cost[Gate.Key] < Field->Cost[Gate.Value] ? Gate.Key : Gate.Value;
+			if (Field->Cost[Ahead] == MAX_flt || Field->Cost[Ahead] >= Field->Cost[Node] + 1.) continue;
+			Node = Ahead;
+			Aim = ToWorld(Node);
+		}
+	}
 	for (int32 Step = 0; !bReturn && Step < 11 && Field->Cost[Node] > 0.f; ++Step)
 	{
 		int32 Best = Node;

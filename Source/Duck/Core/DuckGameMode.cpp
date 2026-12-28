@@ -327,7 +327,7 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 
 	if (WorldBuilder && (bGenerateFreshWorld || !bHasFreshMenuWorld))
 	{
-		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed());
+		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed(), true);
 		bHasFreshMenuWorld = true;
 	}
 
@@ -368,14 +368,14 @@ void ADuckGameMode::StartSinglePlayerRun(int32 ClassIndex)
 	StartPartyRun(ClassIndex, nullptr);
 }
 
-void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted, bool bInWild)
+void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator, bool bAssisted, bool bOldMaps)
 {
 	if (bSandbox) return;
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg) return;
-	bAssistedRun = bAssisted || bInWild;
-	bWildRun = bInWild;
+	bAssistedRun = bAssisted || bOldMaps;
+	bOldMapsRun = bOldMaps;
 
 	// Nobody starts a run as a bare camera.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -460,9 +460,9 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 		Theme ? Theme->Description.ToString() : TEXT("Find the hidden rift among the sunlit ruins"),
 		5.2f);
 
-	if (WorldBuilder && (!bHasFreshMenuWorld || bWildRun))
+	if (WorldBuilder && (!bHasFreshMenuWorld || bOldMapsRun))
 	{
-		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed(), bWildRun);
+		WorldBuilder->GenerateCampaignLayout(1, DuckLayout::PickSeed(), !bOldMapsRun);
 	}
 	bHasFreshMenuWorld = false;
 
@@ -502,6 +502,28 @@ bool ADuckGameMode::StartSandbox(int32 ClassIndex)
 	ThreatDirector->SetComponentTickEnabled(false);
 	StageThemeComponent->SetComponentTickEnabled(false);
 	if (WorldBuilder) WorldBuilder->CloseStageRifts();
+	return true;
+}
+
+bool ADuckGameMode::GoToSandboxStage(int32 Stage)
+{
+	auto* GS = GetGameState<ADuckGameState>();
+	const auto* Registry = UDuckContentRegistry::Get(GetWorld());
+	auto* Theme = Registry ? Registry->GetThemeForStage(Stage) : nullptr;
+	if (!bSandbox || !GS || !Theme || !WorldBuilder || Stage < 1 || Stage > DuckCampaign::Length) return false;
+
+	GS->StageIndex = Stage;
+	GS->StagePhase = EDuckStagePhase::Exploring;
+	GS->ActiveThemeName = TEXT("SANDBOX");
+	GS->ActiveThemeDesc = Theme->Description.ToString();
+	GS->ActiveThemeColor = Theme->AccentColor;
+	StageThemeComponent->SetActiveTheme(Theme);
+	GS->OnRep_StageLighting();
+	WorldBuilder->GenerateCampaignLayout(Stage, DuckLayout::PickSeed(), true);
+	bHasFreshMenuWorld = false;
+	ThreatDirector->ResetForNewStage(Stage);
+	WorldBuilder->CloseStageRifts();
+	TeleportPartyToStageStart();
 	return true;
 }
 
@@ -629,7 +651,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 
 	if (WorldBuilder)
 	{
-		WorldBuilder->GenerateCampaignLayout(GS->StageIndex, DuckLayout::PickSeed(), bWildRun && GS->StageIndex == 1);
+		WorldBuilder->GenerateCampaignLayout(GS->StageIndex, DuckLayout::PickSeed(), !bOldMapsRun);
 	}
 	bHasFreshMenuWorld = false;
 	if (ThreatDirector)

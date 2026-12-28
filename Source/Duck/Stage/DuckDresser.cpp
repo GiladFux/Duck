@@ -36,6 +36,7 @@ namespace DuckDressing
 			const FVector2D A = Land.AlongLink(Cave.Link, Cave.From, Way), B = Land.AlongLink(Cave.Link, Cave.To, Way);
 			Tunnels.Add({A - Way * 250., B + Way * 250., Cave.bArch ? 1250. : 2050.});
 		}
+		if (Land.bWild) Trails = Land.FindTrails();
 		int32 Seen[int32(FDuckRegion::EPlace::Num)] = {};
 		for (int32& First : Seen) First = Seed & 0xff;
 		for (const FDuckRegion::FPlace& Place : Land.Places) Turns.Add(Seen[int32(Place.Kind)]++);
@@ -109,7 +110,16 @@ namespace DuckDressing
 	bool FDresser::OnClimb(const FVector2D& XY, double Radius) const
 	{
 		// Wide feet are probed closely, or a ledge fits between the probes
-		const int32 Probes = Radius > 450. ? 16 : 8;
+		for (double Out = Radius; Radius > 900. && Out > 100.; Out -= 300.)
+		{
+			const int32 Num = FMath::CeilToInt32(Out / 40.);
+			for (int32 I = 0; I < Num; ++I)
+			{
+				const FDuckRegion::EHillPart Part = Land.HillPart(XY + FVector2D(Out, 0.).GetRotated(I * 360. / Num));
+				if (Part == FDuckRegion::EHillPart::Road || Part == FDuckRegion::EHillPart::Ledge) return true;
+			}
+		}
+		const int32 Probes = Radius > 450. || Land.Blocks.Num() ? 16 : 8;
 		for (int32 I = 0; I <= 2 * Probes; ++I)
 		{
 			const FDuckRegion::EHillPart Part = Land.HillPart(I ? XY + FVector2D(I <= Probes ? Radius : .5 * Radius, 0.).GetRotated(I * 360. / Probes) : XY);
@@ -118,10 +128,37 @@ namespace DuckDressing
 		return false;
 	}
 
+	bool FDresser::AtBridge(const FVector& Foot, double Radius) const
+	{
+		return Land.Decks.ContainsByPredicate([&](const FDuckRegion::FDeck& Deck)
+		{
+			if (Deck.IsRound()) return false;
+			for (const FVector& End : {Deck.A, Deck.B}) if (FMath::Abs(End.Z - Foot.Z) < 400. && FVector::Dist2D(End, Foot) < Radius) return true;
+			return false;
+		});
+	}
+
+	bool FDresser::InFlight(const FVector& Foot, double Radius, double Tall) const
+	{
+		for (const FDuckJumpPad& Pad : Land.Pads)
+		{
+			const double Seconds = Pad.GetSeconds();
+			for (int32 I = 1; I < 40; ++I)
+			{
+				const FVector At = Pad.Along(Seconds * I / 40.);
+				if (At.Z > Foot.Z - 100. && At.Z < Foot.Z + Tall && FVector::DistSquared2D(At, Foot) < FMath::Square(Radius)) return true;
+			}
+		}
+		return false;
+	}
+
 	bool FDresser::MayStand(const FSpot& S, double Radius) const
 	{
 		const FVector2D XY(S.P);
-		return S.bLand && S.Hub > 1250. + Radius && S.Road > (Chapter == 3 ? 500. : 620.) + Radius && !InTunnel(XY) && !InView(XY, 200. + Radius) && !OnClimb(XY, 230. + Radius);
+		for (const FDuckRegion::FRamp& Ramp : Land.Ramps) if (FVector2D::Distance(XY, FMath::ClosestPointOnSegment2D(XY, FVector2D(Ramp.A), FVector2D(Ramp.B))) < 650. + Radius) return false;
+		for (const FDuckRegion::FRavine& Pass : Land.Ravines) if (Pass.bPass && FVector2D::Distance(XY, FMath::ClosestPointOnSegment2D(XY, Pass.Line[0], Pass.Line[1])) < 900. + Radius) return false;
+		if (OnTrail(XY, 200. + Radius) || AtBridge(S.P, 260. + Radius)) return false;
+		return S.bLand && S.Hub > 1250. + Radius && S.Road > (Chapter == 3 ? 500. + Radius : 660. + 1.6 * Radius) && !InTunnel(XY) && !InView(XY, 200. + Radius) && !OnClimb(XY, 230. + Radius);
 	}
 
 	void FDresser::AddRock(const FVector& P, const FVector& N, double Size, double Yaw, double Lean)
@@ -331,6 +368,8 @@ namespace DuckDressing
 	{
 		const int32 Reach = FMath::CeilToInt32(Place.Radius * 2.1 / G.Pitch);
 		const FVector2D Off(Place.Seed % 83 + .6, Place.Seed % 79 + .2);
+		// Terraces cut the invented woods into narrow ones. They close up sooner.
+		const double Edge = Land.bWild ? .7 * G.Edge : G.Edge;
 		for (int32 Y = -Reach; Y <= Reach; ++Y)
 		{
 			for (int32 X = -Reach; X <= Reach; ++X)
@@ -339,7 +378,7 @@ namespace DuckDressing
 				const double Roll = In(0., 1.), Size = In(0., 1.);
 				const double Yaw = Turn(), Lean = In(-2.5, 2.5);
 				const FVector2D XY = Place.At + FVector2D(X + JX, Y + JY) * G.Pitch;
-				const double Deep = Depth(XY, G.Edge) * Shape(XY);
+				const double Deep = Depth(XY, Edge) * Shape(XY);
 				if (Deep <= .04) continue;
 				if (Deep < .38 && G.Bush && Roll > .5)
 				{
@@ -349,13 +388,16 @@ namespace DuckDressing
 					continue;
 				}
 				// Groves with small clearings between them
-				const double Grove = Ease(-.12, .0, FMath::PerlinNoise2D(XY / 1350. + Off));
+				const double Bare = Land.bWild && Place.Kind != FDuckRegion::EPlace::Wood ? .07 : 0.;	// wider ones where it is not a wood
+				const double Grove = Ease(-.12 + Bare, Bare, FMath::PerlinNoise2D(XY / 1350. + Off));
 				if (Roll > G.Fill * Ease(0., .6, Deep) * Grove) continue;
-				const double Tall = FMath::Lerp(G.Young * (.85 + .3 * Size), FMath::Lerp(G.Small, G.Big, Size * Size), Ease(.15, 1., Deep));
+				// It closes up sooner, but does not grow up sooner
+				const double Old = Land.bWild ? Depth(XY, 1.15 * G.Edge) * Shape(XY) : Deep;
+				const double Tall = FMath::Lerp(G.Young * (.85 + .3 * Size), FMath::Lerp(G.Small, G.Big, Size * Size), Ease(.15, 1., Old));
 				Stand(*G.Tree, XY, {.Foot = G.Trunk * Tall, .Gap = 130., .Steep = .74, .Uneven = 75., .Bury = 16., .Pitch = Lean}, Yaw, FVector(Tall, Tall, Tall * (.94 + .2 * Roll)));
 			}
 		}
-		if (G.Fern) Patches(*G.Fern, 260., .7, 1.35, [&](const FVector2D& XY) { return Ease(.3, .8, Depth(XY, G.Edge) * Shape(XY)); });
+		if (G.Fern) Patches(*G.Fern, 260., .7, 1.35, [&](const FVector2D& XY) { return Ease(.3, .8, Depth(XY, Edge) * Shape(XY)); });
 	}
 
 	void FComposer::Patches(FKind& Kind, double Pitch, double Small, double Big, TFunctionRef<double(const FVector2D&)> Where)

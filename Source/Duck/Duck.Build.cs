@@ -34,6 +34,8 @@ public class Duck : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"RenderCore",
+			"RHI",
+			"PhysicsCore",
 			"ApplicationCore",
 			"Networking",
 			"Sockets",

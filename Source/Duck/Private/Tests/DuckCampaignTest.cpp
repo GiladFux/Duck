@@ -22,6 +22,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Stage/DuckHighlandPaths.h"
 #include "Stage/DuckThreatDirectorComponent.h"
+#include "Stage/DuckRegion.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "UnrealClient.h"
 
@@ -78,7 +79,9 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Exit closed"), Layout->NextStagePortal && !Layout->NextStagePortal->bPortalActive);
 			const auto Points = Layout->GetDistricts();
 			const auto Links = Layout->GetSpans();
-			TestTrue(TEXT("Region terrain loaded"), Points.Num() >= 12 && !Links.IsEmpty() && Layout->GetPlayableStageRadius() > 26000.f);
+			// Smaller maps have fewer clearings, as in Duck.WildMap
+			const double Breadth = Layout->GetRegion() ? Layout->GetRegion()->Breadth : 1.;
+			TestTrue(TEXT("Region terrain loaded"), Points.Num() >= (Breadth < .85 ? 6 : Breadth < 1. ? 9 : 11) && !Links.IsEmpty() && Layout->GetPlayableStageRadius() > 26000.f);
 			for (auto Link : Links)
 			{
 				const FVector A = Points[Link.X], B = Points[Link.Y];
