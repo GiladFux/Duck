@@ -142,8 +142,9 @@ void ADuckRivalDuck::HandleDamageTaken(AActor* InstigatorActor, float Damage, bo
 		const FVector2D XY(Feet + Way * 450.f);
 		if (!Land) return true;
 		// Its feet follow the slope.
-		const FVector Spot(XY, Land->SampleGroundZ(XY, Feet.Z));
-		return FMath::Abs(Spot.Z - Feet.Z) < 350. && Land->IsReachable(XY) && Land->IsSafeStandingSpot(Spot);
+		FVector Normal;
+		const FVector Spot(XY, Land->SampleNearZ(FVector(XY, Feet.Z), Feet.Z, Normal));
+		return FMath::Abs(Spot.Z - Feet.Z) < 350. && Land->IsReachable(Spot) && Land->IsSafeStandingSpot(Spot);
 	};
 	if (!IsSafe(Side)) Side = -Side;
 	if (!IsSafe(Side)) return;
@@ -216,7 +217,7 @@ void ADuckRivalController::Tick(float DeltaTime)
 	const auto* Move = Duck->GetCharacterMovement();
 	const FVector Here = Duck->GetActorLocation();
 	SafeCheckIn -= DeltaTime;
-	if (SafeCheckIn <= 0.f && Move->IsMovingOnGround() && Land && Land->IsReachable(FVector2D(Here)) && Land->IsSafeStandingSpot(Move->GetActorFeetLocation()))
+	if (SafeCheckIn <= 0.f && Move->IsMovingOnGround() && Land && Land->IsReachable(Move->GetActorFeetLocation()) && Land->IsSafeStandingSpot(Move->GetActorFeetLocation()))
 	{
 		SafeCheckIn = 0.5f;
 		LastSafe = Here;
@@ -288,8 +289,8 @@ void ADuckRivalController::Travel(ADuckRivalDuck* Duck, const FVector& To, float
 		{
 			const FVector2D XY = FVector2D(To) + Near.GetRotated((I % 2 ? -1. : 1.) * (I % 12) * 15.) * (I < 12 ? 300. : 420.);
 			FVector Normal;
-			const FVector Ground(XY, Land->SampleGroundZWithNormal(XY, -500.f, Normal));
-			if (Normal.Z < 0.75f || !Land->IsReachable(XY) || FMath::Abs(Ground.Z - To.Z) > 400. || !Land->IsSafeStandingSpot(Ground) || !Land->IsClearOfFoliage(Ground, 90.f)) continue;
+			const FVector Ground(XY, Land->SampleNearZ(FVector(XY, To.Z), -500.f, Normal));
+			if (Normal.Z < 0.75f || !Land->IsReachable(Ground) || FMath::Abs(Ground.Z - To.Z) > 400. || !Land->IsSafeStandingSpot(Ground) || !Land->IsClearOfFoliage(Ground, 90.f)) continue;
 			Duck->Blink(Ground + FVector(0.f, 0.f, Duck->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 6.f));
 			return;
 		}

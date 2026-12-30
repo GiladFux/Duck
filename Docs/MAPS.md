@@ -1,6 +1,8 @@
 # Duck - How Our Maps Are Built, and Why
 
-Read this before touching a stage. Code: `Source/Duck/Stage/DuckRegionWild.cpp` (invents the map of every stage), `DuckRegionPlans.cpp` (the 15 old drawings), `DuckRegion.cpp` (ground), `DuckRegionPlaces.cpp` (places), `DuckRegionRelief.cpp` (how each place lies, ravines), `DuckRegionLay.cpp` (levels, cliffs, slopes, blocks), `DuckDecks.cpp` (second floor), `DuckRegionDressing.cpp` and `DuckSceneryOpen.cpp` (scenery). Tests: `Duck.Terrain`, `Duck.HighGround`.
+Read this before touching a stage. **Every run is played on a land of rock** (`FDuckRock`): real 3D stone with overhangs, halls and floors above floors, made up from the seed. Code in `Source/Duck/Stage`: `DuckRockStages.cpp` (what the land of each stage is made of), `DuckRock.cpp` (shapes, floors, roads, pads), `DuckRockMesh.cpp` (its skin), `DuckRegionRock.cpp` (what the rest of the game asks about it), `DuckSceneryHalls.cpp` (lamps, columns and things in the halls). Test: `Duck.RockMap`.
+
+The hand drawings (`DuckRegionPlans.cpp`, played with `[R] OLD MAPS (TEST)`) and the first generator of random maps (`DuckRegionWild.cpp`, played by nobody any more) are height grids. What they need is in the second half.
 
 ## What makes a map interesting
 Learned from Risk of Rain 2 (Titanic Plains, Distant Roost, Abandoned Aqueduct, Scorched Acres, Rallypoint Delta, Abyssal Depths, Sundered Grove, Siren's Call).
@@ -13,20 +15,55 @@ Learned from Risk of Rain 2 (Titanic Plains, Distant Roost, Abandoned Aqueduct, 
 6. **Layers.** Something to walk over and under: ravine, land bridge, aqueduct, island on a pillar, rock shelf, roof, cave.
 7. **Landmarks you can steer by**, visible from most of the map.
 8. **The land as a whole has a shape.** Seen from above it is a crescent, a fork, two lands with a neck, never a disc. From one arm you look across the water to the next, and know where you have been.
-9. **The land climbs, and what is climbed stays climbed.** One end, one flank or the middle of every map lies 50-90 m above the lowest place, in broad plateaus with cliffs between them, in the way of its stage. A bump that comes down again on the other side feels flat, however high it is.
+9. **The land climbs, and what is climbed stays climbed.** One end, one flank or the middle of every map lies 45-90 m above the lowest place, in broad plateaus with cliffs between them, in the way of its stage. A bump that comes down again on the other side feels flat, however high it is.
 10. **No level without a way.** Every level worth standing on has a slope, a pad, ledges or a bridge that leads there.
-11. **Reward the detour.** All large chests and a quarter (stages 1-3) to about half (stages 4 and 5) of all chests sit on high places.
+11. **A cave is a hall, not a pipe.** It is as wide as a clearing, its mouth can be seen from afar, the sky or a view comes in somewhere, and there is a fight and a chest inside. A road through a mountain that is only as wide as the road is boring.
+12. **The land has undersides.** Lips that hang over, plates on stalks, arches, a second land on pillars. A height grid cannot do that, and it is most of what makes Risk of Rain 2 terrain look alive.
+13. **Few big things instead of many small ones.** One tree of 60 m says more than sixty of 6 m.
+14. **Reward the detour.** All large chests and a quarter (stages 1-3) to about half (stages 4 and 5) of all chests sit on high places.
 
 ## The five stages
 | # | Stage | In one sentence | What only this stage has |
 |---|---|---|---|
-| 1 | Gilded Highlands | Green table hills around the great tree | Many hills to climb, natural stone arches |
-| 2 | Frostbound Mire | Two frozen lakes with a barrier between them, and an aqueduct above | Two wide open basins, few ways across, the high walkway |
-| 3 | Moonlit Cliffs | Islands over a bottomless drop | No mainland: causeways, long pad flights, floating stepping stones |
-| 4 | Ashen Caldera | Two floors: a lava field, and islands on pillars tied together by chains | A whole second map overhead |
-| 5 | Obsidian Spire | A city on terraces, streets below and roofs above | Square, stairs, roofs joined by ramparts, tunnels under the houses |
+| 1 | Gilded Highlands | Green shelves piled up around a hollow mountain with the great tree inside it | You go through the mountain, up inside it, around it and over it. Stone bows from table to table, dales under them, halls under the high meadows |
+| 2 | Frostbound Mire | A glacier broken into blocks between two frozen lakes | White fields on top joined by bridges of snow, cracks as deep as houses between them, blue halls in the ice |
+| 3 | Moonlit Cliffs | Plates of rock piled up over nothing | No ground at all. Between two plates there is a floor with a roof and a view on all sides, holes go right through, ribbons of stone wind up |
+| 4 | Ashen Caldera | A drowned crater with a second land on pillars over it | Pillars that open like trees, a leaning wall with a gallery behind windows, a cone, lava |
+| 5 | Obsidian Spire | A city that climbs a mountain in great steps | Every square is the roof of a pillared hall that opens onto the square below. Under the city, up its stairs, or over its walls |
 
-## The land of each stage
+## The land of rock
+**What it is.** A field of distances (`Field`, a point every 2 m in all three directions, 550 x 550 x 176 m, below 0 is stone). `Raise` puts shapes into it one after another: `Round`, `Box`, `Line` (roads, arches, tubes), `Shard` (blocks between cracks). `bVoid` cuts instead of adding. `Side` says how far the wall of a shape stands out at every height, so one list of numbers makes a mushroom, a waist or a foot. `Skin` turns the field into triangles.
+
+**Floors.** `FindFloors` lists every surface with something to stand on in every square, with the headroom over it. `Flood` marks what can be walked to from the start, by the rules of the enemies (never through the corner between two closed squares, always there and back, room for the shoulders between two walls, and no steep sill anywhere between two squares: `Steps`, which `UDuckPathfinder` asks as well). Everything about a place needs its height: ask `SampleNear`, `IsReachable(FVector)`, `FloorUnder`, `RoadAt`, `IsRoofed`, never only XY. The grids `Height`, `Reach`, `Road` show the land as seen from the sky, for trees and rocks.
+
+**Order of work** (`FDuckRock::Build`):
+1. The stage lays its big shapes, always the same kind of land, always another arrangement: outline, heights, what is hollow, what hangs over.
+2. It names the places somebody has to get to (`FSpot`) and joins them (`Connect`). `FindWay` looks for the road with the least digging, never steeper than 1 in 2, never through another road, and it knows which way it is walking: without that it climbs by turning on the spot, and the road goes nowhere.
+3. `ReachAll`: every level of 45 squares or more that nobody gets to gets a road as well. `ClearWays` frees the headroom over all roads, `MendWays` lays again what cannot be walked from end to end down its middle (a sharp bend on a slope, a sill where two roads meet).
+4. `AddHops`: stones up the side of a height, 2.7 m apart, for two jumps. `AddPads`: jump pads where they save the longest walk (6 a map, up to 10 on stage 3). `Throw` follows the whole flight and takes a higher arc, or another place, if stone is in the way.
+5. `Judge`: a map with a place cut off, or a start or rift without sky over it, is drawn anew.
+
+**Giants** (`DressGiants`): one to three things per map that are bigger than houses, on wide level ground under the sky, at least 65 m apart. Standing stones of 20-27 m, a wrecked ship on the frozen lake and spires of ice, crystals, the ribs of a beast one can walk through, statues of 24-32 m. They are placed before the woods, clear of roads, clearings, high places and pad flights, and shrink (down to half) where the land has no room for them.
+
+**Last look** (`TidyRock`): whatever solid thing ended up closer than 4.3 m to the middle of a road at its own height (3.4 m on stage 3), hangs over a rim, or leaves a gap to another rock that a big enemy would get stuck in, is sunk or taken away. On stage 5 `FCity::Squares` puts beds, broken walls, stalls and statues where a square has room. Then `OpenRock` walks over the finished map by the rules of the enemies and takes away the tree, hedge or rock that shuts off a place (0 to 7 pieces a map).
+
+**Three sizes** (`Breadth`): large (as large as the old drawings, nothing is larger), .9 and .8. The small ones have just as many halls and levels, closer together.
+
+**What a map comes to** (60 maps, seeds 100-111): 98-100 % of all level ground can be walked to, 12-41 % of it has a roof (stage 5 most), 45-90 m between the lowest and the highest place (stage 2 least), 3 to 7 halls.
+
+**Route finding** (`UDuckPathfinder`): every floor is a node of its own, so an enemy in a hall and a hero on its roof are far apart. `StepToward` leads patrols and the wisp the same way.
+
+## Changing a stage
+1. Its function is in `DuckRockStages.cpp`, in metres. One number from the dice per argument list, stable sorts, no `sin` or `cos` that decides anything by a hair: Windows and Linux have to build the same stone (`Even` rounds the field for that reason).
+2. `Duck.RockMap -DuckLand -DuckChapter=N` checks 60 maps in a minute without playing. `Duck.RockMap -DuckShots -DuckChapter=N -DuckSeed=M -DuckMaps=1` takes pictures from above, from the highest place, in three halls, at two mouths and along the way.
+3. `Duck.RockMap` (chests, shrines and high places can be walked to on every level, a body fits along every road, pads land, enemies come up to a height and into a cave), `Duck.WildMap` (every machine builds the same land), `Duck.PartyScaling`, `Duck.Traversal`, `Duck.StageEvents`, `Duck.Campaign`, `Duck.HighGround` and `Duck.Places` must pass.
+
+---
+
+# Maps on a height grid
+From here on it is about the old drawings and the first generator.
+
+## The land of each stage (first generator)
 **The great climb** (`FDuckRegion::RaiseHubs`, `DuckRegionLay.cpp`) sets the height of every clearing: along the roads from one end to the other, around a summit in the middle, or up one flank. If short roads would keep the land low that way, it takes another one. Clearings of about the same height share a plateau, and no road is steeper than `WildGrade`. The ground between them follows (`FitLay`).
 
 **The form** (`FDuckRegion::Form`) adds what the ground does around that, a level up or down. Outlines, hills and roads differ from run to run, the form stays the same, so that a stage is always itself.
@@ -49,7 +86,9 @@ Learned from Risk of Rain 2 (Titanic Plains, Distant Roost, Abandoned Aqueduct, 
 * **Two floors at most.** No bridge or island hangs above or below another one (`Crowded`): enemies know the ground and one floor over it. A row of stepping stones gives way to a bridge.
 * **Big things in open country** (`DuckSceneryOpen.cpp`): looks for the widest gap without anything tall, puts one big thing of the stage there with a few small ones, and starts over until no gap is left. Crags, standing stones and ruins; glacier spires; crystals and obelisks; basalt and ribs; statues and fountains.
 
-## Every run gets new maps
+## The first generator of random maps
+No run uses it any more. `Duck.WildMap -DuckOldWild` still measures it.
+
 **Three sizes.** Large is the size of the old drawings and nothing is larger. Medium (`Breadth` .89) and small (.78) have less land but more caves, blocks and roads above each other: the headline `Warren` (many caves) is nearly always theirs. Stage 5 is small (.72) in three of ten runs. Clearings: 11 or more on large, 9 on medium, 6 on small maps. Everything that is measured against a full map (`Duck.WildMap`) is scaled by `Breadth`.
 
 `FDuckPlan::Invent` (`DuckRegionWild.cpp`) makes up the map of every stage from the seed, in this order:
@@ -114,11 +153,10 @@ What a hero can do decides every height and gap.
 
 Colours in the plan pictures: green can be walked, brown is too steep, white is the start, red the rift, yellow the great tree, violet a cave, blue an arch over the road, cyan a jump pad and its flight, orange a bridge or island reached on foot, magenta a place for a chest, purple the floor of a ravine. The tint of the ground is the kind of place (yellow open, dark green wood, grey stone, red-brown ruin, blue-green hollow) and the black dot its heart. **A red bridge or island cannot be reached on foot: fix it.**
 
-## Changing what gets invented
+## Changing what the first generator invents
 1. Outlines are in `TryCoast`, city shapes in `DrawCity`, big features in `DrawHeadline`. Units are shares of 215 m, as in the drawings. `Shore`, `Room` and `Inland` keep things off the rim.
 2. Run `Duck.WildMap` with `-DuckSketch -DuckPlans` (two minutes; `-DuckChapter=N` for 24 pictures of one stage) and open `Saved/DuckQA/<run>/wild-<stage>-<n>.png`. Colour is height: green, yellow, red, violet, white at 105 m, a line every 10 m. Violet bars are caves. The report says how many maps were thrown away: more than one per map means that something fits badly.
 3. Then in the game: `Duck.Terrain -DuckWild -DuckShots -DuckChapter=N`.
-4. `Duck.WildMap`, `Duck.Terrain -DuckWild`, `Duck.HighGround`, `Duck.Places`, `Duck.PartyScaling` and `Duck.Traversal` must pass.
 5. The same seed has to give the same map on Windows and Linux: snap every place (`Snap`), one random number per argument list, stable sorts.
 
 ## Adding or changing a drawing

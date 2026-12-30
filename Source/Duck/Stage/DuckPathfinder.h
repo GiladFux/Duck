@@ -5,11 +5,13 @@
 #include "DuckPathfinder.generated.h"
 
 class ADuckWorldBuilder;
+struct FDuckRock;
 
 /**
  * Walking distances over the generated stage. Server only.
  * There is no nav mesh: the ground is sampled once into a grid and distances spread over it like water.
  * Islands and bridges above the ground are a second grid, joined to the first where a bridge ends.
+ * On a land of rock (FDuckRock) every floor of it is a node of its own instead, so halls and the land above them are apart.
  * The classic Highlands, the boss arena and Duck Haven are not covered, so every query there says "unknown".
  */
 UCLASS()
@@ -45,6 +47,8 @@ public:
 
 	/** Between two edges, with nothing to walk around: here a way aside is a way down */
 	bool IsOnNarrowBridge(const FVector& Location);
+	/** On a land of rock: a step or two this way goes down a drop */
+	bool IsOverEdge(const FVector& Location, const FVector& Way, double Reach = 260.);
 	/** A walker can go straight from one to the other. Only the height of From matters. */
 	bool IsLineOpen(const FVector& From, const FVector& To);
 
@@ -55,8 +59,8 @@ public:
 	 */
 	bool Steer(const FVector& From, const FVector& Target, const FVector& Desired, bool bInCombat, FVector& OutHeading);
 
-	/** The closest level, open, reachable ground to XY. Feet height. */
-	bool FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet, double MinDistance = 0.);
+	/** The closest level, open, reachable ground to XY. Feet height. With Level, the floor closest to that height; without, the land on top. */
+	bool FindStandingSpot(const FVector2D& XY, double MaxDistance, FVector& OutFeet, double MinDistance = 0., const double* Level = nullptr);
 
 	/** A body fits all the way from the spawn to the ground here, past cliffs and scenery. True where nothing is known. */
 	bool IsConnected(const FVector2D& XY);
@@ -90,6 +94,9 @@ private:
 
 	TWeakObjectPtr<const ADuckWorldBuilder> Land;
 	uint32 LayoutKey = 0;
+	TSharedPtr<const FDuckRock> Rock;
+	TArray<int32> Squares;	// of every floor of the rock
+	TArray<uint8> Brinks;	// 0 where nobody has looked yet, 1 firm all around, 2 beside a drop
 	TArray<ECell> Cells;
 	TArray<float> Heights;
 	FField Fields[8];
@@ -99,6 +106,8 @@ private:
 	TBitArray<> HasGate;
 
 	bool Sync();
+	void CloseUnderShops();
+	int32 NumNodes() const { return Cells.Num(); }
 	bool IsOpen(int32 Index);
 	bool CanStep(int32 From, int32 To);
 	/** With a height, ground on the same level wins over closer ground up or down a cliff. Without one it is the ground. */
@@ -107,6 +116,12 @@ private:
 	int32 Under(const FVector2D& XY, double Feet);
 	void SetGates();
 	static int32 ToIndex(const FVector2D& XY);
-	static FVector2D ToWorld(int32 Index);
+	FVector2D ToWorld(int32 Index) const;
+	/** The node where a straight walk ends, or INDEX_NONE if it is stopped before */
+	int32 WalkLine(const FVector& From, const FVector& To, bool bSafe = false);
+	/** The floor in that square that can be stepped onto */
+	int32 StepOnRock(int32 From, int32 Square);
+	/** There is a drop right beside this floor */
+	bool IsBrink(int32 Index);
 	template <typename TVisit> void VisitNeighbors(int32 Index, TVisit Visit);
 };

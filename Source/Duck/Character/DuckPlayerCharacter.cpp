@@ -1110,8 +1110,7 @@ bool ADuckPlayerCharacter::IsCaught(float DeltaTime, const FDuckRegion* Region)
 	if (!Move->IsMovingOnGround()) return false;
 	// A player on a prop or cave roof is above the sampled land. Only
 	// diagnose an isolated floor when the feet actually rest on it.
-	const bool bStranded = Region && !Region->CanLeave(FVector2D(Feet)) &&
-		FMath::Abs(Feet.Z - Region->Sample(Region->Height, FVector2D(Feet))) < 35.;
+	const bool bStranded = Region && Region->IsStranded(Feet);
 	TrappedTime = bStranded ? TrappedTime + Elapsed : 0.f;
 	if (StrayTime < 4.f && TrappedTime < 6.f) return false;
 	StrayTime = TrappedTime = 0.f;
@@ -1133,7 +1132,7 @@ FVector ADuckPlayerCharacter::GetFallRescueLocation(bool bTrapped) const
 	// A long flight can end far from there. Then the closest ground to the fall saves the walk back.
 	FVector Feet;
 	auto* Paths = UDuckPathfinder::Get(GetWorld());
-	if (Paths && (!bRemembered || FVector::Dist2D(*LastSafeLocation, Loc) > 3500.) && Paths->FindStandingSpot(FVector2D(Loc), 6000., Feet, Clearance))
+	if (Paths && (!bRemembered || FVector::Dist2D(*LastSafeLocation, Loc) > 3500.) && Paths->FindStandingSpot(FVector2D(Loc), 6000., Feet, Clearance, bTrapped ? &Loc.Z : nullptr))
 	{
 		return Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.f);
 	}
@@ -1427,7 +1426,7 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 	{
 		// Nor can they climb a cliff or the roof of a cave for it.
 		FVector Feet;
-		TotemLoc = Paths->FindStandingSpot(FVector2D(LandHit.ImpactPoint), 6000., Feet)
+		TotemLoc = Paths->FindStandingSpot(FVector2D(LandHit.ImpactPoint), 6000., Feet, 0., &LandHit.ImpactPoint.Z)
 			? Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : GetFallRescueLocation();
 	}
 	FActorSpawnParameters Params;

@@ -308,7 +308,7 @@ bool ADuckEmberscaleElder::FindExit(FVector& OutFeet) const
 		FVector Spot = Focus + FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * FMath::FRandRange(620.f, 1050.f);
 		if (FVector::Dist2D(Spot, Act.Place) < HuskRadius + 100.f || !FindGround(Spot, Spot)) continue;
 		if (FMath::Abs(Spot.Z - Focus.Z) > 420.) continue;
-		if (Land && (!Land->IsReachable(FVector2D(Spot)) || !Land->IsClearOfFoliage(Spot, Radius + 25.f))) continue;
+		if (Land && (!Land->IsReachable(Spot) || !Land->IsClearOfFoliage(Spot, Radius + 25.f))) continue;
 		if (GetWorld()->OverlapBlockingTestByChannel(Spot + FVector(0, 0, HalfHeight + 30.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight - 10.f))) continue;
 		OutFeet = Spot;
 		return true;

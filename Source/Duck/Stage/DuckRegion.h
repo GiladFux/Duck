@@ -252,6 +252,30 @@ struct FDuckRegion
 	/** The layout alone is cheap enough to survey many seeds */
 	void BuildLayout(int32 InChapter, int32 InSeed, bool bInWild = false, int32 Draw = 0);
 	void Build(int32 InChapter, int32 InSeed, bool bInWild = false, int32 Draw = 0);
+	/** Makes the land up out of solid rock, with floors above floors (DuckRock.h). This is what a run is played on. */
+	void BuildRock(int32 InChapter, int32 InSeed);
+
+	/** The land of BuildRock. Null for the drawn maps. Then the grids below show only what lies under the sky, and
+	 *  whoever stands somewhere asks for the floor at his height: every query here that takes a FVector. */
+	TSharedPtr<struct FDuckRock> Rock;
+	/** Which way the road leaves the start, and the rift. Zero on the drawn maps. */
+	FVector2D Leads[2] = {FVector2D::ZeroVector, FVector2D::ZeroVector};
+	/** The floor closest to this height, rather below it than above */
+	bool SampleNear(const FVector& Place, float& OutZ, FVector& OutNormal) const;
+	bool IsReachable(const FVector& Feet) const;
+	/** Stands on ground without any way back to the rest of the land, not even by dropping down */
+	bool IsStranded(const FVector& Feet) const;
+	/** Distance to the closest road on this level */
+	double RoadAt(const FVector& Feet) const;
+	/** Any floor that can be walked to, in the halls as well. Only on rock. */
+	bool PickFloor(FRandomStream& Rng, FVector& OutFeet) const;
+	bool IsRoofed(const FVector& Feet) const;
+	/** Up to the rock above, or very far under the sky */
+	double Headroom(const FVector& Feet) const;
+	/** The next stretch of the shortest way over all the floors of the rock */
+	bool StepToward(const FVector& From, const FVector& Goal, FVector& OutPlace) const;
+	/** Whether the land has a rim of its own instead of a round or square one */
+	bool HasCoast() const { return Rock.IsValid() || Coast.Num() > 0; }
 
 	static FVector2D PointXY(int32 X, int32 Y) { return FVector2D(X - Grid / 2, Y - Grid / 2) * Pitch; }
 	static FIntPoint CellOf(const FVector2D& XY) { return FIntPoint(FMath::FloorToInt32(XY.X / Pitch) + Grid / 2, FMath::FloorToInt32(XY.Y / Pitch) + Grid / 2); }
@@ -340,6 +364,8 @@ private:
 	void DividePlaces();
 	/** A place of which only a scrap can be walked on goes to its neighbours */
 	void DropPlaces();
+	/** On a land of rock: two places of the same kind side by side change with others until as few as possible touch */
+	void MixPlaces();
 	/** How far each place is, borders and all. Returns the least. */
 	double PlaceDistances(const FVector2D& XY, TArray<double, TInlineAllocator<24>>& Out) const;
 	/** Free ground around a point, clear of roads, clearings, hills, ravines, drops and caves */
@@ -385,9 +411,23 @@ private:
 	/** Closest reachable grid point, or none within a few steps */
 	int32 Footing(const FVector2D& XY, int32 Rings) const;
 
+	void SortFaces();
+	void SeeFromAbove();
+	bool SampleTop(const FVector2D& XY, float& OutZ, FVector& OutNormal) const;
+	/** Visit gets the height, the highest corner and the corners of every triangle over XY, and says whether to go on */
+	template <typename TVisit> void EachFloor(const FVector2D& XY, TVisit Visit) const;
+	FVector FaceNormal(const int32* Face) const;
+	int32 FloorUnder(const FVector& Feet) const;
+	TArray<int32> FaceFirst, FaceList;	// for every square, the triangles over it
+	TArray<FIntPoint> Country;	// squares and their floors that are good to walk on
+	TArray<float> Shore;	// for every point, how far it is to the edge of the land. Below zero outside.
+	TBitArray<> Leaves;		// for every floor of the rock: somebody gets away from it
+
 	struct FTrail
 	{
 		int32 Goal = INDEX_NONE;
+		int32 Cell = INDEX_NONE;	// of that floor, on rock
+		TArray<FIntPoint> Next;	// from every floor of the rock to the next, with its square
 		uint32 LastUsed = 0;
 		TArray<uint8> Toward;	// way to the next point, 8 at the goal, 255 where nothing leads there
 	};

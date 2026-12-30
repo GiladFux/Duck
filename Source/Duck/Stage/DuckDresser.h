@@ -245,4 +245,8 @@ namespace DuckScenery
 	void DressCliffs(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);		// stage 3
 	void DressCaldera(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);	// stage 4
 	void DressSpire(DuckDressing::FDresser& D, int32 Place, FRandomStream& Rng);		// stage 5
+	/** Takes away or sinks whatever ended up on a road, in the air or a hand's breadth beside another rock */
+	void TidyRock(DuckDressing::FDresser& D);
+	/** No place is shut off by what stands around it */
+	void OpenRock(DuckDressing::FDresser& D);
 }

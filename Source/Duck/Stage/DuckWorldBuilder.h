@@ -117,6 +117,8 @@ public:
 
 	/** Ground a hero can walk to from the spawn, not mountain tops, ledges or anything beyond a chasm */
 	bool IsReachable(const FVector2D& XY) const;
+	/** The same for the floor at this height: a made-up land has halls below other ground */
+	bool IsReachable(const FVector& Feet) const;
 
 	/** Anything below this has fallen off an island. Well under the ocean surface (Z -520). */
 	static constexpr float FallRescueZ = -800.f;
@@ -161,6 +163,10 @@ public:
 
 	/** The floor under a place: an island, a bridge, or the ground if there is none */
 	float SampleFloorZ(const FVector& Place, float FallbackZ = 0.f) const;
+
+	/** The floor closest to the height of Place. Whoever looks for a spot around somebody wants this one, and not the
+	 *  land on top of his cave. The same as the ground where there is only one floor. */
+	float SampleNearZ(const FVector& Place, float FallbackZ, FVector& OutNormal) const;
 
 	/** Same as SampleGroundZ, also returning the terrain surface normal (ignoring all scattered foliage ISMs) */
 	float SampleGroundZWithNormal(const FVector2D& XY, float FallbackZ, FVector& OutNormal) const;
@@ -230,6 +236,9 @@ protected:
 	TWeakObjectPtr<UStaticMeshComponent> ArenaFloor;
 	void SetChapterGeometry();
 	void DressChapter(int32 Start, int32 Rift);
+	/** Lamps along the roads of a land of rock, and what is in its halls (DuckSceneryHalls.cpp) */
+	void DressRock(DuckDressing::FDresser& Dresser, const FLinearColor& Glow);
+	void DressGiants(DuckDressing::FDresser& Dresser, TConstArrayView<FVector> Busy);
 	void ApplyChapterBiomeMeshes();
 
 	static UStaticMesh* LoadOptionalMesh(const TCHAR* ObjectPath);

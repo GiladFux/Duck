@@ -436,6 +436,7 @@ bool FDuckRegion::CutRamps()
 TArray<float> FDuckRegion::FindTrails() const
 {
 	using namespace DuckLay;
+	if (Rock) return {};	// its ways are roads
 	constexpr int32 Count = Grid * Grid;
 	constexpr float Far = 1.e5f, Straight = float(Pitch), Slant = float(Pitch * 1.41421356);
 	auto Spread = [](TArray<float>& Out)

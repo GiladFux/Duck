@@ -506,7 +506,7 @@ void ADuckLootPickup::Tick(float DeltaTime)
 		// Loot that went over a cliff comes back to the closest ground a hero can walk to.
 		FVector Feet;
 		if (Paths && PickupKind != EDuckPickupKind::Gold && (bSettled || NextLoc.Z < ADuckWorldBuilder::MinLandZ) &&
-			!Paths->IsReachable(NextLoc) && Paths->FindStandingSpot(FVector2D(NextLoc), 6000., Feet))
+			!Paths->IsReachable(NextLoc) && Paths->FindStandingSpot(FVector2D(NextLoc), 6000., Feet, 0., NextLoc.Z < ADuckWorldBuilder::MinLandZ ? nullptr : &NextLoc.Z))
 		{
 			NextLoc = Feet;
 			bSettled = true;

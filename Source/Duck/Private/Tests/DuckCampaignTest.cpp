@@ -21,6 +21,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Stage/DuckHighlandPaths.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckRegion.h"
 #include "Stage/DuckWorldBuilder.h"
@@ -81,9 +82,17 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 			const auto Links = Layout->GetSpans();
 			// Smaller maps have fewer clearings, as in Duck.WildMap
 			const double Breadth = Layout->GetRegion() ? Layout->GetRegion()->Breadth : 1.;
-			TestTrue(TEXT("Region terrain loaded"), Points.Num() >= (Breadth < .85 ? 6 : Breadth < 1. ? 9 : 11) && !Links.IsEmpty() && Layout->GetPlayableStageRadius() > 26000.f);
+			TestTrue(TEXT("Region terrain loaded"), Points.Num() >= (Breadth < .85 || Layout->GetRegion()->Rock ? 6 : Breadth < 1. ? 9 : 11) && !Links.IsEmpty() && Layout->GetPlayableStageRadius() > 26000.f);
+			// On a land of rock roads wind and lie on any floor. There every clearing has to be joined to the start by the ways of the enemies.
+			const bool bRock = Layout->GetRegion() && Layout->GetRegion()->Rock;
+			auto* Paths = bRock ? UDuckPathfinder::Get(World) : nullptr;
+			for (int32 I = 0; Paths && I < Points.Num(); ++I)
+			{
+				if (!Layout->IsReachable(Points[I]) || !Paths->IsConnected(Points[I])) AddError(FString::Printf(TEXT("Stage %d clearing %d at %s is cut off"), Index, I, *Points[I].ToCompactString()));
+			}
 			for (auto Link : Links)
 			{
+				if (bRock) break;
 				const FVector A = Points[Link.X], B = Points[Link.Y];
 				const int32 Steps = FMath::CeilToInt(FVector::Dist2D(A, B) / 125.);
 				double Previous = A.Z;
@@ -140,7 +149,7 @@ bool FDuckCampaignTest::RunTest(const FString& Parameters)
 					const FVector ScaledSize = LocalBounds.GetSize() * Tx.GetScale3D().GetAbs();
 					const float OuterR = bIsTree
 						? FMath::Clamp(180.f * Tx.GetScale3D().GetAbsMax() + 120.f, 220.f, 440.f)
-						: FMath::Clamp((bFallen ? float(ScaledSize.Size()) : float(FVector2D(ScaledSize.X, ScaledSize.Y).Size())) * 0.55f + 120.f, 240.f, bFallen ? 1500.f : 900.f);
+						: FMath::Clamp((bFallen ? float(ScaledSize.Size()) : float(FVector2D(ScaledSize.X, ScaledSize.Y).Size())) * 0.55f + 120.f, 240.f, bFallen || ScaledSize.Z > 1200. ? 2600.f : 900.f);	// from outside of the widest as well
 					bool bBlockedBeforeCenter = false;
 					for (int32 DirIdx = 0; DirIdx < 8; ++DirIdx)
 					{

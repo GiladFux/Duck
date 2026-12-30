@@ -37,6 +37,7 @@
 #include "World/DuckLootPickup.h"
 #include "Items/DuckRelicData.h"
 #include "World/DuckReviveTotem.h"
+#include "Stage/DuckRock.h"
 #include "World/DuckRiskShrine.h"
 
 namespace
@@ -183,9 +184,27 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 		{
 			GS->PartySize = 1;
 			Land->GenerateCampaignLayout(Stage, Seed, true);
+			// A land of rock has floors above floors, which the walk seen from the sky cannot tell apart. It has a list of them (see Duck.RockMap).
+			const FDuckRock* Rock = Land->GetRegion() ? Land->GetRegion()->Rock.Get() : nullptr;
 			const FWalkable Walkable(*Land);
+			// Where one can be, a place for every so many square metres
+			TArray<FVector2D> Places;
+			if (Rock)
+			{
+				for (int32 Square = 0; Square + 1 < Rock->First.Num(); ++Square)
+				{
+					for (int32 F = Rock->First[Square]; F < Rock->First[Square + 1]; ++F) if (Rock->Floors[F].bReach) Places.Add(FDuckRock::CellXY(Square % FDuckRock::Cells, Square / FDuckRock::Cells) * 100.);
+				}
+			}
+			else
+			{
+				for (int32 I = 0; I < Walkable.Side * Walkable.Side; ++I)
+				{
+					if (Walkable.Reached[I]) Places.Add(FVector2D(I % Walkable.Side - Walkable.Half, I / Walkable.Side - Walkable.Half) * Walkable.Cell);
+				}
+			}
 			// Guards the check itself: open sea and cliffs must stay out of reach.
-			const int32 WalkableCells = Walkable.Reached.CountSetBits();
+			const int32 PerPlace = Rock ? 4 : 1, WalkableCells = Places.Num() * PerPlace;
 			TestTrue(FString::Printf(TEXT("Stage %d walkable area is plausible (%d cells)"), Stage, WalkableCells),
 				WalkableCells > 25000 && WalkableCells < Walkable.Side * Walkable.Side * 9 / 10);
 			AddInfo(FString::Printf(TEXT("Stage %d walkable %d of %d"), Stage, WalkableCells, Walkable.Side * Walkable.Side));
@@ -215,12 +234,10 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 
 					// Exploring pays everywhere: hardly any ground is far from the next chest or shrine.
 					int32 Barren = 0;
-					for (int32 I = 0; I < Walkable.Side * Walkable.Side; ++I)
+					for (const FVector2D& Place : Places)
 					{
-						if (!Walkable.Reached[I]) continue;
-						const FVector2D Cell = FVector2D(I % Walkable.Side - Walkable.Half, I / Walkable.Side - Walkable.Half) * Walkable.Cell;
-						auto IsNear = [&](const FVector2D& XY) { return FVector2D::Distance(XY, Cell) < 6000.; };
-						Barren += !Chests.ContainsByPredicate(IsNear) && !Shrines.ContainsByPredicate(IsNear);
+						auto IsNear = [&](const FVector2D& XY) { return FVector2D::Distance(XY, Place) < 6000.; };
+						Barren += !Chests.ContainsByPredicate(IsNear) && !Shrines.ContainsByPredicate(IsNear) ? PerPlace : 0;
 					}
 					TestTrue(FString::Printf(TEXT("%s barren ground %d of %d"), *Label, Barren, WalkableCells), Barren < WalkableCells / 12);
 					for (int32 I = 1; I < Land->GetDistricts().Num(); ++I)
@@ -273,15 +290,31 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 				{
 					const FVector& Stop = Stops[I];
 					// Bridges, shelves and islands are floors too. The walk over the ground knows nothing of them, the ways of enemies do.
-					double Floor = Land->SampleGroundZ(FVector2D(Stop), -500.f);
-					const bool bHigh = Stop.Z > Floor + 60. && Land->GetRegion() && Land->GetRegion()->FindDeck(FVector2D(Stop), Stop.Z, 60., Floor);
+					FVector Slope;
+					double Floor = Rock ? Land->SampleNearZ(Stop, -500.f, Slope) : Land->SampleGroundZ(FVector2D(Stop), -500.f);
+					const bool bHigh = !Rock && Stop.Z > Floor + 60. && Land->GetRegion() && Land->GetRegion()->FindDeck(FVector2D(Stop), Stop.Z, 60., Floor);
 					TestTrue(Label + TEXT(" stop is on the ground"), FMath::Abs(Floor - Stop.Z) < 60.);
 					// The starter chest may sit close to the first hub.
-					for (int32 Hub = 1; Hub < Land->GetDistricts().Num(); ++Hub) Middle = FMath::Min(Middle, FVector::Dist2D(Stop, Land->GetDistricts()[Hub]));
-					// The world's own answer and this test's independent walk have to agree.
-					const bool bWalk = Walkable.Contains(FVector2D(Stop)), bReach = Land->IsReachable(FVector2D(Stop)), bSafe = Land->IsSafeStandingSpot(Stop);
+					for (int32 Hub = 1; Hub < Land->GetDistricts().Num(); ++Hub)
+					{
+						// In a hall below it, or up on a rock over it, is not in it
+						const FVector& Centre = Land->GetDistricts()[Hub];
+						if (Rock && FMath::Abs(Centre.Z - Stop.Z) > 300.) continue;
+						const double Gap = FVector::Dist2D(Stop, Centre);
+						if (Gap < HubClearance - 1.) AddInfo(FString::Printf(TEXT("%s: %s %s is %.0f from the middle of hub %d of %d"), *Label, I < Rewards ? TEXT("reward") : TEXT("station"), *Stop.ToCompactString(), Gap, Hub, Land->GetDistricts().Num()));
+						Middle = FMath::Min(Middle, Gap);
+					}
 					// Enemies and the rival must be able to get there as well.
 					auto* Paths = UDuckPathfinder::Get(World);
+					// The world's own answer and this test's independent walk have to agree.
+					bool bBeside = Rock && Paths && Paths->IsConnected(Stop);
+					// A stall or a forge closes the spot it stands on and what a pawn needs around it (UDuckPathfinder::CloseUnderShops): up to 4.5 m to each side, and the squares are 2 m. Right beside that it has to be open.
+					for (int32 Side = 0; Side < 40 && Rock && Paths && I >= Rewards && !bBeside; ++Side)
+					{
+						const FVector Rim = Stop + FVector(250. + 100. * (Side / 8), 0., 0.).RotateAngleAxis(Side * 45., FVector::UpVector);
+						bBeside = Land->IsReachable(Rim) && Paths->IsConnected(Rim);
+					}
+					const bool bWalk = Rock ? bBeside : Walkable.Contains(FVector2D(Stop)), bReach = Rock ? Land->IsReachable(Stop) : Land->IsReachable(FVector2D(Stop)), bSafe = Land->IsSafeStandingSpot(Stop);
 					const auto* Field = Paths ? Paths->FindField(Stop) : nullptr;
 					const int32 Around = Field ? Field->Reached.Num() : 0;
 					TestTrue(FString::Printf(TEXT("%s: %s %s is cut off (%d cells)"), *Label, I < Rewards ? TEXT("reward") : TEXT("station"), *Stop.ToCompactString(), Around), Around > 400);

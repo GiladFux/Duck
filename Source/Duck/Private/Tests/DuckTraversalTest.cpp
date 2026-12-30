@@ -269,7 +269,7 @@ bool FDuckTraversalTest::RunTest(const FString& Parameters)
 				const auto* Field = Paths->FindField(Hero()->GetActorLocation());
 				const double Walk = Field ? Paths->GetWalk(*Field, At) : -1.;
 				TestTrue(FString::Printf(TEXT("Stage %d: %s enters on the hero's side (%.0f on foot)"), Stage, *It->EnemyData->EnemyId.ToString(), Walk),
-					Land->IsReachable(FVector2D(At)) && Walk >= 0. && Walk < 7600.);
+					Land->IsReachable(It->GetCharacterMovement()->GetActorFeetLocation()) && Walk >= 0. && Walk < 7600.);
 			}
 			if ((Data->Seen.Num() < 6 || Strolled < 800.) && World->GetTimeSeconds() - Data->Started < 26.) return false;
 			AddInfo(FString::Printf(TEXT("Stage %d: strolled %.0f, %d patrol members"), Stage, Strolled, Data->Seen.Num()));
@@ -478,7 +478,8 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 				const int32 I = Data->Random.RandRange(0, Grid * Grid - 1);
 				const FVector2D XY = FDuckRegion::PointXY(I % Grid, I / Grid);
 				const FVector Feet(XY, Region.Height[I]);
-				if (XY.Size() > 23000. || Region.IsReachable(XY) || Data->Steps[I] == MAX_int32 || Data->Steps[I] < 2 || Region.Normal[I].Z < .93f || Feet.Z < ADuckWorldBuilder::MinLandZ || !Land->IsClearOfFoliage(Feet, 260.f)) continue;
+				// On a land of rock hardly any level ground is off the ways, so there any place away from the roads will do
+				if (XY.Size() > 23000. || (Region.Rock ? !Region.IsReachable(XY) || Region.RoadAt(Feet) < 900. || !Paths->IsConnected(Feet) : Region.IsReachable(XY) || Data->Steps[I] == MAX_int32 || Data->Steps[I] < 2) || Region.Normal[I].Z < .93f || Feet.Z < ADuckWorldBuilder::MinLandZ || !Land->IsClearOfFoliage(Feet, 260.f)) continue;
 				// Who fights on a cliff may fall into the sea, and is fetched out of it at once
 				bool bCliff = false;
 				for (int32 Turn = 0; Turn < 24; ++Turn) bCliff |= Region.Sample(Region.Height, XY + FVector2D(350. * (1 + Turn % 3), 0.).GetRotated(Turn * 45.)) < ADuckWorldBuilder::MinLandZ;
@@ -514,7 +515,7 @@ bool FDuckWayOutTest::RunTest(const FString& Parameters)
 				if (FVector::Dist(At, Hero.Last) > 500.) ++Hero.Rescues;
 				Hero.Lowest = FMath::Min(Hero.Lowest, At.Z);
 				Hero.Last = At;
-				if (Hero.Role != ERole::Idle && Hero.Role != ERole::Fighter && IsHome(Pawn)) { Hero.Home = Age; Pawn->SetActorEnableCollision(false); Pawn->GetCharacterMovement()->DisableMovement(); continue; }
+				if (Hero.Role != ERole::Idle && Hero.Role != ERole::Fighter && IsHome(Pawn) && (!Mode->GetWorldBuilder()->GetRegion()->Rock || FVector::Dist2D(At, Hero.From) > 400.)) { Hero.Home = Age; Pawn->SetActorEnableCollision(false); Pawn->GetCharacterMovement()->DisableMovement(); continue; }
 				if (Age > Hero.Limit) continue;
 				bBusy = true;
 				if (Hero.Role == ERole::Fighter)

@@ -268,7 +268,8 @@ namespace DuckPlacesQA
 				if (!bSolid || Layout->IsNearBossArena(P) || At.GetRotation().GetUpVector().Z < 0.) continue;
 				float Z;
 				FVector Normal;
-				if (!Land.SampleGround(XY, Z, Normal)) continue;
+				// Of several floors the one it stands on, in a hall as well
+				if (!Land.SampleNear(P, Z, Normal)) continue;
 				const FShape& Shape = ShapeOf(Mesh);
 				FThing Thing;
 				Thing.At = P;
@@ -287,7 +288,7 @@ namespace DuckPlacesQA
 				{
 					const FVector Q = At.TransformPosition(Point);
 					float Below = Thing.Ground;
-					if (!Thing.bDeck && !Land.SampleGround(FVector2D(Q), Below, Normal)) continue;
+					if (!Thing.bDeck && !Land.SampleNear(FVector(FVector2D(Q), Thing.Ground), Below, Normal)) continue;
 					// A foot is not flat: its own hollows are no gap
 					Gaps.Add(Q.Z - Below - (bLies ? 0. : (Point.Z - Shape.Box.Min.Z) * Thing.Scale));
 				}
@@ -314,7 +315,7 @@ namespace DuckPlacesQA
 				}
 				Thing.Place = Land.PlaceAt(XY, &Thing.Inside);
 				Thing.bAlone = Tag.Contains(TEXT("_Open"));
-				Thing.bField = !bBase && !Thing.bDeck && !Thing.bAlone && IsField(Land, XY);
+				Thing.bField = !bBase && !Thing.bDeck && !Thing.bAlone && IsField(Land, XY) && !(Land.Rock && Land.IsRoofed(FVector(XY, Thing.Ground)));
 				Out.Things.Add(MoveTemp(Thing));
 			}
 			Hashes.Add(Hash);
@@ -399,7 +400,8 @@ namespace DuckPlacesQA
 		double High[2] = {}, Grown[2] = {};
 		for (const FThing& Thing : Map.Things)
 		{
-			if (Thing.bDeck || Thing.bAlone) continue;
+			// What is below a roof does not fill the ground above it
+			if (Thing.bDeck || Thing.bAlone || (Land.Rock && Land.IsRoofed(FVector(FVector2D(Thing.At), Thing.Ground)))) continue;
 			const FVector2D XY(Thing.At);
 			Cells.FindOrAdd(FIntPoint(FMath::FloorToInt32(XY.X / 500.), FMath::FloorToInt32(XY.Y / 500.))).Add(XY);
 			if (!Thing.bField || Thing.Place == INDEX_NONE) continue;
@@ -498,7 +500,7 @@ namespace DuckPlacesQA
 		{
 			const FString& Name = Map.Meshes[Thing.Mesh];
 			const FVector2D XY(Thing.At);
-			const bool bSeen = Thing.bDeck || Land.IsReachable(XY);
+			const bool bSeen = Thing.bDeck || Land.IsReachable(FVector(XY, Thing.Ground));
 			if (Thing.Hover > 45.) Out.Add(bSeen ? TEXT("floats") : TEXT("hangs out of a wall"), Name, Thing.At, Thing.Hover);
 			if (bSeen && Thing.Shown < .3) Out.Add(TEXT("buried"), Name, Thing.At, 100. * Thing.Shown);
 			auto Reach = [&](const FVector2D& P)
@@ -522,7 +524,7 @@ namespace DuckPlacesQA
 					for (int32 S = 0; S < Steps; ++S)
 					{
 						const FVector2D P = FMath::Lerp(A, B, double(S) / Steps);
-						Road = FMath::Min(Road, double(Land.Sample(Land.Road, P)));
+						Road = FMath::Min(Road, Land.RoadAt(FVector(P, Thing.Ground)));
 						const FDuckRegion::EHillPart Part = Land.HillPart(P);
 						bClimb |= Part == FDuckRegion::EHillPart::Road || Part == FDuckRegion::EHillPart::Ledge;
 					}
@@ -551,7 +553,7 @@ namespace DuckPlacesQA
 				double Floor;
 				if (!Thing.bDeck && Deck.Covers(XY, 0., Floor) && Thing.Top > Floor + 20. && Thing.Ground < Floor - 200.) Out.Add(TEXT("through a floor above"), Name, Thing.At, Thing.Top - Floor);
 			}
-			for (const FVector& Good : Goods) if (FMath::Abs(Good.Z - Thing.Ground) < 400. && IsClose(FVector2D(Good), 60.)) Out.Add(TEXT("in a chest, shop or shrine"), Name, Good, 0.);
+			for (const FVector& Good : Goods) if (FMath::Abs(Good.Z - Thing.Ground) < 400. && IsClose(FVector2D(Good), 60.)) Out.Add(TEXT("in a chest, shop or shrine"), Name, Good, Thing.Ground - Good.Z);
 		}
 
 		// Two and two, from left to right
@@ -580,7 +582,7 @@ namespace DuckPlacesQA
 				// Rocks may grow out of rocks
 				auto IsRock = [&](const FThing& T) { const FString& N = Map.Meshes[T.Mesh]; return N == TEXT("SM_CragPeak") || N == TEXT("SM_IslandRock") || N == TEXT("SM_BasaltCluster") || N == TEXT("SM_GlacierSpire"); };
 				if (Shared > .35 * FMath::Min(AreaA, AreaB) && !(IsRock(A) && IsRock(B))) Out.Add(TEXT("inside another"), Names, Middle, 100. * Shared / FMath::Min(AreaA, AreaB));
-				if (Closest > 90. && Closest < 200. && Land.IsReachable(FVector2D(Middle)) && !A.bDeck) Out.Add(TEXT("a gap to get stuck in"), Names, Middle, Closest);
+				if (Closest > 90. && Closest < 200. && Land.IsReachable(FVector(FVector2D(Middle), .5 * (A.Ground + B.Ground))) && !A.bDeck) Out.Add(TEXT("a gap to get stuck in"), Names, Middle, Closest);
 			}
 		}
 		return Out;
@@ -708,7 +710,8 @@ bool FDuckPlacesTest::RunTest(const FString& Parameters)
 			double Built[2], Drawn = FPlatformTime::Seconds();
 			{
 				FDuckRegion Alone;
-				Alone.Build(Job.Chapter, Job.Seed, Job.bWild);
+				if (Job.bWild) Alone.BuildRock(Job.Chapter, Job.Seed);
+				else Alone.Build(Job.Chapter, Job.Seed);
 				Drawn = FPlatformTime::Seconds() - Drawn;
 			}
 			uint32 Hash = 0;

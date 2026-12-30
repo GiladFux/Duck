@@ -10,27 +10,6 @@ namespace DuckDistrict
 	TAutoConsoleVariable<int32> LayoutVariant(TEXT("Duck.LayoutVariant"), -1,
 		TEXT("Test maps with this layout: 0, 1 or 2, see Docs/MAPS.md. -1 leaves it to the seed."));
 
-	/** Splits a convex shape where a value crosses zero. Returns the part above it. */
-	using FShape = TArray<FCorner, TInlineAllocator<6>>;
-	FShape Clip(const FShape& In, double FCorner::* Value, double Sign)
-	{
-		FShape Out;
-		for (int32 I = 0; I < In.Num(); ++I)
-		{
-			const FCorner& A = In[I];
-			const FCorner& B = In[(I + 1) % In.Num()];
-			const double VA = A.*Value * Sign, VB = B.*Value * Sign;
-			if (VA >= 0.) Out.Add(A);
-			if ((VA >= 0.) != (VB >= 0.))
-			{
-				const double T = VA / (VA - VB);
-				Out.Add({FMath::Lerp(A.P, B.P, T), FMath::Lerp(A.N, B.N, T).GetSafeNormal(),
-					FMath::Lerp(A.Wall, B.Wall, T), FMath::Lerp(A.Lane, B.Lane, T)});
-			}
-		}
-		return Out;
-	}
-
 	void BuildGround(const FDuckRegion& Land, FSurface (&Out)[Count])
 	{
 		constexpr int32 Grid = FDuckRegion::Grid;
@@ -93,10 +72,6 @@ namespace DuckDistrict
 						S.Faces.Append({Corner[0], Corner[2], Corner[1]});
 						continue;
 					}
-					auto Fan = [](FSurface& S, const FShape& Shape, double Facet)
-					{
-						for (int32 J = 2; J < Shape.Num(); ++J) S.Triangle(Shape[0], Shape[J - 1], Shape[J], Facet);
-					};
 					const FShape Whole = {U, V, W};
 					Fan(Out[Rock], Walls == 3 ? Whole : Clip(Whole, &FCorner::Wall, 1.), .55);
 					if (Walls == 3) continue;
@@ -226,7 +201,8 @@ void ADuckWorldBuilder::BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& 
 	using namespace DuckDistrict;
 	const double Began = FPlatformTime::Seconds();
 	Region = MakeShared<FDuckRegion>();
-	Region->Build(Chapter, Seed, bWild);
+	if (bWild) Region->BuildRock(Chapter, Seed);
+	else Region->Build(Chapter, Seed);
 	for (const FVector& Hub : Region->Hubs)
 	{
 		ensureMsgf(Region->IsReachable(FVector2D(Hub)), TEXT("Stage %d seed %d: the clearing at %s cannot be reached"), Chapter, Seed, *Hub.ToCompactString());
@@ -246,9 +222,34 @@ void ADuckWorldBuilder::BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& 
 	{
 		if (Link.X == Rift || Link.Y == Rift) Exit = (Beyond(Link, Rift) - Districts[Rift]).GetSafeNormal2D().Rotation();
 	}
+	if (Region->Rock)
+	{
+		SpawnFacingRotation = FVector(Region->Leads[0], 0.).Rotation();
+		SpawnArchLocation = Districts[0] + SpawnFacingRotation.Vector() * 880.;
+		// Neither of its pillars may stand in the mouth of another road that leaves here
+		const FVector Side = FVector::UpVector ^ SpawnFacingRotation.Vector();
+		bool bFree = false;
+		for (const double Off : {0., 120., -120., 240., -240.})	// two roads close together share its opening
+		{
+			for (const double Away : {880., 960., 800., 1040., 1120., 720., 1200.})
+			{
+				const FVector Arch = Districts[0] + SpawnFacingRotation.Vector() * Away + Side * Off;
+				// 3.7 x 3.2 m each, 5.5 m out, and a body has to pass
+				if (Region->RoadAt(Arch - Side * 550.) < 270. || Region->RoadAt(Arch + Side * 550.) < 270.) continue;
+				if (Off != 0. || Away != 880.) UE_LOG(LogTemp, Log, TEXT("Stage %d seed %d: the first gate stands %.0f away and %.0f aside"), Chapter, Seed, Away, Off);
+				SpawnArchLocation = Arch;
+				bFree = true;
+				break;
+			}
+			if (bFree) break;
+		}
+		if (!bFree) UE_LOG(LogTemp, Log, TEXT("Stage %d seed %d: no free place for the first gate"), Chapter, Seed);
+		Exit = FVector(Region->Leads[1], 0.).Rotation();
+	}
 
 	FSurface Surfaces[Count];
-	BuildGround(*Region, Surfaces);
+	if (Region->Rock) BuildRockGround(*Region, Surfaces);
+	else BuildGround(*Region, Surfaces);
 	const double Sea = Region->Sea;
 	constexpr double Far = 60000.;
 	for (int32 X = 0; X < 8; ++X)
@@ -278,33 +279,45 @@ void ADuckWorldBuilder::BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& 
 	for (int32 I = Count - 1; I >= 0; --I)
 	{
 		if (Surfaces[I].Vertices.IsEmpty() || (I == Water && GetNetMode() == NM_DedicatedServer)) continue;
-		Surfaces[I].Emit(LandscapeMesh, I, I != Water);
+		Surfaces[I].Emit(LandscapeMesh, I, false);
 		Paint(LandscapeMesh, I, I);
 	}
+	// Every section with collision cooks all of them again. So once, when they are all there.
+	for (const int32 I : {Ground, Lane, Rock}) if (FProcMeshSection* Section = LandscapeMesh->GetProcMeshSection(I)) Section->bEnableCollision = Section->ProcIndexBuffer.Num() > 0;
+	LandscapeMesh->ClearCollisionConvexMeshes();
 	Paint(CaveMesh, 0, Rock);
 	// These surfaces are seen from kilometres away: coarser grain hides the repeats
 	if (GetNetMode() != NM_DedicatedServer)
 	{
-		auto Coarsen = [&](int32 Kind, float Factor)
+		auto Coarsen = [&](int32 Kind, float Factor, float Bright = 1.f)
 		{
 			UMaterialInterface* Base = LandscapeMesh->GetMaterial(Kind);
 			float Tile = 0.f;
 			if (!Base || !Base->GetScalarParameterValue(FName(TEXT("TileCM")), Tile)) return;
 			UMaterialInstanceDynamic* Coarse = UMaterialInstanceDynamic::Create(Base, this);
 			Coarse->SetScalarParameterValue(TEXT("TileCM"), Tile * Factor);
+			FLinearColor Tint;
+			if (Bright != 1.f && Base->GetVectorParameterValue(FName(TEXT("Tint")), Tint)) Coarse->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Tint.R * Bright, Tint.G * Bright, Tint.B * Bright, Tint.A));
 			// Dark basalt against the glowing ash
 			if (Chapter == 4 && Kind == Rock) Coarse->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.075f, .066f, .074f));
 			LandscapeMesh->SetMaterial(Kind, Coarse);
 			if (Kind == Rock) CaveMesh->SetMaterial(0, Coarse);
 		};
-		Coarsen(Rock, Chapter == 5 ? 1.35f : 2.2f);
+		// Overhangs keep the sky off the walls below them
+		Coarsen(Rock, Chapter == 5 ? 1.35f : 2.2f, !Region->Rock ? 1.f : Chapter == 2 ? 1.25f : Chapter == 4 ? 1.f : 1.6f);
 		if (Chapter == 2 || Chapter == 4) Coarsen(Water, 3.2f);
+		// Far below the islands there is only the night
+		if (Chapter == 3 && Region->Rock)
+		{
+			Coarsen(Water, 6.f);
+			if (auto* Night = Cast<UMaterialInstanceDynamic>(LandscapeMesh->GetMaterial(Water))) Night->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.022f, .009f, .06f));
+		}
 	}
 	BuildDecks(Seed);
 	const double Meshed = FPlatformTime::Seconds();
 	DressRegion(Seed);
-	UE_LOG(LogTemp, Display, TEXT("Stage land %d variant %d outline %d seed %d: shape %.0f ms, mesh %.0f ms, scenery %.0f ms, %d corners, %d caves"),
-		Chapter, Region->Variant, Region->Outline, Seed, (Shaped - Began) * 1000., (Meshed - Shaped) * 1000., (FPlatformTime::Seconds() - Meshed) * 1000.,
+	UE_LOG(LogTemp, Display, TEXT("Stage land %d variant %d outline %d seed %d draw %d: shape %.0f ms, mesh %.0f ms, scenery %.0f ms, %d corners, %d caves"),
+		Chapter, Region->Variant, Region->Outline, Seed, Region->Draws, (Shaped - Began) * 1000., (Meshed - Shaped) * 1000., (FPlatformTime::Seconds() - Meshed) * 1000.,
 		Surfaces[Ground].Vertices.Num() + Surfaces[Lane].Vertices.Num() + Surfaces[Rock].Vertices.Num(), Region->Caves.Num());
 }
 
@@ -313,6 +326,11 @@ void ADuckWorldBuilder::BuildDistricts(int32 Seed, FVector2D& Start, FVector2D& 
 FVector ADuckWorldBuilder::FollowDistricts(FVector Origin, FVector Target, FVector Desired) const
 {
 	if (!Region || Spans.IsEmpty() || IsNearBossArena(Origin) || Desired.IsNearlyZero()) return FVector::ZeroVector;
+	if (Region->Rock)
+	{
+		FVector Place;
+		return Region->StepToward(Origin - FVector(0., 0., 90.), Target, Place) ? (Place - Origin).GetSafeNormal2D() : FVector::ZeroVector;
+	}
 	const FVector2D Here(Origin), Goal(Target);
 	auto Head = [&](const FVector2D& To) { return FVector(To - Here, 0.).GetSafeNormal(); };
 	const bool bNear = FVector2D::Distance(Here, Goal) < 4500.;

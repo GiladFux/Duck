@@ -297,7 +297,7 @@ bool UDuckStageEventComponent::FindSpot(FVector& OutGround) const
 			// Anywhere on the stage: side valleys, terraces and caves as well as the hubs.
 			const double Reach = World->GetPlayableStageRadius() * FMath::Sqrt(FMath::FRand());
 			XY = FVector2D(Reach, 0.).GetRotated(FMath::FRandRange(0.f, 360.f));
-			if (const FDuckRegion* Land = World->GetRegion(); Land && Land->Coast.Num())
+			if (const FDuckRegion* Land = World->GetRegion(); Land && Land->HasCoast())
 			{
 				FRandomStream Dice(FMath::Rand());
 				XY = Land->PickLand(Dice, 0.);
@@ -347,13 +347,14 @@ bool UDuckStageEventComponent::CanWalk(const FVector& From, const FVector& To) c
 	const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(From, To) / 45.));
 	const FVector2D Side = FVector2D(To - From).GetSafeNormal().GetRotated(90.) * 70.;
 	FVector Last = From;
+	auto IsOpen = [&](const FVector2D& XY) { return World->IsReachable(FVector(XY, Last.Z)); };
 	for (int32 I = 1; I <= Steps; ++I)
 	{
 		const FVector2D XY = FMath::Lerp(FVector2D(From), FVector2D(To), double(I) / Steps);
 		FVector Normal;
-		const FVector Next(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
+		const FVector Next(XY, World->SampleNearZ(FVector(XY, Last.Z), -500.f, Normal));
 		FHitResult Hit;
-		if (Next.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.78f || FMath::Abs(Next.Z - Last.Z) > 42. || (bHubs && !(World->IsReachable(XY) && World->IsReachable(XY + Side) && World->IsReachable(XY - Side))) ||
+		if (Next.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.78f || FMath::Abs(Next.Z - Last.Z) > 42. || (bHubs && !(IsOpen(XY) && IsOpen(XY + Side) && IsOpen(XY - Side))) ||
 			GetWorld()->SweepSingleByObjectType(Hit, Last + FVector(0., 0., 120.), Next + FVector(0., 0., 120.), FQuat::Identity,
 				FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(45.f))) return false;
 		Last = Next;
@@ -379,11 +380,11 @@ bool UDuckStageEventComponent::PlanFeathers(const FVector& From, TArray<FVector>
 			const FVector2D XY = FVector2D(Last) + Way * FMath::FRandRange(750.f, 1300.f);
 			if (!World->IsOnStage(XY) || Route.ContainsByPredicate([&](const FVector& Other) { return FVector2D::Distance(XY, FVector2D(Other)) < 650.; })) continue;
 			FVector Normal;
-			const FVector Ground(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
+			const FVector Ground(XY, World->SampleNearZ(FVector(XY, Last.Z), -500.f, Normal));
 			if (!World->IsClearOfFoliage(Ground, 130.f) || !World->IsSafeStandingSpot(Ground)) continue;
 			// The first steps leave the bell itself behind, which would block the sweep
 			bool bLeaves = true;
-			for (double Away = 40.; Route.IsEmpty() && !World->GetDistricts().IsEmpty() && Away < 260.; Away += 40.) bLeaves &= World->IsReachable(FVector2D(From) + Way * Away);
+			for (double Away = 40.; Route.IsEmpty() && !World->GetDistricts().IsEmpty() && Away < 260.; Away += 40.) bLeaves &= World->IsReachable(From + FVector(Way * Away, 0.));
 			if (!bLeaves) continue;
 			if (!CanWalk(Route.IsEmpty() ? From + FVector(Way * 260., 0.) : Last, Ground)) continue;
 			Route.Add(Ground);
@@ -441,7 +442,8 @@ bool UDuckStageEventComponent::ForceEvent(EDuckStageEvent Type, const FVector& L
 	bStageOpen = true;
 	if (Type == EDuckStageEvent::RivalDuck) return SpawnRival(Location);
 	const FVector2D XY(Location);
-	auto* Site = PlaceSite(Type, FVector(XY, World->SampleGroundZ(XY, Location.Z)));
+	FVector Normal;
+	auto* Site = PlaceSite(Type, FVector(XY, World->SampleNearZ(Location, Location.Z, Normal)));
 	return Site && StartAt(Site);
 }
 
@@ -589,8 +591,8 @@ bool UDuckStageEventComponent::SpawnRival(const FVector& Near)
 	{
 		const FVector2D XY = FVector2D(Near) + FVector2D(FMath::FRandRange(450.f, 700.f + Try * 8.f), 0.f).GetRotated(FMath::FRandRange(0.f, 360.f));
 		FVector Normal;
-		const FVector Ground(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
-		if (Ground.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.8f || !World->IsReachable(XY) || !World->IsSafeStandingSpot(Ground) || !World->IsClearOfFoliage(Ground, 100.f)) continue;
+		const FVector Ground(XY, World->SampleNearZ(FVector(XY, Near.Z), -500.f, Normal));
+		if (Ground.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < 0.8f || !World->IsReachable(Ground) || !World->IsSafeStandingSpot(Ground) || !World->IsClearOfFoliage(Ground, 100.f)) continue;
 		if (const auto* Field = Paths ? Paths->FindField(Near) : nullptr)
 		{
 			// On this side of the cliff
@@ -647,12 +649,12 @@ void UDuckStageEventComponent::TickRival()
 		const ADuckWorldBuilder* World = Land();
 		const FVector Here = Duck->GetActorLocation();
 		FVector Exit = Here - FVector(0.f, 0.f, 92.f);
-		if (auto* Paths = UDuckPathfinder::Get(GetWorld())) Paths->FindStandingSpot(FVector2D(Here), 2000., Exit);
+		if (auto* Paths = UDuckPathfinder::Get(GetWorld())) Paths->FindStandingSpot(FVector2D(Here), 2000., Exit, 0., &Exit.Z);
 		for (int32 Try = 0; Try < 60; ++Try)
 		{
 			const FVector2D XY = FVector2D(Here) + FVector2D(FMath::FRandRange(700.f, 1300.f), 0.f).GetRotated(FMath::FRandRange(0.f, 360.f));
 			FVector Normal;
-			const FVector Ground(XY, World->SampleGroundZWithNormal(XY, -500.f, Normal));
+			const FVector Ground(XY, World->SampleNearZ(FVector(XY, Here.Z), -500.f, Normal));
 			if (Normal.Z < 0.85f || !World->IsSafeStandingSpot(Ground) || !World->IsClearOfFoliage(Ground, 180.f) || !CanWalk(Here - FVector(0.f, 0.f, 92.f), Ground)) continue;
 			Exit = Ground;
 			break;

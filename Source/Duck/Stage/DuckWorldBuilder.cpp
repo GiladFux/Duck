@@ -218,9 +218,18 @@ float ADuckWorldBuilder::SampleGroundZ(const FVector2D& XY, float FallbackZ) con
 float ADuckWorldBuilder::SampleFloorZ(const FVector& Place, float FallbackZ) const
 {
 	const FVector2D XY(Place);
+	if (FVector Normal; Region && Region->Rock) return SampleNearZ(Place, FallbackZ, Normal);
 	const float Ground = SampleGroundZ(XY, FallbackZ);
 	double Deck;
 	return Region && !IsNearBossArena(Place) && Region->FindDeck(XY, Place.Z, 60., Deck) ? FMath::Max(Ground, float(Deck)) : Ground;
+}
+
+float ADuckWorldBuilder::SampleNearZ(const FVector& Place, float FallbackZ, FVector& OutNormal) const
+{
+	if (!Region || !Region->Rock || IsNearBossArena(Place)) return SampleGroundZWithNormal(FVector2D(Place), FallbackZ, OutNormal);
+	float Z = FallbackZ;
+	OutNormal = FVector::UpVector;
+	return Region->SampleNear(Place, Z, OutNormal) ? Z : FallbackZ;
 }
 
 float ADuckWorldBuilder::SampleGroundZWithNormal(const FVector2D& XY, float FallbackZ, FVector& OutNormal) const
@@ -281,6 +290,11 @@ bool ADuckWorldBuilder::IsReachable(const FVector2D& XY) const
 	return XY.Size() <= GetPlayableStageRadius() && SampleGroundZ(XY, -1000.f) >= MinLandZ;
 }
 
+bool ADuckWorldBuilder::IsReachable(const FVector& Feet) const
+{
+	return Region ? Region->IsReachable(Feet) : IsReachable(FVector2D(Feet));
+}
+
 FVector ADuckWorldBuilder::GetIslandEntryPoint(const FVector& Loc) const
 {
 	if (ADuckHaven::IsNear(Loc)) return ADuckHaven::GetEntry();
@@ -326,7 +340,7 @@ bool ADuckWorldBuilder::IsClearOfFoliage(const FVector& GroundLoc, float Radius)
 		FCollisionQueryParams Inside(SCENE_QUERY_STAT(DuckInsideRock), true);
 		for (const UPrimitiveComponent* Land : {static_cast<UPrimitiveComponent*>(LandscapeMesh), static_cast<UPrimitiveComponent*>(CaveMesh), static_cast<UPrimitiveComponent*>(DeckMesh)}) if (Land) Inside.AddIgnoredComponent(Land);
 		FHitResult Over;
-		if (GetWorld()->LineTraceSingleByObjectType(Over, GroundLoc + FVector(0.f, 0.f, 1800.f), GroundLoc + FVector(0.f, 0.f, 20.f), FCollisionObjectQueryParams(ECC_WorldStatic), Inside)
+		if (GetWorld()->LineTraceSingleByObjectType(Over, GroundLoc + FVector(0., 0., FMath::Clamp(Region->Headroom(GroundLoc) - 100., 200., Region->Rock ? 3600. : 1800.)), GroundLoc + FVector(0.f, 0.f, 20.f), FCollisionObjectQueryParams(ECC_WorldStatic), Inside)
 			&& Over.GetActor() == this && Over.GetComponent() && Over.GetComponent()->GetName().StartsWith(TEXT("ChISM"))) return false;
 	}
 	// Check both the solid hulls and the visible mesh, including protruding roots.

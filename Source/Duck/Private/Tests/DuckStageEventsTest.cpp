@@ -89,7 +89,9 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 	{
 		Hero()->GetCharacterMovement()->StopMovementImmediately();
 		const FRotator Aim(Pitch, (LookAt - Ground).Rotation().Yaw, 0.f);
-		const float Z = Mode->GetWorldBuilder()->SampleGroundZ(FVector2D(Ground), Ground.Z);
+		// On the floor it belongs to: a feather in a hall is not on its roof
+		FVector Normal;
+		const float Z = Mode->GetWorldBuilder()->SampleNearZ(Ground, Ground.Z, Normal);
 		Hero()->SetActorLocationAndRotation(FVector(Ground.X, Ground.Y, Z + 100.f), FRotator(0.f, Aim.Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 		PC->SetControlRotation(Aim);
 	};
@@ -164,8 +166,10 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 					Types.Add(Site->Type);
 					const FVector At = Site->GetActorLocation();
 					TestTrue(TEXT("Away from the start"), FVector::Dist2D(At, Land->StageSpawnCenter) >= 2999.);
-					TestTrue(FString::Printf(TEXT("Stage %d: site can be reached"), Stage), Land->IsReachable(FVector2D(At)) && Land->IsSafeStandingSpot(At));
-					TestTrue(TEXT("Site is on the ground"), FMath::Abs(Land->SampleGroundZ(FVector2D(At), -500.f) - At.Z) < 60.);
+					TestTrue(FString::Printf(TEXT("Stage %d: site can be reached"), Stage), Land->IsReachable(At) && Land->IsSafeStandingSpot(At));
+					// Under a roof the ground is the floor below the feet
+					FVector Slope;
+					TestTrue(TEXT("Site is on the ground"), FMath::Abs(Land->SampleNearZ(At, -500.f, Slope) - At.Z) < 60.);
 					if (const auto* Bell = Cast<ADuckTrialBell>(*Site); Bell && Bell->RingRadius == 0.f)
 					{
 						// Walk the route in small steps: no chasm, no wall and no cliff on the way.
@@ -173,13 +177,13 @@ bool FDuckStageEventsTest::RunTest(const FString& Parameters)
 						for (const FVector& Feather : Bell->Feathers)
 						{
 							const int32 Steps = FMath::CeilToInt(FVector::Dist2D(From, Feather) / 100.);
-							double Last = Land->SampleGroundZ(FVector2D(From), -500.f);
+							double Last = Land->SampleNearZ(From, -500.f, Slope);
 							bool bOpen = true;
 							for (int32 I = 1; I <= Steps; ++I)
 							{
 								const FVector2D XY = FMath::Lerp(FVector2D(From), FVector2D(Feather), double(I) / Steps);
-								const double Z = Land->SampleGroundZ(XY, -500.f);
-								bOpen &= Land->IsReachable(XY) && FMath::Abs(Z - Last) < 105.;
+								const double Z = Land->SampleNearZ(FVector(XY, Last), -500.f, Slope);
+								bOpen &= Land->IsReachable(FVector(XY, Z)) && FMath::Abs(Z - Last) < 105.;
 								Last = Z;
 							}
 							TestTrue(FString::Printf(TEXT("Stage %d: feathers can be followed on foot"), Stage), bOpen);

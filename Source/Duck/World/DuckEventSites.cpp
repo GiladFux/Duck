@@ -255,7 +255,7 @@ void ADuckTrialBell::BuildRing()
 	{
 		const FVector2D XY = FVector2D(Center) + FVector2D(RingRadius, 0.).GetRotated(I * 360. / Strips);
 		FVector Normal;
-		Points.Emplace(XY, Land->SampleGroundZWithNormal(XY, -500.f, Normal));
+		Points.Emplace(XY, Land->SampleNearZ(FVector(XY, Center.Z), -500.f, Normal));
 	}
 	for (int32 I = 0; I < Strips; ++I)
 	{

@@ -2022,7 +2022,7 @@ bool ADuckEnemyCharacter::TryWraithMistyBlink(AActor* ThreatTarget)
 		{
 			const FVector2D XY(OldLoc + Try);
 			const float TerrainZ = WorldBuilder->SampleFloorZ(OldLoc + Try, OldLoc.Z - 95.f);
-			if (TerrainZ < ADuckWorldBuilder::MinLandZ || FMath::Abs(TerrainZ + 98.f - OldLoc.Z) > 700.f || !(WorldBuilder->IsNearBossArena(OldLoc) || WorldBuilder->IsReachable(XY) || TerrainZ > WorldBuilder->SampleGroundZ(XY) + 1.f)) continue;
+			if (TerrainZ < ADuckWorldBuilder::MinLandZ || FMath::Abs(TerrainZ + 98.f - OldLoc.Z) > 700.f || !(WorldBuilder->IsNearBossArena(OldLoc) || WorldBuilder->IsReachable(FVector(XY, TerrainZ)) || TerrainZ > WorldBuilder->SampleGroundZ(XY) + 1.f)) continue;
 			DestLoc = FVector(XY, TerrainZ + 98.f);
 			bFound = true;
 			break;

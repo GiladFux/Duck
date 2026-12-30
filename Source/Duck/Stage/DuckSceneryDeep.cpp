@@ -988,6 +988,53 @@ namespace DuckDeep
 			Put(Rubble, At - Along * 430. + Out * 60., Yaw + 70., 1.6);
 			return true;
 		}
+		/** The squares of a city built on rock have no street to their middle. There small groups stand wherever is room, square to the walls. */
+		void Squares()
+		{
+			static constexpr int32 Most[] = {2, 8, 5, 5, 4};	// by kind of place
+			int32 Left = Most[int32(Here.Kind)];
+			const bool bMarket = Here.Seed & 4;
+			for (int32 Try = 0; Try < 140 && Left > 0; ++Try)
+			{
+				const double Far = Here.Radius * 1.25 * FMath::Sqrt(Pick(0., 1.)), Angle = Spin();
+				const int32 Quarter = Roll(0, 3);
+				const FVector2D Loose = C + Aim(Angle) * Far, At(FMath::RoundToDouble(Loose.X / 100.) * 100., FMath::RoundToDouble(Loose.Y / 100.) * 100.);
+				if (!MayStand(D.Probe(At), 420.) || !D.Room.IsFree(At, 640.)) continue;
+				const FVector2D Out = AimQuarter(Quarter), Along(-Out.Y, Out.X);
+				const double Yaw = 90. * Quarter;
+				const int32 Had = Items;
+				switch (Here.Kind)
+				{
+				case EPlace::Wood:
+					// A bed with a hedge on every side and open corners
+					for (int32 A = 0; A < 8; ++A) PutLong(Hedge, At + AimQuarter(A % 4) * (A < 4 ? 470. : 598.), 90. * A + 90., (A < 4 ? 480. : 600.) / Hedge.Size.X);
+					if (Left % 3) Put(Statue, At, Yaw, 1.5); else Put(Fountain, At, Yaw);
+					break;
+				case EPlace::Stone:
+					PutLong(SpireWall, At + Out * 260., Yaw + 90., 1.2);
+					Put(Rubble, At - Out * 260. + Along * 120., Yaw + 70., 1.5);
+					Put(Rubble, At - Out * 380. - Along * 330., Yaw - 30., 1.);
+					if (Left % 2) PutFallen(Buttress, At - Out * 640. - Along * 300., Yaw + 90., .55);
+					break;
+				case EPlace::Ruin:
+					if (bMarket) for (int32 I = 0; I < 6; ++I) Put(Crates, At + Along * (270. * (I % 3 - 1)) - Out * (272. * (I / 3)), Yaw + 180. * (I & 1), 1.25);
+					else for (int32 I = 0; I < 5; ++I) Pillar(At + (I < 3 ? Along * (460. * (I - 1)) : Along * -460. - Out * (460. * (I - 2))), .35, Yaw);
+					Put(Brazier, At + Out * 540., 0., .8);
+					break;
+				case EPlace::Hollow:
+					Put(Statue, At, Yaw + 180., 2.2);
+					for (const double Hand : {-1., 1.}) Put(Brazier, At + Along * (Hand * 570.), 0., .8);
+					Put(Rubble, At - Out * 560., Yaw, 1.2);
+					break;
+				default:
+					if (Left % 2) Put(SpirePillar, At, Yaw, .9); else Put(Statue, At, Yaw, 2.4);
+					Put(Rubble, At + Along * 420. - Out * 150., Yaw + 40., 1.1);
+					break;
+				}
+				Left -= Items > Had;
+				Done();
+			}
+		}
 		/** Half of a court stays empty: the two corners on this side of it are built on */
 		bool IsBuilt(const FVector2D& Out) const { return Here.Seed & 1 ? Out.X * (Here.Seed & 2 ? 1. : -1.) > 0. : Out.Y * (Here.Seed & 2 ? 1. : -1.) > 0.; }
 		/** A column of the arcade, or what is left of it */
@@ -1277,6 +1324,7 @@ namespace DuckScenery
 			break;
 		}
 		}
+		if (D.Land.Rock) W.Squares();
 		// What shook loose from the houses lies at the foot of their walls
 		W.Walls([&](const FVector2D& At, const FVector2D& Out, const FVector2D& Along)
 		{

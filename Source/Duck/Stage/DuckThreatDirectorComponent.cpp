@@ -1,5 +1,6 @@
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckPathfinder.h"
+#include "Stage/DuckRegion.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckBalance.h"
 #include "Core/DuckCampaign.h"
@@ -118,7 +119,8 @@ namespace DuckEncounters
 		}
 
 		FVector Normal;
-		Candidate.Z = Land.SampleGroundZWithNormal(FVector2D(Candidate), -1000.f, Normal);
+		// On the level of the fight, or of their leader, in a hall as well as on the land above it
+		Candidate.Z = Land.SampleNearZ(Candidate, -1000.f, Normal);
 		if (Candidate.Z < ADuckWorldBuilder::MinLandZ || Normal.Z < (bWings ? 0.6f : 0.78f)) return false;
 		if (auto* Paths = UDuckPathfinder::Get(Land.GetWorld()); Paths && Paths->Covers(FocusPoint))
 		{
@@ -130,9 +132,9 @@ namespace DuckEncounters
 			else
 			{
 				// All of the body, not only its middle
-				for (const FVector2D& Side : {FVector2D(140., 0.), FVector2D(-140., 0.), FVector2D(0., 140.), FVector2D(0., -140.), FVector2D(0., 0.)})
+				for (const FVector& Side : {FVector(140., 0., 0.), FVector(-140., 0., 0.), FVector(0., 140., 0.), FVector(0., -140., 0.), FVector(0., 0., 0.)})
 				{
-					if (!Land.IsReachable(FVector2D(Candidate) + Side)) return false;
+					if (!Land.IsReachable(Candidate + Side)) return false;
 				}
 				if (const auto* Field = Paths->FindField(FocusPoint))
 				{
@@ -404,6 +406,12 @@ void UDuckThreatDirectorComponent::AdvanceEncounter(float ThreatLevel)
 			const float Depth = bSupport ? FMath::FRandRange(160.f, 510.f) : FMath::FRandRange(-240.f, 260.f);
 			const float Width = FMath::FRandRange(180.f, bSupport ? 420.f : 780.f);
 			Candidate = PackOrigin + Outward * Depth + Across * Width * (Attempt % 2 == 0 ? Side : -Side);
+			// On a ledge or a road along a wall there may be no room to the sides, only before and behind the leader
+			if ((*Land)->GetRegion() && (*Land)->GetRegion()->Rock && Attempt > 7)
+			{
+				const float Yaw = FMath::FRandRange(-180.f, 180.f);
+				Candidate = PackOrigin + FRotator(0.f, Yaw, 0.f).Vector() * FMath::FRandRange(200.f, 700.f);
+			}
 		}
 
 		FVector Entry;

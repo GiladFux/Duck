@@ -101,16 +101,16 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 
 	// Sample the same 7.5–12.5 m ring used by SpawnAmbushPack before
 	// committing a shrine. The director still checks each guardian's capsule.
-	auto HasGuardSpace = [&](const FVector2D& Center)
+	auto HasGuardSpace = [&](const FVector& Center)
 	{
 		int32 Open = 0;
-		const float Level = bDistrictMap ? SampleGroundZ(Center, -500.f) : 0.f;
+		const float Level = bDistrictMap ? Center.Z : 0.f;
 		for (int32 Step = 0; Step < 8; ++Step)
 		{
-			const FVector2D XY = Center + FVector2D(1000., 0.).GetRotated(Step * 45.);
+			const FVector2D XY = FVector2D(Center) + FVector2D(1000., 0.).GetRotated(Step * 45.);
 			FVector Normal;
-			const float Z = SampleGroundZWithNormal(XY, -500.f, Normal);
-			if (bDistrictMap && (!IsReachable(XY) || FMath::Abs(Z - Level) > 420.f)) continue;
+			const float Z = SampleNearZ(FVector(XY, Center.Z), -500.f, Normal);
+			if (bDistrictMap && (!IsReachable(FVector(XY, Z)) || FMath::Abs(Z - Level) > 420.f)) continue;
 			if (Z >= -180.f && Normal.Z >= 0.78f && IsClearOfFoliage(FVector(XY, Z), 140.f))
 			{
 				if (++Open >= 4) return true;
@@ -124,6 +124,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	TArray<FVector> ChestFeet;
 	TArray<FTransform> RegularChests;
 	TArray<FVector2D> Shrines;
+	TArray<FVector> ShrineFeet;
 	int32 Vaults = 0;
 	// Solo spacing. Only the last party passes tighten it, never below 1050 between chests.
 	double ChestSpacing = bDistrictMap ? 1700. : 1800.;
@@ -136,8 +137,10 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		const auto* Around = Paths->FindField(Feet);
 		return !Around || Around->Reached.Num() <= 420;
 	};
-	auto LaneDistance = [this](const FVector2D& XY)
+	auto LaneDistance = [this](const FVector& Feet)
 	{
+		if (Region && Region->Rock) return Region->RoadAt(Feet);
+		const FVector2D XY(Feet);
 		double Best = MAX_dbl;
 		for (const FIntPoint& Span : Spans)
 		{
@@ -148,9 +151,10 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		return Best;
 	};
 	// The middle of every hub stays free, not only the one with the rift. A gap there tells nobody where it is.
-	auto IsOpenPlace = [&](const FVector2D& XY, double HubGapWanted)
+	auto IsOpenPlace = [&](const FVector& Feet, double HubGapWanted)
 	{
-		if (!IsOnStage(XY) || !IsReachable(XY) || (Paths && !Paths->IsConnected(XY)) || LaneDistance(XY) < 330.) return false;
+		const FVector2D XY(Feet);
+		if (!IsOnStage(XY) || !IsReachable(Feet) || (Paths && !Paths->IsConnected(Feet)) || LaneDistance(Feet) < 330.) return false;
 		for (int32 I = 1; I < Districts.Num(); ++I)
 		{
 			if (FVector2D::Distance(FVector2D(Districts[I]), XY) < HubGapWanted) return false;
@@ -161,15 +165,22 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	// High is a perch: the floor there may be a deck, which the ground queries do not know
-	auto TryPlace = [&](EReward Kind, const FVector2D& XY, const FVector2D& FaceTowards, const FVector* High = nullptr)
+	// Level says which of the floors is meant, where there is one above the other
+	auto TryPlace = [&](EReward Kind, const FVector2D& XY, const FVector2D& FaceTowards, const FVector* High = nullptr, const float* Level = nullptr)
 	{
+		FVector Normal;
+		float Z = High || Level ? SampleNearZ(FVector(XY, High ? High->Z : *Level), -500.f, Normal) : SampleGroundZWithNormal(XY, -500.f, Normal);
+		const bool bRoofed = Region && Region->IsRoofed(FVector(XY, Z));
 		const bool bShrine = Kind == EReward::Shrine;
 		const double SpawnBuffer = bShrine ? 2000. : (Kind == EReward::Starter ? 850. : 1300.);
 		if ((bDistrictMap ? !IsOnStage(XY) : XY.Size() > 16500.) || FVector2D::Distance(Spawn, XY) < SpawnBuffer ||
-			(bDistrictMap ? !High && Kind != EReward::Starter && !IsOpenPlace(XY, bShrine ? 1150. : 1000.) :
+			(bDistrictMap ? !High && Kind != EReward::Starter && !IsOpenPlace(FVector(XY, Z), bShrine ? 1150. : 1000.) :
 				FVector2D::Distance(Portal, XY) < (bShrine ? 1400. : 1200.))) return false;
-		if (High ? Paths && !Paths->IsConnected(*High) : bDistrictMap && (!IsReachable(XY) || (Paths && !Paths->IsConnected(XY)))) return false;
-		if (!High && GetRegion() && GetRegion()->IsUnderFlight(XY, bShrine ? 520. : 380.)) return false;
+		if (High ? Paths && !Paths->IsConnected(*High) : bDistrictMap && (!IsReachable(FVector(XY, Z)) || (Paths && !Paths->IsConnected(FVector(XY, Z))))) return false;
+		if (!High && !bRoofed && GetRegion() && GetRegion()->IsUnderFlight(XY, bShrine ? 520. : 380.)) return false;
+		// The middle of a clearing stays free, for the rift and for fights
+		if (High && GetRegion()->Rock) for (int32 I = 1; I < Districts.Num(); ++I) if (FMath::Abs(Districts[I].Z - Z) < 300. && FVector2D::Distance(FVector2D(Districts[I]), XY) < 1000.) return false;
+		if (High && GetRegion()->Rock && GetRegion()->Pads.ContainsByPredicate([&](const FDuckJumpPad& Pad) { return FMath::Min(FVector::Dist(Pad.To, FVector(XY, Z)), FVector::Dist(Pad.From, FVector(XY, Z))) < 300.; })) return false;
 		// Guards of a shrine must not stand on top of a chest.
 		const double MixedSpacing = FMath::Min(ChestSpacing, 1400.);
 		for (const FVector2D& Chest : Chests)
@@ -181,8 +192,6 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			if (FVector2D::Distance(Shrine, XY) < (bDistrictMap && !bShrine ? MixedSpacing : ShrineSpacing)) return false;
 		}
 
-		FVector Normal;
-		float Z = SampleGroundZWithNormal(XY, -500.f, Normal);
 		if (High && FMath::Abs(High->Z - Z) > 60.)
 		{
 			Z = High->Z;
@@ -197,11 +206,12 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		const FRotator Facing = FVector(FaceTowards - XY, 0.).Rotation();
 		if (bShrine)
 		{
-			if (!HasGuardSpace(XY)) return false;
+			if (!HasGuardSpace(Ground)) return false;
 			ADuckRiskShrine* Shrine = World->SpawnActor<ADuckRiskShrine>(Ground, Facing, Params);
 			if (!Shrine) return false;
 			DynamicStageActors.Add(Shrine);
 			Shrines.Add(XY);
+			ShrineFeet.Add(Ground);
 		}
 		else if (Kind != EReward::Vault)
 		{
@@ -234,6 +244,8 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		float Bias;
 		float Luck;
 		bool bFlat;
+		bool bCave;
+		float Z;
 	};
 	TArray<FCandidate> Pool;
 	TArray<FVector2D> VaultSpots;
@@ -267,17 +279,20 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		{
 			const double Angle = Stream.FRandRange(0.f, 360.f);
 			const double Reach = GetPlayableStageRadius() * FMath::Sqrt(Stream.FRand());
-			const FVector2D XY = GetRegion() && GetRegion()->Coast.Num() ? GetRegion()->PickLand(Stream, 0.) : FVector2D(Reach, 0.).GetRotated(Angle);
-			if (FVector2D::Distance(XY, Spawn) < 1300. || !IsOpenPlace(XY, 1000.)) continue;
-			FVector Normal;
-			const FVector Ground(XY, SampleGroundZWithNormal(XY, -500.f, Normal));
+			FVector2D XY = GetRegion() && GetRegion()->Coast.Num() ? GetRegion()->PickLand(Stream, 0.) : FVector2D(Reach, 0.).GetRotated(Angle);
+			FVector Normal, Feet;
+			// Of a land of rock every floor counts, so the halls get their share
+			const bool bRock = Region && Region->Rock && Region->PickFloor(Stream, Feet);
+			if (bRock) XY = FVector2D(Feet);
+			const FVector Ground(XY, bRock ? SampleNearZ(Feet, -500.f, Normal) : SampleGroundZWithNormal(XY, -500.f, Normal));
+			if (FVector2D::Distance(XY, Spawn) < 1300. || !IsOpenPlace(Ground, 1000.)) continue;
 			if (Ground.Z < -180.f || Normal.Z < 0.86f || !IsSafeStandingSpot(Ground) || !IsClearOfFoliage(Ground, 140.f)) continue;
 			// A roof overhead: whoever explores a cave should find something in it.
 			FHitResult Roof;
-			const bool bCave = World->LineTraceSingleByObjectType(Roof, Ground + FVector(0., 0., 150.), Ground + FVector(0., 0., 2200.),
+			const bool bCave = bRock ? Region->IsRoofed(Ground) : World->LineTraceSingleByObjectType(Roof, Ground + FVector(0., 0., 150.), Ground + FVector(0., 0., 2200.),
 				FCollisionObjectQueryParams(ECC_WorldStatic)) && Roof.GetActor() == this;
-			const float Bias = 0.35f * FMath::Clamp((LaneDistance(XY) - 330.) / 1700., 0., 1.) + (bCave ? 0.3f : 0.f);
-			Pool.Add({XY, Bias, Stream.FRand(), Normal.Z >= 0.9f});
+			const float Bias = 0.35f * FMath::Clamp((LaneDistance(Ground) - 330.) / 1700., 0., 1.) + (bCave ? 0.3f : 0.f);
+			Pool.Add({XY, Bias, Stream.FRand(), Normal.Z >= 0.9f, bCave, float(Ground.Z)});
 		}
 		double Farthest = 0.;
 		for (const FCandidate& Place : Pool) Farthest = FMath::Max(Farthest, FVector2D::Distance(Place.XY, Spawn));
@@ -316,7 +331,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 				// Turn towards the closest hub, where most heroes come from.
 				FVector2D Face = Spawn;
 				for (const FVector& Hub : Districts) if (FVector2D::Distance(FVector2D(Hub), XY) < FVector2D::Distance(Face, XY)) Face = FVector2D(Hub);
-				if (!TryPlace(Kind, XY, Face)) continue;
+				if (!TryPlace(Kind, XY, Face, nullptr, &Pool[Next.Value].Z)) continue;
 				if (Kind == EReward::Vault) VaultSpots.Add(XY);
 				Pool.RemoveAtSwap(Next.Value);
 				return true;
@@ -354,11 +369,12 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			{
 				if (High >= Share || Chests.Num() >= ChestCount - (VaultCount - Vaults)) break;
 				bool bPlaced = Use(EReward::Chest, At);
+				FVector Normal;
 				// On firm ground a step aside is as good
-				for (int32 I = 0; I < 8 && !bPlaced && FMath::Abs(SampleGroundZ(FVector2D(At), -1.e4f) - At.Z) < 40.; ++I)
+				for (int32 I = 0; I < 8 && !bPlaced && FMath::Abs(SampleNearZ(At, -1.e4f, Normal) - At.Z) < 40.; ++I)
 				{
 					const FVector2D XY = FVector2D(At) + FVector2D(190., 0.).GetRotated(45. * I);
-					const FVector Aside(XY, SampleGroundZ(XY, -1.e4f));
+					const FVector Aside(XY, SampleNearZ(FVector(XY, At.Z), -1.e4f, Normal));
 					if (FMath::Abs(Aside.Z - At.Z) < 120.) bPlaced = Use(EReward::Chest, Aside);
 				}
 				High += bPlaced;
@@ -383,7 +399,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 			// No room by the arch. The closest place that has some.
 			TArray<FCandidate> Close = Pool;
 			Close.StableSort([&](const FCandidate& A, const FCandidate& B) { return FVector2D::DistSquared(A.XY, Spawn) < FVector2D::DistSquared(B.XY, Spawn); });
-			for (const FCandidate& Place : Close) if (TryPlace(EReward::Starter, Place.XY, Spawn)) break;
+			for (const FCandidate& Place : Close) if (TryPlace(EReward::Starter, Place.XY, Spawn, nullptr, &Place.Z)) break;
 		}
 		PlaceHigh(VaultTarget, ChestTarget);
 		PlaceUpTo(ShrineTarget, VaultTarget, ChestTarget);
@@ -590,7 +606,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	TArray<FVector2D> Stations;
 	auto FindStationGround = [&](const FVector2D& XY, float Clearance, FVector& Ground) -> bool
 	{
-		if ((bDistrictMap ? !IsOnStage(XY) : XY.Size() > 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || (bDistrictMap ? !IsOpenPlace(XY, 1000.) : FVector2D::Distance(Portal, XY) < 1400.))
+		if ((bDistrictMap ? !IsOnStage(XY) : XY.Size() > 16200.) || FVector2D::Distance(Spawn, XY) < 2000. || (bDistrictMap ? !IsOpenPlace(FVector(XY, SampleGroundZ(XY, -500.f)), 1000.) : FVector2D::Distance(Portal, XY) < 1400.))
 		{
 			return false;
 		}
@@ -624,7 +640,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 		if (!bDistrictMap || !Paths) return Num;
 		Paths->InvalidateObstacles();
 		for (const FVector& Feet : ChestFeet) Num += !Paths->IsConnected(Feet);
-		for (const FVector2D& Shrine : Shrines) Num += !Paths->IsConnected(Shrine);
+		for (const FVector& Shrine : ShrineFeet) Num += !Paths->IsConnected(Shrine);
 		for (int32 I = 0; I < FMath::Min(2, Stations.Num()); ++I) Num += !Paths->IsConnected(Stations[I]);	// the forges
 		return Num + !Paths->IsConnected(Portal);
 	};
@@ -633,7 +649,7 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	{
 		FString Which;
 		for (const FVector& Feet : ChestFeet) if (!Paths->IsConnected(Feet)) Which += TEXT(" chest ") + Feet.ToCompactString();
-		for (const FVector2D& Shrine : Shrines) if (!Paths->IsConnected(Shrine)) Which += TEXT(" shrine ") + Shrine.ToString();
+		for (const FVector& Shrine : ShrineFeet) if (!Paths->IsConnected(Shrine)) Which += TEXT(" shrine ") + Shrine.ToString();
 		if (!Paths->IsConnected(Portal)) Which += TEXT(" rift ") + Portal.ToString();
 		UE_LOG(LogTemp, Warning, TEXT("Out of reach in stage %d, seed %d:%s"), StageIndex, StageLayoutSeed, *Which);
 	}
@@ -695,6 +711,8 @@ void ADuckWorldBuilder::PlaceHighlandRewards(FRandomStream& Stream, int32 StageI
 	if (bDistrictMap)
 	{
 		// Weapon upgrades near the start, relic forging far out, shops in between. By distance alone: never by the way to the rift.
+		// Under the sky, where their light shows from afar
+		if (Region && Region->Rock) Pool.RemoveAll([](const FCandidate& Place) { return Place.bCave; });
 		double Farthest = 0.;
 		for (const FCandidate& Place : Pool) Farthest = FMath::Max(Farthest, FVector2D::Distance(Place.XY, Spawn));
 		auto PlaceStation = [&](double Share, TFunctionRef<bool(const FVector2D&, const FVector2D&)> Place)

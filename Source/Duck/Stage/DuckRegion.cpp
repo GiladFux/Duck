@@ -133,6 +133,13 @@ double FDuckRegion::FZone::SquareDistance(const FVector2D& XY) const
 double FDuckRegion::Inland(const FVector2D& XY) const
 {
 	const bool bKeep = Chapter == 5;
+	if (Rock)
+	{
+		// Beyond the grid there is no land
+		constexpr double Last = Edge - 1.;
+		const FVector2D In(FMath::Clamp(XY.X, -Last, Last), FMath::Clamp(XY.Y, -Last, Last));
+		return Sample(Shore, In) - FVector2D::Distance(XY, In);
+	}
 	if (Coast.IsEmpty()) return bKeep ? SquareRim - XY.GetAbsMax() : RoundRim - XY.Size();
 	double Inside = -MAX_dbl;
 	for (const FZone& Lobe : Coast) Inside = FMath::Max(Inside, -(bKeep ? Lobe.SquareDistance(XY) : Lobe.Distance(XY)));
@@ -141,6 +148,21 @@ double FDuckRegion::Inland(const FVector2D& XY) const
 
 FVector2D FDuckRegion::PickLand(FRandomStream& Rng, double Inside) const
 {
+	if (Rock)
+	{
+		FVector2D Best(Hubs.Num() ? FVector2D(Hubs[0]) : FVector2D::ZeroVector);
+		double Widest = -MAX_dbl;
+		for (int32 Try = 0; Try < 24 && Country.Num(); ++Try)
+		{
+			const int32 Cell = Country[Rng.RandRange(0, Country.Num() - 1)].X;
+			const double X = Rng.FRand(), Y = Rng.FRand();
+			const FVector2D XY = PointXY(Cell % (Grid - 1), Cell / (Grid - 1)) + FVector2D(X, Y) * Pitch;
+			const double Far = Sample(Margin, XY);
+			if (Far > Widest) { Widest = Far; Best = XY; }
+			if (Far >= Inside) return XY;
+		}
+		return Best;
+	}
 	if (Coast.IsEmpty())
 	{
 		const double Out = (RoundRim - Inside) * FMath::Sqrt(Rng.FRand());
@@ -732,6 +754,12 @@ void FDuckRegion::PlaceHills(FDuckPlan& Plan, FRandomStream& Rng)
 double FDuckRegion::FreeGround(const FVector2D& XY) const
 {
 	using namespace DuckRegionGen;
+	if (Rock)
+	{
+		double Room = FMath::Min(Sample(Margin, XY) - 100., Sample(Road, XY) - 700.);
+		for (int32 I = 0; I < Hubs.Num(); ++I) Room = FMath::Min(Room, FVector2D::Distance(XY, FVector2D(Hubs[I])) - 1300.);
+		return Room;
+	}
 	const bool bIslands = Style(Chapter).Rim <= 0.;
 	double Free = Inland(XY) - (Chapter == 5 ? 1200. : bIslands ? 2100. : 800.);
 	for (int32 I = 0; I < Hubs.Num(); ++I) Free = FMath::Min(Free, FVector2D::Distance(XY, FVector2D(Hubs[I])) - (bIslands ? HubRadius[I] + 350. : HubLevel));
@@ -2358,6 +2386,7 @@ bool FDuckRegion::StepToward(const FVector2D& From, const FVector2D& Goal, FVect
 
 bool FDuckRegion::SampleGround(const FVector2D& XY, float& OutZ, FVector& OutNormal) const
 {
+	if (Rock) return SampleTop(XY, OutZ, OutNormal);
 	const FIntPoint C = CellOf(XY);
 	if (!InGrid(C)) return false;
 	const int32 I = C.Y * Grid + C.X;
@@ -2396,6 +2425,7 @@ bool FDuckRegion::IsReachable(const FVector2D& XY) const
 	const FIntPoint C = CellOf(XY);
 	if (!InGrid(C)) return false;
 	const int32 I = C.Y * Grid + C.X;
+	if (Rock) return Reach[I];
 	return Reach[I] && Reach[I + 1] && Reach[I + Grid] && Reach[I + Grid + 1];
 }
 

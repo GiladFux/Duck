@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "ImageUtils.h"
 #include "Stage/DuckRegion.h"
+#include "Stage/DuckRock.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "UnrealClient.h"
@@ -21,7 +22,10 @@ namespace DuckTerrainQA
 	FString CheckLayers(const FDuckRegion& Land);
 }
 
-/** The made-up maps every run is played on. They have to be as good as the drawn ones of the same stage. -DuckChapter=N looks closely at one stage. */
+/**
+ * Every run is played on made-up maps, and every machine builds the same one. What they have to be like: Duck.RockMap.
+ * -DuckOldWild also measures the first generator of made-up maps (FDuckRegion::Build), which no run uses any more. -DuckChapter=N looks closely at one stage.
+ */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckWildMapTest, "Duck.WildMap",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
 
@@ -49,7 +53,7 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 	FParse::Value(FCommandLine::Get(), TEXT("DuckChapter="), Only);
 	const bool bPlans = FParse::Param(FCommandLine::Get(), TEXT("DuckPlans"));
 
-	for (int32 Chapter = 1; Chapter <= 5; ++Chapter)
+	for (int32 Chapter = 1; Chapter <= 5 && FParse::Param(FCommandLine::Get(), TEXT("DuckOldWild")); ++Chapter)
 	{
 	if (Only && Chapter != Only) continue;
 	const FString Stage = FString::Printf(TEXT("Chapter %d "), Chapter);
@@ -261,8 +265,14 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 	{
 		FDuckRegion Client;
 		const FDuckRegion* Land = Layout->GetRegion();
-		if (Land) Client.Build(Land->Chapter, Layout->StageLayoutSeed, Layout->IsWild());
-		return Land && Land->bWild == Layout->IsWild() && Land->Height == Client.Height && Land->Hubs == Client.Hubs;
+		if (!Land || Land->bWild != Layout->IsWild()) return false;
+		if (!Land->bWild) Client.Build(Land->Chapter, Layout->StageLayoutSeed);
+		else
+		{
+			Client.BuildRock(Land->Chapter, Layout->StageLayoutSeed);
+			if (!Land->Rock || Land->Rock->Field != Client.Rock->Field || Land->Rock->Floors.Num() != Client.Rock->Floors.Num()) return false;
+		}
+		return Land->Height == Client.Height && Land->Hubs == Client.Hubs;
 	};
 	TSharedRef<int32> First = MakeShared<int32>(0);
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=]() { PC->OpenCharacterSelect(); return true; }));
@@ -276,11 +286,12 @@ bool FDuckWildMapTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("It counts"), Mode->IsAssistedRun());
 		if (Mode->ThreatDirector) Mode->ThreatDirector->SetDirectorPaused(true);
 
-		// A walker fits along the middle of every road, and stands on the ground the samples promise
+		// A walker fits along the middle of every road, and stands on the ground the samples promise. Duck.RockMap walks the roads through rock.
 		FCollisionQueryParams Query(SCENE_QUERY_STAT(DuckWildMap), false);
 		const auto Points = Layout->GetDistricts();
 		for (const FIntPoint& Link : Layout->GetSpans())
 		{
+			if (Layout->GetRegion()->Rock) break;
 			const FVector A = Points[Link.X], B = Points[Link.Y];
 			const int32 Steps = FMath::CeilToInt32(FVector::Dist2D(A, B) / 100.);
 			for (int32 I = 0; I <= Steps; ++I)

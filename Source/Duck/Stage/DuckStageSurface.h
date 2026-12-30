@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "ProceduralMeshComponent.h"
 
+struct FDuckRegion;
+
 /** Geometry shared by the ground, the caves and the bridges of a stage */
 namespace DuckDistrict
 {
@@ -49,6 +51,35 @@ namespace DuckDistrict
 			Mesh->CreateMeshSection(Section, Vertices, Faces, Normals, UV, TArray<FColor>(), Tangents, bSolid);
 		}
 	};
+
+	/** Splits a convex shape where a value crosses zero. Returns the part above it. */
+	using FShape = TArray<FCorner, TInlineAllocator<6>>;
+	inline FShape Clip(const FShape& In, double FCorner::* Value, double Sign)
+	{
+		FShape Out;
+		for (int32 I = 0; I < In.Num(); ++I)
+		{
+			const FCorner& A = In[I];
+			const FCorner& B = In[(I + 1) % In.Num()];
+			const double VA = A.*Value * Sign, VB = B.*Value * Sign;
+			if (VA >= 0.) Out.Add(A);
+			if ((VA >= 0.) != (VB >= 0.))
+			{
+				const double T = VA / (VA - VB);
+				Out.Add({FMath::Lerp(A.P, B.P, T), FMath::Lerp(A.N, B.N, T).GetSafeNormal(),
+					FMath::Lerp(A.Wall, B.Wall, T), FMath::Lerp(A.Lane, B.Lane, T)});
+			}
+		}
+		return Out;
+	}
+
+	inline void Fan(FSurface& S, const FShape& Shape, double Facet)
+	{
+		for (int32 J = 2; J < Shape.Num(); ++J) S.Triangle(Shape[0], Shape[J - 1], Shape[J], Facet);
+	}
+
+	/** The skin of a land of rock (DuckRockMesh.cpp) */
+	void BuildRockGround(const FDuckRegion& Land, FSurface (&Out)[Count]);
 
 	/** Adds a bent sheet of quads, Point(0..NU, 0..NV), lit from the side its winding faces */
 	inline void Sheet(FSurface& S, int32 NU, int32 NV, double Facet, TFunctionRef<FVector(int32, int32)> Point)

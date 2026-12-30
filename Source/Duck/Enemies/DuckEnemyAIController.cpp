@@ -84,7 +84,12 @@ FVector ADuckEnemyAIController::GetSteeredDirection(float DeltaTime, const FVect
 	}
 	if (!CrossingHeading.IsNearlyZero()) DesiredDirection = CrossingHeading;
 	else if (!bHasClearSight) DesiredDirection = (TargetLocation - Origin).GetSafeNormal2D();
-	if (SidestepLeft > 0.f && !CrossingHeading.IsNearlyZero()) return CrossingHeading.RotateAngleAxis(SidestepYaw, FVector::UpVector);
+	if (SidestepLeft > 0.f && !CrossingHeading.IsNearlyZero())
+	{
+		const FVector Aside = CrossingHeading.RotateAngleAxis(SidestepYaw, FVector::UpVector);
+		auto* Edges = Enemy->IsFlyer() ? nullptr : UDuckPathfinder::Get(GetWorld());
+		return Edges && Edges->IsOverEdge(Origin, Aside) ? CrossingHeading : Aside;
+	}
 	return AvoidanceYaw != 0.f ? DesiredDirection.RotateAngleAxis(AvoidanceYaw, FVector::UpVector) : DesiredDirection;
 }
 
@@ -107,9 +112,13 @@ void ADuckEnemyAIController::ProbeRoute(const FVector& Origin, const FVector& Ta
 	{
 		return GetWorld()->SweepSingleByChannel(Hit, From, To, FQuat::Identity, Capsule->GetCollisionObjectType(), Clearance, Query, Solid);
 	};
+	auto* Edges = Self->IsFlyer() ? nullptr : UDuckPathfinder::Get(GetWorld());
 	auto Blocked = [&](float Yaw)
 	{
-		const FVector End = Origin + Approach.RotateAngleAxis(Yaw, FVector::UpVector) * 180.f;
+		const FVector Side = Approach.RotateAngleAxis(Yaw, FVector::UpVector);
+		// Nobody dodges down a cliff
+		if (Yaw != 0.f && Edges && Edges->IsOverEdge(Origin, Side)) return true;
+		const FVector End = Origin + Side * 180.f;
 		FHitResult Hit, Above;
 		if (!Sweep(Hit, Origin, End)) return false;
 		// Wings rise along a cliff to reach whoever stands on top of it.
@@ -234,12 +243,13 @@ bool ADuckEnemyAIController::CanStroll(const ADuckEnemyCharacter& Enemy, const F
 	if (!Enemy.IsFlyer() && Paths && Paths->Covers(Here)) return Paths->IsLineOpen(Here, Spot);
 
 	// Follow the ground all the way: no cliffs, no gaps and nothing in between.
-	const double Start = Land->SampleGroundZ(From, Here.Z);
+	FVector Normal;
+	const double Start = Land->SampleNearZ(Here, Here.Z, Normal);
 	double Last = Start;
 	const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(From, To) / 150.));
 	for (int32 I = 1; I <= Steps; ++I)
 	{
-		const double Ground = Land->SampleGroundZ(FMath::Lerp(From, To, double(I) / Steps), -1000.f);
+		const double Ground = Land->SampleNearZ(FVector(FMath::Lerp(From, To, double(I) / Steps), Last), -1000.f, Normal);
 		if (Ground < ADuckWorldBuilder::MinLandZ || FMath::Abs(Ground - Last) > (Enemy.IsFlyer() ? 240. : 100.)) return false;
 		Last = Ground;
 	}

@@ -88,6 +88,62 @@ void FDuckRegion::DropPlaces()
 	if (Woods < 2000 && Widest != INDEX_NONE) Places[Widest].Kind = EPlace::Wood;
 }
 
+void FDuckRegion::MixPlaces()
+{
+	// How long the border is between any two, as far as one can walk across it
+	const int32 Num = Places.Num();
+	TArray<int32> Border, Of, Room;
+	Border.Init(0, Num * Num);
+	Of.Init(INDEX_NONE, Grid * Grid);
+	Room.Init(0, Num);
+	for (int32 I = 0; I < Grid * Grid; ++I)
+	{
+		if (!Reach[I]) continue;
+		Of[I] = PlaceAt(PointXY(I % Grid, I / Grid));
+		if (Of[I] != INDEX_NONE) ++Room[Of[I]];
+	}
+	for (int32 I = 0; I < Grid * (Grid - 1); ++I)
+	{
+		for (const int32 Next : {I + 1, I + Grid})
+		{
+			if ((Next == I + 1 && Next % Grid == 0) || Of[I] == INDEX_NONE || Of[Next] == INDEX_NONE || Of[I] == Of[Next]) continue;
+			++Border[Of[I] * Num + Of[Next]];
+			++Border[Of[Next] * Num + Of[I]];
+		}
+	}
+	auto CountAlike = [&]
+	{
+		int32 Sum = 0;
+		for (int32 A = 0; A < Num; ++A) for (int32 B = 0; B < A; ++B) Sum += Border[A * Num + B] >= 6 && Places[A].Kind == Places[B].Kind;
+		return Sum;
+	};
+	// The widest wood stays where it is
+	int32 Wood = INDEX_NONE;
+	for (int32 I = 0; I < Num; ++I) if (Places[I].Kind == EPlace::Wood && (Wood == INDEX_NONE || Room[I] > Room[Wood])) Wood = I;
+	for (int32 Alike = CountAlike(); Alike > 0;)
+	{
+		int32 Least = Alike;
+		FIntPoint Best(INDEX_NONE, INDEX_NONE);
+		for (int32 A = 0; A < Num; ++A)
+		{
+			for (int32 B = 0; B < A; ++B)
+			{
+				if (A == Wood || B == Wood || Places[A].Kind == Places[B].Kind) continue;
+				Swap(Places[A].Kind, Places[B].Kind);
+				if (const int32 New = CountAlike(); New < Least)
+				{
+					Least = New;
+					Best = FIntPoint(A, B);
+				}
+				Swap(Places[A].Kind, Places[B].Kind);
+			}
+		}
+		if (Best.X == INDEX_NONE) return;
+		Swap(Places[Best.X].Kind, Places[Best.Y].Kind);
+		Alike = Least;
+	}
+}
+
 void FDuckRegion::DividePlaces()
 {
 	using namespace DuckPlaces;
@@ -150,7 +206,7 @@ void FDuckRegion::DividePlaces()
 			Place.Room = FMath::Min(Free, 3200.) - 2. * Q;
 			Place.Heart = FVector2D(FMath::RoundToDouble(XY.X), FMath::RoundToDouble(XY.Y));
 		}
-		Place.Level = Corridor(Place.Heart).Elevation;
+		Place.Level = Rock ? double(Sample(Height, Place.Heart)) : Corridor(Place.Heart).Elevation;
 		const FVector2D Look = FMath::ClosestPointOnSegment2D(Place.Heart, FVector2D(Hubs[Links[Link].X]), FVector2D(Hubs[Links[Link].Y])) - Place.Heart;
 		Place.Tilt = DuckRegionGen::AngleOf(Look);
 

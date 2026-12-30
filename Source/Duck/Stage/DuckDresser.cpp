@@ -158,7 +158,7 @@ namespace DuckDressing
 		for (const FDuckRegion::FRamp& Ramp : Land.Ramps) if (FVector2D::Distance(XY, FMath::ClosestPointOnSegment2D(XY, FVector2D(Ramp.A), FVector2D(Ramp.B))) < 650. + Radius) return false;
 		for (const FDuckRegion::FRavine& Pass : Land.Ravines) if (Pass.bPass && FVector2D::Distance(XY, FMath::ClosestPointOnSegment2D(XY, Pass.Line[0], Pass.Line[1])) < 900. + Radius) return false;
 		if (OnTrail(XY, 200. + Radius) || AtBridge(S.P, 260. + Radius)) return false;
-		return S.bLand && S.Hub > 1250. + Radius && S.Road > (Chapter == 3 ? 500. + Radius : 660. + 1.6 * Radius) && !InTunnel(XY) && !InView(XY, 200. + Radius) && !OnClimb(XY, 230. + Radius);
+		return S.bLand && S.Hub > 1250. + Radius && S.Road > (Chapter == 3 ? 500. + Radius : Chapter == 5 && Land.Rock ? 440. + Radius : 660. + 1.6 * Radius) && !InTunnel(XY) && !InView(XY, 200. + Radius) && !OnClimb(XY, 230. + Radius);
 	}
 
 	void FDresser::AddRock(const FVector& P, const FVector& N, double Size, double Yaw, double Lean)
@@ -393,7 +393,7 @@ namespace DuckDressing
 				if (Roll > G.Fill * Ease(0., .6, Deep) * Grove) continue;
 				// It closes up sooner, but does not grow up sooner
 				const double Old = Land.bWild ? Depth(XY, 1.15 * G.Edge) * Shape(XY) : Deep;
-				const double Tall = FMath::Lerp(G.Young * (.85 + .3 * Size), FMath::Lerp(G.Small, G.Big, Size * Size), Ease(.15, 1., Old));
+				const double Tall = FMath::Lerp(G.Young * (.85 + .3 * Size), FMath::Lerp(G.Small, G.Big, Land.Rock ? .3 + .7 * Size * Size : Size * Size), Ease(.15, 1., Old));
 				Stand(*G.Tree, XY, {.Foot = G.Trunk * Tall, .Gap = 130., .Steep = .74, .Uneven = 75., .Bury = 16., .Pitch = Lean}, Yaw, FVector(Tall, Tall, Tall * (.94 + .2 * Roll)));
 			}
 		}

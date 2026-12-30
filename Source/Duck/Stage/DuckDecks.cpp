@@ -328,7 +328,7 @@ void ADuckWorldBuilder::BuildDecks(int32 Seed)
 	{
 		FVector Normal;
 		float Z;
-		Region->SampleGround(FVector2D(Pad.From), Z, Normal);
+		Region->SampleNear(Pad.From, Z, Normal);
 		const FQuat Lean = FQuat::FindBetweenNormals(FVector::UpVector, Normal);
 		Plates.Emplace(Lean * FQuat(FVector::UpVector, FVector(Pad.To - Pad.From).Rotation().Quaternion().Euler().Z * UE_DOUBLE_PI / 180.), Pad.From - FVector(0., 0., 4.), FVector(1.));
 	}

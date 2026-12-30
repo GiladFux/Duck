@@ -2,6 +2,30 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-30 Maps from rock
+
+**Hypothesis.** Random maps stay generic as long as the land is one height for every spot: hills, but nothing over or under them, and caves are tubes. If the land is solid 3D stone that is added to and carved, there can be great halls, overhangs and floors above floors, and every stage can have a kind of land no other stage has. ([MAPS.md](../../Docs/MAPS.md))
+
+| Area | Before (929838c) | After |
+|---|---|---|
+| The land | one height per spot, plus bridges and tubes | a field of distances, 550 x 550 x 176 m, a point every 2 m (`FDuckRock`): any number of floors above each other |
+| Caves | 2 to 8 tubes, up to 20 m wide | 3 to 7 halls a map; 13-41 % of all ground has a roof |
+| Lowest to highest | 63 to 78 m between clearings, on average | 45 to 90 m between floors one can stand on (stage 2 least, stage 5 most). Not the same measure |
+| Stages | styles of one landscape | tables of rock around a giant tree / ice blocks between two lakes / plates over nothing / a volcano with a crater / a city on halls |
+| Big things | in open country, up to 10 m | up to three giants of 13-33 m a map as well (`DressGiants`); on stage 4 the volcano is the landmark, its map in the pictures has none |
+| Ways up | slopes, tubes, pads | roads of 1 in 2 at most to every level of 45 squares or more, 3-7 pads, stones for double jumps |
+| Cut off places | checked in tests | the generator looks itself: `ReachAll`, `MendWays`, `OpenRock` |
+| Enemies | one or two floors | every floor is a node, they climb into halls and onto roofs, keep off brinks, and no longer take a sill of 2 m for a slope |
+| GPU a frame, stages 1 / 2 / 4 | 5.93 / 5.78 / 5.53 ms | 6.94 / 5.70 / 5.71 ms (stage 1 between 6.7 and 7.2 in four runs) |
+| Building a stage, 1 to 5 | .6-1.3, 1.5-2.2, .5-.7, .8-1.4, .6-.8 s | 1.4-2.7, 1.2-1.7, 1.0-1.2, 1.4-2.1, 1.9-3.3 s |
+
+**Fixed on the way.** Rescued heroes were thrown 30 m up or down (`FindStandingSpot` keeps the height). A patrol on a ledge often came as a single enemy: followers now also enter before and behind their leader. Chests could lie under a leaning giant of more than 18 m. The first gate stood with a pillar in a second road on one map of stage 5: it now slides along or aside.
+**Changed checks.** New: `Duck.RockMap` (2 maps a stage, or 60 lands with `-DuckLand`): everything can be walked to on its own floor, a body fits along every road, pads land every hero, four enemies come up to a height and into a hall. All older tests ask for the floor a thing stands on instead of the top of the land, with the same limits. `Duck.Campaign`: at least 6 clearings, connected on foot instead of by a straight line. `Duck.PartyScaling`: a stall closes the ground it stands on, so the spots around it have to be open.
+**Passed on Windows, 0 errors.** On the final code: `Duck.RockMap`, `Duck.Places`, `Duck.Highlands.Patrol`. Before the last small changes to scenery and the first gate: `Duck.PartyScaling`, `Duck.WayOut`, `Duck.Sandbox.Levels`, `Duck.WildMap`, `Duck.HighGround`, `Duck.Campaign`, `Duck.Traversal`, `Duck.StageEvents`, `Duck.Scenery`, `Duck.Terrain`, `Duck.FrameCost -DuckWild`.
+**Unsteady.** `Duck.RockMap`, 3-12919: once a hero came to rest 92 cm above the landing of a pad; seven runs of the same map since then were fine, cause unknown, the test now names what they stand on. `Duck.WayOut`: once a penned hero on stage 5 was freed after 12 s instead of 11, the next run was fine. Around the giant tree of stage 1 about one road in twenty still has a step in its middle; everything there can be reached another way.
+**Not checked.** Co-op between two machines and between Windows and Linux, a Linux build, a packaged build, `Duck.Enemies`, `Duck.HeroKits`, frame cost of stages 3 and 5, play by people.
+**Rollback.** Restore Source/Duck, Docs, HANDOFF.md and Content/Duck/Materials/M_DuckStylizedWater.uasset (small waves fade with distance) from 929838c, delete `DuckRock*.cpp/.h`, `DuckRegionRock.cpp`, `DuckSceneryHalls.cpp`, `DuckRockMapTest.cpp`. The generator before this one (`DuckRegionWild.cpp`, `DuckRegionLay.cpp`) is still in the project, unused.
+
 ## 2026-12-28 High ground that stays high, more caves
 
 **Hypothesis.** The maps have levels but still feel flat, because the land falls back to the same height after every rise. If the clearings themselves climb, each stretch of country above the last, high ground is a region and not a bump. ([MAPS.md](../../Docs/MAPS.md))

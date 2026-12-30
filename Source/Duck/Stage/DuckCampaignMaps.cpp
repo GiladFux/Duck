@@ -285,7 +285,13 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 		FVector2D Away = -FVector2D(SpawnFacingRotation.Vector());
 		if (Region)
 		{
-			for (int32 I = 1; I <= 16 && Region->Sample(Region->Road, Entry + Away * 1110.0) < 520.f; ++I)
+			// Nor off the edge of a land of rock
+			auto Unfit = [&]()
+			{
+				const FVector2D XY = Entry + Away * 1110.0;
+				return Region->Sample(Region->Road, XY) < 520.f || (Region->Rock && (Region->Sample(Region->Margin, XY) < 350.f || FMath::Abs(Region->Sample(Region->Height, XY) - Districts[0].Z) > 260.));
+			};
+			for (int32 I = 1; I <= 32 && Unfit(); ++I)
 			{
 				Away = -FVector2D(SpawnFacingRotation.Vector()).GetRotated((I % 2 ? 11.25 : -11.25) * ((I + 1) / 2));
 			}
