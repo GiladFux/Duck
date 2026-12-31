@@ -1,7 +1,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "HAL/IConsoleManager.h"
+#include "Stage/DuckWorldBuilder.h"
 #include "Misc/Paths.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -143,12 +143,11 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	IFileManager::Get().MakeDirectory(*OutputDir, true);
 
 	// The same ground every time, as in Duck.HeroKits. A random start has a hill or a rock in the way now and then.
-	IConsoleVariable* Layout = IConsoleManager::Get().FindConsoleVariable(TEXT("Duck.LayoutSeed"));
-	if (Layout) Layout->Set(32);
+	// The run takes over the land behind the title, so that is the one to replace.
+	for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It) It->GenerateCampaignLayout(1, 32);
 
 	// Start a clean single-player run on Class 0 (Aegis, Melee) and suppress ambient spawns.
 	Mode->StartSinglePlayerRun(0);
-	if (Layout) Layout->Set(0);
 	if (Mode->ThreatDirector)
 	{
 		Mode->ThreatDirector->ClearAllNonBossEnemies();
@@ -236,7 +235,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	}
 
 	// =========================================================================
-	// 2. Stacking Evolution (KingfisherBeak, CometFletching, PhantomFeather, AetherPrism)
+	// 2. Stacking Evolution (KingfisherBeak, CometFletching, AetherPrism)
 	// =========================================================================
 	{
 		// Bonuses that apply to everything the hero does: first copy and each further copy
@@ -265,20 +264,13 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("KingfisherBeak x%d SpeedMultiplier"), Copies), Relics->GetSynergyProfile().SpeedMultiplier, 1.f + FMath::Min(Copies * 0.25f, 2.f));
 		}
 
-		// CometFletching (Giantsbane Arrow): +15% damage per copy to big foes. PhantomFeather: jumps 20% higher per copy, at most twice as high
+		// CometFletching (Giantsbane Arrow): +12.5% damage per copy to big foes
 		Relics->ClearRelics();
 		for (int32 Copies = 1; Copies <= 5; ++Copies)
 		{
 			AddById(TEXT("CometFletching"), 1);
-			TestEqual(FString::Printf(TEXT("CometFletching x%d damage to big foes"), Copies), Relics->GetBigFoeScale(), 1.f + Copies * 0.15f, 0.0001f);
+			TestEqual(FString::Printf(TEXT("CometFletching x%d damage to big foes"), Copies), Relics->GetBigFoeScale(), 1.f + Copies * 0.125f, 0.0001f);
 			TestEqual(TEXT("It leaves shots alone"), Relics->GetSynergyProfile().SpeedMultiplier, 1.f);
-		}
-		Relics->ClearRelics();
-		TestEqual(TEXT("Jumps are normal without the feather"), UDuckRelicComponent::GetJumpSpeedScale(Hero), 1.f);
-		for (int32 Copies = 1; Copies <= 6; ++Copies)
-		{
-			AddById(TEXT("PhantomFeather"), 1);
-			TestEqual(FString::Printf(TEXT("PhantomFeather x%d jump height"), Copies), FMath::Square(UDuckRelicComponent::GetJumpSpeedScale(Hero)), FMath::Min(1.f + Copies * 0.2f, 2.f), 0.0001f);
 		}
 
 		// AetherPrism (Legendary): 2 -> 3 -> 4 -> 5 -> 5 (cap at 5) + replicated hero orbital count sync

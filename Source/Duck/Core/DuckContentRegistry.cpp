@@ -375,12 +375,12 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Feather = NewObject<UDuckRelicData>(this, TEXT("Relic_PhantomFeather"));
 		Feather->RelicId = TEXT("PhantomFeather");
 		Feather->DisplayName = FText::FromString(TEXT("Phantom Feather"));
-		Feather->Description = FText::FromString(TEXT("Gain 1 [+1 per stack] extra jump in midair. All your jumps go 20% [+20% per stack] higher."));
+		Feather->Description = FText::FromString(TEXT("Gain 1 [+1 per stack] extra jump in midair. It goes 20% higher than a normal one."));
 		Feather->ShortGlyph = TEXT("PF");
 		Feather->Rarity = EDuckRarity::Rare;
 		Feather->AccentColor = FLinearColor(0.35f, 1.0f, 0.72f, 1.f);
 		Feather->PassiveStatBonus.BonusJumps = 1.f;
-		Feather->Synergy.JumpHeight = Feather->Synergy.JumpHeightPerExtraStack = 0.2f;
+		Feather->Synergy.AirJumpHeight = 0.2f;
 		Relics.Add(Feather);
 	}
 
@@ -604,9 +604,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	};
 	// Once Comet Fletching. The ID stays for saved collections, the icon and the model.
 	if (auto* Syn = AddShotRelic(TEXT("CometFletching"), TEXT("Giantsbane Arrow"), TEXT("GA"), EDuckRarity::Common,
-		TEXT("Deal 15% [+15% per stack] more damage to elites, minibosses and bosses."), FLinearColor(1.f, 0.55f, 0.06f)))
+		TEXT("Deal 12.5% [+12.5% per stack] more damage to elites, minibosses and bosses."), FLinearColor(1.f, 0.55f, 0.06f)))
 	{
-		Syn->BigFoeDamage = Syn->BigFoeDamagePerExtraStack = 0.15f;
+		Syn->BigFoeDamage = Syn->BigFoeDamagePerExtraStack = 0.125f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("KingfisherBeak"), TEXT("Kingfisher Beak"), TEXT("KB"), EDuckRarity::Rare,
 		TEXT("Shots pierce 1 [+1 per stack] more enemy and fly 25% [+25% per stack] faster."), FLinearColor(0.06f, 0.82f, 1.f)))

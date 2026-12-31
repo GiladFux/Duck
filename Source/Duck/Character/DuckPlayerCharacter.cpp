@@ -970,7 +970,6 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 	// Movement feel: Coyote time, jump buffer, dynamic descent gravity, sprint auto-cancel & dash recharge
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
-		MoveComp->JumpZVelocity = GetClass()->GetDefaultObject<ADuckPlayerCharacter>()->GetCharacterMovement()->JumpZVelocity * UDuckRelicComponent::GetJumpSpeedScale(this);
 		const bool bFalling = MoveComp->IsFalling();
 		if (!bFalling)
 		{
@@ -1297,7 +1296,11 @@ void ADuckPlayerCharacter::DoDuckJump()
 		// Preserve speed while steering XY smoothly toward current movement input
 		FVector InputDir = GetLastMovementInputVector();
 		InputDir.Z = 0.f;
-		FVector LaunchVel(0.f, 0.f, 660.f * UDuckRelicComponent::GetJumpSpeedScale(this));
+		FVector LaunchVel(0.f, 0.f, 660.f);
+		// The champion's own midair jump comes first. Those after it come from Phantom Feather and go higher.
+		const auto* DuckState = GetPlayerState<ADuckPlayerState>();
+		const auto* Champion = DuckState ? DuckState->GetSelectedClass() : nullptr;
+		if (Champion && AirJumpsUsed > FMath::FloorToInt(Champion->BaseBonusJumps)) LaunchVel.Z *= DuckState->GetRelicComponent()->GetAirJumpSpeedScale();
 		bool bOverrideXY = false;
 		if (!InputDir.IsNearlyZero())
 		{

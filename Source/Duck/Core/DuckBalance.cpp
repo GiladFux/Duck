@@ -585,8 +585,7 @@ void Apply(const UDuckContentRegistry& Registry)
 			SynRow.Percent(TEXT("RelicDamagePercentPerExtraStack"), Syn.RelicDamagePerExtraStack, 500.f);
 			SynRow.Percent(TEXT("BigFoeDamagePercent"), Syn.BigFoeDamage, 500.f);
 			SynRow.Percent(TEXT("BigFoeDamagePercentPerExtraStack"), Syn.BigFoeDamagePerExtraStack, 500.f);
-			SynRow.Percent(TEXT("JumpHeightPercent"), Syn.JumpHeight);
-			SynRow.Percent(TEXT("JumpHeightPercentPerExtraStack"), Syn.JumpHeightPerExtraStack);
+			SynRow.Percent(TEXT("AirJumpHeightPercent"), Syn.AirJumpHeight);
 			SynRow.Percent(TEXT("EffectDurationPercent"), Syn.EffectDuration, 500.f);
 			SynRow.Percent(TEXT("EffectDurationPercentPerExtraStack"), Syn.EffectDurationPerExtraStack, 500.f);
 			SynRow.Percent(TEXT("AreaPercent"), Syn.Area, 500.f);

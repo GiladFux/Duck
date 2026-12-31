@@ -520,11 +520,15 @@ float UDuckRelicComponent::GetAreaScale(const AActor* Instigator)
 	return Component ? Component->GetAreaScale() : 1.f;
 }
 
-float UDuckRelicComponent::GetJumpSpeedScale(const AActor* Instigator)
+float UDuckRelicComponent::GetAirJumpSpeedScale() const
 {
-	const auto* Component = FindRelics(Instigator);
+	float Height = 0.f;
+	for (const FDuckRelicEntry& Entry : Relics.Entries)
+	{
+		if (Entry.Relic && Entry.StackCount > 0) Height = FMath::Max(Height, Entry.Relic->Synergy.AirJumpHeight);
+	}
 	// The height grows with the square of the speed.
-	return Component ? FMath::Sqrt(FMath::Min(2.f, Component->SumBonus(&FDuckSynergyContrib::JumpHeight, &FDuckSynergyContrib::JumpHeightPerExtraStack))) : 1.f;
+	return FMath::Sqrt(1.f + Height);
 }
 
 float UDuckRelicComponent::GetVolleyShotDamage(float Damage, int32 Count, float RelicDamageScale)

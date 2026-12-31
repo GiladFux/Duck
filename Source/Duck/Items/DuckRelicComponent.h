@@ -152,8 +152,8 @@ public:
 	/** Damage of every kind against elites, minibosses and bosses. */
 	float GetBigFoeScale() const;
 
-	/** Take-off speed of Instigator's jumps, compared with a hero without relics. Never more than twice the height. */
-	static float GetJumpSpeedScale(const AActor* Instigator);
+	/** Take-off speed of the midair jumps that a relic grants, compared with a hero's own. The same for any number of copies. */
+	float GetAirJumpSpeedScale() const;
 
 	/** Healing this hero gives to others. Only the weapon can raise it. */
 	float GetGivenHealingScale() const;

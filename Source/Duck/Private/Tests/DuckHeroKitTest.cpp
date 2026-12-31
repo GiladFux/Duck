@@ -799,6 +799,38 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		R.Near(TEXT("Heals half of max HP"), R.B, .5f, .005f);
 	}, {.4f, 1.f}});
 
+	// --- Phantom Feather: only the midair jumps it grants go higher, and more copies do not raise them further
+	for (const int32 Copies : {0, 1, 3})
+	{
+		for (const int32 Class : {int32(Ironbeak), int32(Vex)})
+		{
+			const int32 Own = Class == Vex ? 1 : 0;
+			Cases.Add({Class, Class == Vex ? TEXT("feather-vex") : TEXT("feather-ironbeak"), 1.5f, nullptr, [=](FRun& R)
+			{
+				Once(R, [&]
+				{
+					auto* Relics = R.Hero->GetPlayerState<ADuckPlayerState>()->GetRelicComponent();
+					Relics->ClearRelics();
+					for (auto* Relic : UDuckContentRegistry::Get(R.Hero->GetWorld())->GetAllRelics()) if (Copies && Relic->RelicId == TEXT("PhantomFeather")) Relics->AddRelic(Relic, Copies);
+					R.Jump();
+				});
+				// Seen in the frame after each press. The jump on the ground is number 0.
+				const int32 Seen = FMath::FloorToInt(R.Last.X);
+				if (R.Stage == Seen + 1 && R.Move()->Velocity.Z > 500.f)
+				{
+					const float Expected = Seen == 0 ? 680.f : Seen <= Own ? 660.f : 660.f * FMath::Sqrt(1.2f);
+					R.Near(*FString::Printf(TEXT("Jump %d with %d feathers"), Seen, Copies), R.Move()->Velocity.Z, Expected, 30.f);
+					R.Last.X += 1.;
+				}
+				if (R.Age > .2f * R.Stage + .15f && R.Stage < 5) { ++R.Stage; R.Fly(Up * 300.f, FVector::ZeroVector); R.Jump(); }
+			}, [=](FRun& R)
+			{
+				R.T.TestEqual(TEXT("Jumps in one flight"), FMath::RoundToInt32(R.Last.X), 1 + Own + Copies);
+				R.Hero->GetPlayerState<ADuckPlayerState>()->GetRelicComponent()->ClearRelics();
+			}, {}});
+		}
+	}
+
 	return Play(*this, TEXT("herokits"), MoveTemp(Cases));
 }
 

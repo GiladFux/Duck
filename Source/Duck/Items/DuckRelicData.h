@@ -63,9 +63,8 @@ struct FDuckSynergyContrib
 	float BigFoeDamage = 0.f;
 	float BigFoeDamagePerExtraStack = 0.f;
 
-	// Extra height of all jumps
-	float JumpHeight = 0.f;
-	float JumpHeightPerExtraStack = 0.f;
+	// Extra height of the midair jumps this relic grants. More copies grant more jumps, not higher ones.
+	float AirJumpHeight = 0.f;
 
 	// Extra damage dealt by the holder's other relics
 	float RelicDamage = 0.f;
@@ -104,7 +103,7 @@ struct FDuckSynergyContrib
 			Splits > 0.f || Homing > 0.f || SizeBonus > 0.f || SpeedBonus > 0.f || BlastRadius > 0.f || Slow > 0.f ||
 			WeaponShot > 0.f || RelicDamage > 0.f || EffectDuration > 0.f || BaseMoveSpeed > 0.f ||
 			Area > 0.f || Regen > 0.f || Healing > 0.f || BaseCritDamage > 0.f || AbilityCooldownCut > 0.f ||
-			BigFoeDamage > 0.f || JumpHeight > 0.f;
+			BigFoeDamage > 0.f || AirJumpHeight > 0.f;
 	}
 };
 

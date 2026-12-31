@@ -11,18 +11,18 @@ Owner's list.
 | Sandbox lists | sorted by name | sorted by rarity |
 | Iron Knuckle | Common, +7.5% to everything, relics included | Rare, +15% to the hero's own attacks, abilities and equipment. Relic hits are left to Maestro's Lyre (`FDuckProcInfo::IsRelicDamage`) |
 | Maestro's Lyre | 10% | 15% |
-| Comet Fletching | Common, shots 50% faster | Giantsbane Arrow, Common: 15% more damage of every kind to elites, minibosses and bosses. Same ID, icon and model |
+| Comet Fletching | Common, shots 50% faster | Giantsbane Arrow, Common: 12.5% more damage of every kind to elites, minibosses and bosses. Same ID, icon and model |
 | Player shots | | 35% faster: heroes, relics, scythe, flask. Homing, curves, lifetimes and the flask's gravity move along, so paths and ranges stay |
 | Early Bird Whistle / Berry Tart / Puddle Boots / Gale Fan | 110% / 10 HP / 15 HP / 90% | 90% / 8 HP / 10 HP / 180% |
 | Lotus Ward cooldown | 5 s | 6 s |
-| Phantom Feather | one more midair jump | and every jump goes 20% higher a copy, at most twice as high |
+| Phantom Feather | one more midair jump | and that jump goes 20% higher. Normal jumps and a champion's own midair jump stay, more copies do not add height |
 | Kingfisher Beak | pierce | and shots fly 25% faster |
 | Comet Punch | held as long as the key, strength grew evenly with speed | always 0.5 s, the key does nothing after the press. Strength is speed to the power of 1.3: half speed is worth 41%, was 50%. Same ends |
 | Arrival | controls after 3.3 s | controls on landing at 1.85 s, the camera glides in for 0.65 s more |
 | Enemy damage | | `BaseAttackPower` x 0.8 for every enemy, miniboss and boss, the Rival Duck too. Hazards and weather unchanged |
 
 **Checks.** Windows, 0 errors: `Duck.HeroKits` in full, `Duck.Arrival`, `Duck.Synergy`, `Duck.Highlands.Opening`, `Duck.Sandbox.Followup`, `Duck.HeroParity`; `coop.py`: lobby and run, Duck Haven, and the new `--punch`. There a guest with 125 ms ping throws five punches: 0.50 s on its own screen, 0.50 to 0.52 s on the host's, same strength, no corrections. Comet Punch still flies the same at 60, 20 and 10 fps.
-**Changed checks.** `HeroKits`: the punch cases wait for the half second instead of letting a button go, one checks that letting go does nothing. `Arrival`: running and jumping while the camera still glides. `Highlands`: Iron Knuckle on attacks and not on relic hits, Giantsbane Arrow on an elite and not on a common foe, both at 15%. `Synergy` had not been run since the new maps: it now has a fixed map, stands its targets on the ground, aims at them, and measures the scythe's pull at the closest moment instead of 1.6 s later (same limit).
+**Changed checks.** `HeroKits`: the punch cases wait for the half second instead of letting a button go, one checks that letting go does nothing. New `feather` cases count and measure every jump of Ironbeak and Vex with 0, 1 and 3 copies. `Arrival`: running and jumping while the camera still glides. `Highlands`: Iron Knuckle on attacks and not on relic hits, Giantsbane Arrow on an elite and not on a common foe. `Synergy` had not been run since the new maps: it now has a fixed map, stands its targets on the ground, aims at them, and measures the scythe's pull at the closest moment instead of 1.6 s later (same limit).
 **Not checked.** Three or four players, Linux, a packaged build, how the new numbers feel over a whole run.
 **Rollback.** Config/Balance/Relics.ini, Enemies.ini and Events.ini with the same numbers in Core/DuckContentRegistry.cpp and Boss/DuckBossCharacter.cpp; Character/DuckPlayerMovement.* (punch); Core/DuckArrival.* and `IsPanelOpen` in Core/DuckPlayerController.cpp (arrival); GAS/DuckAbilities.*, Combat/DuckProjectile.* and Items/DuckRelicComponent.cpp (shot speeds).
 

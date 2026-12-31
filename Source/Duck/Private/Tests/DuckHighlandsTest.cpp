@@ -422,8 +422,8 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Compare(TEXT("Iron Knuckle leaves relic damage alone"), TEXT("IronKnuckle"), TEXT("GaleFan"), 1.f);
 			Compare(TEXT("Giantsbane Arrow ignores common foes"), TEXT("CometFletching"), NAME_None, 1.f);
 			TGuardValue<EDuckEliteAffix> Elite(Targets[1]->EliteAffix, EDuckEliteAffix::Voltaic);
-			Compare(TEXT("Giantsbane Arrow boosts attacks on an elite"), TEXT("CometFletching"), NAME_None, 1.15f);
-			Compare(TEXT("Giantsbane Arrow boosts relics on an elite"), TEXT("CometFletching"), TEXT("GaleFan"), 1.15f);
+			Compare(TEXT("Giantsbane Arrow boosts attacks on an elite"), TEXT("CometFletching"), NAME_None, 1.125f);
+			Compare(TEXT("Giantsbane Arrow boosts relics on an elite"), TEXT("CometFletching"), TEXT("GaleFan"), 1.125f);
 		}
 		Relics->ClearRelics();
 		Relics->ResetProcState();
