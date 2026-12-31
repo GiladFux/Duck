@@ -28,15 +28,15 @@ struct FDuckSkinDef;
 UENUM()
 enum class EDuckTextStyle : uint8
 {
-	BannerDisplay, // 34pt Serif Bold, 2px outline
-	HeroTitle,     // 28pt Serif Bold, 2px outline
-	SectionHeader, // 20pt Serif Bold, 1px outline
-	HudNumeric,    // 18pt Sans Bold, 2px outline
-	BodyReadable,  // 15pt Sans Regular, 1px outline
-	BadgeCompact,  // 13pt Sans Bold, 1px outline (hard minimum floor: 13pt)
-	DamageNormal,  // 22pt Sans Bold, 2px outline
-	DamageCrit,    // 32pt Serif Bold, 3px outline
-	MenuSerif      // 18pt Serif Regular, 1px outline
+	BannerDisplay, // 34pt carved
+	HeroTitle,     // 28pt carved
+	SectionHeader, // 20pt carved: names and headings
+	HudNumeric,    // 18pt carved, 2px outline
+	BodyReadable,  // 15pt semibold
+	BadgeCompact,  // 13pt bold (hard minimum floor: 13pt)
+	DamageNormal,  // 22pt carved, 2px outline
+	DamageCrit,    // 32pt carved, 3px outline
+	MenuText       // 18pt semibold: everything that is not a name
 };
 
 enum class EDuckTextAlign : uint8
@@ -174,11 +174,19 @@ protected:
 	FVector2D LastMainMenuMouse = FVector2D(-1.f, -1.f);
 	bool bFontsInitialized = false;
 
+	/** Open Sans cut into facets like the ducks, by Tools/fonts/build_duck_carved.py */
 	UPROPERTY()
-	TObjectPtr<UFont> SerifFont;
+	TObjectPtr<UObject> CarvedFace;
+
+	UPROPERTY()
+	TObjectPtr<UObject> TextFace;
 
 	UPROPERTY()
 	TObjectPtr<UFont> SansFont;
+
+	/** Both faces in one font, put together when the HUD first draws */
+	UPROPERTY(Transient)
+	TObjectPtr<UFont> Lettering;
 
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UTexture2D>> CachedTextures;
@@ -209,13 +217,8 @@ protected:
 		float StartSizeOverride = 0.f,
 		float MinPointSize = 13.f);
 
-	void DrawInkRule(
-		float X,
-		float Y,
-		float W,
-		FLinearColor GoldColor,
-		bool bCenterDiamond = true,
-		float Progress = 1.0f);
+	/** The white neck ring under a heading */
+	void DrawNeckRing(float X, float Y, float W, float H, float Alpha = 1.f);
 
 	// --- Asset & Icon Lookup ---
 	UTexture2D* LoadCachedTexture(const FString& AssetPath);
@@ -232,46 +235,28 @@ protected:
 	/** The skin this machine's player picked for a champion */
 	UTexture2D* GetEquippedPortrait(const UDuckCharacterClassData* Cls);
 
-	// --- Stylized Dark-Mythic Drawing Primitives ---
+	// --- Painted boards ---
+	/** Flat paint on a hand-sawn board: its corners sit a little out of true, the same way at every draw.
+	 *  Depth shows that much of the board's lower edge. It never leaves the rectangle, so hit areas fit. */
+	void DrawBoard(float X, float Y, float W, float H, FLinearColor Paint, float Depth = 0.f);
+
+	/** Board for something to press. Lit is orange and needs Bark lettering, see ButtonInk.
+	 *  Focus puts a white rim around it: that is where the mouse or the gamepad is. */
+	void DrawButtonBoard(float X, float Y, float W, float H, bool bLit, bool bFocus = false, bool bEnabled = true);
+	void DrawFocusRim(float X, float Y, float W, float H);
+	static FLinearColor ButtonInk(bool bLit, bool bEnabled = true);
+
+	/** Window or card painted like a mallard: green head, white neck ring, darker body */
+	void DrawMallardBoard(float X, float Y, float W, float H, float HeadH, FLinearColor Head, FLinearColor Body, float Alpha = 1.f);
+
+	/** Solid arrowhead with its tip at the given point */
+	void DrawPointer(const FVector2D& Tip, const FVector2D& Direction, float Size, FLinearColor Paint);
+
 	void DrawRelicIconOrEmblem(const UDuckRelicData* Relic, float X, float Y, float Size);
 	void DrawItemEmblem(const UDuckItemData* Item, float X, float Y, float Size);
-	void DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac = 0.f, bool bBlocked = false);
+	void DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac = 0.f);
 
-	void DrawGradientRect(
-		float X,
-		float Y,
-		float W,
-		float H,
-		FLinearColor TopCol,
-		FLinearColor BottomCol);
-
-	void DrawHorizontalFadeRect(
-		float X,
-		float Y,
-		float W,
-		float H,
-		FLinearColor LeftCol,
-		FLinearColor RightCol);
-
-	void DrawTaperedInkRibbon(
-		float X,
-		float Y,
-		float W,
-		float H,
-		FLinearColor CenterCol,
-		int32 Steps = 16);
-
-	void DrawOrnatePanel(
-		float X,
-		float Y,
-		float W,
-		float H,
-		FLinearColor AccentCol,
-		bool bDrawVignetteTexture = true,
-		bool bGoldTrim = true,
-		float BorderStrength = 1.0f);
-
-	void DrawForgedSlot(
+	void DrawSlot(
 		float X,
 		float Y,
 		float Size,
@@ -287,8 +272,7 @@ protected:
 		float W,
 		float H,
 		const FString& Label,
-		FLinearColor BgColor,
-		FLinearColor BorderColor,
+		FLinearColor Paint,
 		FLinearColor TextColor,
 		float PointSize = 13.f);
 
@@ -312,7 +296,7 @@ protected:
 	float GetCombatHudScale() const;
 	float GetVitalsRightX() const;
 	void DrawCombatLabel(const FString& Text, FLinearColor Tint, float X, float CenterY, float MaxWidth, float PointSize,
-		EDuckTextAlign Align = EDuckTextAlign::Left, EDuckTextStyle Style = EDuckTextStyle::MenuSerif);
+		EDuckTextAlign Align = EDuckTextAlign::Left, EDuckTextStyle Style = EDuckTextStyle::MenuText);
 
 	/** Stage, theme and threat card in the top-right corner */
 	FBox2D GetStageCardRect() const;
@@ -343,6 +327,16 @@ protected:
 	void DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS);
 	/** Gold conversion on arrival and the race clock */
 	void DrawHavenStatus(ADuckPlayerState* PS);
+
+	// The way between two realms (DuckArrivalHud.cpp)
+	/** The name of the realm and the opening rift. True while the film of the arrival owns the screen. */
+	bool DrawArrival(ADuckPlayerController* PC);
+	/** The rift that closes over the screen before the party leaves and opens in the next place */
+	void DrawRealmTravel(ADuckPlayerController* PC, float DeltaTime);
+	/** 0 = nothing but the inside of the rift, 1 = open */
+	void DrawRiftTunnel(float Open);
+	float SeenRealm = 0.f;
+	float RealmAge = 10.f;
 
 	// The ending (DuckEndingHud.cpp)
 	/** The film's black bars, captions and skip hint. True while it owns the screen. */
@@ -387,7 +381,7 @@ protected:
 
 	void DrawMultiplayerScreen(ADuckPlayerController* PC);
 	void DrawConnectingCard(ADuckPlayerController* PC, FMenuSpace& U, bool bClick);
-	void DrawTitleNotice(float CenterX, float Top, float Bottom, float Width, float Scale);
+	void DrawTitleNotice(float Left, float Top, float Bottom, float Width, float Scale);
 	/** Roster, invite and action buttons on the champion screen, in its 720p units. True when an action ran. */
 	bool DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, float Left, float Right);
 	/** Three-way choice at the champion's feet. Guests see the host's pick. */
@@ -420,7 +414,7 @@ protected:
 	void DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, int32 Tab);
 	/** Column of skin cards beside the champion, in the champion screen's 720p units */
 	void DrawSkinPicker(ADuckPlayerController* PC, const UDuckCharacterClassData* Hero, float S, float PanelX);
-	static constexpr float SkinPickerWidth = 184.f;
+	static constexpr float SkinPickerWidth = 204.f;
 	/** Scroll position in rows, and the focus it last followed */
 	int32 CollectionScroll = 0;
 	int32 CollectionFocusSeen = -1;
@@ -463,8 +457,8 @@ protected:
 	int32 GameListOffset = 0;
 	float RiftCountdownSpan = 0.f;
 
-	/** Engraved obsidian panel shared by Options and the host/join screen */
-	void DrawEngravedPanel(float X, float Y, float S, float PanelW, float PanelH);
+	/** Dims the world and draws the window of a full-screen menu. HeadH reaches down to its neck ring. */
+	void DrawWindow(float X, float Y, float S, float PanelW, float PanelH, float HeadH);
 
 	/** Helper for word-wrapping body copy inside menu panels */
 	TArray<FString> WrapStyledText(const FString& Text, float MaxWidth, EDuckTextStyle Style, float PointSize);

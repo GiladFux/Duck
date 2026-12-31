@@ -377,7 +377,7 @@ bool FDuckProfileCommand::Update()
 	case 3:
 	{
 		Test->TestEqual(TEXT("Two runs add up"), Profile->GetStat(EDuckFeat::Elites, "UmbraBlade"), 4);
-		// Relics kept through F6 do not fill the new run's count.
+		// Another run starts its own count.
 		const auto& Relics = Registry->GetAllRelics();
 		PS->GetRelicComponent()->AddRelic(Relics[0], 1);
 		PS->GetRelicComponent()->AddRelic(Relics[1], 1);

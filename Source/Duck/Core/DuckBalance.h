@@ -148,7 +148,7 @@ namespace DuckBalance
 			float EscapeSeconds = 12.f;
 			float MaxStaySeconds = 150.f;
 			float Health = 950.f;
-			float AttackPower = 30.f;
+			float AttackPower = 24.f;
 			float MoveSpeed = 590.f;
 			float DodgeChancePercent = 30.f;
 			int32 Relics = 1;

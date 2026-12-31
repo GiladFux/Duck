@@ -13,6 +13,7 @@
 #include "Core/DuckParty.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckProgression.h"
+#include "Enemies/DuckEnemyAIController.h"
 #include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
 #include "Engine/Engine.h"
@@ -481,6 +482,50 @@ bool FDuckPartyScalingTest::RunTest(const FString& Parameters)
 	Purse->AddGold(Rich);
 	const int32 BeforeRevive = Purse->Gold;
 	const int32 RevivePrice = Totem->ReviveGoldCost;
+
+	// Only between battles
+	{
+		auto Prompt = [=]() { return IDuckInteractableInterface::Execute_GetInteractPrompt(Totem, First).ToString(); };
+		auto TryRevive = [=]() { IDuckInteractableInterface::Execute_Interact(Totem, First); return !Second->IsDead(); };
+		for (ADuckEnemyCharacter* Enemy : Live<ADuckEnemyCharacter>(World)) Enemy->Destroy();
+		Totem->Tick(5.f);
+		TestFalse(TEXT("No enemies, no battle"), Totem->bInBattle);
+
+		const EDuckStagePhase Phase = GS->StagePhase;
+		GS->StagePhase = EDuckStagePhase::BossFight;
+		TestFalse(TEXT("No revive in the first moment of the boss fight"), TryRevive());
+		Totem->Tick(.3f);
+		TestTrue(TEXT("The boss fight is a battle, and the prompt says so"), Totem->bInBattle && Prompt().Contains(TEXT("battle")));
+		TestFalse(TEXT("No revive during the boss fight"), TryRevive());
+		GS->StagePhase = Phase;
+		Totem->Tick(5.f);
+		TestFalse(TEXT("The boss fight is over"), Totem->bInBattle);
+
+		auto* Hunter = World->SpawnActor<ADuckEnemyCharacter>(Totem->GetActorLocation() + FVector(3000.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+		Hunter->SpawnDefaultController();
+		auto* Brain = Cast<ADuckEnemyAIController>(Hunter->GetController());
+		if (TestNotNull(TEXT("The hunter has a brain"), Brain))
+		{
+			Brain->StartRoaming(nullptr);
+			Totem->Tick(.3f);
+			TestFalse(TEXT("A patrol that saw nobody is no battle"), Totem->bInBattle);
+			Brain->Alert();
+			TestFalse(TEXT("No revive with a hunter close by"), TryRevive());
+			Totem->Tick(.3f);
+			TestTrue(TEXT("A hunter close by is a battle"), Totem->bInBattle);
+			Hunter->SetActorLocation(Totem->GetActorLocation() + FVector(9000.f, 0.f, 100.f));
+			Totem->Tick(5.f);
+			TestFalse(TEXT("A battle far away does not count"), Totem->bInBattle);
+			Hunter->SetActorLocation(Totem->GetActorLocation() + FVector(3000.f, 0.f, 100.f));
+			Totem->Tick(.3f);
+			Hunter->Destroy();
+			Totem->Tick(1.f);
+			TestFalse(TEXT("A breath after the last enemy"), TryRevive());
+			Totem->Tick(3.f);
+		}
+		TestEqual(TEXT("Refused revives are free"), Purse->Gold, BeforeRevive);
+		TestFalse(TEXT("Calm again"), Totem->bInBattle || Prompt().Contains(TEXT("battle")));
+	}
 	IDuckInteractableInterface::Execute_Interact(Totem, First);
 	IDuckInteractableInterface::Execute_Interact(Totem, First);
 	TestFalse(TEXT("Teammate revived"), Second->IsDead());

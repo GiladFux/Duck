@@ -71,8 +71,8 @@ public:
 	/** Cooldown after the owner's Attack Speed or Cooldown Reduction */
 	float GetEffectiveCooldown(const UAbilitySystemComponent* ASC) const;
 
-	/** True while the hero is somewhere this ability does not work, for example on the ground. Its tile turns grey. */
-	virtual bool IsBlockedFor(const ADuckCharacterBase& Hero) const { return false; }
+	/** This ability lives from speed, so using it does not end a sprint. */
+	bool bKeepsSprint = false;
 
 	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	/** How long this use keeps firing by itself. The cooldown begins after that. */

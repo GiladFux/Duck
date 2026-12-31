@@ -31,7 +31,7 @@
 
 ## Open Items
 1. **Balance to try with people:** minibosses (2300-2600 HP, one per 75-110 s) on stages 2-5 and as elites, Easy/Hard, achievement run counts (estimates).
-2. **Achievement loophole:** F6 keeps gear and counts as a new run, so commander totals can be farmed. Owner's call.
+2. **Achievement loophole (closed 2026-12-31):** F6/"Try again" starts a clean run like Embark.
 3. **Pre-existing warnings/flakes:** VSM non-Nanite overflow (Sanctum), LogNetPlayerMovement base warnings on co-op stage jumps.
 4. **Untested:** Windows, post-campaign package.py, live 2-4P multi-PC co-op ([Party] Progression.ini), human play/audio mix (-NoSound QA).
 

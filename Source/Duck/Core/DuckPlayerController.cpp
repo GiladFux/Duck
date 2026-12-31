@@ -1,4 +1,5 @@
 #include "Core/DuckPlayerController.h"
+#include "Core/DuckArrival.h"
 #include "Core/DuckEnding.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckCommsComponent.h"
@@ -13,6 +14,7 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Character/DuckCharacterClassData.h"
 #include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckGameplayAbility.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
 #include "Items/DuckRelicComponent.h"
@@ -556,9 +558,10 @@ void ADuckPlayerController::Tick(float DeltaTime)
 	}
 
 	TickEnding(DeltaTime);
+	TickArrival();
 	TickRaceLeave(DeltaTime);
 
-	if (ActiveMenuScreen == EDuckMenuScreen::None && !Ending && WasInputKeyJustPressed(EKeys::Home))
+	if (ActiveMenuScreen == EDuckMenuScreen::None && !Ending && !Arrival && WasInputKeyJustPressed(EKeys::Home))
 	{
 		const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 		if (GS && ((GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex)) ||
@@ -972,6 +975,7 @@ void ADuckPlayerController::HandleMenuKeyboardNavigation()
 			return;
 		}
 		if (bSandboxPanelOpen) return;
+		if (Arrival && !Arrival->HasLanded()) return;	// Its own keys skip it.
 		if (Ending)
 		{
 			if (bWinScreen && (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right))) CloseWinScreen();
@@ -1062,6 +1066,7 @@ void ADuckPlayerController::ClearSoloPause()
 void ADuckPlayerController::OpenMainMenu()
 {
 	DropEnding();
+	DropArrival();
 	HavenPanel.Reset();
 	// Connected players have a lobby instead of a title screen.
 	if (IsInParty())
@@ -1093,6 +1098,7 @@ void ADuckPlayerController::OpenMainMenu()
 void ADuckPlayerController::OpenCharacterSelect()
 {
 	DropEnding();
+	DropArrival();
 	CancelRebind();
 	ClearSoloPause();
 	ActiveMenuScreen = EDuckMenuScreen::CharacterSelect;
@@ -1189,6 +1195,68 @@ void ADuckPlayerController::TickEnding(float DeltaTime)
 		bWinScreen = true;
 		ApplyMenuInputMode(true);
 	}
+}
+
+bool ADuckPlayerController::IsPanelOpen() const
+{
+	return bSandboxPanelOpen || HavenPanel.IsSet() || Ending || (Arrival && !Arrival->HasLanded());
+}
+
+bool ADuckPlayerController::IsArrivalDue() const
+{
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	const auto* PS = GetPlayerState<ADuckPlayerState>();
+	if (Arrival || !GS || !PS || !GS->Travel.bFilm || GS->Travel.Arrive <= 0.f || GS->Travel.Arrive == SeenArrival) return false;
+	// Who joins later just starts to play.
+	return GS->StagePhase == EDuckStagePhase::Exploring && GS->GetServerWorldTimeSeconds() - GS->Travel.Arrive < 8.f &&
+		ActiveMenuScreen == EDuckMenuScreen::None && !PS->IsChoosingChampion() && !PS->IsDowned() && Cast<ADuckPlayerCharacter>(GetPawn());
+}
+
+void ADuckPlayerController::TickArrival()
+{
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS) return;
+	if (GS->Travel.Leave > 0.f && GS->Travel.Leave != SeenLeave && GS->Travel.Leave - GS->GetServerWorldTimeSeconds() < ADuckArrival::LeaveSeconds)
+	{
+		SeenLeave = GS->Travel.Leave;
+		UDuckMusicSubsystem::PlayScaledSfx2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_RiftLeave.SFX_RiftLeave")), 0.9f);
+	}
+	if (Arrival)
+	{
+		const auto* Hero = Cast<ADuckPlayerCharacter>(GetPawn());
+		if (Arrival->IsFinished() || GS->Travel.Arrive != SeenArrival || ActiveMenuScreen != EDuckMenuScreen::None || !Hero || Hero->IsDead())
+		{
+			DropArrival();
+			return;
+		}
+		if (Arrival->HasLanded()) return;	// These keys play the game again.
+		for (const FKey& Key : { EKeys::SpaceBar, EKeys::Escape, EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_Special_Right })
+		{
+			if (Arrival->GetTime() > 0.3f && WasInputKeyJustPressed(Key)) Arrival->Skip();
+		}
+		return;
+	}
+	if (!IsArrivalDue()) return;
+	const TActorIterator<ADuckWorldBuilder> Land(GetWorld());
+	if (!Land || !Land->IsShowing(GS->Travel.LayoutSeed)) return;
+	SeenArrival = GS->Travel.Arrive;
+	ReleaseHeldInputs();
+	bShowInventoryOverlay = false;
+	bShowClassSelectOverlay = false;
+	FActorSpawnParameters Params;
+	Params.Owner = this;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Arrival = GetWorld()->SpawnActor<ADuckArrival>(Params);
+	if (Arrival) Arrival->Begin(this);
+}
+
+void ADuckPlayerController::DropArrival()
+{
+	if (!Arrival) return;
+	Arrival->Retire();
+	// The film ends exactly where the hero's own camera is.
+	if (GetViewTarget() == Arrival && GetPawn()) SetViewTarget(GetPawn());
+	Arrival = nullptr;
 }
 
 void ADuckPlayerController::TickRaceLeave(float DeltaTime)
@@ -1607,7 +1675,6 @@ void ADuckPlayerController::SetMoveHeld(const FGameplayTag& InputTag, bool bHeld
 	if (!Char) return;
 	if (InputTag == DuckTags::Ability_Utility) Char->GetDuckMovement()->SetHeld(EDuckHeld::Dash, bHeld);
 	else if (InputTag == DuckTags::Ability_Secondary) Char->GetDuckMovement()->SetHeld(EDuckHeld::Hook, bHeld);
-	else if (InputTag == DuckTags::Ability_Special) Char->GetDuckMovement()->SetHeld(EDuckHeld::Punch, bHeld);
 }
 
 void ADuckPlayerController::ReleaseHeldInputs()
@@ -1647,7 +1714,10 @@ void ADuckPlayerController::HandleAbilityPressed(FGameplayTag InputTag)
 	SetMoveHeld(InputTag, true);
 
 	// Attacking/casting cancels sprint (RoR2 style!)
-	if (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary || InputTag == DuckTags::Ability_Special)
+	const auto* Member = GetPlayerState<ADuckPlayerState>();
+	const UDuckCharacterClassData* Kit = Member ? Member->GetSelectedClass() : nullptr;
+	const bool bRunsOn = InputTag == DuckTags::Ability_Special && Kit && Kit->SpecialAbility && Kit->SpecialAbility.GetDefaultObject()->bKeepsSprint;
+	if (!bRunsOn && (InputTag == DuckTags::Ability_Primary || InputTag == DuckTags::Ability_Secondary || InputTag == DuckTags::Ability_Special))
 	{
 		if (ADuckPlayerCharacter* Char = Cast<ADuckPlayerCharacter>(GetPawn()))
 		{

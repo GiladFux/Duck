@@ -14,11 +14,12 @@ from import_sanctum import import_mesh  # noqa: E402
 
 MESHES = ("EnemyBeetle", "Beetle_WingL", "Beetle_WingR", "Beetle_Mirror", "EnemyBell", "Bell_Chime", "EnemyPuffer",
           "Shot_Obsidian", "Shot_Rubble", "Shot_Magma", "Shot_Prism", "Shot_Wisp", "Shot_Ember")
-SOUNDS = """PunchHit DiveFlip DiveLand HookFire PunchCharge PunchThrow RevolverShot RevolverReload DeadeyeShot StarSalvo SunBolt
+SOUNDS = """PunchHit DiveFlip DiveLand HookFire PunchCharge PunchHum PunchFull PunchThrow RiftLeave RealmFall RealmLand RevolverShot RevolverReload DeadeyeShot StarSalvo SunBolt
 ScytheCut ScytheThrow PhantomStep SporeSpit FlaskThrow FlaskBreak EpidemicBloom ChargerSnort ChargerRush BoulderHeave BoulderThrow
 ObsidianShatter RubbleHit PrismShot PrismHit LanternCast ClawSwipe JackalBark EmberBreath FrostBreath PounceLand MothlingCall HexRitual
 MagmaSpit MagmaSplash BorerDig BorerErupt TenguDive SentinelLeap MirrorReflect ShellOpen ShardFan BellSwing BellToll BellBreak WardChime
 PufferFuse PufferBoom ChestUnlock BigChestOpen LargeChestOpen LootFallCommon LootFallRare LootFallEpic LootFallLegendary LootCommon LootRare LootEpic LootLegendary ChestEmpty SacrificeRise SacrificeClaim""".split()
+LOOPS = ("PunchHum",)
 
 
 def import_sounds():
@@ -41,7 +42,7 @@ def import_sounds():
         wave = ue.load_asset(f"{folder}/SFX_{name}")
         if not isinstance(wave, ue.SoundWave):
             raise RuntimeError(f"No sound SFX_{name}")
-        wave.set_editor_property("looping", False)
+        wave.set_editor_property("looping", name in LOOPS)
         if not ue.EditorAssetLibrary.save_loaded_asset(wave, False):
             raise RuntimeError(f"Could not save SFX_{name}")
     return len(SOUNDS)

@@ -49,8 +49,9 @@ public:
 	}
 	virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override
 	{
+		const auto* Movement = CastChecked<UDuckPlayerMovement>(InCharacter->GetCharacterMovement());
 		return HeldButtons == static_cast<const FDuckSavedMove*>(NewMove.Get())->HeldButtons
-			&& CastChecked<UDuckPlayerMovement>(InCharacter->GetCharacterMovement())->Move == EDuckMove::None
+			&& Movement->Move == EDuckMove::None && !Movement->bChargingPunch
 			&& FSavedMove_Character::CanCombineWith(NewMove, InCharacter, MaxDelta);
 	}
 	virtual uint8 GetCompressedFlags() const override
@@ -98,8 +99,7 @@ void UDuckPlayerMovement::SetMove(EDuckMove NewMove)
 	Move = NewMove;
 	MoveTime = 0.f;
 	TrustOwner(0.5f);
-	// The charge becomes the punch, so nothing has ended yet.
-	if (Old != EDuckMove::None && !(Old == EDuckMove::PunchCharge && NewMove == EDuckMove::Punch)) OnMoveEnded.Broadcast(Old);
+	if (Old != EDuckMove::None) OnMoveEnded.Broadcast(Old);
 }
 
 void UDuckPlayerMovement::StopMove()
@@ -197,7 +197,7 @@ bool UDuckPlayerMovement::CanDive() const
 
 bool UDuckPlayerMovement::TakesJumpPress() const
 {
-	return Move == EDuckMove::PunchCharge || Move == EDuckMove::Punch || Move == EDuckMove::Dive || CanDive();
+	return Move == EDuckMove::Punch || Move == EDuckMove::Dive || CanDive();
 }
 
 void UDuckPlayerMovement::CutPhaseDash()
@@ -223,22 +223,41 @@ void UDuckPlayerMovement::StartDive()
 
 void UDuckPlayerMovement::StartPunchCharge()
 {
-	const FVector Look = GetLookDirection();
-	const float Speed = Velocity.Size();
-	StopMove();
-	CutPhaseDash();
-	SetMove(EDuckMove::PunchCharge);
-	PunchScore = FMath::Clamp(Speed / PunchTopSpeed, 0.f, 1.f);
-	PunchDirection = Look;
-	Velocity = Look * Speed;
+	bChargingPunch = true;
+	PunchHeld = 0.f;
+	if (CharacterOwner && CharacterOwner->IsLocallyControlled()) SetHeld(EDuckHeld::Punch, true);	// In the very first move already
+}
+
+void UDuckPlayerMovement::CancelPunchCharge()
+{
+	if (!bChargingPunch) return;
+	bChargingPunch = false;
+	if (CharacterOwner && CharacterOwner->IsLocallyControlled()) SetHeld(EDuckHeld::Punch, false);
+	OnMoveEnded.Broadcast(EDuckMove::Punch);
+}
+
+void UDuckPlayerMovement::ConfirmPunchScore(float Score)
+{
+	PunchScore = FMath::Clamp(Score, 0.f, 1.f);
+	PunchSpeed = FMath::Lerp(PunchMinSpeed, PunchMaxSpeed, PunchScore);
+	PunchSeconds = FMath::Lerp(PunchMinSeconds, PunchMaxSeconds, PunchScore);
 }
 
 void UDuckPlayerMovement::StartPunch()
 {
+	// All the speed of this moment, whether it comes from running, a dash, a hook or a fall
+	const float Speed = Velocity.Size();
+	bChargingPunch = false;
+	CutPhaseDash();
+	DiveWindow = 0.f;
 	PunchDirection = GetLookDirection();
-	PunchSpeed = FMath::Lerp(PunchMinSpeed, PunchMaxSpeed, PunchScore);
-	PunchSeconds = FMath::Lerp(PunchMinSeconds, PunchMaxSeconds, PunchScore);
+	ConfirmPunchScore(ScorePunch(Speed));
 	SetMove(EDuckMove::Punch);
+	if (auto* Duck = Cast<ADuckPlayerCharacter>(CharacterOwner))
+	{
+		if (!Duck->HasAuthority()) Duck->ServerConfirmPunch(PunchScore);
+		else if (!Duck->IsLocallyControlled()) Duck->ApplyConfirmedPunch();
+	}
 	if (!IsFalling())
 	{
 		PunchDirection.Z = FMath::Max(PunchDirection.Z, 0.06);
@@ -344,6 +363,7 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 	if (!Duck || Duck->IsDead())
 	{
 		DiveWindow = 0.f;
+		CancelPunchCharge();
 		StopMove();
 		return;
 	}
@@ -352,11 +372,10 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 	{
 		StartDive();
 	}
-	else if (bJumpPressed && (Move == EDuckMove::Punch || Move == EDuckMove::PunchCharge))
+	else if (bJumpPressed && Move == EDuckMove::Punch)
 	{
 		// Jumping out of the punch keeps some of it, towards where the player looks now.
-		const float Kept = Move == EDuckMove::Punch ? PunchSpeed * 0.5f : Velocity.Size() * 0.8f;
-		Velocity = GetLookDirection() * Kept;
+		Velocity = GetLookDirection() * PunchSpeed * 0.5f;
 		Velocity.Z = FMath::Max(Velocity.Z, 380.0);
 		SetMovementMode(MOVE_Falling);
 		StopMove();
@@ -395,10 +414,6 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 	case EDuckMove::Dive:
 		if (!IsFalling() || MoveTime > 4.f) StopMove();
 		break;
-	case EDuckMove::PunchCharge:
-		// Landing lets it go as well. The first moment does not count: the server may not have heard of the jump yet.
-		if (MoveTime >= PunchChargeSeconds || (MoveTime >= 0.1f && (!IsHeld(EDuckHeld::Punch) || !IsFalling()))) StartPunch();
-		break;
 	case EDuckMove::Punch:
 		TickPunch(DeltaTime);
 		break;
@@ -408,12 +423,30 @@ void UDuckPlayerMovement::TickMove(float DeltaTime)
 	default:
 		break;
 	}
+
+	// The fist stays drawn through everything above, until the owner's time is up.
+	if (bChargingPunch)
+	{
+		PunchHeld += DeltaTime;
+		if (PunchHeld >= PunchStaleSeconds && !IsHeld(EDuckHeld::Punch)) StartPunch();
+	}
+}
+
+void UDuckPlayerMovement::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	// Only the owner counts the half second, to the nearest frame. The move itself tells the server, so both throw in the same one.
+	// Set anew every frame, since a correction from the server brings back older buttons.
+	if (bChargingPunch && CharacterOwner && CharacterOwner->IsLocallyControlled())
+	{
+		SetHeld(EDuckHeld::Punch, PunchHeld + DeltaTime * 0.5f < PunchChargeSeconds);
+	}
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }
 
 void UDuckPlayerMovement::PerformMovement(float DeltaTime)
 {
 	constexpr float LongestStep = 1.f / 60.f;
-	const bool bSpecial = Move != EDuckMove::None || DiveWindow > 0.f;
+	const bool bSpecial = Move != EDuckMove::None || DiveWindow > 0.f || bChargingPunch;
 	const int32 Steps = bSpecial ? FMath::Clamp(FMath::CeilToInt32(DeltaTime / LongestStep - 0.01f), 1, 30) : 1;
 	for (int32 Step = 0; Step < Steps && HasValidData(); ++Step)
 	{
@@ -445,6 +478,11 @@ bool UDuckPlayerMovement::IsHovering() const
 	return bCanHover && Move == EDuckMove::None && IsFalling() && IsHeld(EDuckHeld::Jump) && Velocity.Z < 0.f;
 }
 
+float UDuckPlayerMovement::GetGravityZ() const
+{
+	return Super::GetGravityZ() * (IsFalling() && Velocity.Z < -20. ? 2.1f / 1.45f : 1.f);
+}
+
 FVector UDuckPlayerMovement::NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const
 {
 	switch (Move)
@@ -455,9 +493,6 @@ FVector UDuckPlayerMovement::NewFallVelocity(const FVector& InitialVelocity, con
 		return InitialVelocity;
 	case EDuckMove::Flight:
 		return InitialVelocity - FVector(0., 0., FDuckJumpPad::Gravity * DeltaTime);
-	case EDuckMove::PunchCharge:
-		// Hangs in the air while winding up
-		return Super::NewFallVelocity(InitialVelocity, Gravity * 0.3f, DeltaTime);
 	case EDuckMove::Dive:
 		if (MoveTime > DuckAir::DiveFlipSeconds)
 		{

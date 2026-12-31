@@ -2,6 +2,80 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-31 Fourteen balance and feel points
+
+Owner's list.
+
+| Area | Before | After |
+|---|---|---|
+| Sandbox lists | sorted by name | sorted by rarity |
+| Iron Knuckle | Common, +7.5% to everything, relics included | Rare, +15% to the hero's own attacks, abilities and equipment. Relic hits are left to Maestro's Lyre (`FDuckProcInfo::IsRelicDamage`) |
+| Maestro's Lyre | 10% | 15% |
+| Comet Fletching | Common, shots 50% faster | Giantsbane Arrow, Common: 15% more damage of every kind to elites, minibosses and bosses. Same ID, icon and model |
+| Player shots | | 35% faster: heroes, relics, scythe, flask. Homing, curves, lifetimes and the flask's gravity move along, so paths and ranges stay |
+| Early Bird Whistle / Berry Tart / Puddle Boots / Gale Fan | 110% / 10 HP / 15 HP / 90% | 90% / 8 HP / 10 HP / 180% |
+| Lotus Ward cooldown | 5 s | 6 s |
+| Phantom Feather | one more midair jump | and every jump goes 20% higher a copy, at most twice as high |
+| Kingfisher Beak | pierce | and shots fly 25% faster |
+| Comet Punch | held as long as the key, strength grew evenly with speed | always 0.5 s, the key does nothing after the press. Strength is speed to the power of 1.3: half speed is worth 41%, was 50%. Same ends |
+| Arrival | controls after 3.3 s | controls on landing at 1.85 s, the camera glides in for 0.65 s more |
+| Enemy damage | | `BaseAttackPower` x 0.8 for every enemy, miniboss and boss, the Rival Duck too. Hazards and weather unchanged |
+
+**Checks.** Windows, 0 errors: `Duck.HeroKits` in full, `Duck.Arrival`, `Duck.Synergy`, `Duck.Highlands.Opening`, `Duck.Sandbox.Followup`, `Duck.HeroParity`; `coop.py`: lobby and run, Duck Haven, and the new `--punch`. There a guest with 125 ms ping throws five punches: 0.50 s on its own screen, 0.50 to 0.52 s on the host's, same strength, no corrections. Comet Punch still flies the same at 60, 20 and 10 fps.
+**Changed checks.** `HeroKits`: the punch cases wait for the half second instead of letting a button go, one checks that letting go does nothing. `Arrival`: running and jumping while the camera still glides. `Highlands`: Iron Knuckle on attacks and not on relic hits, Giantsbane Arrow on an elite and not on a common foe, both at 15%. `Synergy` had not been run since the new maps: it now has a fixed map, stands its targets on the ground, aims at them, and measures the scythe's pull at the closest moment instead of 1.6 s later (same limit).
+**Not checked.** Three or four players, Linux, a packaged build, how the new numbers feel over a whole run.
+**Rollback.** Config/Balance/Relics.ini, Enemies.ini and Events.ini with the same numbers in Core/DuckContentRegistry.cpp and Boss/DuckBossCharacter.cpp; Character/DuckPlayerMovement.* (punch); Core/DuckArrival.* and `IsPanelOpen` in Core/DuckPlayerController.cpp (arrival); GAS/DuckAbilities.*, Combat/DuckProjectile.* and Items/DuckRelicComponent.cpp (shot speeds).
+
+## 2026-12-31 Arrivals, a revive totem per stage, Comet Punch and Deadeye again
+
+Owner's list of five points.
+
+| Area | Before | After |
+|---|---|---|
+| "Try again" / F6 | kept relics, item, gold and level | a clean run with the same champions (`ADuckGameMode::ResetForNewRun`, shared with Embark). Sandbox F6 unchanged |
+| Entering a realm | the party just stood there | 3.3 s film on each screen (`Core/DuckArrival`, `UI/DuckArrivalHud.cpp`): a rift opens in the sky, the ducks tumble out and land, the camera glides into the hero's own. Space skips. A painted rift tunnel closes 0.6 s before every trip and opens in the arena and Duck Haven |
+| Revive | only the small totem beside the fallen; the boss rift revived everyone | plus one totem pole per stage for parties (`ADuckTotemPole`): free, once, everyone who is down, between battles. The boss rift revives nobody any more (`CarryFallen`), Duck Haven and the next stage still do |
+| Comet Punch | only in the air, stopped other moves, thrown on landing or after 1 s, strength from the speed at the press, full at 2000 | anywhere, jump/bunker/hook/sprint keep working, thrown only on release, strength from the speed at that moment, full at 2600. 2 to 7.2 AP (was 6), 600 to 3600 speed. Hum, glow and a bar on the R tile follow the speed |
+| Deadeye Mark | 2 AP down to half HP, then up to 10 at 5% | 2 AP at full HP, 4 at half, 12 at 10% and below |
+| Six quick rounds | waited for ever | 1 s after the roll, bar on the tile. The sure crit of Deadeye goes with them |
+| Fall gravity | switched once per frame, so 10 fps fell slower | inside the small movement steps (`UDuckPlayerMovement::GetGravityZ`); it matters now that the punch reads the speed of a fall |
+| Restart banner | "Your relics endure" on stage 1 | only from stage 6 on |
+
+**Checks.** New `Duck.Arrival` (first realm, boss, Duck Haven, all five realms, skip, restart, leaving in the middle) and `Duck.Totem` (two players, 15 maps new and old, one use, never in a battle, nobody stands up on the way to the boss). `Duck.HeroKits` in full, including the hook cases that failed since the new maps: the first champion played on the map behind the title, now it gets its own. Comet Punch flies the same at 60, 20 and 10 fps. `HeroParity`, `RunSummary`, `Profile`, `PartyScaling`, `Haven`, `StageEvents`, `WildMap`, `Ending`, `Comms`, `PartyUI`, `CollectionUI`, `Sandbox.Followup`, `HighGround`, `Traversal`: success. `RunSummary` failed once ("The victory shows on the title", a wait of 3 s for the menu's land) and passed alone. `coop.py`: all five pass; both sides see the film and the spent totem.
+**Changed checks.** Embark's clean start is now also asked of a restart. `HeroKits`: no case lifts Ironbeak into the air for the punch any more; `roll-fan` keeps aiming while the hero slides. `coop.py`: the guest is revived with the totem pole; a lone host is in Haven within 3 s instead of at once.
+**Not checked.** The sounds by ear, three or four players, Linux, other screen shapes, a packaged build.
+**Rollback.** Per row: Core/DuckGameMode.* and DuckGameState.* (restart, travel), Core/DuckArrival.* and UI/DuckArrivalHud.cpp (or `Duck.Arrival 0`), World/DuckReviveTotem.*, Character/DuckPlayerMovement.* with GAS/DuckAbilities.* (punch, Deadeye, roll) from e513060.
+
+## 2026-12-31 The interface painted like a wooden decoy duck
+
+**Hypothesis.** The screens looked machine-made because they used the stock fantasy kit: black glass, thin gold frames, diamonds, gradients, spaced capitals, "A · B · C" lines. If every part comes from one thing the game owns, a painted decoy duck, it looks like this game and reads faster. Method: Anthropic's `frontend-design` skill (its rules on palettes, type, copy and restraint) with the project's art and playtest skills.
+
+| Area | Before (e513060) | After |
+|---|---|---|
+| Surfaces | gradients, double gold frames, textures, diamonds | flat, slightly uneven boards in bottle green; a white neck ring under each heading; chestnut for bosses and defeat |
+| Colour meaning | gold for everything | orange only for what is chosen, paid or first; a white rim is where the mouse or gamepad is |
+| Type | serif capitals, letter-spaced | headings in Duck Carved (Open Sans Bold with cut corners, `Tools/fonts/`), the rest Open Sans Semibold; sentence case |
+| Title | text | a wordmark rendered in Blender, `Tools/blender/build_title_logo.py` |
+| Boss bar | "PHASE 1 — SWEEP · JUMP OR DASH OUT" | phase, the move in orange, the answer in white |
+| Names | IRONBEAK, SORREL, THE NINE-TAILED FOX, CALM | Ironbeak, Sorrel, the Nine-Tailed Fox, Calm (`Characters.ini`, `Enemies.ini`, code defaults) |
+| Fixed on the way | an elite's name was crossed by its own health bar; ending captions lay on the glowing floor | above the bar; in the black bar |
+
+**Checks.** `PartyUI`, `CollectionUI`, `RunSummary`, `Polish.Verification`, `Comms`, `StageEvents`, `Haven`, `Ending`, `FoxBoss`, `HeroParity`: success, and every picture looked at in 1280 x 720. `Haven` failed once ("The race never ended") while Blender and an import ran beside it, and passed alone. A Windows package shows the logo and both fonts in the menu and in a run (`menu.png`, `gameplay.png`); its smoke script still stops at exit code 777003, as it did before.
+**Changed checks.** Only wording: the two difficulty headings, "1,840 of 3,000", the five champion names, the wipe banner. `package.py` looks for the new fonts.
+**Not checked.** Other screen shapes and sizes, Linux, colour-blind players.
+**Rollback.** Restore Source/Duck/UI, Config/Balance/Characters.ini and Enemies.ini, and the banner texts in DuckGameMode.cpp, DuckGameState.cpp and DuckBossCharacter.cpp from e513060.
+
+## 2026-12-30 Reviving only between battles, and a build that works from a fresh checkout
+
+| Area | Before (e513060) | After |
+|---|---|---|
+| Revive totem | works at any time | not in the boss fight, not while an enemy hunts within 50 m, and 3 s after the last one (`ADuckReviveTotem::bInBattle`). The prompt says "Win the battle first", nothing is paid |
+| Fresh checkout, packaging | failed: `DuckRock::Pitch` and `DuckDeep::Shards` leaked into the files merged after them | `using namespace` only inside functions. Check with `Build.bat ... -DisableAdaptiveUnity`: without it, uncommitted files are compiled alone and hide this |
+
+**Changed checks.** `Duck.PartyScaling`: refused in a boss fight and near a hunter, allowed near a patrol that saw nobody, with a fight far away and after the pause. `coop.py`, lobby and run: the host waits 12 s instead of 3 before it leaves, because the guest was still building the menu's land.
+**Not checked.** How it feels in a run of three or four, Linux.
+**Rollback.** Restore Source/Duck/World/DuckReviveTotem.* and the two tests from e513060. Keep the namespace changes in Stage/.
+
 ## 2026-12-30 Maps from rock
 
 **Hypothesis.** Random maps stay generic as long as the land is one height for every spot: hills, but nothing over or under them, and caves are tubes. If the land is solid 3D stone that is added to and carved, there can be great halls, overhangs and floors above floors, and every stage can have a kind of land no other stage has. ([MAPS.md](../../Docs/MAPS.md))

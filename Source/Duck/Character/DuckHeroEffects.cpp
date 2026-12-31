@@ -2,11 +2,14 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckCombatJuiceComponent.h"
 #include "Combat/DuckVfxBurst.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/DuckMusicSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundBase.h"
 
 namespace DuckHeroParts
 {
@@ -18,6 +21,10 @@ namespace DuckHeroParts
 
 	const FLinearColor Plasma(0.20f, 0.92f, 1.f);
 	const FLinearColor Furnace(1.f, 0.56f, 0.12f);
+	const FLinearColor FurnaceLit(1.f, 0.72f, 0.28f);
+	// The see-through glow around the fist. Deep, because light behind it washes it out.
+	const FLinearColor Ember(1.f, 0.24f, 0.02f);
+	const FLinearColor EmberLit(1.7f, 0.4f, 0.03f);
 	const FLinearColor Aegis(1.f, 0.5f, 0.03f);
 }
 
@@ -68,7 +75,7 @@ void UDuckHeroEffects::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	const EDuckMove Move = Duck->IsDead() ? EDuckMove::None : Duck->GetShownMove();
 	MoveAge = Move == LastMove ? MoveAge + DeltaTime : 0.f;
 	UpdateHook(*Duck, Move == EDuckMove::Hook);
-	UpdateGlow(*Duck, Move);
+	UpdatePunch(*Duck, Move, DeltaTime);
 	UpdateTrail(*Duck, Move, DeltaTime);
 	UpdateShine(*Duck, DeltaTime);
 	LastMove = Move;
@@ -99,21 +106,68 @@ void UDuckHeroEffects::UpdateHook(const ADuckPlayerCharacter& Duck, bool bShow)
 	Claw->SetWorldTransform(FTransform(Turn, Hand + Line * Reached, FVector(0.26f, 0.26f, 0.34f)));
 }
 
-void UDuckHeroEffects::UpdateGlow(const ADuckPlayerCharacter& Duck, EDuckMove Move)
+void UDuckHeroEffects::UpdatePunch(const ADuckPlayerCharacter& Duck, EDuckMove Move, float DeltaTime)
 {
-	const bool bShow = Move == EDuckMove::PunchCharge || Move == EDuckMove::Punch;
-	if (bShow && !Glow) Glow = MakePart(DuckHeroParts::Sphere, DuckHeroParts::ShieldMaterial, DuckHeroParts::Furnace, 1.1f);
+	const bool bCharging = Duck.IsShownChargingPunch(), bFlying = Move == EDuckMove::Punch;
+	const float Power = Duck.GetShownPunchScore();
+	PunchPower = bCharging || bFlying ? FMath::FInterpTo(PunchPower, Power, DeltaTime, bFlying ? 30.f : 9.f) : 0.f;
+
+	// Both the pitch and the loudness follow the speed, up and down.
+	HumPitch = bCharging ? FMath::Lerp(0.6f, 1.9f, PunchPower) : 0.f;
+	if (bCharging && !Hum)
+	{
+		if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Duck/Audio/SFX_PunchHum.SFX_PunchHum")))
+		{
+			Hum = NewObject<UAudioComponent>(GetOwner());
+			Hum->bAutoActivate = false;
+			Hum->bAutoDestroy = false;
+			Hum->SetupAttachment(GetOwner()->GetRootComponent());
+			Hum->SetSound(Sound);
+			Hum->AttenuationSettings = UDuckCombatJuiceComponent::GetWorldFalloff();
+			Hum->RegisterComponent();
+		}
+	}
+	if (Hum && bCharging)
+	{
+		Hum->SetPitchMultiplier(HumPitch);
+		Hum->SetVolumeMultiplier(FMath::Lerp(0.28f, 1.f, PunchPower) * UDuckMusicSubsystem::GetGlobalSfxVolume());
+		if (!Hum->IsPlaying()) Hum->Play();
+	}
+	else if (Hum && Hum->IsPlaying()) Hum->FadeOut(0.06f, 0.f);
+
+	// A bright knock the moment there is no more to gain
+	const bool bFull = bCharging && Power >= (bPunchFull ? 0.9f : 1.f);
+	if (bFull && !bPunchFull)
+	{
+		UDuckCombatJuiceComponent::PlayWorldSfx(GetWorld(), TEXT("/Game/Duck/Audio/SFX_PunchFull.SFX_PunchFull"), Duck.GetActorLocation(), 0.8f, 1.f, 0.f);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), Duck.GetActorLocation(), DuckHeroParts::FurnaceLit, 40.f, 210.f, 0.22f, EDuckVfxShape::ShockwaveRing);
+	}
+	bPunchFull = bFull;
+
+	const bool bShow = bCharging || bFlying;
+	if (bShow && !Glow)
+	{
+		Glow = MakePart(DuckHeroParts::Sphere, DuckHeroParts::ShieldMaterial, DuckHeroParts::Furnace, 1.1f);
+		GlowPaint = Cast<UMaterialInstanceDynamic>(Glow->GetMaterial(0));
+	}
 	SetPart(Glow, bShow);
 	if (!bShow) return;
 
-	const bool bFlying = Move == EDuckMove::Punch;
-	const FVector Ahead = bFlying ? Duck.GetVelocity().GetSafeNormal() : Duck.GetActorForwardVector();
-	const FVector Fist = Duck.GetActorLocation() + Duck.GetActorQuat().RotateVector(bFlying ? FVector(0.f, 14.f, 4.f) : FVector(-26.f, 46.f, 14.f))
-		+ (bFlying ? Ahead * 74.f : FVector::ZeroVector);
-	// As big as the blow will be, from the first moment to the last.
-	const float Size = FMath::Lerp(0.48f, 1.25f, Duck.GetShownPunchScore()) * (1.f + 0.04f * FMath::Sin(GetWorld()->GetTimeSeconds() * 30.f));
+	// A dash or a dive throws the arm forward, so the glow goes with it.
+	const bool bAhead = Move != EDuckMove::None;
+	const FVector Ahead = bAhead ? Duck.GetVelocity().GetSafeNormal() : Duck.GetActorForwardVector();
+	const FVector Fist = Duck.GetActorLocation() + Duck.GetActorQuat().RotateVector(bAhead ? FVector(0.f, 14.f, 4.f) : FVector(-26.f, 46.f, 14.f))
+		+ (bAhead ? Ahead * 74.f : FVector::ZeroVector);
+	const float Size = FMath::Lerp(0.36f, 1.5f, PunchPower) * (1.f + (0.03f + 0.05f * PunchPower) * FMath::Sin(GetWorld()->GetTimeSeconds() * 30.f));
 	const FQuat Turn = FQuat::FindBetweenNormals(FVector::UpVector, Ahead.IsNearlyZero() ? FVector::UpVector : Ahead);
 	Glow->SetWorldTransform(FTransform(Turn, Fist, bFlying ? FVector(Size, Size, Size * 1.7f) : FVector(Size)));
+	if (GlowPaint) GlowPaint->SetVectorParameterValue(TEXT("ShieldColor"), FMath::Lerp(DuckHeroParts::Ember, DuckHeroParts::EmberLit, PunchPower));
+}
+
+void UDuckHeroEffects::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Hum) Hum->Stop();
+	Super::EndPlay(Reason);
 }
 
 void UDuckHeroEffects::UpdateTrail(const ADuckPlayerCharacter& Duck, EDuckMove Move, float DeltaTime)
@@ -147,7 +201,7 @@ void UDuckHeroEffects::UpdateTrail(const ADuckPlayerCharacter& Duck, EDuckMove M
 void UDuckHeroEffects::UpdateShine(ADuckPlayerCharacter& Duck, float DeltaTime)
 {
 	const UDuckAbilitySystemComponent* ASC = Duck.GetDuckASC();
-	const bool bSafe = ASC && !Duck.IsDead() && !Duck.IsHidden() && ASC->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
+	const bool bSafe = ASC && !Duck.IsDead() && !Duck.IsHidden() && !Duck.IsInFilm() && ASC->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
 	ShineAlpha = FMath::FInterpTo(ShineAlpha, bSafe ? 1.f : 0.f, DeltaTime, bSafe ? 26.f : 9.f);
 	Duck.SetShine(ShineAlpha, DuckHeroParts::Aegis);
 }

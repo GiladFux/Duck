@@ -31,18 +31,20 @@ namespace
 
 		bool IsValid() const { return Stats && Relics; }
 
-		FString Hits(TConstArrayView<float> Scales, int32 Count = 1, bool bCrit = false) const
+		FString Hits(TConstArrayView<float> Scales, int32 Count = 1, bool bCrit = false, bool bFromRelic = false) const
 		{
 			TArray<FString> Numbers;
-			for (const float Scale : Scales) Numbers.Add(FString::Printf(TEXT("%.0f"), DuckDetails::HitDamage(PS, Scale, 0.f, bCrit)));
+			for (const float Scale : Scales) Numbers.Add(FString::Printf(TEXT("%.0f"), DuckDetails::HitDamage(PS, Scale, 0.f, bCrit, bFromRelic)));
 			const FString Text = FString::Join(Numbers, TEXT(", "));
 			return Count > 1 ? FString::Printf(TEXT("%d × %s"), Count, *Text) : Text;
 		}
 
+		FString RelicHits(TConstArrayView<float> Scales, int32 Count = 1) const { return Hits(Scales, Count, false, true); }
+
 		/** A relic volley of Count shots. */
 		FString Volley(float Damage, int32 Count) const
 		{
-			return Hits({UDuckRelicComponent::GetVolleyShotDamage(Damage, Count, Profile.RelicDamageScale)}, Count);
+			return RelicHits({UDuckRelicComponent::GetVolleyShotDamage(Damage, Count, Profile.RelicDamageScale)}, Count);
 		}
 	};
 
@@ -111,7 +113,7 @@ namespace
 			TArray<float> Scales = ClickScales(Primary);
 			if (Scales.IsEmpty()) return;
 			for (float& Scale : Scales) Scale *= A.SwordDamagePercent * 0.01f * Power * View.Profile.RelicDamageScale;
-			Out.Add(EveryNthClick(1) + Verb + View.Hits(Scales));
+			Out.Add(EveryNthClick(1) + Verb + View.RelicHits(Scales));
 			return;
 		}
 		const float Percent = Kind == EDuckWeaponKind::Carbine ? A.CarbineDamagePercent : Kind == EDuckWeaponKind::Staff ? A.StaffDamagePercent
@@ -121,12 +123,12 @@ namespace
 	}
 }
 
-float DuckDetails::HitDamage(const ADuckPlayerState* PS, float Scale, float FlatDamage, bool bCrit)
+float DuckDetails::HitDamage(const ADuckPlayerState* PS, float Scale, float FlatDamage, bool bCrit, bool bFromRelic)
 {
 	const UDuckAttributeSet* Stats = PS ? PS->GetDuckAttributeSet() : nullptr;
 	if (!Stats) return 0.f;
 	// Mirrors UDuckDamageExecCalculation. The Highlands test compares both.
-	const float Damage = (FlatDamage + Stats->GetAttackPower() * Scale) * (1.f + Stats->GetDamageBonus())
+	const float Damage = (FlatDamage + Stats->GetAttackPower() * Scale) * (bFromRelic ? 1.f : 1.f + Stats->GetDamageBonus())
 		* (bCrit ? FMath::Max(1.2f, Stats->GetCritMultiplier()) : 1.f);
 	return FMath::Max(1.f, FMath::RoundToFloat(Damage));
 }
@@ -155,7 +157,7 @@ TArray<FString> DuckDetails::ForAbility(const UDuckGameplayAbility* Ability, con
 		TArray<float> Echo = Part.Scales;
 		for (float& Scale : Echo) Scale *= P.SplitDamage * P.RelicDamageScale;
 		const int32 Count = Part.SplitVolley == FDuckDamagePart::MeleeHit ? 1 : UDuckRelicComponent::GetSplitsPerShot(P.SplitCount, Part.SplitVolley);
-		Out.Add(FString::Printf(TEXT("%s + Briar Mirror: %s%s"), *Part.Label, *View.Hits(Echo, Count), Part.Count > 1 ? TEXT(" each") : TEXT("")));
+		Out.Add(FString::Printf(TEXT("%s + Briar Mirror: %s%s"), *Part.Label, *View.RelicHits(Echo, Count), Part.Count > 1 ? TEXT(" each") : TEXT("")));
 	}
 	if (Ability->AbilityInputTag == DuckTags::Ability_Primary)
 	{
@@ -219,25 +221,25 @@ TArray<FString> DuckDetails::ForRelic(const UDuckRelicData* Relic, const ADuckPl
 			Out.Add(TEXT("Bolts: ") + View.Volley(Power, UDuckRelicComponent::GetTriggerVolleyCount(Syn, Proc.ProcType, Stacks)));
 			break;
 		case EDuckRelicProcType::ChainLightning:
-			Out.Add(TEXT("Shock: ") + View.Hits({Damage}));
+			Out.Add(TEXT("Shock: ") + View.RelicHits({Damage}));
 			break;
 		case EDuckRelicProcType::ImpactLaunch:
-			Out.Add(FString::Printf(TEXT("Landing: %s to %s"), *View.Hits({Damage}), *View.Hits({Damage * Rules.BootMaxMomentum})));
+			Out.Add(FString::Printf(TEXT("Landing: %s to %s"), *View.RelicHits({Damage}), *View.RelicHits({Damage * Rules.BootMaxMomentum})));
 			break;
 		case EDuckRelicProcType::ExplosiveNova:
 			if (Relic->RelicId == TEXT("SunfireLantern")) break;
-			Out.Add(TEXT("Implosion: ") + View.Hits({Damage}));
+			Out.Add(TEXT("Implosion: ") + View.RelicHits({Damage}));
 			Out.Add(FString::Printf(TEXT("Burn: about %s per second"),
-				*View.Hits({(Rules.EmberBurnPercent + Rules.EmberBurnPerExtraStack * (Stacks - 1)) * 0.01f * P.RelicDamageScale})));
+				*View.RelicHits({(Rules.EmberBurnPercent + Rules.EmberBurnPerExtraStack * (Stacks - 1)) * 0.01f * P.RelicDamageScale})));
 			break;
 		case EDuckRelicProcType::FrostZone:
 		{
 			const float Interval = GetDefault<ADuckHazardZone>()->TickInterval;
-			Out.Add(FString::Printf(TEXT("Frost field: %.0f per second"), HitDamage(PS, Damage * Interval) / Interval));
+			Out.Add(FString::Printf(TEXT("Frost field: %.0f per second"), HitDamage(PS, Damage * Interval, 0.f, false, true) / Interval));
 			break;
 		}
 		case EDuckRelicProcType::OpeningStrike:
-			Out.Add(TEXT("Extra attack: ") + View.Hits({Damage}));
+			Out.Add(TEXT("Extra attack: ") + View.RelicHits({Damage}));
 			break;
 		default:
 			break;

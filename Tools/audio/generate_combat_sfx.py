@@ -14,6 +14,7 @@ import numpy as np
 RATE = 48000
 OUT = Path(__file__).resolve().parents[2] / "AssetsStaging/Audio"
 SOUNDS = {}
+LOOPS = set()
 
 
 # --- Toolkit -----------------------------------------------------------------
@@ -163,10 +164,12 @@ def crackle(mix, seconds, rate, low=900, high=6000):
     return band(np.convolve(x, kernel)[:len(x)], low, high) * 3
 
 
-def sound(name, seconds, level=1.):
-    """Level 1 is a loud attack. Peaks and loudness are matched, so nothing sticks out."""
+def sound(name, seconds, level=1., loop=False):
+    """Level 1 is a loud attack. Peaks and loudness are matched, so nothing sticks out. A loop joins its own end."""
     def register(make):
         SOUNDS[name] = (make, seconds, level)
+        if loop:
+            LOOPS.add(name)
         return make
     return register
 
@@ -215,6 +218,60 @@ def _(m):
     m.add(moving_band(m.noise(1.05), glide(1.05, 500, 4200, .8), .5) * rise ** 1.6, 0, .55)
     m.add(ring(.1, [(620, 1, .02), (1130, .7, .015)]), 0, .4)
     return drive(m.tape, 1.3) * np.minimum(1, (1.05 - t) / .02)
+
+
+@sound("PunchHum", 2., .55, loop=True)
+def _(m):
+    # Every wave and beat fits the two seconds a whole number of times. The game bends pitch and loudness with the speed.
+    t = clock(2.)
+    beat = .72 + .28 * np.sin(2 * np.pi * 14 * t)
+    hum = sum(g * np.sin(2 * np.pi * f * t + p) for f, g, p in
+              ((92, 1., 0), (93, .6, 1), (184, .75, .4), (277, .5, 2), (368, .42, .9), (554, .3, 1.7), (921, .16, .2)))
+    m.add(hum * beat, 0, .55)
+    m.add(np.sin(2 * np.pi * 1290 * t + 2.2 * np.sin(2 * np.pi * 7 * t)) * (.5 + .5 * np.sin(2 * np.pi * 3 * t)), 0, .09)
+    hiss = np.tile(m.noise(2.), 3)
+    m.add(band(hiss, 700, 3800, 1.4)[2 * RATE:4 * RATE] * beat, 0, .5)
+    return drive(m.tape, 1.2)
+
+
+@sound("PunchFull", .6, .75)
+def _(m):
+    m.add(band(m.noise(.05), 1200, 9000) * fall(.05, .008), 0, .8).add(thump(.2, 260, 90, .05), 0, .8)
+    m.add(ring(.6, [(784, 1, .16), (1175, .7, .13), (1568, .5, .1), (2637, .3, .06)]), .004, .7)
+    return drive(m.tape, 1.2)
+
+
+# --- Between the realms --------------------------------------------------------
+@sound("RiftLeave", .9, .8)
+def _(m):
+    # Everything is pulled into one point.
+    pull = np.linspace(0, 1, int(.62 * RATE)) ** 2.2
+    m.add(moving_band(m.noise(.62), glide(.62, 260, 4200, 1.7), .5) * pull, 0, 1.4)
+    m.add(tone(glide(.62, 70, 520, 1.9), (1, .5, .3, .2)) * pull, 0, .4)
+    m.add(thump(.28, 180, 40, .08), .62, 1.).add(ring(.28, [(1046, .5, .07), (1568, .4, .05)]), .62, .25)
+    return room(m.tape, .6, .22)
+
+
+@sound("RealmFall", 2., .8)
+def _(m):
+    # Wind that gets louder and lower on the way down
+    t = clock(2.)
+    rush = .25 + .75 * (t / 2.) ** 1.3
+    m.add(moving_band(m.noise(2.), glide(2., 2600, 700, .8), .7) * rush, 0, 1.3)
+    m.add(moving_band(m.noise(2.), 1100 + 500 * np.sin(2 * np.pi * 5.5 * t), .3) * rush, 0, .8)
+    m.add(tone(glide(2., 980, 260, 1.3), (1, .25)) * rush * (.8 + .2 * np.sin(2 * np.pi * 9 * t)), 0, .16)
+    return m.tape * np.minimum(1, t / .12)
+
+
+@sound("RealmLand", 2.6)
+def _(m):
+    m.add(thump(1., 130, 30, .3), 0, 1.5).add(band(m.noise(.5), 90, 1500) * fall(.5, .1), 0, 1.2)
+    m.add(shards(m, .9, 30, 240, 1700, .016, .02, .2), 0, .45)
+    # A warm chord opens over the new land.
+    for at, root in ((.06, 196.), (.12, 294.), (.2, 392.), (.3, 494.)):
+        m.add(bell(2.2, root, .75), at, .3)
+    m.add(moving_band(m.noise(1.5), glide(1.5, 500, 3400, .7), .6) * swell(1.5, .25, 1.4), .05, .35)
+    return room(drive(m.tape, 1.35), 1.4, .28)
 
 
 @sound("PunchThrow", .8)
@@ -900,15 +957,20 @@ def loudness(x):
 def render(name):
     make, seconds, level = SOUNDS[name]
     x = np.asarray(make(Mix(name, seconds)), dtype=float)
-    x = band(x - np.mean(x), 28, 15000, 2)
+    x = x - np.mean(x)
+    if name in LOOPS:
+        x = band(np.tile(x, 3), 28, 15000, 2)[len(x):2 * len(x)]
+    else:
+        x = band(x, 28, 15000, 2)
     # Match the loudness, then keep the peak below full scale.
     x *= .25 * level ** .7 / loudness(x)
     peak = np.max(np.abs(x))
     if peak > .9:
         x = np.where(np.abs(x) > .6, np.sign(x) * (.6 + .32 * np.tanh((np.abs(x) - .6) / .32)), x)
     n = min(len(x) // 4, int(.03 * RATE))
-    x[-n:] *= np.linspace(1, 0, n)
-    x[:48] *= np.linspace(0, 1, 48)
+    if name not in LOOPS:
+        x[-n:] *= np.linspace(1, 0, n)
+        x[:48] *= np.linspace(0, 1, 48)
     with wave.open(str(OUT / f"SFX_{name}.wav"), "wb") as f:
         f.setnchannels(1)
         f.setsampwidth(2)

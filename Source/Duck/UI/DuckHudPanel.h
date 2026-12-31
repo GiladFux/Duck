@@ -14,7 +14,7 @@ struct ADuckHUD::FHavenPanel
 	bool bMouse, bClick, bAltClick;
 	TArray<FBox2D> Buttons;
 
-	FHavenPanel(ADuckHUD& InHud, ADuckPlayerController* InPC, float InW, float InH, float Shade = 0.6f) : Hud(InHud), PC(InPC), W(InW), H(InH)
+	FHavenPanel(ADuckHUD& InHud, ADuckPlayerController* InPC, float InW, float InH, float HeadH, float Shade = 0.6f) : Hud(InHud), PC(InPC), W(InW), H(InH)
 	{
 		const FVector2D Screen(Hud.Canvas->ClipX, Hud.Canvas->ClipY);
 		S = static_cast<float>(FMath::Min(Screen.X / 1280., Screen.Y / 720.));
@@ -40,8 +40,8 @@ struct ADuckHUD::FHavenPanel
 			Hud.bHavenGamepad = true;
 		}
 
-		Hud.DrawRect(DuckHudHelpers::InkDeep(Shade), 0.f, 0.f, static_cast<float>(Screen.X), static_cast<float>(Screen.Y));
-		Hud.DrawOrnatePanel(X, Y, W * S, H * S, DuckHudHelpers::AgedGold());
+		Hud.DrawRect(DuckHudHelpers::PondShade(Shade), 0.f, 0.f, static_cast<float>(Screen.X), static_cast<float>(Screen.Y));
+		Hud.DrawMallardBoard(X, Y, W * S, H * S, HeadH * S, DuckHudHelpers::BottleLit(), DuckHudHelpers::Bottle(0.98f));
 	}
 
 	~FHavenPanel()
@@ -87,13 +87,12 @@ struct ADuckHUD::FHavenPanel
 		Hud.DrawRect(Ink, X + L * S, Y + T * S, BoxW * S, BoxH * S);
 	}
 
-	void Frame(float L, float T, float BoxW, float BoxH, const FLinearColor& Ink, float Line = 2.f)
+	void Board(float L, float T, float BoxW, float BoxH, const FLinearColor& Paint, float Depth = 0.f)
 	{
-		Rect(L, T, BoxW, Line, Ink);
-		Rect(L, T + BoxH - Line, BoxW, Line, Ink);
-		Rect(L, T, Line, BoxH, Ink);
-		Rect(L + BoxW - Line, T, Line, BoxH, Ink);
+		Hud.DrawBoard(X + L * S, Y + T * S, BoxW * S, BoxH * S, Paint, Depth * S);
 	}
+
+	void Focus(float L, float T, float BoxW, float BoxH) { Hud.DrawFocusRim(X + L * S, Y + T * S, BoxW * S, BoxH * S); }
 
 	void Label(const FString& Text, float L, float CenterY, float MaxW, float Size, const FLinearColor& Tint,
 		EDuckTextAlign Align = EDuckTextAlign::Left, EDuckTextStyle Style = EDuckTextStyle::BodyReadable)
@@ -104,10 +103,8 @@ struct ADuckHUD::FHavenPanel
 	bool Button(float L, float T, float BoxW, float BoxH, const FString& Text, bool bEnabled, bool bActive = false)
 	{
 		const bool bHot = Hot(L, T, BoxW, BoxH) && bEnabled;
-		Rect(L, T, BoxW, BoxH, bHot ? DuckHudHelpers::BurnishedGold(0.28f) : bActive ? DuckHudHelpers::AgedGold(0.17f) : DuckHudHelpers::IronRim(bEnabled ? 0.7f : 0.3f));
-		Rect(L, T + BoxH - 2.f, BoxW, 2.f, bHot || bActive ? DuckHudHelpers::BurnishedGold() : DuckHudHelpers::WeatheredSlate(0.45f));
-		Label(Text, L + BoxW * 0.5f, T + BoxH * 0.5f, BoxW - 12.f, 15.f,
-			!bEnabled ? DuckHudHelpers::MutedStone(0.6f) : bHot || bActive ? DuckHudHelpers::BurnishedGold() : DuckHudHelpers::ParchmentIvory(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+		Hud.DrawButtonBoard(X + L * S, Y + T * S, BoxW * S, BoxH * S, bActive, bHot, bEnabled);
+		Label(Text, L + BoxW * 0.5f, T + BoxH * (bEnabled ? 0.46f : 0.5f), BoxW - 12.f, 15.f, ButtonInk(bActive, bEnabled), EDuckTextAlign::Center);
 		return bHot && bClick;
 	}
 };

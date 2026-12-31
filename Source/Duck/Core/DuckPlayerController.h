@@ -88,7 +88,12 @@ public:
 	bool WantsDetails() const;
 
 	/** Any screen that takes the controls away from the hero */
-	bool IsPanelOpen() const { return bSandboxPanelOpen || HavenPanel.IsSet() || Ending; }
+	bool IsPanelOpen() const;
+
+	/** The film of entering a realm */
+	const class ADuckArrival* GetArrival() const { return Arrival; }
+	/** It is about to start, as soon as the map is up. Until then the screen stays inside the rift. */
+	bool IsArrivalDue() const;
 
 	/** The film after the last boss, and the win screen that follows it */
 	const class ADuckEnding* GetEnding() const { return Ending; }
@@ -420,6 +425,13 @@ protected:
 	bool bRaceLeaveArmed = false;
 	float EndingRunTime = 0.f;
 	void TickEnding(float DeltaTime);
+
+	UPROPERTY(Transient) TObjectPtr<ADuckArrival> Arrival;
+	/** The last arrival and departure that were shown, by their server time */
+	float SeenArrival = 0.f;
+	float SeenLeave = 0.f;
+	void TickArrival();
+	void DropArrival();
 	/** Holding the interact key leaves the Duck Haven race */
 	void TickRaceLeave(float DeltaTime);
 	/** Ends the film without touching any menu */

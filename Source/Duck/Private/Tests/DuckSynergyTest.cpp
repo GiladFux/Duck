@@ -1,6 +1,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -98,6 +99,12 @@ namespace DuckSynergyTestHelpers
 		ADuckEnemyCharacter* Enemy = World->SpawnActor<ADuckEnemyCharacter>(Location, FRotator::ZeroRotator, Params);
 		if (Enemy)
 		{
+			// Feet on the ground: the land is not level everywhere.
+			FHitResult Ground;
+			if (World->LineTraceSingleByObjectType(Ground, Location + FVector(0., 0., 400.), Location - FVector(0., 0., 600.), FCollisionObjectQueryParams(ECC_WorldStatic)))
+			{
+				Enemy->SetActorLocation(Ground.ImpactPoint + FVector(0., 0., Enemy->GetDefaultHalfHeight() + 2.));
+			}
 			Enemy->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
 			// Keep the target stationary and prevent AI abilities such as invulnerable burrowing.
 			if (AController* AI = Enemy->GetController()) AI->UnPossess();
@@ -135,8 +142,13 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	const FString OutputDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / (TEXT("synergy-") + FGuid::NewGuid().ToString()));
 	IFileManager::Get().MakeDirectory(*OutputDir, true);
 
+	// The same ground every time, as in Duck.HeroKits. A random start has a hill or a rock in the way now and then.
+	IConsoleVariable* Layout = IConsoleManager::Get().FindConsoleVariable(TEXT("Duck.LayoutSeed"));
+	if (Layout) Layout->Set(32);
+
 	// Start a clean single-player run on Class 0 (Aegis, Melee) and suppress ambient spawns.
 	Mode->StartSinglePlayerRun(0);
+	if (Layout) Layout->Set(0);
 	if (Mode->ThreatDirector)
 	{
 		Mode->ThreatDirector->ClearAllNonBossEnemies();
@@ -224,7 +236,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	}
 
 	// =========================================================================
-	// 2. Stacking Evolution (KingfisherBeak, CometFletching, AetherPrism)
+	// 2. Stacking Evolution (KingfisherBeak, CometFletching, PhantomFeather, AetherPrism)
 	// =========================================================================
 	{
 		// Bonuses that apply to everything the hero does: first copy and each further copy
@@ -244,20 +256,29 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			}
 		}
 
-		// KingfisherBeak: 1 pierce per copy, cap 5
+		// KingfisherBeak: 1 pierce per copy, cap 5, and +25% shot speed per copy, cap +200%
 		Relics->ClearRelics();
 		for (int32 Copies = 1; Copies <= 6; ++Copies)
 		{
 			AddById(TEXT("KingfisherBeak"), 1);
 			TestEqual(FString::Printf(TEXT("KingfisherBeak x%d PierceCount"), Copies), Relics->GetSynergyProfile().PierceCount, FMath::Min(Copies, 5));
+			TestEqual(FString::Printf(TEXT("KingfisherBeak x%d SpeedMultiplier"), Copies), Relics->GetSynergyProfile().SpeedMultiplier, 1.f + FMath::Min(Copies * 0.25f, 2.f));
 		}
 
-		// CometFletching: +50% shot speed per copy, cap +200%
+		// CometFletching (Giantsbane Arrow): +15% damage per copy to big foes. PhantomFeather: jumps 20% higher per copy, at most twice as high
 		Relics->ClearRelics();
 		for (int32 Copies = 1; Copies <= 5; ++Copies)
 		{
 			AddById(TEXT("CometFletching"), 1);
-			TestEqual(FString::Printf(TEXT("CometFletching x%d SpeedMultiplier"), Copies), Relics->GetSynergyProfile().SpeedMultiplier, 1.f + FMath::Min(Copies * 0.5f, 2.f));
+			TestEqual(FString::Printf(TEXT("CometFletching x%d damage to big foes"), Copies), Relics->GetBigFoeScale(), 1.f + Copies * 0.15f, 0.0001f);
+			TestEqual(TEXT("It leaves shots alone"), Relics->GetSynergyProfile().SpeedMultiplier, 1.f);
+		}
+		Relics->ClearRelics();
+		TestEqual(TEXT("Jumps are normal without the feather"), UDuckRelicComponent::GetJumpSpeedScale(Hero), 1.f);
+		for (int32 Copies = 1; Copies <= 6; ++Copies)
+		{
+			AddById(TEXT("PhantomFeather"), 1);
+			TestEqual(FString::Printf(TEXT("PhantomFeather x%d jump height"), Copies), FMath::Square(UDuckRelicComponent::GetJumpSpeedScale(Hero)), FMath::Min(1.f + Copies * 0.2f, 2.f), 0.0001f);
 		}
 
 		// AetherPrism (Legendary): 2 -> 3 -> 4 -> 5 -> 5 (cap at 5) + replicated hero orbital count sync
@@ -431,7 +452,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		ClearEnemies(Game);
 		RelicComp->ClearRelics();
 		for (const TPair<FName, int32>& Pair : TArray<TPair<FName, int32>>{
-			{TEXT("HourglassPearl"), 2}, {TEXT("GlacialHeart"), 1}, {TEXT("BriarMirror"), 1}, {TEXT("CometFletching"), 1}})
+			{TEXT("HourglassPearl"), 2}, {TEXT("GlacialHeart"), 1}, {TEXT("BriarMirror"), 1}, {TEXT("KingfisherBeak"), 1}})
 		{
 			if (UDuckRelicData* Data = FindRelic(Reg, Pair.Key)) RelicComp->AddRelic(Data, Pair.Value);
 		}
@@ -455,7 +476,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("Melee synergy wave uses CrescentWave style"), Wave->VisualStyle == EDuckProjectileStyle::CrescentWave);
 			TestTrue(TEXT("Melee synergy wave inherits BriarMirror SplitCount >= 2"), Wave->SplitCount >= 2);
-			TestTrue(TEXT("Melee synergy wave inherits CometFletching speed"), Wave->MovementComp->InitialSpeed >= 2399.f);
+			TestTrue(TEXT("Melee synergy wave inherits KingfisherBeak speed"), Wave->MovementComp->InitialSpeed >= 2699.f);
 			TestEqual(TEXT("Melee synergy wave carries the Pearl's coefficient"), Wave->ProcCoefficient, 0.3f);
 		}
 	}, 0.25f));
@@ -666,11 +687,11 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			TestEqual(Label, *Before - Early->Get()->GetDuckAttributeSet()->GetHealth(), PlayerState->GetDuckAttributeSet()->GetAttackPower() * ExpectedScale, 1.1f);
 		}, 0.4f));
 	};
-	WhistleHit(TEXT("A full-health foe takes the hit and 110% more"), 1.f, 0.f, true, 2.1f);
+	WhistleHit(TEXT("A full-health foe takes the hit and 90% more"), 1.f, 0.f, true, 1.9f);
 	WhistleHit(TEXT("A hurt foe takes only the hit"), 1.f, 0.f, false, 1.f);
 	WhistleHit(TEXT("Area hits without a proc coefficient do not count"), 0.f, 0.f, true, 1.f);
 	WhistleHit(TEXT("A barrier that takes the whole hit keeps the strike ready"), 1.f, 1.e4f, true, 0.f);
-	WhistleHit(TEXT("The next hit on health still triggers it"), 1.f, 0.f, false, 2.1f);
+	WhistleHit(TEXT("The next hit on health still triggers it"), 1.f, 0.f, false, 1.9f);
 
 	// Glacial Heart's frost field slows, not the hit. Hits without a proc coefficient leave no field.
 	auto Slowed = MakeShared<TArray<TWeakObjectPtr<ADuckEnemyCharacter>>>();
@@ -818,8 +839,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 	{
 		if (!TestTrue(TEXT("Briar foe alive"), Relic4->Foes.Num() == 1 && Relic4->Foes[0].IsValid())) return;
 		const float Echo = Relic4->Health[0] - Relic4->Foes[0]->GetDuckAttributeSet()->GetHealth();
-		TestTrue(FString::Printf(TEXT("Briar Mirror and one lyre add one 60.5%% slash (%.0f after a %.0f swing)"), Echo, *SwingDamage),
-			FMath::IsNearlyEqual(Echo, *SwingDamage * 0.605f, 1.f));
+		TestTrue(FString::Printf(TEXT("Briar Mirror and one lyre add one 63%% slash (%.0f after a %.0f swing)"), Echo, *SwingDamage),
+			FMath::IsNearlyEqual(Echo, *SwingDamage * 0.6325f, 1.f));
 		auto* PlayerState = WeakState.IsValid() ? WeakState->GetWorld()->GetFirstPlayerController()->GetPlayerState<ADuckPlayerState>() : nullptr;
 		if (PlayerState) PlayerState->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetCritChanceAttribute(), *SavedCrit);
 	}, 0.4f));
@@ -890,6 +911,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 		float NearHealth = 0.f;
 		float SideHealth = 0.f;
 		double Gap = 0.;
+		double Closest = 1.e6;
 		bool bSawStun = false;
 	};
 	for (const FWeaponCase& Case : WeaponCases)
@@ -938,6 +960,7 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			Check->Near = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Aim * 700.f);
 			Check->Side = SpawnDummyEnemy(Game, Reg, Pawn->GetActorLocation() + Aim * 780.f + Side * 200.f);
 			if (!Check->Near.IsValid() || !Check->Side.IsValid()) return;
+			Controller->SetControlRotation((Check->Near->GetActorLocation() - Controller->PlayerCameraManager->GetCameraLocation()).Rotation());
 			for (auto* Enemy : {Check->Near.Get(), Check->Side.Get()})
 			{
 				// Let launches move them even though no AI is driving.
@@ -978,6 +1001,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			const double Now = FPlatformTime::Seconds();
 			if (*End == 0.) *End = Now + Watch;
 			if (Check->Near.IsValid() && Check->Near->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Stunned)) Check->bSawStun = true;
+			// The tug can carry a foe past the other one.
+			if (Check->Near.IsValid() && Check->Side.IsValid()) Check->Closest = FMath::Min(Check->Closest, FVector::Dist2D(Check->Near->GetActorLocation(), Check->Side->GetActorLocation()));
 			return Now >= *End;
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, &Case, Check]()
@@ -992,7 +1017,8 @@ bool FDuckSynergyTest::RunTest(const FString& Parameters)
 			if (Case.Kind == EDuckWeaponKind::Scythe)
 			{
 				const double Gap = FVector::Dist2D(Check->Near->GetActorLocation(), Check->Side->GetActorLocation());
-				TestTrue(FString::Printf(TEXT("%s pulls foes together (%.0f -> %.0f)"), *Label, Check->Gap, Gap), Gap < Check->Gap - 40.);
+				TestTrue(FString::Printf(TEXT("%s pulls foes together (%.0f -> %.0f, then %.0f)"), *Label, Check->Gap, Check->Closest, Gap), Check->Closest < Check->Gap - 40.);
+				UE_LOG(LogTemp, Display, TEXT("%s gap %.0f, closest %.0f, at the end %.0f"), *Label, Check->Gap, Check->Closest, Gap);
 			}
 			TestEqual(Label + TEXT(" stuns only with the halberd"), Check->bSawStun, Case.Kind == EDuckWeaponKind::Halberd);
 			return true;

@@ -117,7 +117,7 @@ bool UDuckCommsComponent::Classify(const AActor* Actor, EDuckPing& OutKind, FStr
 
 	if (const auto* Totem = Cast<ADuckReviveTotem>(Actor))
 	{
-		OutKind = EDuckPing::Help;
+		if (OutName.IsEmpty()) OutKind = EDuckPing::Help;
 		NameIt(ADuckHUD::CleanPlayerName(Totem->DownedPlayerName) + TEXT(" needs help"));
 	}
 	else if (const auto* Chest = Cast<ADuckLootChest>(Actor))

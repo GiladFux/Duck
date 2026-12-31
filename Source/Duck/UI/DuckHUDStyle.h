@@ -6,13 +6,19 @@
 /** Palette and easing shared by the HUD's drawing files. Internal to UI. */
 namespace DuckHudHelpers
 {
-	// Convert intended sRGB display color (0..255) into true linear space so Canvas DrawRect
-	// renders rich dark-mythic obsidian/ink instead of gamma-washed grey.
+	/** The colour as a painting program shows it. Canvas wants linear light. */
 	inline FLinearColor SRGB(uint8 R, uint8 G, uint8 B, float A = 1.f)
 	{
 		FLinearColor Out = FLinearColor::FromSRGBColor(FColor(R, G, B, 255));
 		Out.A = A;
 		return Out;
+	}
+
+	/** "PRISM RAYS" becomes "Prism rays"; mixed-case text stays as it is */
+	inline FString SentenceCase(const FString& Text)
+	{
+		const FString Clean = Text.TrimStartAndEnd();
+		return Clean.Equals(Clean.ToUpper(), ESearchCase::CaseSensitive) ? Clean.Left(1) + Clean.Mid(1).ToLower() : Clean;
 	}
 
 	inline FLinearColor WithAlpha(const FLinearColor& C, float A)
@@ -29,39 +35,53 @@ namespace DuckHudHelpers
 			A);
 	}
 
-	// --- Wukong-Inspired Dark-Mythic Ink / Parchment / Aged-Gold Palette ---
-	inline FLinearColor InkDeep(float A = 0.96f)         { return SRGB(9, 10, 14, A); }       // #090A0E
-	inline FLinearColor InkPanel(float A = 0.95f)        { return SRGB(17, 19, 26, A); }      // #11131A
-	inline FLinearColor InkRecessed(float A = 0.98f)     { return SRGB(6, 7, 11, A); }        // #06070B
-	inline FLinearColor ParchmentIvory(float A = 1.f)    { return SRGB(240, 231, 213, A); }   // #F0E7D5
-	inline FLinearColor MutedStone(float A = 1.f)        { return SRGB(154, 163, 181, A); }   // #9AA3B5 (>=4.8:1)
-	inline FLinearColor WeatheredSlate(float A = 1.f)    { return SRGB(111, 123, 147, A); }   // #6F7B93 (>=3.6:1)
-	inline FLinearColor AgedGold(float A = 1.f)          { return SRGB(216, 182, 115, A); }   // #D8B673
-	inline FLinearColor BurnishedGold(float A = 1.f)     { return SRGB(243, 213, 141, A); }   // #F3D58D
-	inline FLinearColor JadeVital(float A = 1.f)         { return SRGB(60, 168, 114, A); }    // #3CA872
-	inline FLinearColor CinnabarRed(float A = 1.f)       { return SRGB(201, 66, 59, A); }     // #C9423B
-	inline FLinearColor CelestialAzure(float A = 1.f)    { return SRGB(79, 170, 209, A); }    // #4FAAD1
-	inline FLinearColor ImperialCrimson(float A = 1.f)   { return SRGB(184, 53, 48, A); }     // #B83530
-	inline FLinearColor AmethystAccent(float A = 1.f)    { return SRGB(172, 112, 232, A); }
-	inline FLinearColor MoltenCritGold(float A = 1.f)    { return SRGB(255, 208, 90, A); }    // #FFD05A
-	inline FLinearColor IronRim(float A = 1.f)           { return SRGB(46, 52, 66, A); }
+	// Painted like a wooden decoy: a mallard's bottle-green head, white neck ring, brown breast and orange bill.
+	// Orange is only for what is chosen, what you can press now, and gold. Flat paint: no gradients, hairlines or ornaments.
+	inline FLinearColor PondShade(float A = 0.96f)       { return SRGB(9, 32, 29, A); }       // Behind windows, over the world
+	inline FLinearColor Bottle(float A = 0.96f)          { return SRGB(22, 66, 57, A); }      // Boards
+	inline FLinearColor BottleLit(float A = 1.f)         { return SRGB(33, 94, 79, A); }      // Heads and raised boards
+	inline FLinearColor Plank(float A = 1.f)             { return SRGB(52, 122, 103, A); }    // Buttons, white text 4.8:1
+	inline FLinearColor Hollow(float A = 1.f)            { return SRGB(12, 43, 37, A); }      // Carved out: slots, tracks, fields
+	inline FLinearColor NeckRing(float A = 1.f)          { return SRGB(244, 246, 238, A); }   // The white ring under a head
+	inline FLinearColor Feather(float A = 1.f)           { return SRGB(246, 248, 242, A); }   // Text
+	inline FLinearColor Reed(float A = 1.f)              { return SRGB(178, 205, 192, A); }   // Second text, 6:1 on Bottle
+	inline FLinearColor Faded(float A = 1.f)             { return SRGB(128, 162, 148, A); }   // Switched off, 3.8:1 on Bottle
+	inline FLinearColor Bill(float A = 1.f)              { return SRGB(240, 156, 34, A); }
+	inline FLinearColor BillLit(float A = 1.f)           { return SRGB(255, 190, 66, A); }
+	inline FLinearColor Bark(float A = 1.f)              { return SRGB(46, 26, 12, A); }      // Text on Bill and NeckRing
+	inline FLinearColor Chestnut(float A = 1.f)          { return SRGB(104, 54, 36, A); }     // Boards of bosses and enemies
+	inline FLinearColor Leaf(float A = 1.f)              { return SRGB(134, 214, 84, A); }    // Health, done, ready
+	inline FLinearColor Danger(float A = 1.f)            { return SRGB(232, 88, 64, A); }
+	inline FLinearColor Speculum(float A = 1.f)          { return SRGB(116, 184, 246, A); }   // The blue wing patch: barrier and party
+	inline FLinearColor Crimson(float A = 1.f)           { return SRGB(214, 62, 48, A); }
+	inline FLinearColor Violet(float A = 1.f)            { return SRGB(186, 134, 240, A); }
+	inline FLinearColor CritYellow(float A = 1.f)        { return SRGB(255, 208, 90, A); }
+	inline FLinearColor Seam(float A = 1.f)              { return SRGB(46, 112, 96, A); }     // Lines between things on Bottle
 
 	inline FLinearColor DifficultyInk(EDuckDifficulty Difficulty)
 	{
-		return Difficulty == EDuckDifficulty::Easy ? SRGB(128, 232, 164) : Difficulty == EDuckDifficulty::Hard ? SRGB(255, 132, 100) : BurnishedGold();
+		return Difficulty == EDuckDifficulty::Easy ? Leaf() : Difficulty == EDuckDifficulty::Hard ? SRGB(255, 138, 108) : BillLit();
 	}
 
 	inline FLinearColor GetRichRarityColor(EDuckRarity Rarity, float A = 1.f)
 	{
 		switch (Rarity)
 		{
-		case EDuckRarity::Common:    return SRGB(188, 196, 210, A);
-		case EDuckRarity::Rare:      return SRGB(79, 170, 238, A);
-		case EDuckRarity::Epic:      return SRGB(184, 112, 244, A);
-		case EDuckRarity::Legendary: return SRGB(246, 186, 68, A);
-		default:                     return ParchmentIvory(A);
+		case EDuckRarity::Common:    return SRGB(206, 218, 212, A);
+		case EDuckRarity::Rare:      return SRGB(116, 186, 250, A);
+		case EDuckRarity::Epic:      return SRGB(200, 146, 250, A);
+		case EDuckRarity::Legendary: return SRGB(255, 190, 66, A);
+		default:                     return Feather(A);
 		}
 	}
+
+	/** A bright rarity or ability colour as flat paint for a slot, dark enough for the icon on it */
+	inline FLinearColor SlotPaint(const FLinearColor& C, float A = 1.f)
+	{
+		return FLinearColor(C.R * .30f + .008f, C.G * .30f + .012f, C.B * .30f + .010f, A);
+	}
+
+	inline float Luminance(const FLinearColor& C) { return C.R * .2126f + C.G * .7152f + C.B * .0722f; }
 
 	inline float EaseOutCubic(float T)
 	{

@@ -3,7 +3,7 @@
 One pair covers the lobby, start rules, shared gold, revive, restart and the host leaving. Another covers joining mid-run.
 A third starts both players on the title and covers typing an address, a failed join and LAN discovery.
 A fourth joins in Duck Haven, uses every station there and travels with the host.
-The last one takes jump pads as a guest with a slow connection."""
+The last two take jump pads and throw Comet Punch as a guest with a slow connection."""
 import json
 import math
 import re
@@ -30,6 +30,8 @@ def launch(directory, port, host, scenario="run"):
         args.append("-DuckCoopLate")
     if scenario == "pads":
         args.extend(["-DuckCoopPads", "-PktLag=45", "-PktLagVariance=10"])
+    if scenario == "punch":
+        args.extend(["-DuckCoopPunch", "-PktLag=45", "-PktLagVariance=10"])
     if scenario == "visuals":
         args[args.index("-nullrhi")] = "-RenderOffscreen"
         args.extend(["-DuckCoopVisuals", "-windowed", "-ResX=1280", "-ResY=720"])
@@ -84,7 +86,7 @@ def validate(report, scenario):
 def run(scenario):
     directory = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     directory.mkdir(parents=True)
-    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven", "pads": "jump pads", "visuals": "guest portals and fox"}[scenario]
+    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven", "pads": "jump pads", "punch": "Comet Punch", "visuals": "guest portals and fox"}[scenario]
     print(f"Evidence for {name} in {directory}", flush=True)
     report = {"status": "FAIL", "scenario": name, "exit_codes": {}}
     processes = {}
@@ -148,9 +150,11 @@ def main():
         return 0 if run("visuals") else 1
     if "--pads" in sys.argv:
         return 0 if run("pads") else 1
+    if "--punch" in sys.argv:
+        return 0 if run("punch") else 1
     # Separate ports and evidence folders, so the pairs can run together.
     with ThreadPoolExecutor(3) as pool:
-        return 0 if all(list(pool.map(run, ("run", "late", "menu", "haven", "pads")))) else 1
+        return 0 if all(list(pool.map(run, ("run", "late", "menu", "haven", "pads", "punch")))) else 1
 
 
 if __name__ == "__main__":

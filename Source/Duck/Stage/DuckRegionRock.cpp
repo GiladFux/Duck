@@ -45,7 +45,6 @@ namespace DuckRockLand
 		}
 	}
 }
-using namespace DuckRockLand;
 
 void FDuckRegion::BuildRock(int32 InChapter, int32 InSeed)
 {
@@ -182,6 +181,7 @@ void FDuckRegion::BuildRock(int32 InChapter, int32 InSeed)
 /** Every square gets a list of the triangles above it that a foot could come down on, the highest first */
 void FDuckRegion::SortFaces()
 {
+	using namespace DuckRockLand;
 	const FDuckRock& Land = *Rock;
 	const int32 Num = Land.Faces.Num() / 3;
 	auto Corner = [&Land](int32 T, int32 K) -> const FVector3f& { return Land.Points[Land.Faces[T * 3 + K]]; };
@@ -226,6 +226,7 @@ void FDuckRegion::SortFaces()
 
 template <typename TVisit> void FDuckRegion::EachFloor(const FVector2D& XY, TVisit Visit) const
 {
+	using namespace DuckRockLand;
 	const FIntPoint C = CellOf(XY);
 	if (!InGrid(C)) return;
 	const FDuckRock& Land = *Rock;
@@ -328,6 +329,7 @@ double FDuckRegion::RoadAt(const FVector& Feet) const
 
 bool FDuckRegion::PickFloor(FRandomStream& Rng, FVector& OutFeet) const
 {
+	using namespace DuckRockLand;
 	if (Country.IsEmpty()) return false;
 	const FIntPoint At = Country[Rng.RandRange(0, Country.Num() - 1)];
 	const double X = Rng.FRand(), Y = Rng.FRand();
@@ -493,6 +495,7 @@ void FDuckRegion::SeeFromAbove()
 /** As FindTrail, over all floors of the rock */
 bool FDuckRegion::StepToward(const FVector& From, const FVector& Goal, FVector& OutPlace) const
 {
+	using namespace DuckRockLand;
 	auto Ground = [this](const FVector& P, int32& OutCell)
 	{
 		// The closest floor that belongs to the ways

@@ -149,6 +149,12 @@ public:
 	float GetRegenScale() const;
 	float GetHealingScale() const;
 
+	/** Damage of every kind against elites, minibosses and bosses. */
+	float GetBigFoeScale() const;
+
+	/** Take-off speed of Instigator's jumps, compared with a hero without relics. Never more than twice the height. */
+	static float GetJumpSpeedScale(const AActor* Instigator);
+
 	/** Healing this hero gives to others. Only the weapon can raise it. */
 	float GetGivenHealingScale() const;
 

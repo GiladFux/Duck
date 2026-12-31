@@ -130,10 +130,9 @@ namespace DuckRock
 	}
 }
 
-using namespace DuckRock;
-
 double FDuckRock::Noise(const FVector2D& P, int32 Salt)
 {
+	using namespace DuckRock;
 	const int32 X = FMath::FloorToInt32(P.X), Y = FMath::FloorToInt32(P.Y);
 	const double FX = P.X - X, FY = P.Y - Y, U = Fade(FX), V = Fade(FY);
 	auto Corner = [&](int32 DX, int32 DY)
@@ -147,6 +146,7 @@ double FDuckRock::Noise(const FVector2D& P, int32 Salt)
 
 double FDuckRock::Noise(const FVector& P, int32 Salt)
 {
+	using namespace DuckRock;
 	const int32 X = FMath::FloorToInt32(P.X), Y = FMath::FloorToInt32(P.Y), Z = FMath::FloorToInt32(P.Z);
 	const double FX = P.X - X, FY = P.Y - Y, FZ = P.Z - Z, U = Fade(FX), V = Fade(FY), W = Fade(FZ);
 	auto Corner = [&](int32 DX, int32 DY, int32 DZ)
@@ -167,6 +167,7 @@ int32 FDuckRock::CellAt(const FVector2D& XY)
 
 double FDuckRock::Solid(const FVector& P) const
 {
+	using namespace DuckRock;
 	const double X = FMath::Clamp(P.X / Pitch + Grid / 2, 0., Grid - 1.001), Y = FMath::Clamp(P.Y / Pitch + Grid / 2, 0., Grid - 1.001);
 	const double Z = FMath::Clamp((P.Z - Bottom) / Pitch, 0., Levels - 1.001);
 	const int32 IX = int32(X), IY = int32(Y), IZ = int32(Z);
@@ -185,6 +186,7 @@ FVector FDuckRock::Slope(const FVector& P) const
 
 void FDuckRock::Raise(const TArray<FForm>& List, int32 From)
 {
+	using namespace DuckRock;
 	constexpr int32 Tile = 11;	// 25 a side
 	constexpr int32 Side = Grid / Tile;
 	struct FBox { FVector2D Min, Max; };
@@ -258,6 +260,7 @@ void FDuckRock::Raise(const TArray<FForm>& List, int32 From)
 /** Walls crumble in layers. Floors stay as they were laid. */
 void FDuckRock::Weather()
 {
+	using namespace DuckRock;
 	const TArray<float> Old = Field;
 	ParallelFor(Grid, [&](int32 Y)
 	{
@@ -293,6 +296,7 @@ void FDuckRock::Weather()
 
 void FDuckRock::FindFloors()
 {
+	using namespace DuckRock;
 	TArray<TArray<FFloor>> Rows;
 	TArray<TArray<int32>> Counts;
 	Rows.SetNum(Cells);
@@ -379,6 +383,7 @@ void FDuckRock::FindFloors()
 
 bool FDuckRock::IsRamp(const FVector& A, const FVector& B) const
 {
+	using namespace DuckRock;
 	for (const double Share : {.25, .5, .75})
 	{
 		const FVector Even = A * (1. - Share) + B * Share;
@@ -412,6 +417,7 @@ int32 FDuckRock::FloorAt(const FVector2D& XY, double Z, double Far) const
 
 void FDuckRock::Flood()
 {
+	using namespace DuckRock;
 	for (FFloor& F : Floors) F.bReach = false;
 	if (Spots.IsEmpty()) return;
 	TArray<FIntPoint> Open;
@@ -542,6 +548,7 @@ void FDuckRock::Skin()
 
 FDuckRock::FForm& FDuckRock::Round(const FVector2D& At, double Radius, double Low, double High, FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	FForm& F = Forms.AddDefaulted_GetRef();
 	F.At = At;
 	F.Radius = Radius;
@@ -555,6 +562,7 @@ FDuckRock::FForm& FDuckRock::Round(const FVector2D& At, double Radius, double Lo
 
 FDuckRock::FForm& FDuckRock::Hollow(const FVector2D& At, double Radius, double Low, double High, FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	FForm& F = Round(At, Radius, Low, High, Rng);
 	F.bVoid = true;
 	F.Lobes = .22;
@@ -591,6 +599,7 @@ FDuckRock::FForm& FDuckRock::Bore(const TArray<FVector>& Line, double Half, doub
 
 void FDuckRock::Plant(FSpot& Spot) const
 {
+	using namespace DuckRock;
 	double Best = MAX_dbl;
 	FVector At = Spot.At;
 	for (double Far = 0.; Far < Spot.Radius + 14.; Far += 2.)
@@ -612,6 +621,7 @@ void FDuckRock::Plant(FSpot& Spot) const
 
 int32 FDuckRock::AddSpot(const FVector& At, double Radius, ESpot Kind, bool bClearing)
 {
+	using namespace DuckRock;
 	FSpot S;
 	S.At = At;
 	S.Radius = Radius;
@@ -622,6 +632,7 @@ int32 FDuckRock::AddSpot(const FVector& At, double Radius, ESpot Kind, bool bCle
 
 bool FDuckRock::FindWay(const FVector& From, const FVector& To, double Steepest, double Half, TArray<FVector>& Out)
 {
+	using namespace DuckRock;
 	// Squares of 4 m, steps of 1 m up or down, and which way one walks: nobody turns on the spot to get higher
 	constexpr double Step = 4.;
 	constexpr int32 Side = 137, High = 118, Turns = 8;
@@ -832,6 +843,7 @@ void FDuckRock::Stair(const FVector& Foot, const FVector& Head, double Half)
 
 bool FDuckRock::Throw(const FVector& From, const FVector& To, double Over)
 {
+	using namespace DuckRock;
 	FPad Pad;
 	Pad.From = From;
 	Pad.To = To;
@@ -859,6 +871,7 @@ bool FDuckRock::Throw(const FVector& From, const FVector& To, double Over)
 /** Looks for level ground that nobody gets to, the widest first, and builds a way or a pad */
 void FDuckRock::ReachAll()
 {
+	using namespace DuckRock;
 	TArray<FVector> Given;
 	for (int32 Round_ = 0; Round_ < 14; ++Round_)
 	{
@@ -944,6 +957,7 @@ void FDuckRock::ClearWays()
 
 bool FDuckRock::MendWays()
 {
+	using namespace DuckRock;
 	const int32 From = Roads.Num();
 	TArray<int32> Seen;	// by floor: the last way that came along
 	Seen.Init(INDEX_NONE, Floors.Num());
@@ -1022,6 +1036,7 @@ bool FDuckRock::MendWays()
 
 bool FDuckRock::NearWay(const FVector& P, double Aside, double Under, double Over) const
 {
+	using namespace DuckRock;
 	for (const FWay& W : Ways)
 	{
 		for (int32 I = 1; I < W.Line.Num(); ++I)
@@ -1038,6 +1053,7 @@ bool FDuckRock::NearWay(const FVector& P, double Aside, double Under, double Ove
 
 void FDuckRock::Walk(int32 Cell, int32 Floor, TArray<float>& Out) const
 {
+	using namespace DuckRock;
 	Out.Init(MAX_flt, Floors.Num());
 	// Steps of 2 and 2.8 m: rings of a metre keep them in order
 	TArray<TArray<FIntPoint>> Rings;
@@ -1065,6 +1081,7 @@ void FDuckRock::Walk(int32 Cell, int32 Floor, TArray<float>& Out) const
 
 void FDuckRock::AddPads(int32 Wanted)
 {
+	using namespace DuckRock;
 	auto Level = [&](int32 Cell, int32 F)
 	{
 		if (!Floors[F].bReach || Floors[F].Up < .93f || Floors[F].Room < (Chapter == 3 ? 11.f : 16.f)) return false;
@@ -1127,6 +1144,7 @@ void FDuckRock::AddPads(int32 Wanted)
 
 void FDuckRock::AddHops(int32 Wanted, FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	FindFloors();
 	Flood();
 	constexpr double Lift = 2.7;
@@ -1195,6 +1213,7 @@ void FDuckRock::AddHops(int32 Wanted, FRandomStream& Rng)
 
 bool FDuckRock::Build(int32 InChapter, int32 InSeed, int32 Draw, bool bAnyway)
 {
+	using namespace DuckRock;
 	*this = FDuckRock();
 	Chapter = InChapter;
 	Seed = InSeed;
@@ -1232,6 +1251,7 @@ bool FDuckRock::Build(int32 InChapter, int32 InSeed, int32 Draw, bool bAnyway)
 
 bool FDuckRock::Settle(FSpot& Spot) const
 {
+	using namespace DuckRock;
 	const int32 Far = FMath::Max(1, FMath::CeilToInt32(Spot.Radius / Pitch));
 	double Best = MAX_dbl;
 	FVector At = Spot.At;

@@ -7,6 +7,19 @@
 #include "Stage/DuckStageEvents.h"
 #include "DuckGameState.generated.h"
 
+/** When the party leaves a realm and when it entered this one. Server times, 0 = nothing to show. */
+USTRUCT()
+struct FDuckRealmTravel
+{
+	GENERATED_BODY()
+
+	UPROPERTY() float Leave = 0.f;
+	UPROPERTY() float Arrive = 0.f;
+	/** A new stage starts with a short film, once the map with this layout stands. Other places just open up. */
+	UPROPERTY() bool bFilm = false;
+	UPROPERTY() int32 LayoutSeed = 0;
+};
+
 UCLASS()
 class DUCK_API ADuckGameState : public AGameStateBase
 {
@@ -53,6 +66,10 @@ public:
 	/** A shared rift is about to carry the party away. 0 when no departure is pending. */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Party")
 	float RiftDepartServerTime = 0.f;
+
+	/** The way between two realms, for the pictures only */
+	UPROPERTY(Replicated)
+	FDuckRealmTravel Travel;
 
 	/** Who opened that rift. Empty in solo. */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Party")

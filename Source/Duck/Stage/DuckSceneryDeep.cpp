@@ -1049,11 +1049,12 @@ namespace DuckDeep
 
 namespace DuckScenery
 {
-	using namespace DuckDeep;
+	using namespace DuckDressing;
 
 	// ---------------------------------------------------------------- 3 Moonlit Cliffs
 	void DressCliffs(FDresser& D, int32 Place, FRandomStream& Rng)
 	{
+		using namespace DuckDeep;
 		FIsland W(D, Place, Rng);
 		const int32 Piece = W.Roll(0, 5);
 		switch (W.Here.Kind)
@@ -1091,6 +1092,7 @@ namespace DuckScenery
 	// ---------------------------------------------------------------- 4 Ashen Caldera
 	void DressCaldera(FDresser& D, int32 Place, FRandomStream& Rng)
 	{
+		using namespace DuckDeep;
 		FCrater W(D, Place, Rng);
 		const int32 Piece = W.Roll(0, 5);
 		FVector2D At = W.Here.At, Next;
@@ -1129,6 +1131,7 @@ namespace DuckScenery
 	// ---------------------------------------------------------------- 5 Obsidian Spire
 	void DressSpire(FDresser& D, int32 Place, FRandomStream& Rng)
 	{
+		using namespace DuckDeep;
 		FCity W(D, Place, Rng);
 		const int32 Piece = W.Roll(0, 5);
 		const FVector2D& C = W.C;

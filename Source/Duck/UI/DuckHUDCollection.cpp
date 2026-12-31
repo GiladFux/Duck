@@ -16,8 +16,8 @@
 
 namespace
 {
-	const FLinearColor DoneGreen = SRGB(128, 232, 164);
-	const FLinearColor BodyInk = SRGB(214, 204, 184);
+	const FLinearColor DoneGreen = Leaf();
+	const FLinearColor BodyInk = Reed();
 
 	FString ChampionName(FName ClassId)
 	{
@@ -98,35 +98,33 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 		All += Lists[I].Num();
 	}
 
-	DrawEngravedPanel(U.X, U.Y, S, PanelW, PanelH);
-	U.Text(TEXT("C O L L E C T I O N"), Left, 44.f, 27.f, 480.f, BurnishedGold(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	DrawWindow(U.X, U.Y, S, PanelW, PanelH, 62.f);
+	U.Text(TEXT("Collection"), Left, 33.f, 32.f, 480.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	// Round down, so 100% means everything.
 	const int32 Percent = All > 0 ? AllFound * 100 / All : 0;
 	const float MeterX = Right - 220.f;
-	U.Text(FString::Printf(TEXT("%d%% complete"), Percent), MeterX - 14.f, 44.f, 17.f, 200.f, ParchmentIvory(), EDuckTextAlign::Right);
-	U.Fill(AgedGold(0.6f), MeterX, 38.f, 220.f, 12.f);
-	U.Fill(InkRecessed(1.f), MeterX + 1.f, 39.f, 218.f, 10.f);
-	if (All > 0) U.Down(BurnishedGold(), AgedGold(), MeterX + 1.f, 39.f, 218.f * AllFound / All, 10.f);
+	U.Text(FString::Printf(TEXT("%d%% complete"), Percent), MeterX - 14.f, 33.f, 17.f, 200.f, Feather(), EDuckTextAlign::Right);
+	U.Fill(Hollow(), MeterX, 27.f, 220.f, 12.f);
+	if (All > 0) U.Fill(Bill(), MeterX, 27.f, 220.f * AllFound / All, 12.f);
 
-	static const TCHAR* Titles[] = { TEXT("CHAMPIONS"), TEXT("RELICS"), TEXT("EQUIPMENT"), TEXT("ACHIEVEMENTS") };
+	static const TCHAR* Titles[] = { TEXT("Ducks"), TEXT("Relics"), TEXT("Equipment"), TEXT("Achievements") };
 	static_assert(UE_ARRAY_COUNT(Titles) == DuckCollection::NumTabs);
 	constexpr float TabsX = Left + 36.f;
 	constexpr float TabW = (Right - Left - 72.f) / DuckCollection::NumTabs;
-	U.Text(TEXT("Q"), Left + 14.f, 89.f, 16.f, 24.f, AgedGold(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-	U.Text(TEXT("E"), Right - 14.f, 89.f, 16.f, 24.f, AgedGold(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
+	U.Text(TEXT("Q"), Left + 14.f, 92.f, 16.f, 24.f, Reed(), EDuckTextAlign::Center);
+	U.Text(TEXT("E"), Right - 14.f, 92.f, 16.f, 24.f, Reed(), EDuckTextAlign::Center);
 	for (int32 I = 0; I < DuckCollection::NumTabs; ++I)
 	{
 		const float X = TabsX + I * TabW;
 		const float W = TabW - 8.f;
 		const bool bActive = I == Tab;
-		const bool bHover = U.Over(X, 70.f, W, 38.f);
-		U.Down(bActive ? AgedGold(0.10f) : InkPanel(0.80f), bActive ? AgedGold(0.32f) : InkRecessed(0.88f), X, 70.f, W, 38.f);
-		U.Frame(bActive ? BurnishedGold() : AgedGold(bHover ? 0.75f : 0.34f), X, 70.f, W, 38.f, bActive ? 1.6f : 1.f);
-		const FString Count = FString::Printf(TEXT("%d / %d"), Found[I], Lists[I].Num());
+		const bool bHover = U.Over(X, 73.f, W, 40.f);
+		DrawButtonBoard(U.X + X * S, U.Y + 73.f * S, W * S, 40.f * S, bActive, bHover);
+		const FString Count = FString::Printf(TEXT("%d/%d"), Found[I], Lists[I].Num());
 		const float CountW = U.Width(Count, 15.f);
-		U.Text(Titles[I], X + 16.f, 89.f, 17.f, W - 48.f - CountW, bActive || bHover ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		U.Text(Count, X + W - 16.f, 89.f, 15.f, CountW + 1.f, bActive ? ParchmentIvory() : MutedStone(), EDuckTextAlign::Right);
-		if (Lists[I].ContainsByPredicate([](const DuckCollection::FEntry& Entry) { return Entry.bUnseen; })) U.NewDot(X + W - 2.f, 72.f);
+		U.Text(Titles[I], X + 16.f, 91.f, 18.f, W - 48.f - CountW, ButtonInk(bActive), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(Count, X + W - 16.f, 91.f, 15.f, CountW + 1.f, ButtonInk(bActive), EDuckTextAlign::Right);
+		if (Lists[I].ContainsByPredicate([](const DuckCollection::FEntry& Entry) { return Entry.bUnseen; })) U.NewDot(X + W - 3.f, 76.f);
 		if (bHover && bClick && !bActive)
 		{
 			DuckCollection::OpenTab(*PC, I);
@@ -200,8 +198,8 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 			for (int32 I = 0; I < Columns && Row * Columns + I < Count; ++I) Owned += Entries[Row * Columns + I].bFound;
 			const float CY = Top + Row * Pitch + Cell * 0.5f;
 			const bool bActive = PC->CollectionIndex / Columns == Row;
-			U.Text(ChampionName(ClassId), Left, CY - 10.f, 19.f, 112.f, bActive ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-			U.Text(FString::Printf(TEXT("%d / %d skins"), Owned, Columns), Left, CY + 13.f, 14.f, 112.f, MutedStone());
+			U.Text(ChampionName(ClassId), Left, CY - 10.f, 19.f, 112.f, bActive ? BillLit() : Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			U.Text(FString::Printf(TEXT("%d of %d skins"), Owned, Columns), Left, CY + 13.f, 14.f, 112.f, Reed());
 		}
 	}
 
@@ -217,28 +215,24 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 		{
 			const FDuckAchievementDef& Def = *Entry.Achievement;
 			const FDuckSkinDef* Reward = DuckSkins::Find(Def.SkinId);
-			U.Across(bLit ? AgedGold(0.24f) : Entry.bFound ? SRGB(24, 44, 36, 0.92f) : InkPanel(0.92f), bLit ? AgedGold(0.08f) : InkRecessed(0.86f), X, Y, CellW, Cell);
-			U.Frame(bLit ? BurnishedGold() : Entry.bFound ? JadeVital(0.55f) : AgedGold(0.28f), X, Y, CellW, Cell, bFocus ? 1.6f : 1.f);
-			if (!Reward)
-			{
-				U.Diamond(Entry.bFound ? BurnishedGold() : SRGB(110, 114, 126), X + 33.f, Y + 31.f, 14.f, 19.f, 1.6f);
-				U.SolidDiamond(Entry.bFound ? BurnishedGold() : SRGB(72, 78, 94), X + 33.f, Y + 31.f, 6.f, 9.f);
-			}
+			if (bLit) U.Focus(X, Y, CellW, Cell);
+			U.Board(Entry.bFound ? BottleLit() : bLit ? Bottle(1.f) : Hollow(0.75f), X, Y, CellW, Cell);
+			if (!Reward) U.Disc(Entry.bFound ? Bill() : Bottle(1.f), X + 33.f, Y + 31.f, 17.f, 17.f, 32);
 			else if (Entry.bFound) U.Portrait(GetPortraitForSkin(Reward), X + 8.f, Y + 6.f, 50.f, GetRichRarityColor(Reward->Rarity));
 			else U.LockedCard(X + 8.f, Y + 6.f, 50.f, false, true);
 
-			U.Text(Def.Name, X + 74.f, Y + 20.f, 19.f, 510.f, Entry.bFound || bLit ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			U.Text(Def.Name, X + 74.f, Y + 20.f, 19.f, 510.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 			U.Text(Def.Description, X + 74.f, Y + 43.f, 15.f, 566.f, BodyInk);
 			U.Progress(Profile->GetProgress(Def.Id), Def.Target, X + 660.f, Y + 21.f, 210.f, Entry.bFound);
-			U.Text(DuckAchievements::GetScope(Def), X + 660.f, Y + 43.f, 14.f, 210.f, MutedStone());
+			U.Text(DuckAchievements::GetScope(Def), X + 660.f, Y + 43.f, 14.f, 210.f, Reed());
 			const float RewardX = X + CellW - 18.f;
 			if (Reward)
 			{
 				U.Text(Entry.bFound ? Reward->DisplayName : FString(TEXT("Secret skin")), RewardX, Y + 20.f, 17.f, 220.f,
-					Entry.bFound ? GetRichRarityColor(Reward->Rarity) : MutedStone(), EDuckTextAlign::Right);
+					Entry.bFound ? GetRichRarityColor(Reward->Rarity) : Reed(), EDuckTextAlign::Right);
 				U.Text(TEXT("for ") + ChampionName(Reward->ClassId), RewardX, Y + 43.f, 14.5f, 220.f, BodyInk, EDuckTextAlign::Right);
 			}
-			else U.Text(TEXT("For the honour"), RewardX, Y + 31.f, 15.f, 220.f, MutedStone(), EDuckTextAlign::Right);
+			else U.Text(TEXT("No reward"), RewardX, Y + 31.f, 15.f, 220.f, Reed(), EDuckTextAlign::Right);
 			if (Entry.bUnseen) U.NewDot(X + 1.f, Y + 1.f);
 			continue;
 		}
@@ -246,44 +240,40 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 		if (!Entry.bFound) U.LockedCard(X, Y, Cell, bLit, bChampions, true);
 		else if (bChampions)
 		{
-			U.Portrait(GetPortraitForSkin(Entry.Skin), X, Y, Cell, bLit ? BurnishedGold() : GetRichRarityColor(Entry.Skin->Rarity, 0.75f), bLit ? FLinearColor::White : SRGB(214, 208, 198));
+			U.Portrait(GetPortraitForSkin(Entry.Skin), X, Y, Cell, bFocus ? NeckRing() : GetRichRarityColor(Entry.Skin->Rarity), FLinearColor::White, bLit ? 4.f : 2.5f);
 			if (Profile->GetEquippedSkin(Entry.Skin->ClassId) == Entry.Id)
 			{
-				U.Fill(InkDeep(0.88f), X + 1.f, Y + Cell - 20.f, Cell - 2.f, 19.f);
-				U.Text(TEXT("EQUIPPED"), X + Cell * 0.5f, Y + Cell - 10.5f, 13.f, Cell - 6.f, DoneGreen, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+				U.Fill(Bill(), X, Y + Cell - 21.f, Cell, 21.f);
+				U.Text(TEXT("Wearing"), X + Cell * 0.5f, Y + Cell - 10.5f, 13.f, Cell - 6.f, Bark(), EDuckTextAlign::Center);
 			}
 		}
-		else if (Entry.Relic) DrawRelicIconOrEmblem(Entry.Relic, U.X + X * S, U.Y + Y * S, Cell * S);
-		else DrawItemEmblem(Entry.Item, U.X + X * S, U.Y + Y * S, Cell * S);
-		if (bFocus) U.Frame(BurnishedGold(), X - 4.f, Y - 4.f, Cell + 8.f, Cell + 8.f, 1.6f);
-		else if (bOver) U.Frame(AgedGold(0.85f), X - 3.f, Y - 3.f, Cell + 6.f, Cell + 6.f);
+		else
+		{
+			if (bLit) U.Focus(X, Y, Cell, Cell);
+			if (Entry.Relic) DrawRelicIconOrEmblem(Entry.Relic, U.X + X * S, U.Y + Y * S, Cell * S);
+			else DrawItemEmblem(Entry.Item, U.X + X * S, U.Y + Y * S, Cell * S);
+		}
 		if (Entry.bUnseen) U.NewDot(X + Cell - 2.f, Y + 2.f);
 	}
 	if (Rows > Shown)
 	{
 		const float TrackX = bAchievements ? Right - 5.f : GridX + GridW + 3.f;
 		const float TrackH = Shown * Pitch - 8.f;
-		U.Fill(AgedGold(0.18f), TrackX, Top, 4.f, TrackH);
-		U.Fill(BurnishedGold(0.9f), TrackX, Top + TrackH * CollectionScroll / Rows, 4.f, TrackH * Shown / Rows);
+		U.Fill(Hollow(), TrackX, Top, 4.f, TrackH);
+		U.Fill(Reed(), TrackX, Top + TrackH * CollectionScroll / Rows, 4.f, TrackH * Shown / Rows);
 	}
 
 	// --- Footer ---
-	U.Divider(Left, 630.f, Right - Left);
 	const float BackX = Right - 140.f;
-	const bool bBack = U.Over(BackX, 639.f, 140.f, 30.f);
-	U.Down(bBack ? AgedGold(0.14f) : InkPanel(0.88f), bBack ? AgedGold(0.34f) : InkRecessed(0.92f), BackX, 639.f, 140.f, 30.f);
-	U.Frame(bBack ? BurnishedGold() : AgedGold(0.62f), BackX, 639.f, 140.f, 30.f, bBack ? 1.6f : 1.f);
-	U.Text(TEXT("BACK"), BackX + 70.f, 654.f, 17.f, 120.f, bBack ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center);
+	const bool bBack = U.Over(BackX, 633.f, 140.f, 38.f);
+	U.Button(TEXT("Back"), BackX, 633.f, 140.f, 38.f, 17.f, false, bBack);
 	U.Text(bChampions ? TEXT("Arrows to browse, Enter to equip, Q and E to change tab, Esc to go back") : TEXT("Arrows to browse, Q and E to change tab, Esc to go back"),
-		Left, 654.f, 14.5f, 700.f, MutedStone());
+		Left, 651.f, 14.5f, 640.f, Reed());
 #if !UE_BUILD_SHIPPING
 	const bool bShowAll = Profile->IsShowingAll();
 	const float DevX = BackX - 252.f;
-	const bool bDev = U.Over(DevX, 639.f, 240.f, 30.f);
-	const FLinearColor DevInk = bShowAll ? DoneGreen : bDev ? BurnishedGold() : MutedStone();
-	U.Fill(InkRecessed(0.92f), DevX, 639.f, 240.f, 30.f);
-	U.Frame(WithAlpha(DevInk, 0.7f), DevX, 639.f, 240.f, 30.f, bDev ? 1.6f : 1.f);
-	U.Text(bShowAll ? TEXT("DEV: ALL UNLOCKED [U]") : TEXT("DEV: UNLOCK ALL [U]"), DevX + 120.f, 654.f, 15.f, 224.f, DevInk, EDuckTextAlign::Center);
+	const bool bDev = U.Over(DevX, 633.f, 240.f, 38.f);
+	U.Button(bShowAll ? TEXT("[U] Test: all unlocked") : TEXT("[U] Test: unlock all"), DevX, 633.f, 240.f, 38.f, 14.f, bShowAll, bDev);
 	if (bDev && bClick)
 	{
 		PC->ToggleShowAll();
@@ -313,51 +303,45 @@ void ADuckHUD::DrawSkinDetail(const FMenuSpace& U, ADuckPlayerController* PC, co
 	const bool bWorn = Profile->GetEquippedSkin(Skin.ClassId) == Skin.SkinId;
 	const FString Champion = ChampionName(Skin.ClassId);
 
-	U.Down(SRGB(26, 26, 32, 0.96f), InkRecessed(0.94f), X, Y, W, H);
-	if (bOwned) U.Down(WithAlpha(Skin.Primary, 0.16f), WithAlpha(Skin.Primary, 0.f), X, Y, W, 240.f);
-	U.Frame(AgedGold(0.45f), X, Y, W, H);
-
+	U.Board(Hollow(0.8f), X, Y, W, H);
 	if (bOwned) U.Portrait(GetPortraitForSkin(&Skin), X + 18.f, Y + 18.f, Side, GetRichRarityColor(Skin.Rarity));
 	else U.LockedCard(X + 18.f, Y + 18.f, Side, false, true);
 
 	// Beside the portrait: what it is, then how it is earned
 	const float TX = X + Side + 38.f;
 	const float TW = W - Side - 56.f;
-	const FString Kind = !bOwned ? FString(TEXT("LOCKED SKIN")) : Skin.IsDefault() ? FString(TEXT("ORIGINAL LOOK")) : DuckColors::GetRarityName(Skin.Rarity).ToUpper() + TEXT(" SKIN");
-	U.Text(Kind, TX, Y + 30.f, 14.f, TW, bOwned ? GetRichRarityColor(Skin.Rarity) : MutedStone(), EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
-	U.Text(bOwned ? Skin.DisplayName : FString(TEXT("???")), TX, Y + 60.f, 29.f, TW, bOwned ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	const FString Kind = !bOwned ? FString(TEXT("Locked skin")) : Skin.IsDefault() ? FString(TEXT("Original look")) : DuckColors::GetRarityName(Skin.Rarity) + TEXT(" skin");
+	U.Text(Kind, TX, Y + 61.f, 15.f, TW, bOwned ? GetRichRarityColor(Skin.Rarity) : Reed());
+	U.Text(bOwned ? Skin.DisplayName : FString(TEXT("???")), TX, Y + 32.f, 30.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	U.Paragraph(bOwned ? Skin.Flavor : FString::Printf(TEXT("A skin for %s. Earn it to see it."), *Champion), TX, Y + 92.f, 16.f, 21.f, TW, 4, BodyInk);
 
-	U.Fill(AgedGold(0.35f), TX, Y + 158.f, TW, 1.f);
+	U.Fill(Seam(), TX, Y + 157.f, TW, 2.f);
 	if (const FDuckAchievementDef* Def = DuckAchievements::Find(Skin.AchievementId))
 	{
 		const bool bEarned = Profile->IsAchieved(Def->Id);
-		U.Text(bEarned ? TEXT("EARNED WITH") : TEXT("HOW TO EARN IT"), TX, Y + 176.f, 13.f, 110.f, bEarned ? DoneGreen : BurnishedGold(), EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
-		if (!bEarned) U.Text(DuckAchievements::GetScope(*Def), TX + TW, Y + 176.f, 13.5f, TW - 116.f, MutedStone(), EDuckTextAlign::Right);
-		U.Text(Def->Name, TX, Y + 199.f, 19.f, TW, ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(bEarned ? TEXT("Earned with") : TEXT("How to earn it"), TX, Y + 176.f, 14.f, 110.f, bEarned ? DoneGreen : Reed());
+		if (!bEarned) U.Text(DuckAchievements::GetScope(*Def), TX + TW, Y + 176.f, 13.5f, TW - 116.f, Reed(), EDuckTextAlign::Right);
+		U.Text(Def->Name, TX, Y + 199.f, 19.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		U.Paragraph(Def->Description, TX, Y + 223.f, 15.f, 19.f, TW, 3, BodyInk);
 		U.Progress(Profile->GetProgress(Def->Id), Def->Target, TX, Y + 283.f, TW, bEarned);
 	}
-	else U.Text(TEXT("Yours from the start"), TX, Y + 180.f, 16.f, TW, MutedStone());
+	else U.Text(TEXT("Yours from the start"), TX, Y + 180.f, 16.f, TW, Reed());
 
 	// Under it: the champion
 	if (const UDuckCharacterClassData* Cls = FindChampion(this, Skin.ClassId))
 	{
-		U.Fill(AgedGold(0.25f), X + 18.f, Y + 308.f, W - 36.f, 1.f);
+		U.Fill(Seam(), X + 18.f, Y + 307.f, W - 36.f, 2.f);
 		const float NameW = U.Width(Champion, 20.f, EDuckTextStyle::SectionHeader);
-		U.Text(Champion, X + 18.f, Y + 330.f, 20.f, 220.f, BurnishedGold(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		U.Text(Cls->RoleTitle.ToString(), X + 30.f + NameW, Y + 331.f, 16.f, W - 50.f - NameW, ParchmentIvory());
-		U.Paragraph(Cls->Description.ToString(), X + 18.f, Y + 356.f, 15.f, 20.f, W - 36.f, 3, BodyInk);
+		U.Text(Champion, X + 18.f, Y + 330.f, 20.f, 220.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(Cls->RoleTitle.ToString(), X + 30.f + NameW, Y + 331.f, 16.f, W - 50.f - NameW, Reed());
+		U.Paragraph(Cls->Description.ToString(), X + 18.f, Y + 356.f, 15.f, 20.f, W - 36.f, 3, Feather());
 	}
 
-	const float BX = X + W * 0.5f - 130.f;
+	const float BX = X + 18.f;
 	const float BY = Y + H - 56.f;
 	const bool bCan = bOwned && !bWorn;
 	const bool bHover = bCan && U.Over(BX, BY, 260.f, 42.f);
-	const FLinearColor Ink = bWorn ? DoneGreen : bCan ? (bHover ? SRGB(255, 236, 190) : BurnishedGold()) : MutedStone();
-	U.Down(bCan ? AgedGold(bHover ? 0.30f : 0.14f) : InkPanel(0.9f), bCan ? AgedGold(bHover ? 0.52f : 0.30f) : InkRecessed(0.92f), BX, BY, 260.f, 42.f);
-	U.Frame(WithAlpha(Ink, bCan ? 1.f : 0.55f), BX, BY, 260.f, 42.f, bHover ? 2.f : 1.2f);
-	U.Text(bWorn ? TEXT("EQUIPPED") : bCan ? TEXT("EQUIP") : TEXT("LOCKED"), BX + 130.f, BY + 21.f, 20.f, 220.f, Ink, EDuckTextAlign::Center);
+	U.Button(bWorn ? TEXT("You are wearing it") : bCan ? TEXT("Wear it") : TEXT("Locked"), BX, BY, 260.f, 42.f, 19.f, bCan, bHover, bCan);
 	if (bHover && bClick) PC->EquipSkin(Skin.SkinId);
 }
 
@@ -367,31 +351,29 @@ void ADuckHUD::DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, 
 	constexpr float Y = 126.f;
 	constexpr float W = 448.f;
 	constexpr float H = 480.f;
-	constexpr float Side = 136.f;
-	constexpr float CX = X + W * 0.5f;
+	constexpr float Side = 116.f;
+	constexpr float InX = X + 24.f;
+	constexpr float InY = Y + 24.f;
+	constexpr float TX = InX + Side + 20.f;
+	constexpr float TW = X + W - 20.f - TX;
+	constexpr float NameY = InY + 40.f;
 	const auto& Entry = View.Shown;
-	U.Down(SRGB(26, 26, 32, 0.96f), InkRecessed(0.94f), X, Y, W, H);
+	U.Board(Hollow(0.8f), X, Y, W, H);
 	if (!Entry.bFound)
 	{
-		U.Frame(AgedGold(0.45f), X, Y, W, H);
-		U.LockedCard(CX - Side * 0.5f, Y + 26.f, Side, false);
-		U.Text(TEXT("???"), CX, Y + 196.f, 28.f, W - 40.f, ParchmentIvory(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-		U.Text(Tab == DuckCollection::Relics ? TEXT("Undiscovered relic") : TEXT("Undiscovered equipment"), CX, Y + 226.f, 15.f, W - 40.f, MutedStone(), EDuckTextAlign::Center);
-		U.Divider(X + 40.f, Y + 252.f, W - 80.f);
-		U.Text(TEXT("Find it in a run"), CX, Y + 284.f, 18.f, W - 40.f, BodyInk, EDuckTextAlign::Center);
+		U.LockedCard(InX, InY, Side, false);
+		U.Text(TEXT("???"), TX, NameY, 30.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(Tab == DuckCollection::Relics ? TEXT("Undiscovered relic") : TEXT("Undiscovered equipment"), TX, NameY + 32.f, 15.f, TW, Reed());
+		U.Text(TEXT("Find it in a run"), InX, InY + Side + 40.f, 18.f, W - 48.f, Feather());
 		return;
 	}
 
 	const EDuckRarity Rarity = Entry.Relic ? Entry.Relic->Rarity : Entry.Item->Rarity;
-	const FLinearColor Tint = GetRichRarityColor(Rarity);
-	U.Down(WithAlpha(Tint, 0.16f), WithAlpha(Tint, 0.f), X, Y, W, 230.f);
-	U.Frame(AgedGold(0.45f), X, Y, W, H);
-	if (Entry.Relic) DrawRelicIconOrEmblem(Entry.Relic, U.X + (CX - Side * 0.5f) * U.S, U.Y + (Y + 26.f) * U.S, Side * U.S);
-	else DrawItemEmblem(Entry.Item, U.X + (CX - Side * 0.5f) * U.S, U.Y + (Y + 26.f) * U.S, Side * U.S);
-	U.Text((Entry.Relic ? Entry.Relic->DisplayName : Entry.Item->DisplayName).ToString(), CX, Y + 196.f, 26.f, W - 40.f, BurnishedGold(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-	U.Text(DuckColors::GetRarityName(Rarity).ToUpper() + (Entry.Relic ? TEXT(" RELIC") : TEXT(" EQUIPMENT")), CX, Y + 226.f, 14.f, W - 40.f, Tint, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
-	U.Divider(X + 40.f, Y + 252.f, W - 80.f);
-	U.Paragraph(Entry.Relic ? Entry.Relic->Description.ToString() : Entry.Item->Description.ToString(), X + 26.f, Y + 280.f, 16.f, 22.f, W - 52.f, 8, ParchmentIvory(0.95f));
+	if (Entry.Relic) DrawRelicIconOrEmblem(Entry.Relic, U.X + InX * U.S, U.Y + InY * U.S, Side * U.S);
+	else DrawItemEmblem(Entry.Item, U.X + InX * U.S, U.Y + InY * U.S, Side * U.S);
+	U.Text((Entry.Relic ? Entry.Relic->DisplayName : Entry.Item->DisplayName).ToString(), TX, NameY, 28.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Text(DuckColors::GetRarityName(Rarity) + (Entry.Relic ? TEXT(" relic") : TEXT(" equipment")), TX, NameY + 32.f, 16.f, TW, GetRichRarityColor(Rarity));
+	U.Paragraph(Entry.Relic ? Entry.Relic->Description.ToString() : Entry.Item->Description.ToString(), InX, InY + Side + 36.f, 17.f, 25.f, W - 48.f, 10, Feather());
 }
 
 // ============================================================================
@@ -415,8 +397,8 @@ void ADuckHUD::DrawSkinPicker(ADuckPlayerController* PC, const UDuckCharacterCla
 	constexpr float FirstY = 94.f;
 	const float R = PanelX - 14.f;
 	const float X = R - Side;
-	U.Fill(InkDeep(0.62f), X - 7.f, FirstY - 26.f, Side + 14.f, Pitch * Skins.Num() + 26.f);
-	U.Text(TEXT("SKINS"), X + Side * 0.5f, FirstY - 14.f, 14.f, Side + 8.f, BurnishedGold(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
+	U.Board(Bottle(0.92f), X - 8.f, FirstY - 30.f, Side + 16.f, Pitch * Skins.Num() + 28.f);
+	U.Text(TEXT("Skins"), X + Side * 0.5f, FirstY - 15.f, 15.f, Side + 8.f, Feather(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
 	for (int32 I = 0; I < Skins.Num(); ++I)
 	{
 		const FDuckSkinDef& Skin = *Skins[I];
@@ -424,17 +406,12 @@ void ADuckHUD::DrawSkinPicker(ADuckPlayerController* PC, const UDuckCharacterCla
 		const bool bOwned = Profile->IsSkinUnlocked(Skin.SkinId);
 		const bool bOver = U.Over(X, Y, Side, Side);
 		const bool bFocus = &Skin == Focus;
-		if (bOwned) U.Portrait(GetPortraitForSkin(&Skin), X, Y, Side, bOver || bFocus ? BurnishedGold() : GetRichRarityColor(Skin.Rarity, 0.8f), bOver || bFocus ? FLinearColor::White : SRGB(200, 194, 184));
+		if (bOwned) U.Portrait(GetPortraitForSkin(&Skin), X, Y, Side, bFocus ? Bill() : bOver ? NeckRing() : Hollow(), FLinearColor::White, bFocus ? 3.f : 1.5f);
 		else U.LockedCard(X, Y, Side, bOver || bFocus, true, true);
-		if (bFocus)
-		{
-			U.Frame(BurnishedGold(), X - 3.f, Y - 3.f, Side + 6.f, Side + 6.f, 1.4f);
-			U.SolidDiamond(BurnishedGold(), X - 3.f, Y + Side * 0.5f, 5.f, 8.f);
-		}
 		if (Skin.SkinId == Worn)
 		{
-			U.Fill(InkDeep(0.88f), X + 1.f, Y + Side - 18.f, Side - 2.f, 17.f);
-			U.Text(TEXT("WORN"), X + Side * 0.5f, Y + Side - 9.5f, 13.f, Side - 4.f, DoneGreen, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+			U.Fill(NeckRing(), X, Y + Side - 18.f, Side, 18.f);
+			U.Text(TEXT("Worn"), X + Side * 0.5f, Y + Side - 9.f, 13.f, Side - 4.f, Bark(), EDuckTextAlign::Center);
 		}
 		if (Profile->IsUnseen(Skin.SkinId))
 		{
@@ -452,13 +429,12 @@ void ADuckHUD::DrawSkinPicker(ADuckPlayerController* PC, const UDuckCharacterCla
 	const float TX = IX + 11.f;
 	constexpr float TW = W - 22.f;
 	const bool bOwned = Profile->IsSkinUnlocked(Focus->SkinId);
-	U.Across(InkDeep(0.90f), InkDeep(0.94f), IX, IY, W, H);
-	U.Frame(AgedGold(0.45f), IX, IY, W, H);
-	U.Text(bOwned ? Focus->DisplayName : FString(TEXT("???")), TX, IY + 18.f, 17.f, TW, bOwned ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Board(Bottle(0.94f), IX, IY, W, H);
+	U.Text(bOwned ? Focus->DisplayName : FString(TEXT("???")), TX, IY + 18.f, 17.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	if (bOwned)
 	{
 		U.Text(Focus->IsDefault() ? FString(TEXT("Original look")) : DuckColors::GetRarityName(Focus->Rarity), TX, IY + 38.f, 14.f, TW, GetRichRarityColor(Focus->Rarity));
-		U.Paragraph(Focus->Flavor, TX, IY + 60.f, 13.5f, 17.f, TW, 4, BodyInk);
+		U.Paragraph(Focus->Flavor, TX, IY + 61.f, 13.5f, 18.f, TW, 4, BodyInk);
 	}
 	else if (const FDuckAchievementDef* Def = DuckAchievements::Find(Focus->AchievementId))
 	{
@@ -537,20 +513,13 @@ void ADuckHUD::DrawAchievementToast(ADuckPlayerController* PC)
 
 	const FMenuSpace U(*this, At.X, At.Y, S);
 	const FDuckSkinDef* Skin = DuckSkins::Find(Def->SkinId);
-	const FLinearColor Tint = Skin ? GetRichRarityColor(Skin->Rarity) : BurnishedGold();
-	U.Fill(SRGB(0, 0, 0, 0.45f), -3.f, 2.f, W + 6.f, H + 4.f);
-	U.Down(SRGB(38, 34, 27, 0.98f), InkDeep(0.98f), 0.f, 0.f, W, H);
-	U.Across(WithAlpha(Tint, 0.26f), WithAlpha(Tint, 0.f), 0.f, 0.f, W, H);
-	U.Frame(BurnishedGold(), 0.f, 0.f, W, H, 1.4f);
-	if (Skin) U.Portrait(GetPortraitForSkin(Skin), 9.f, 9.f, 56.f, Tint);
-	else
-	{
-		U.Diamond(BurnishedGold(), 37.f, 37.f, 18.f, 25.f, 1.8f);
-		U.SolidDiamond(BurnishedGold(), 37.f, 37.f, 8.f, 12.f);
-	}
+	const FLinearColor Tint = Skin ? GetRichRarityColor(Skin->Rarity) : BillLit();
+	U.Board(NeckRing(), 0.f, 0.f, W, H, 4.f);
+	if (Skin) U.Portrait(GetPortraitForSkin(Skin), 11.f, 8.f, 54.f, Tint);
+	else U.Disc(Bill(), 38.f, 35.f, 22.f, 22.f, 36);
 	constexpr float TX = 78.f;
 	constexpr float TW = W - TX - 14.f;
-	U.Text(TEXT("ACHIEVEMENT"), TX, 14.f, 13.f, TW, Tint, EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
-	U.Text(Def->Name, TX, 35.f, 21.f, TW, ParchmentIvory(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	U.Text(Skin ? FString::Printf(TEXT("New skin: %s for %s"), *Skin->DisplayName, *ChampionName(Skin->ClassId)) : Def->Description, TX, 58.f, 15.f, TW, BodyInk);
+	U.Text(TEXT("Achievement"), TX, 13.f, 13.f, TW, Bark(0.8f));
+	U.Text(Def->Name, TX, 35.f, 21.f, TW, Bark(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Text(Skin ? FString::Printf(TEXT("New skin: %s for %s"), *Skin->DisplayName, *ChampionName(Skin->ClassId)) : Def->Description, TX, 58.f, 15.f, TW, Bark(0.9f));
 }

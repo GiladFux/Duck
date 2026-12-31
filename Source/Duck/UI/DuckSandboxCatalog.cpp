@@ -134,7 +134,7 @@ namespace DuckSandbox
 		{
 			const ETag Tag = static_cast<ETag>(I);
 			if (!(Tags & Bit(Tag))) continue;
-			if (!Result.IsEmpty()) Result += TEXT(" · ");
+			if (!Result.IsEmpty()) Result += TEXT(", ");
 			Result += Label(Tag);
 		}
 		return Result;

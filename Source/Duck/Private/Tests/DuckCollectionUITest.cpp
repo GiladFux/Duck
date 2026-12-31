@@ -67,7 +67,7 @@ namespace
 		Test->TestFalse(Shot + TEXT(" cuts no text short"), Drawn.Contains(TEXT("…")));
 		if (Shot == TEXT("10-achievements-open"))
 		{
-			for (const TCHAR* Needed : { TEXT("1,840 / 3,000"), TEXT("Counts across all runs"), TEXT("Counts different runs") }) Test->TestTrue(FString(TEXT("Shown: ")) + Needed, Drawn.Contains(Needed));
+			for (const TCHAR* Needed : { TEXT("1,840 of 3,000"), TEXT("Counts across all runs"), TEXT("Counts different runs") }) Test->TestTrue(FString(TEXT("Shown: ")) + Needed, Drawn.Contains(Needed));
 		}
 		auto Hidden = [&](const FString& Secret)
 		{

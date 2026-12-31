@@ -172,6 +172,8 @@ namespace DuckHeroKitTest
 
 			if (Case.Class != CurrentClass)
 			{
+				// The first run would play on the map behind the title, which has no free lane. The next one builds its own.
+				if (CurrentClass == INDEX_NONE) Mode->StartSinglePlayerRun(Case.Class);
 				CurrentClass = Case.Class;
 				Mode->StartSinglePlayerRun(CurrentClass);
 				Mode->ThreatDirector->SetDirectorPaused(true);
@@ -224,8 +226,9 @@ namespace DuckHeroKitTest
 				Run->ASC->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 5000.f);
 				Run->ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 5000.f);
 				Hero->RefillDashCharges();
+				Run->Move()->CancelPunchCharge();
 				Run->Move()->StopMove();
-				for (const EDuckHeld Button : {EDuckHeld::Jump, EDuckHeld::Dash, EDuckHeld::Hook, EDuckHeld::Punch}) Run->Hold(Button, false);
+				for (const EDuckHeld Button : {EDuckHeld::Jump, EDuckHeld::Dash, EDuckHeld::Hook}) Run->Hold(Button, false);
 				Run->Move()->StopMovementImmediately();
 				Hero->SetActorLocationAndRotation(Home, Forward.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 				Run->Look(Forward);
@@ -314,6 +317,7 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 	using namespace DuckHeroKitTest;
 	enum { Ironbeak, Ricochet, Solaris, Vex, Bramble };
 	auto Once = [](FRun& R, TFunctionRef<void()> Act, int32 At = 0) { if (R.Stage == At) { ++R.Stage; Act(); } };
+	auto PunchScore = [](float Speed) { return FMath::Pow(FMath::Clamp(Speed / 2600.f, 0.f, 1.f), 1.3f); };
 	const FVector Up = FVector::UpVector;
 	TArray<FCase> Cases;
 
@@ -411,43 +415,88 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		R.T.TestEqual(TEXT("Without Shift it is a normal jump"), R.A, 0.f);
 		R.T.TestTrue(TEXT("The jump works"), R.B > 400.f);
 	}, {}});
-	Cases.Add({Ironbeak, TEXT("punch-ground"), .3f, nullptr, [=](FRun& R) { Once(R, [&] { R.T.TestFalse(TEXT("No punch from the ground"), R.Use(Special)); }); }, [](FRun&) {}, {.1f}});
-	Cases.Add({Ironbeak, TEXT("punch-landing"), 1.6f, nullptr, [=](FRun& R)
+	// Standing on the ground works too, and the cooldown waits for the throw.
+	Cases.Add({Ironbeak, TEXT("punch-ground"), 1.1f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.Look(R.Forward); R.T.TestTrue(TEXT("The punch starts on the ground"), R.Use(Special)); });
+		float Whole = 0.f;
+		if (R.Age > .1f) Once(R, [&] { R.ASC->AbilityInputTagReleased(DuckTags::Ability_Special); }, 1);
+		if (R.Age > .4f) Once(R, [&]
+		{
+			R.T.TestTrue(TEXT("Letting go of the key changes nothing"), R.Move()->IsChargingPunch() && R.Move()->IsMovingOnGround());
+			R.ASC->GetCooldownRemainingForTag(DuckTags::Cooldown_Special, R.A, Whole);
+			R.T.TestEqual(TEXT("No cooldown while it is drawn back"), R.A, 0.f);
+		}, 2);
+		if (R.Move()->IsChargingPunch()) R.Last.X = R.Age;
+		if (R.Move()->GetMove() == EDuckMove::Punch) R.B = FMath::Max(R.B, R.Speed());
+		if (R.Age > .7f) Once(R, [&] { R.ASC->GetCooldownRemainingForTag(DuckTags::Cooldown_Special, R.C, Whole); }, 3);
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("It is drawn back for half a second"), float(R.Last.X), .5f, .04f);
+		R.T.TestTrue(TEXT("Then it flies by itself"), R.B > 550.f && R.B < 900.f);
+		R.T.TestTrue(TEXT("Then the cooldown runs"), R.C > 1.f);
+	}, {.4f}});
+	Cases.Add({Ironbeak, TEXT("punch-landing"), .9f, nullptr, [=](FRun& R)
 	{
 		Once(R, [&]
 		{
 			R.Fly(Up * 45.f - R.Forward * 130.f, R.Forward * 1000.f - Up * 200.f);
 			R.Look(R.Forward);
-			R.Hold(EDuckHeld::Punch);
 			R.T.TestTrue(TEXT("The punch starts just above the ground"), R.Use(Special));
 		});
-		if (R.Move()->GetMove() == EDuckMove::PunchCharge) R.C = R.Age;
-		if (R.Move()->GetMove() == EDuckMove::Punch) R.A = FMath::Max(R.A, R.Speed());
+		if (R.Age > .4f) Once(R, [&]
+		{
+			R.A = R.Move()->IsMovingOnGround() && R.Move()->IsChargingPunch() ? 1.f : 0.f;
+			R.Move()->CancelPunchCharge();
+		}, 1);
+		if (R.Move()->GetMove() == EDuckMove::Punch) R.B = 1.f;
 	}, [](FRun& R)
 	{
-		R.T.TestTrue(TEXT("Touching the ground lets the punch go although the key is held"), R.C > .05f && R.C < .5f && R.A > 1000.f);
-	}, {.15f, .4f}});
-	// The speed when it starts decides how strong it is.
-	for (const float Pace : {0.f, 1000.f, 2000.f})
+		R.T.TestTrue(TEXT("Touching the ground does not let the punch go"), R.A == 1.f);
+		R.T.TestTrue(TEXT("A fall into the abyss can still put it down"), R.B == 0.f && !R.Move()->IsChargingPunch());
+	}, {.15f, .38f}});
+	// Run, jump and dash with the fist drawn back. The speed at the end counts, not the standstill at the start.
+	Cases.Add({Ironbeak, TEXT("punch-moves"), 2.2f, nullptr, [=](FRun& R)
 	{
-		const float Score = Pace / 2000.f;
-		// The slow one lets the charge run out, the others release early.
-		const bool bFull = Pace == 0.f;
-		const float Way = FMath::Lerp(600.f, 3000.f, Score) * FMath::Lerp(.2f, 1.f, Score);
-		Cases.Add({Ironbeak, Pace == 0.f ? TEXT("punch-still") : Pace < 1500.f ? TEXT("punch-half") : TEXT("punch-fast"), 2.8f, [=](FRun& R) { R.AddFoe(bFull ? 110.f : 900.f); }, [=](FRun& R)
+		Once(R, [&] { R.Look(R.Forward); R.Use(Special); });
+		if (R.Move()->GetMove() == EDuckMove::None) R.Hero->AddMovementInput(R.Forward, 1.f);
+		if (R.Age > .2f) Once(R, [&] { R.Jump(); }, 1);
+		if (R.Age > .36f) Once(R, [&]
+		{
+			R.T.TestTrue(TEXT("Jumping works meanwhile"), R.Move()->IsFalling() && R.Move()->Velocity.Z > 100.f && R.Move()->IsChargingPunch());
+			R.T.TestTrue(TEXT("So does the dash"), R.Use(Utility));
+		}, 2);
+		if (R.Age > .44f) Once(R, [&]
+		{
+			R.T.TestTrue(TEXT("The dash is under way with the fist still drawn"), R.Move()->GetMove() == EDuckMove::Burst && R.Move()->IsChargingPunch());
+			R.A = R.Speed();
+		}, 3);
+		if (R.Move()->GetMove() == EDuckMove::Punch) R.B = FMath::Max(R.B, R.Speed());
+	}, [=](FRun& R)
+	{
+		R.T.TestTrue(TEXT("The dash is fast"), R.A > 1100.f);
+		R.Near(TEXT("The punch has the speed of the dash it came out of"), R.B, FMath::Lerp(600.f, 3600.f, PunchScore(R.A)), 140.f);
+	}, {.18f, .34f, .43f, .56f}});
+	// The speed at the end of the half second decides how strong it is.
+	for (const float Pace : {0.f, 1300.f, 2600.f})
+	{
+		const float Score = PunchScore(Pace);
+		const bool bSlow = Pace == 0.f;
+		const float Way = FMath::Lerp(600.f, 3600.f, Score) * FMath::Lerp(.2f, 1.2f, Score);
+		Cases.Add({Ironbeak, bSlow ? TEXT("punch-still") : Pace < 2000.f ? TEXT("punch-half") : TEXT("punch-fast"), 3.f, [=](FRun& R) { R.AddFoe(bSlow ? 150.f : 900.f); }, [=](FRun& R)
 		{
 			Once(R, [&]
 			{
-				R.Fly(Up * (bFull ? 330.f : 260.f) - R.Forward * 130.f, R.Forward * Pace);
+				// The other way at first: only the end counts.
+				if (!bSlow) R.Fly(Up * 260.f - R.Forward * 130.f, FVector::ZeroVector);
 				R.Look(R.Forward);
-				R.Hold(EDuckHeld::Punch);
-				R.T.TestTrue(TEXT("The punch starts in the air"), R.Use(Special));
+				R.T.TestTrue(TEXT("The punch starts"), R.Use(Special));
 			});
-			if (R.Foes.Num() && R.Move()->GetMove() == EDuckMove::PunchCharge)
+			if (R.Foes.Num() && R.Move()->IsChargingPunch())
 			{
 				R.LookAt(R.Foes[0]->GetActorLocation());
-				if (!bFull && R.Age > .2f) R.Hold(EDuckHeld::Punch, false);
 				R.C = R.Age;
+				if (R.Age > .2f && !bSlow) R.Fly(Up * 260.f - R.Forward * 130.f, R.Forward * Pace);
 			}
 			if (R.Move()->GetMove() == EDuckMove::Punch)
 			{
@@ -457,29 +506,63 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 			R.Last = R.Hero->GetActorLocation();
 		}, [=](FRun& R)
 		{
-			R.Near(TEXT("Charge time"), R.C, bFull ? 1.f : .22f, .13f);
-			R.Near(TEXT("Punch speed"), R.A, FMath::Lerp(600.f, 3000.f, Score), bFull ? 60.f : 150.f);
+			R.Near(TEXT("Always after half a second"), R.C, .5f, .04f);
+			R.Near(TEXT("Punch speed"), R.A, FMath::Lerp(600.f, 3600.f, Score), bSlow ? 60.f : 150.f);
 			// The freeze on impact makes the clock useless here, so measure the way.
-			R.Near(TEXT("Punch distance"), R.B, Way, FMath::Max(25.f, Way * .08f));
-			R.Near(TEXT("Punch damage"), R.Dealt[0], FMath::Lerp(2.f, 6.f, Score), .15f);
-		}, {.18f, bFull ? .6f : .3f}});
+			// At full power it goes farther than this lane. The case after these measures that.
+			if (!bSlow && Pace < 2000.f) R.Near(TEXT("Punch distance"), R.B, Way, Way * .08f);
+			R.Near(TEXT("Punch damage"), R.Dealt[0], FMath::Lerp(2.f, 7.2f, Score), .2f);
+		}, {.18f, .45f, .56f}});
 	}
-	Cases.Add({Ironbeak, TEXT("punch-cancel"), 1.6f, nullptr, [=](FRun& R)
+	Cases.Add({Ironbeak, TEXT("punch-reach"), 2.2f, nullptr, [=](FRun& R)
 	{
-		Once(R, [&] { R.Fly(Up * 260.f, R.Forward * -900.f); R.Look(R.Forward); R.Hold(EDuckHeld::Punch); R.Use(Special); });
-		if (R.Age > .3f) Once(R, [&] { R.Hold(EDuckHeld::Punch, false); }, 1);
-		if (R.Age > .5f) Once(R, [&] { R.T.TestTrue(TEXT("It punches after an early release"), R.Move()->GetMove() == EDuckMove::Punch); R.Jump(); }, 2);
-		if (R.Age > .6f) Once(R, [&] { R.A = R.Move()->Velocity.Size2D(); R.T.TestTrue(TEXT("Jumping cancels the punch"), R.Move()->GetMove() == EDuckMove::None); }, 3);
+		Once(R, [&] { R.Look(R.Forward); R.Use(Special); });
+		if (R.Age > .2f && R.Move()->IsChargingPunch()) { R.Fly(Up * 2600.f, R.Forward * 2600.f); R.Last = R.Hero->GetActorLocation(); }
+		if (R.Move()->GetMove() == EDuckMove::Punch) { R.A = FMath::Max(R.A, R.Speed()); R.B = FVector::Dist(R.Hero->GetActorLocation(), R.Last); }
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("Top speed"), R.A, 3600.f, 40.f);
+		R.Near(TEXT("Longest punch"), R.B, 4320.f, 150.f);
+	}, {}});
+	// The faster the duck, the bigger the fist and the higher the hum.
+	Cases.Add({Ironbeak, TEXT("punch-power"), 1.4f, nullptr, [=](FRun& R)
+	{
+		const auto* Effects = R.Hero->FindComponentByClass<UDuckHeroEffects>();
+		Once(R, [&] { R.Look(R.Forward); R.Use(Special); });
+		if (R.Move()->IsChargingPunch()) R.Fly(Up * 260.f, R.Forward * (R.Age < .25f ? 250.f : 2600.f));
+		if (R.Age > .2f) Once(R, [&] { R.A = Effects->GetHumPitch(); R.B = R.Hero->GetShownPunchScore(); }, 1);
+		if (R.Age > .45f) Once(R, [&]
+		{
+			R.T.TestTrue(FString::Printf(TEXT("The hum rises from %.2f to %.2f"), R.A, Effects->GetHumPitch()), R.A > .5f && Effects->GetHumPitch() > R.A + .8f);
+			R.Near(TEXT("Hardly any power when slow"), R.B, .05f, .03f);
+			R.Near(TEXT("All of it at full speed"), R.Hero->GetShownPunchScore(), 1.f, .02f);
+		}, 2);
+		if (R.Age > 1.2f) Once(R, [&] { R.T.TestEqual(TEXT("It falls silent after the throw"), Effects->GetHumPitch(), 0.f); }, 3);
+	}, [](FRun&) {}, {.18f, .42f, .56f}});
+	Cases.Add({Ironbeak, TEXT("punch-cancel"), 1.7f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.Fly(Up * 260.f, R.Forward * -900.f); R.Look(R.Forward); R.Use(Special); });
+		if (R.Age > .45f) Once(R, [&] { R.Fly(Up * 260.f, R.Forward * 1800.f); }, 1);
+		if (R.Age > .6f) Once(R, [&] { R.T.TestTrue(TEXT("The punch is on its way"), R.Move()->GetMove() == EDuckMove::Punch); R.Jump(); }, 2);
+		if (R.Age > .7f) Once(R, [&] { R.A = R.Move()->Velocity.Size2D(); R.T.TestTrue(TEXT("Jumping cancels the punch"), R.Move()->GetMove() == EDuckMove::None); }, 3);
 	}, [](FRun& R) { R.T.TestTrue(TEXT("Some momentum stays"), R.A > 700.f && R.A < 2200.f); }, {}});
 
 	// The same moves on a slow computer: as far, as fast and as strong. All times are whole frames at both rates.
 	const auto Smooth = MakeShared<TMap<FString, FVector>>();
 	struct FPace { const TCHAR* Name; float Foe; float At; TFunction<void(FRun&)> Go; TFunction<void(FRun&)> Later; };
 	const TArray<FPace> Paces = {
-		{TEXT("pace-punch"), 0.f, 2.1f, [=](FRun& R) { R.Fly(Up * 420.f - R.Forward * 100.f, R.Forward * -900.f); R.Look(R.Forward); R.Hold(EDuckHeld::Punch); R.Use(Special); }, nullptr},
-		{TEXT("pace-punch-foe"), 1500.f, 2.1f, [=](FRun& R) { R.Fly(Up * 260.f - R.Forward * 100.f, R.Forward * -900.f); R.Look(R.Forward); R.Hold(EDuckHeld::Punch); R.Use(Special); },
-			[](FRun& R) { if (R.Move()->GetMove() == EDuckMove::PunchCharge) R.LookAt(R.Foes[0]->GetActorLocation()); }},
-		{TEXT("pace-tap"), 0.f, .5f, [=](FRun& R) { R.Fly(Up * 420.f, R.Forward * 900.f); R.Look(R.Forward); R.Use(Special); }, nullptr},
+		{TEXT("pace-punch"), 0.f, 2.1f, [=](FRun& R) { R.Fly(Up * 420.f - R.Forward * 100.f, R.Forward * -900.f); R.Look(R.Forward); R.Use(Special); }, nullptr},
+		{TEXT("pace-punch-foe"), 1500.f, 2.3f, [=](FRun& R) { R.Fly(Up * 260.f - R.Forward * 100.f, R.Forward * -900.f); R.Look(R.Forward); R.Use(Special); },
+			[=](FRun& R)
+			{
+				if (R.Move()->IsChargingPunch()) R.LookAt(R.Foes[0]->GetActorLocation());
+				if (R.Age > .39f && !R.Stage)
+				{
+					R.Stage = 1;
+					R.Fly(Up * 260.f - R.Forward * 100.f, R.Forward * 2300.f);
+				}
+			}},
+		{TEXT("pace-punch-rush"), 0.f, .8f, [=](FRun& R) { R.Fly(Up * 420.f, R.Forward * 900.f); R.Look(R.Forward); R.Use(Special); }, nullptr},
 		{TEXT("pace-hook"), 3300.f, .7f, [=](FRun& R) { R.LookAt(R.Foes[0]->GetActorLocation() + Up * 40.f); R.Hold(EDuckHeld::Hook); R.Use(Secondary); }, nullptr},
 		{TEXT("pace-dash"), 0.f, .4f, [=](FRun& R) { R.Fly(Up * 420.f, R.Forward * 1200.f); R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); }, [](FRun& R) { R.Hero->AddMovementInput(R.Forward, 1.f); }},
 		{TEXT("pace-dive"), 0.f, .6f, [=](FRun& R) { R.Fly(Up * 420.f, R.Forward * 600.f); R.Hold(EDuckHeld::Dash); R.Use(Utility); }, [](FRun& R) { if (R.Age > .29f && !R.Stage) { R.Stage = 1; R.Jump(); } }}};
@@ -521,12 +604,13 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); });
 		if (R.Age > .1f) Once(R, [&] { R.LookAt(R.Foes[0]->GetActorLocation()); R.Use(Primary); }, 1);
 	}, [](FRun& R) { R.Near(TEXT("One strong shot"), R.Dealt[0], 1.6f, .05f); }, {.16f}});
-	Cases.Add({Ricochet, TEXT("roll-fan"), 2.4f, [](FRun& R) { R.AddFoe(1700.f); }, [=](FRun& R)
+	Cases.Add({Ricochet, TEXT("roll-fan"), 2.4f, [](FRun& R) { R.AddFoe(1050.f, -330.f); }, [=](FRun& R)
 	{
 		Once(R, [&] { R.Hero->AddMovementInput(R.Forward, 1.f); R.Use(Utility); });
 		if (R.Age > .6f) Once(R, [&] { R.T.TestEqual(TEXT("Six rounds loaded"), R.Hero->GetRollShots(), 6); R.LookAt(R.Foes[0]->GetActorLocation()); }, 1);
-		if (R.Age > .7f) Once(R, [&] { R.Use(Primary); }, 2);
-		if (R.Age > .7f) R.LookAt(R.Foes[0]->GetActorLocation());
+		// The hero still slides a little, so keep aiming. The first round flies where the camera looks.
+		if (R.Age > .6f) R.LookAt(R.Foes[0]->GetActorLocation());
+		if (R.Age > .75f) Once(R, [&] { R.Use(Primary); }, 2);
 	}, [](FRun& R)
 	{
 		R.Near(TEXT("Six quick rounds, 40% of a shot each"), R.Dealt[0], 3.84f, .08f);
@@ -559,7 +643,7 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 	}, [](FRun& R) { R.T.TestTrue(TEXT("The glaive bounces"), R.Dealt[0] > 0.f && R.Dealt[1] > 0.f); }, {.3f, .6f}});
 	// Share of its health the foe has left, and what the shot is worth then
 	struct FDeadeye { const TCHAR* Name; float Left, Scale; bool bRoll; };
-	for (const FDeadeye Shot : {FDeadeye{TEXT("deadeye-healthy"), 1.f, 2.f, false}, {TEXT("deadeye-half"), .275f, 6.f, false}, {TEXT("deadeye-dying"), .04f, 10.f, false}, {TEXT("deadeye-rolled"), 1.f, 2.f, true}})
+	for (const FDeadeye Shot : {FDeadeye{TEXT("deadeye-healthy"), 1.f, 2.f, false}, {TEXT("deadeye-hurt"), .75f, 3.f, false}, {TEXT("deadeye-half"), .5f, 4.f, false}, {TEXT("deadeye-low"), .3f, 8.f, false}, {TEXT("deadeye-dying"), .04f, 12.f, false}, {TEXT("deadeye-rolled"), 1.f, 2.f, true}})
 	{
 		Cases.Add({Ricochet, Shot.Name, 1.4f, [=](FRun& R)
 		{
@@ -592,6 +676,18 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 			R.Near(TEXT("Cooldown"), R.C, 5.f, .1f);
 		}, {.2f, .5f}});
 	}
+	// One second after the roll the quick rounds are gone, and with them the sure crit.
+	Cases.Add({Ricochet, TEXT("roll-expires"), 2.f, nullptr, [=](FRun& R)
+	{
+		Once(R, [&] { R.T.TestTrue(TEXT("Rolls"), R.Use(Utility)); });
+		if (R.Hero->GetRollShots() > 0) R.A = R.Age;
+		if (R.Age > 1.1f) Once(R, [&] { R.B = R.Hero->GetRollShotsLeft(); }, 1);
+	}, [](FRun& R)
+	{
+		R.Near(TEXT("The rounds last a second after the roll"), R.A, 1.28f, .05f);
+		R.Near(TEXT("The bar shows what is left"), R.B, .18f, .05f);
+		R.T.TestEqual(TEXT("Then they are gone"), R.Hero->GetRollShots(), 0);
+	}, {.9f, 1.5f}});
 
 	// --- Solaris
 	Cases.Add({Solaris, TEXT("stars"), 1.1f, [](FRun& R) { R.AddFoe(650.f); }, [=](FRun& R)

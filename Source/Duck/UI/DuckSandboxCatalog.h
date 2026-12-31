@@ -37,7 +37,7 @@ namespace DuckSandbox
 	{
 		FString Query;
 		uint32 Tags = 0;
-		ESort Sort = ESort::Name;
+		ESort Sort = ESort::Rarity;
 		bool bMatchAll = false;
 
 		int32 EvaluateSearch(const FChoice& Choice, const FString& NormalizedQuery, const TArray<FString>& Words) const;

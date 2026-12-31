@@ -490,6 +490,11 @@ float UDuckRelicComponent::GetHealingScale() const
 	return SumBonus(&FDuckSynergyContrib::Healing, &FDuckSynergyContrib::HealingPerExtraStack) * GetGivenHealingScale();
 }
 
+float UDuckRelicComponent::GetBigFoeScale() const
+{
+	return SumBonus(&FDuckSynergyContrib::BigFoeDamage, &FDuckSynergyContrib::BigFoeDamagePerExtraStack);
+}
+
 float UDuckRelicComponent::GetGivenHealingScale() const
 {
 	const auto* PS = Cast<ADuckPlayerState>(GetOwner());
@@ -513,6 +518,13 @@ float UDuckRelicComponent::GetAreaScale(const AActor* Instigator)
 {
 	const auto* Component = FindRelics(Instigator);
 	return Component ? Component->GetAreaScale() : 1.f;
+}
+
+float UDuckRelicComponent::GetJumpSpeedScale(const AActor* Instigator)
+{
+	const auto* Component = FindRelics(Instigator);
+	// The height grows with the square of the speed.
+	return Component ? FMath::Sqrt(FMath::Min(2.f, Component->SumBonus(&FDuckSynergyContrib::JumpHeight, &FDuckSynergyContrib::JumpHeightPerExtraStack))) : 1.f;
 }
 
 float UDuckRelicComponent::GetVolleyShotDamage(float Damage, int32 Count, float RelicDamageScale)
@@ -777,13 +789,13 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 	const FDuckSynergyProfile Profile = GetSynergyProfile();
 	const float PerProjDamageScale = GetVolleyShotDamage(DamageScale, Count, Profile.RelicDamageScale);
 
-	float BaseSpeed = 2250.f;
-	if (Style == EDuckProjectileStyle::CrescentWave) BaseSpeed = 1600.f;
-	else if (Style == EDuckProjectileStyle::PrismOrb) BaseSpeed = 1850.f;
-	else if (Style == EDuckProjectileStyle::CrystalShard) BaseSpeed = 2400.f;
-	else if (Style == EDuckProjectileStyle::FallingStar) BaseSpeed = 2300.f;
-	else if (Style == EDuckProjectileStyle::VoidOrb) BaseSpeed = 1000.f;
-	else if (Style == EDuckProjectileStyle::ThornSpike) BaseSpeed = 1500.f;
+	float BaseSpeed = 3040.f;
+	if (Style == EDuckProjectileStyle::CrescentWave) BaseSpeed = 2160.f;
+	else if (Style == EDuckProjectileStyle::PrismOrb) BaseSpeed = 2500.f;
+	else if (Style == EDuckProjectileStyle::CrystalShard) BaseSpeed = 3240.f;
+	else if (Style == EDuckProjectileStyle::FallingStar) BaseSpeed = 3105.f;
+	else if (Style == EDuckProjectileStyle::VoidOrb) BaseSpeed = 1350.f;
+	else if (Style == EDuckProjectileStyle::ThornSpike) BaseSpeed = 2025.f;
 	const float FinalSpeed = BaseSpeed * Profile.SpeedMultiplier;
 
 	// Crescents always fly at the crosshair, whatever triggered them.
@@ -797,7 +809,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 	float HomingRate = Profile.HomingStrength;
 	if (AttackOrigin == EDuckAttackOrigin::Orbital || Style == EDuckProjectileStyle::PrismOrb)
 	{
-		HomingRate = FMath::Max(HomingRate, 9.0f);
+		HomingRate = FMath::Max(HomingRate, 12.f);
 		HomingTarget = FindBestHomingTarget(Origin, SafeDir, bIgnoreTargetActor ? nullptr : IgnoreOrPrimaryTarget);
 	}
 	else if (HomingRate > 0.f)
@@ -875,7 +887,7 @@ void UDuckRelicComponent::LaunchSynergyVolley(
 				Generation,
 				Profile.BounceCount,
 				ProjSplits,
-				HomingRate,
+				HomingRate * Profile.SpeedMultiplier,
 				0.f);
 			Proj->SplitDamageRatio = Profile.SplitDamage; // The shot already carries RelicDamageScale
 			Proj->SplitProcCoefficient = Profile.SplitProc;
@@ -932,13 +944,7 @@ void UDuckRelicComponent::StampRangedProjectile(ADuckProjectile* Projectile, int
 	{
 		Projectile->ExplosionRadius = FMath::Sqrt(FMath::Square(Projectile->ExplosionRadius) + FMath::Square(Profile.BlastRadius * BlastScale * Profile.AreaScale));
 	}
-	if (Profile.SpeedMultiplier > 1.01f && Projectile->MovementComp)
-	{
-		const float NewSpeed = Projectile->MovementComp->Velocity.Size() * Profile.SpeedMultiplier;
-		Projectile->MovementComp->InitialSpeed = NewSpeed;
-		Projectile->MovementComp->MaxSpeed = FMath::Max(Projectile->MovementComp->MaxSpeed, NewSpeed * 1.2f);
-		Projectile->MovementComp->Velocity = Projectile->MovementComp->Velocity.GetSafeNormal() * NewSpeed;
-	}
+	if (Profile.SpeedMultiplier > 1.01f) Projectile->Accelerate(Profile.SpeedMultiplier);
 
 	if (Profile.SplitCount > 0)
 	{
@@ -1176,7 +1182,7 @@ void UDuckRelicComponent::FireWeaponShot(
 			{
 				CombineBlast(Shot, Rules.StaffBlastRadius);
 				Shot.HomingTarget = Target;
-				if (Target) Shot.HomingTurnRate = FMath::Max(Shot.HomingTurnRate, 8.f);
+				if (Target) Shot.HomingTurnRate = FMath::Max(Shot.HomingTurnRate, 10.8f);
 			});
 		Hero->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_EmberCast.SFX_EmberCast")), Mark, 0.6f, 0.8f);
 		break;
@@ -1602,7 +1608,7 @@ void UDuckRelicComponent::ExecuteProc(
 				Orb.RemainingPierces = 99;
 				Orb.RemainingBounces = 0;
 				Orb.HomingTarget = Goal;
-				Orb.HomingTurnRate = 14.f;
+				Orb.HomingTurnRate = 19.f;
 				Orb.FinalTarget = Goal;
 			});
 		ASC->ApplyDamageToTarget(TargetActor, 0.f, DamagePower, DuckTags::Damage_Lightning, Shot.Coefficient, Avatar, nullptr, &Shot.Chain);

@@ -67,7 +67,7 @@ ADuckPlayerCharacter::ADuckPlayerCharacter(const FObjectInitializer& ObjectIniti
 	MoveComp->AirControlBoostMultiplier = 2.4f;
 	MoveComp->BrakingDecelerationFalling = 320.f;
 	MoveComp->JumpZVelocity = 680.f;
-	MoveComp->GravityScale = 1.45f;
+	MoveComp->GravityScale = 1.45f;	// 2.1 on the way down: UDuckPlayerMovement::GetGravityZ
 	MoveComp->MaxStepHeight = 58.f;
 	MoveComp->SetWalkableFloorAngle(52.f);
 
@@ -122,7 +122,9 @@ void ADuckPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, ReplicatedHookPoint, COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, bReplicatedHover, COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, ReplicatedPunchScore, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, bReplicatedPunchCharge, COND_SkipOwner);
 	DOREPLIFETIME(ADuckPlayerCharacter, RollShots);
+	DOREPLIFETIME_CONDITION(ADuckPlayerCharacter, RollShotsEnd, COND_OwnerOnly);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashCharges);
 	DOREPLIFETIME(ADuckPlayerCharacter, DashRechargeTimer);
 	DOREPLIFETIME(ADuckPlayerCharacter, ReplicatedOrbitalCount);
@@ -365,8 +367,14 @@ FVector ADuckPlayerCharacter::GetShownHookPoint() const
 	return HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->GetHookPoint() : FVector(ReplicatedHookPoint);
 }
 
+bool ADuckPlayerCharacter::IsShownChargingPunch() const
+{
+	return !IsDead() && (HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->IsChargingPunch() : bReplicatedPunchCharge);
+}
+
 float ADuckPlayerCharacter::GetShownPunchScore() const
 {
+	if (IsShownChargingPunch()) return UDuckPlayerMovement::ScorePunch(GetVelocity().Size());
 	return HasAuthority() || IsLocallyControlled() ? GetDuckMovement()->GetPunchScore() : ReplicatedPunchScore / 255.f;
 }
 
@@ -396,7 +404,7 @@ void ADuckPlayerCharacter::ServerConfirmPunch_Implementation(float Score)
 {
 	ConfirmedPunch = Score;
 	ConfirmedPunchTime = GetWorld()->GetTimeSeconds();
-	if (GetDuckMovement()->GetMove() == EDuckMove::PunchCharge) ApplyConfirmedPunch();
+	if (GetDuckMovement()->GetMove() == EDuckMove::Punch) ApplyConfirmedPunch();
 }
 
 void ADuckPlayerCharacter::ApplyConfirmedPunch()
@@ -460,17 +468,48 @@ void ADuckPlayerCharacter::ServerTickMoves()
 	ReplicatedMove = Move;
 	bReplicatedHover = Movement->IsHovering();
 	if (Move == EDuckMove::Hook) ReplicatedHookPoint = Movement->GetHookPoint();
-	if (Move == EDuckMove::PunchCharge) ReplicatedPunchScore = uint8(FMath::RoundToInt(Movement->GetPunchScore() * 255.f));
+	bReplicatedPunchCharge = Movement->IsChargingPunch();
+	if (Move == EDuckMove::Punch) ReplicatedPunchScore = uint8(FMath::RoundToInt(Movement->GetPunchScore() * 255.f));
+}
+
+/** The fist drawn back while the punch is held ready. It trembles and grows with the speed that goes into the blow. */
+void ADuckPlayerCharacter::WindFist(float DeltaTime, EDuckMove Move, FRotator& RigRot, FVector& WepLoc, FRotator& LeftWing, FRotator& RightWing)
+{
+	const bool bCharging = IsShownChargingPunch(), bFlying = Move == EDuckMove::Punch;
+	FistPower = FMath::FInterpTo(FistPower, bCharging || bFlying ? GetShownPunchScore() : 0.f, DeltaTime, 9.f);
+	const float Size = 1.f + 0.55f * FistPower;
+	if (WeaponPivot && (bCharging || bFlying || !WeaponPivot->GetRelativeScale3D().Equals(FVector::OneVector, .001))) WeaponPivot->SetRelativeScale3D(FVector(Size));
+
+	// A dash, a dive or a hook has its own pose. The fist comes back up after it.
+	WindWeight = FMath::FInterpTo(WindWeight, bCharging && Move == EDuckMove::None ? 1.f : 0.f, DeltaTime, 14.f);
+	if (WindWeight < 0.01f) return;
+	WindTime += DeltaTime;
+	const float W = WindWeight;
+	const float Shake = FMath::Sin(WindTime * 85.f) * (0.5f + 2.6f * FistPower) * W;
+	RigRot.Yaw += 34.f * W + Shake;
+	RigRot.Pitch += 6.f * W;
+	WepLoc += FVector(-40.f, 12.f, 6.f) * W + FVector(0.f, Shake, 0.f);
+	RightWing += FRotator(34.f, 0.f, 26.f) * W;
+	LeftWing.Roll -= 34.f * W;
 }
 
 void ADuckPlayerCharacter::AddMovePose(float DeltaTime, FVector& RigLoc, FRotator& RigRot, FVector& WepLoc, FRotator& WepRot, FRotator& LeftWing, FRotator& RightWing)
 {
+	if (const FVector Offset = GetArrivalOffset(); !Offset.IsZero())
+	{
+		TurnRigAround(ArrivalTumble.Quaternion(), FVector(0.f, 0.f, 58.f), RigLoc, RigRot);
+		RigLoc += GetActorQuat().UnrotateVector(Offset) / GetActorScale3D().Z;
+		LeftWing.Roll -= ArrivalWings;
+		RightWing.Roll += ArrivalWings;
+		return;
+	}
 	const EDuckMove Move = IsDead() ? EDuckMove::None : GetShownMove();
 	if (Move != PoseMove && Move != EDuckMove::None)
 	{
 		PoseMove = Move;
 		PoseTime = 0.f;
 	}
+	WindFist(DeltaTime, Move, RigRot, WepLoc, LeftWing, RightWing);
 	// These poses replace the spin of a normal dash.
 	if (Move != EDuckMove::None && ActiveAnimAction == EDuckAnimAction::DashRoll) ActiveAnimAction = EDuckAnimAction::None;
 	PoseTime += DeltaTime;
@@ -506,19 +545,6 @@ void ADuckPlayerCharacter::AddMovePose(float DeltaTime, FVector& RigLoc, FRotato
 		RightWing.Roll -= 30.f * W;
 		break;
 	}
-	case EDuckMove::PunchCharge:
-	{
-		// Coils away from the blow and trembles as it fills
-		const float Charge = FMath::Clamp(PoseTime / UDuckPlayerMovement::PunchChargeSeconds, 0.f, 1.f);
-		const float Coil = FMath::SmoothStep(0.f, 0.22f, PoseTime) * W;
-		const float Shake = FMath::Sin(PoseTime * 85.f) * 2.2f * Charge * W;
-		RigRot.Yaw += 42.f * Coil + Shake;
-		RigRot.Pitch += 8.f * Coil;
-		WepLoc += FVector(-40.f, 12.f, 6.f) * Coil + FVector(0.f, Shake, 0.f);
-		RightWing += FRotator(34.f, 0.f, 26.f) * Coil;
-		LeftWing.Roll -= 34.f * Coil;
-		break;
-	}
 	case EDuckMove::Punch:
 		// Straight as an arrow behind the fist
 		Lean(-74.f + Climb);
@@ -532,9 +558,44 @@ void ADuckPlayerCharacter::AddMovePose(float DeltaTime, FVector& RigLoc, FRotato
 	}
 }
 
-void ADuckPlayerCharacter::LoadRollShots(int32 Count)
+void ADuckPlayerCharacter::PoseArrival(const FVector& Offset, const FRotator& Tumble, float WingSpread)
 {
-	if (HasAuthority()) RollShots = Count;
+	ArrivalOffset = Offset;
+	ArrivalTumble = Tumble;
+	ArrivalWings = WingSpread;
+	ArrivalFrame = GFrameCounter;
+}
+
+FVector ADuckPlayerCharacter::GetArrivalOffset() const
+{
+	// Falls back by itself when the film ends, however it ends.
+	return ArrivalFrame > 0 && GFrameCounter <= ArrivalFrame + 1 ? ArrivalOffset : FVector::ZeroVector;
+}
+
+void ADuckPlayerCharacter::LandArrival()
+{
+	ArrivalFrame = 0;
+	TriggerLandingDip();
+	if (CombatJuice) CombatJuice->TriggerSquashStretch(FVector(1.3f, 1.3f, 0.66f), 12.f);
+}
+
+void ADuckPlayerCharacter::LoadRollShots(int32 Count, float Seconds)
+{
+	if (!HasAuthority()) return;
+	const auto* State = GetWorld()->GetGameState();
+	const bool bExpires = Count > 0 && Seconds > 0.f && State;
+	RollShots = Count;
+	RollShotsEnd = bExpires ? State->GetServerWorldTimeSeconds() + Seconds : 0.;
+	FTimerManager& Clock = GetWorldTimerManager();
+	Clock.ClearTimer(RollShotTimer);
+	if (bExpires) Clock.SetTimer(RollShotTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { LoadRollShots(0); }), Seconds, false);
+}
+
+float ADuckPlayerCharacter::GetRollShotsLeft() const
+{
+	const auto* State = GetWorld()->GetGameState();
+	if (RollShots <= 0) return 0.f;
+	return RollShotsEnd > 0. && State ? FMath::Clamp(float(RollShotsEnd - State->GetServerWorldTimeSeconds()) / UGA_DuckProjectileAttack::RollShotSeconds, 0.f, 1.f) : 1.f;
 }
 
 bool ADuckPlayerCharacter::TryConsumePhantomChainReset()
@@ -574,8 +635,9 @@ void ADuckPlayerCharacter::ResetSandboxMovement()
 	CancelSprint();
 	RefillDashCharges();
 	LastDashDirection = FVector::ZeroVector;
+	GetDuckMovement()->CancelPunchCharge();
 	GetDuckMovement()->StopMove();
-	RollShots = 0;
+	LoadRollShots(0);
 	PhantomChainWindowStart = -100.0;
 	PhantomChainResetsUsed = 0;
 	JumpBufferRemaining = 0.f;
@@ -908,6 +970,7 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 	// Movement feel: Coyote time, jump buffer, dynamic descent gravity, sprint auto-cancel & dash recharge
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
+		MoveComp->JumpZVelocity = GetClass()->GetDefaultObject<ADuckPlayerCharacter>()->GetCharacterMovement()->JumpZVelocity * UDuckRelicComponent::GetJumpSpeedScale(this);
 		const bool bFalling = MoveComp->IsFalling();
 		if (!bFalling)
 		{
@@ -924,8 +987,6 @@ void ADuckPlayerCharacter::Tick(float DeltaTime)
 			JumpBufferRemaining = FMath::Max(0.f, JumpBufferRemaining - DeltaTime);
 		}
 
-		// Crisp non-floaty jump arcs: 1.45x rising, 2.10x descending
-		MoveComp->GravityScale = (bFalling && MoveComp->Velocity.Z < -20.f) ? 2.10f : 1.45f;
 		if (HasAuthority()) ServerTickMoves();
 
 		// Auto-cancel sprint when stopping or no longer moving forward/diagonally
@@ -1190,7 +1251,7 @@ void ADuckPlayerCharacter::DoDuckJump()
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	if (!MoveComp) return;
 
-	// The movement itself reads this press: it dives out of a dash or cancels the punch.
+	// The movement itself reads this press: it dives out of a dash or cancels the flying punch.
 	if (GetDuckMovement()->TakesJumpPress()) return;
 
 	const bool bGrounded = !MoveComp->IsFalling();
@@ -1236,7 +1297,7 @@ void ADuckPlayerCharacter::DoDuckJump()
 		// Preserve speed while steering XY smoothly toward current movement input
 		FVector InputDir = GetLastMovementInputVector();
 		InputDir.Z = 0.f;
-		FVector LaunchVel(0.f, 0.f, 660.f);
+		FVector LaunchVel(0.f, 0.f, 660.f * UDuckRelicComponent::GetJumpSpeedScale(this));
 		bool bOverrideXY = false;
 		if (!InputDir.IsNearlyZero())
 		{
@@ -1396,8 +1457,9 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 {
 	if (!HasAuthority() || IsDead()) return;
 
+	GetDuckMovement()->CancelPunchCharge();
 	GetDuckMovement()->StopMove();
-	RollShots = 0;
+	LoadRollShots(0);
 
 	if (UDuckAbilitySystemComponent* ASC = GetDuckASC())
 	{
@@ -1429,13 +1491,7 @@ void ADuckPlayerCharacter::EnterDownedState(AActor* Killer)
 		TotemLoc = Paths->FindStandingSpot(FVector2D(LandHit.ImpactPoint), 6000., Feet, 0., &LandHit.ImpactPoint.Z)
 			? Feet + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : GetFallRescueLocation();
 	}
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (ADuckReviveTotem* Totem = GetWorld()->SpawnActor<ADuckReviveTotem>(TotemLoc, FRotator::ZeroRotator, Params))
-	{
-		Totem->BindToDownedPlayer(this);
-		ActiveReviveTotem = Totem;
-	}
+	PlaceReviveTotem(TotemLoc);
 
 	MulticastSpawnVfx(GetActorLocation(), FLinearColor(1.f, 0.25f, 0.2f, 1.f), 25.f, 240.f, 0.6f, EDuckVfxShape::PillarBeam);
 
@@ -1479,6 +1535,26 @@ void ADuckPlayerCharacter::ReviveAtLocation(const FVector& Location)
 	}
 
 	MulticastSpawnVfx(GetActorLocation(), FLinearColor(0.25f, 1.0f, 0.65f, 1.f), 30.f, 340.f, 0.55f, EDuckVfxShape::ShockwaveRing);
+}
+
+void ADuckPlayerCharacter::PlaceReviveTotem(const FVector& Place)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (ADuckReviveTotem* Totem = GetWorld()->SpawnActor<ADuckReviveTotem>(Place, FRotator::ZeroRotator, Params))
+	{
+		Totem->BindToDownedPlayer(this);
+		ActiveReviveTotem = Totem;
+	}
+}
+
+void ADuckPlayerCharacter::CarryFallen(const FVector& Place)
+{
+	if (!HasAuthority() || !IsDead()) return;
+	SetActorLocation(Place, false, nullptr, ETeleportType::TeleportPhysics);
+	// A totem does not replicate movement, so a new one takes its place.
+	RemoveReviveTotem();
+	PlaceReviveTotem(Place);
 }
 
 void ADuckPlayerCharacter::RemoveReviveTotem()

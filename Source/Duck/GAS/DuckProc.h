@@ -24,6 +24,13 @@ struct FDuckProcInfo
 
 	FName GetSource() const { return !Source.IsNone() || Chain.IsEmpty() ? Source : Chain.Last(); }
 
+	/** Dealt by a relic, not by the hero's own attack or ability. A shot that Kingfisher Beak carries on is still the hero's. */
+	bool IsRelicDamage() const
+	{
+		const FName Relic = GetSource();
+		return !Relic.IsNone() && Relic != TEXT("KingfisherBeak");
+	}
+
 	bool Roll(FName RelicId) const
 	{
 		return !Chain.Contains(RelicId) && Roll();

@@ -24,6 +24,7 @@ FINISHES = {
     "TroveGlow": ("7A1CFF", 0., .35, 2.),
     "TrialBronze": ("B9722E", .6, .36, 0.),
     "TrialGlow": ("FF9A0C", 0., .4, 1.9),
+    "TotemGlow": ("22D9A0", 0., .4, 1.9),
 }
 # Collision boxes: center and size in cm. A hero slides past the horns, claws and coins.
 MESHES = {
@@ -32,6 +33,7 @@ MESHES = {
     "DuckTrialBell": [((0, 0, 7), (92, 200, 14)), ((0, -76, 95), (26, 26, 190)), ((0, 76, 95), (26, 26, 190)), ((0, 0, 112), (70, 70, 92))],
     "DuckTrialFeather": [],
     "DuckRivalSack": [],
+    "DuckTotemPole": [((0, 0, 17), (148, 148, 34)), ((0, 0, 165), (92, 92, 270))],
 }
 ICONS = ([f"Ping_{k}" for k in ("Go", "Danger", "Loot", "Interact", "Help")]
          + [f"Emote_{k}" for k in ("Quack", "Wave", "Dance", "Laugh", "Cry", "Angry", "ThumbsUp", "Heart")]

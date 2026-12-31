@@ -52,6 +52,8 @@ public:
 
 	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed, BlueprintReadOnly, Category = "Stage")
 	int32 StageLayoutSeed = 0;
+	/** The map with this layout is up on this computer. */
+	bool IsShowing(int32 Seed) const { return StageLayoutSeed == Seed && (HasAuthority() || AppliedSeed == Seed); }
 
 	UPROPERTY(BlueprintReadOnly, Category = "Stage")
 	TObjectPtr<ADuckBossPortal> StageBossPortal;

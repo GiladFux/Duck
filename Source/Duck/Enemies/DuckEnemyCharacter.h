@@ -86,6 +86,8 @@ public:
 	bool IsBoss() const { return bIsBoss; }
 	/** Bigger than an elite, smaller than a boss. IsBoss() stays false for these. */
 	virtual bool IsMiniboss() const { return false; }
+	/** An elite, a miniboss or a boss. */
+	bool IsBigFoe() const { return bIsBoss || IsMiniboss() || EliteAffix != EDuckEliteAffix::None; }
 
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	float GetHealthPercent() const;

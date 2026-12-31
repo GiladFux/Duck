@@ -80,10 +80,10 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerPadFlight();
 
-	/** How far the owner had turned away from the flight when the punch began. */
+	/** How fast the owner was when they let the punch go, 0 to 1. */
 	UFUNCTION(Server, Reliable)
 	void ServerConfirmPunch(float Score);
-	/** Uses the owner's reading if it arrived before the punch did. */
+	/** Uses the owner's reading if it arrived before the server threw the punch itself. */
 	void ApplyConfirmedPunch();
 
 	/** A launch that the owner and the server both make, so the owner is not corrected for the small difference. */
@@ -92,7 +92,8 @@ public:
 	// The special move everyone sees: the owner's own at once, the server's for the others
 	EDuckMove GetShownMove() const;
 	FVector GetShownHookPoint() const;
-	/** How strong the punch is that everyone sees, 0 to 1 */
+	bool IsShownChargingPunch() const;
+	/** How strong the punch is that everyone sees, 0 to 1. While it is held ready: how strong it would be now. */
 	float GetShownPunchScore() const;
 	bool IsShownHovering() const;
 
@@ -126,9 +127,11 @@ public:
 	// Hero-specific kit runtime state
 	bool TryConsumePhantomChainReset();
 
-	/** Ricochet: the next pull of the trigger fires this many quick rounds. */
-	void LoadRollShots(int32 Count);
+	/** Ricochet: the next pull of the trigger fires this many quick rounds. Unused ones are gone after so many seconds, if any are given. */
+	void LoadRollShots(int32 Count, float Seconds = 0.f);
 	int32 GetRollShots() const { return RollShots; }
+	/** 1 when the time to use them begins, 0 when they are lost */
+	float GetRollShotsLeft() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	AActor* FindFocusedInteractable(FText& OutPrompt, int32& OutCost) const;
@@ -136,8 +139,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Health")
 	void EnterDownedState(AActor* Killer);
 
+	/** The film of an arrival shows this duck somewhere else for the next frame. Only a picture: the hero stands where they stand. */
+	void PoseArrival(const FVector& Offset, const FRotator& Tumble, float WingSpread);
+	void LandArrival();
+	FVector GetArrivalOffset() const;
+	/** The film shows everyone in their own colours. The gold of being safe comes when the player takes over. */
+	void NoteFilm() { FilmFrame = GFrameCounter; }
+	bool IsInFilm() const { return FilmFrame > 0 && GFrameCounter <= FilmFrame + 1; }
+
 	/** The player left while downed. */
 	void RemoveReviveTotem();
+	/** The party moves on and takes a fallen friend along, still down. Their totem comes too. */
+	void CarryFallen(const FVector& Place);
 
 	UFUNCTION(BlueprintCallable, Category = "Health")
 	void ReviveAtLocation(const FVector& Location);
@@ -180,7 +193,12 @@ protected:
 	UPROPERTY(Replicated)
 	uint8 ReplicatedPunchScore = 0;	// 0 to 255
 	UPROPERTY(Replicated)
+	bool bReplicatedPunchCharge = false;
+	UPROPERTY(Replicated)
 	int32 RollShots = 0;
+	UPROPERTY(Replicated)
+	double RollShotsEnd = 0.;	// Server time
+	FTimerHandle RollShotTimer;
 
 	UPROPERTY(VisibleAnywhere, Category = "Visuals")
 	TObjectPtr<UDuckHeroEffects> HeroEffects;
@@ -218,6 +236,9 @@ protected:
 	EDuckMove PoseMove = EDuckMove::None;
 	float PoseTime = 0.f;
 	float PoseWeight = 0.f;
+	float WindWeight = 0.f;	// Fist drawn back
+	float WindTime = 0.f;
+	float FistPower = 0.f;	// Smoothed strength of the punch, for its size
 	double PhantomChainWindowStart = -100.0;
 	int32 PhantomChainResetsUsed = 0;
 
@@ -235,6 +256,13 @@ protected:
 
 	UPROPERTY()
 	TWeakObjectPtr<ADuckReviveTotem> ActiveReviveTotem;
+	void PlaceReviveTotem(const FVector& Place);
+
+	FVector ArrivalOffset = FVector::ZeroVector;
+	FRotator ArrivalTumble = FRotator::ZeroRotator;
+	float ArrivalWings = 0.f;
+	uint64 ArrivalFrame = 0;
+	uint64 FilmFrame = 0;
 
 	/** Server: last place on firm ground away from any edge, where a fall off the island ends */
 	TOptional<FVector> LastSafeLocation;
@@ -261,6 +289,7 @@ protected:
 
 	virtual float GetExtraForwardLeanDegrees() const override { return bIsSprinting ? -6.f : 0.f; }
 	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;
+	void WindFist(float DeltaTime, EDuckMove Move, FRotator& RigRot, FVector& WepLoc, FRotator& LeftWing, FRotator& RightWing);
 	virtual void AddMovePose(float DeltaTime, FVector& RigLoc, FRotator& RigRot, FVector& WepLoc, FRotator& WepRot, FRotator& LeftWing, FRotator& RightWing) override;
 	void ServerTickMoves();
 

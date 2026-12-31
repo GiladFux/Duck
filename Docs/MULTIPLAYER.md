@@ -15,7 +15,7 @@ Lobby shows local IPs only:
 
 ## Run Rules
 - **Scaling & loot (`[Party]` in `Config/Balance/Progression.ini`):** enemies, bosses, chests, large chests, shrines scale with party. Boss drops 1 relic/player; shrine always drops 1. Gold pays all; relics go to picker.
-- **Downed & rifts:** spectate teammates (attack switches) until totem revive. Rift countdowns: **5s** boss, **8s** Duck Haven.
+- **Downed & rifts:** spectate teammates (attack switches) until totem revive. Two kinds: a small one where a teammate fell (costs gold), and one **totem pole per stage** (`ADuckTotemPole`, `ADuckGameMode::PlaceTotemPole`, parties only, random spot): free, once, brings back everyone who is down. Both work **only between battles** (`ADuckReviveTotem::bInBattle`): not in the boss fight, not while an enemy hunts within `EnemyForgetDistance` (50 m), and 3 s after the last one. Haven and the next stage revive everyone; the **boss rift does not** (`CarryFallen`: the fallen and their small totem come along and can be helped up after the boss). Rift countdowns: **5s** boss, **8s** Duck Haven.
 - **Haven & carts:** Duck Power, altar, race are per-player; bought Haven relics stay on sale for others; next stage waits for all at Haven rift; late joiners land in garden. Stage carts sell 1 relic to first buyer, then close for all.
 - **Host:** sole start/restart/lobby control; host quit ends run.
 

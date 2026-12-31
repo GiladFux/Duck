@@ -150,7 +150,7 @@ bool FDuckPartyUIStep::Update()
 		Test->TestEqual(TEXT("Inactive players are not listed"), HUD->GetPartyView().Members.Num(), 3);
 		Test->TestTrue(TEXT("The host is listed first"), HUD->GetPartyView().Members[0].Get() == PS);
 		Test->TestTrue(TEXT("The lobby offers a difficulty"), bool(HUD->GetDifficultyRectForTest().bIsValid));
-		Test->TestTrue(TEXT("The host is told the key"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("DIFFICULTY  ·  [G]  /  PAD Y")));
+		Test->TestTrue(TEXT("The host is told the key"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("Difficulty, [G] or gamepad Y")));
 		HUD->DrawnTextForTest = TArray<FString>();
 		GS->Difficulty = EDuckDifficulty::Hard;
 		State->Mates[2]->SetIsInactive(false);
@@ -163,7 +163,7 @@ bool FDuckPartyUIStep::Update()
 		PC->PreviewMenuClass(3);
 		return Shoot(TEXT("06-lobby-guest"), 2.0);
 	case 6:
-		Test->TestTrue(TEXT("Guests see the host's choice"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("DIFFICULTY  ·  HOST'S CHOICE"))
+		Test->TestTrue(TEXT("Guests see the host's choice"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("Difficulty, chosen by the host"))
 			&& HUD->DrawnTextForTest->Contains(ADuckHUD::DescribeDifficulty(EDuckDifficulty::Hard)));
 		HUD->DrawnTextForTest.Reset();
 		PS->SetReady(false);
@@ -238,7 +238,7 @@ bool FDuckPartyUIStep::Update()
 		return Shoot(TEXT("12-spectating"), 0.8);
 	case 12:
 		GS->StagePhase = EDuckStagePhase::TeamWipe;
-		GS->BannerTitle = TEXT("FALLEN");
+		GS->BannerTitle = TEXT("You fell");
 		HUD->PartyPreview = View;
 		return Shoot(TEXT("13-wipe-guest"));
 	case 13:

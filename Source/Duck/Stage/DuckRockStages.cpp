@@ -39,7 +39,6 @@ namespace DuckRock
 		return Line;
 	}
 }
-using namespace DuckRock;
 
 /**
  * Gilded Highlands: green shelves piled up around a hollow mountain. The great tree grows on the floor of the hall inside,
@@ -47,6 +46,7 @@ using namespace DuckRock;
  */
 void FDuckRock::Highlands(FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	const double B = Breadth, Snug = FMath::Lerp(.9, 1., (B - .8) / .2);
 	Rough = 1.7;
 	Strata = .9;
@@ -433,6 +433,7 @@ void FDuckRock::Highlands(FRandomStream& Rng)
  */
 void FDuckRock::Mire(FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	const double B = Breadth, Snug = FMath::Lerp(.88, 1., (B - .8) / .2);
 	Rough = 1.2;
 	Strata = .55;
@@ -699,6 +700,7 @@ void FDuckRock::Mire(FRandomStream& Rng)
  */
 void FDuckRock::Cliffs(FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	const double B = Breadth, Snug = FMath::Lerp(.9, 1., (B - .8) / .2);
 	Rough = 1.5;
 	Strata = .7;
@@ -868,6 +870,7 @@ void FDuckRock::Cliffs(FRandomStream& Rng)
  */
 void FDuckRock::Caldera(FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	const double B = Breadth, Snug = FMath::Lerp(.9, 1., (B - .8) / .2);
 	Rough = 1.9;
 	Strata = 1.;
@@ -1119,6 +1122,7 @@ void FDuckRock::Caldera(FRandomStream& Rng)
  */
 void FDuckRock::Spire(FRandomStream& Rng)
 {
+	using namespace DuckRock;
 	const double B = Breadth, Snug = FMath::Lerp(.9, 1., (B - .8) / .2);
 	Rough = 0.;
 	Strata = 0.;

@@ -158,7 +158,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Targets[I]->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
 		}
 	}
-	// Maestro's Lyre boosts every kind of relic damage by 10% per copy, and nothing else.
+	// Maestro's Lyre boosts every kind of relic damage by 15% per copy, and nothing else.
 	{
 		auto Find = [&](FName Id)
 		{
@@ -235,7 +235,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			const auto Power = UDuckAttributeSet::GetAttackPowerAttribute();
 			const float SavedPower = ASC->GetNumericAttributeBase(Power);
 			ASC->SetNumericAttributeBase(Power, 1000.f);
-			Check(TEXT("Ember Core blast"), TEXT("EmberCore"), 0.1f, [&]() { return DamageTo(1, [&]() { Hit(0, DuckTags::Event_Combat_OnKill); }); });
+			Check(TEXT("Ember Core blast"), TEXT("EmberCore"), 0.15f, [&]() { return DamageTo(1, [&]() { Hit(0, DuckTags::Event_Combat_OnKill); }); });
 			ClearOrbs();
 			auto OrbValue = [&](TFunctionRef<float(ADuckEmberOrb&)> Read)
 			{
@@ -245,7 +245,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				ClearOrbs();
 				return Value;
 			};
-			Check(TEXT("Ember Core orb"), TEXT("EmberCore"), 0.1f, [&]() { return OrbValue([](ADuckEmberOrb& Orb) { return Orb.DamagePerSecond; }); });
+			Check(TEXT("Ember Core orb"), TEXT("EmberCore"), 0.15f, [&]() { return OrbValue([](ADuckEmberOrb& Orb) { return Orb.DamagePerSecond; }); });
 
 			Relics->ClearRelics();
 			Relics->AddRelic(Ember, 2);
@@ -355,7 +355,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Nothing is wider without it"), UDuckRelicComponent::GetAreaScale(PC->GetPawn()), 1.f);
 			Test.TestEqual(TEXT("Enemies keep their size"), UDuckRelicComponent::GetAreaScale(Targets[0]), 1.f);
 		}
-		Check(TEXT("Meteor Boot shockwave"), TEXT("MeteorBoot"), 0.1f, [&]()
+		Check(TEXT("Meteor Boot shockwave"), TEXT("MeteorBoot"), 0.15f, [&]()
 		{
 			return DamageTo(0, [&]()
 			{
@@ -366,14 +366,14 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				ASC->HandleGameplayEvent(Event.EventTag, &Event);
 			});
 		});
-		Check(TEXT("Volt Coil shock"), TEXT("VoltCoil"), 0.1f, [&]() { return DamageTo(0, [&]() { Hit(0); }); });
-		Check(TEXT("Volt Coil orb"), TEXT("VoltCoil"), 0.1f, [&]() { Hit(0); return ShotScale(); });
-		Check(TEXT("Aether Prism shot"), TEXT("AetherPrism"), 0.1f, [&]()
+		Check(TEXT("Volt Coil shock"), TEXT("VoltCoil"), 0.15f, [&]() { return DamageTo(0, [&]() { Hit(0); }); });
+		Check(TEXT("Volt Coil orb"), TEXT("VoltCoil"), 0.15f, [&]() { Hit(0); return ShotScale(); });
+		Check(TEXT("Aether Prism shot"), TEXT("AetherPrism"), 0.15f, [&]()
 		{
 			Relics->TryLaunchReadyOrbitals(PC->GetPawn()->GetActorLocation(), PC->GetPawn()->GetActorForwardVector());
 			return ShotScale();
 		});
-		Check(TEXT("Glacial Heart frost"), TEXT("GlacialHeart"), 0.1f, [&]()
+		Check(TEXT("Glacial Heart frost"), TEXT("GlacialHeart"), 0.15f, [&]()
 		{
 			Hit(1);
 			float Damage = 0.f;
@@ -389,7 +389,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			}
 			return Damage;
 		});
-		Check(TEXT("Briar Mirror split"), TEXT("BriarMirror"), 0.1f, [&]()
+		Check(TEXT("Briar Mirror split"), TEXT("BriarMirror"), 0.15f, [&]()
 		{
 			auto* Shot = World->SpawnActor<ADuckProjectile>(PC->GetPawn()->GetActorLocation() + FVector(0.f, 0.f, 400.f), FRotator::ZeroRotator, Params);
 			Relics->StampRangedProjectile(Shot);
@@ -406,6 +406,25 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		auto Attack = [&]() { return DamageTo(1, [&]() { ASC->ApplyDamageToTarget(Targets[1], 0.f, 1.f, DuckTags::Damage_Physical, 0.f); }); };
 		Check(TEXT("Your own attack"), NAME_None, 0.f, Attack);
 		Check(TEXT("Attack with Iron Knuckle"), TEXT("IronKnuckle"), 0.f, Attack);
+		// The knuckle is for attacks and abilities, the lyre for relics. A big foe counts for both.
+		{
+			auto HitFrom = [&](FName Source) { return DamageTo(1, [&]() { ASC->ApplyDamageToTarget(Targets[1], 0.f, 4.f, DuckTags::Damage_Physical, 0.f, nullptr, nullptr, nullptr, Source); }); };
+			auto Compare = [&](const TCHAR* Label, FName Id, FName Source, float Expected)
+			{
+				Relics->ClearRelics();
+				const float Plain = HitFrom(Source);
+				Relics->AddRelic(Find(Id), 1);
+				const float Boosted = HitFrom(Source);
+				Test.TestTrue(FString::Printf(TEXT("%s: %.0f from %.0f"), Label, Boosted, Plain), Plain > 0.f && FMath::IsNearlyEqual(Boosted / Plain, Expected, 0.02f));
+			};
+			Compare(TEXT("Iron Knuckle boosts an attack"), TEXT("IronKnuckle"), NAME_None, 1.15f);
+			Compare(TEXT("Iron Knuckle boosts a shot that Kingfisher Beak carries on"), TEXT("IronKnuckle"), TEXT("KingfisherBeak"), 1.15f);
+			Compare(TEXT("Iron Knuckle leaves relic damage alone"), TEXT("IronKnuckle"), TEXT("GaleFan"), 1.f);
+			Compare(TEXT("Giantsbane Arrow ignores common foes"), TEXT("CometFletching"), NAME_None, 1.f);
+			TGuardValue<EDuckEliteAffix> Elite(Targets[1]->EliteAffix, EDuckEliteAffix::Voltaic);
+			Compare(TEXT("Giantsbane Arrow boosts attacks on an elite"), TEXT("CometFletching"), NAME_None, 1.15f);
+			Compare(TEXT("Giantsbane Arrow boosts relics on an elite"), TEXT("CometFletching"), TEXT("GaleFan"), 1.15f);
+		}
 		Relics->ClearRelics();
 		Relics->ResetProcState();
 		for (auto* Target : Targets) Target->GetCharacterMovement()->StopMovementImmediately();
@@ -688,16 +707,16 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Test.TestTrue(Section + TEXT(" has a positive bonus"), RelicSettings.GetFloat(*Section, Key, Percent) && Percent > 0.f);
 		return Percent;
 	};
-	auto CommonRelic = [&](FName Id) -> UDuckRelicData*
+	auto StatRelic = [&](FName Id, EDuckRarity Rarity = EDuckRarity::Common) -> UDuckRelicData*
 	{
 		const auto* Entry = Registry->GetAllRelics().FindByPredicate([Id](const UDuckRelicData* Data) { return Data && Data->RelicId == Id; });
-		if (!Test.TestTrue(Id.ToString() + TEXT(" has a common relic asset"), Entry && (*Entry)->IsAsset() &&
-			(*Entry)->Rarity == EDuckRarity::Common && (*Entry)->Procs.IsEmpty())) return nullptr;
+		if (!Test.TestTrue(Id.ToString() + TEXT(" has an asset of its rarity"), Entry && (*Entry)->IsAsset() &&
+			(*Entry)->Rarity == Rarity && (*Entry)->Procs.IsEmpty())) return nullptr;
 		return *Entry;
 	};
 	for (FName Id : {FName("SwiftSpool"), FName("HawksEye")})
 	{
-		auto* Relic = CommonRelic(Id);
+		auto* Relic = StatRelic(Id);
 		if (!Relic) continue;
 		auto Value = [&]() { return Id == TEXT("SwiftSpool") ? StatsBefore->GetAttackSpeed() : StatsBefore->GetCritChance(); };
 		const float Bonus = CommonPercent(Id, Id == TEXT("SwiftSpool") ? TEXT("AttackSpeedPercent") : TEXT("CritChancePercent")) / 100.f;
@@ -746,7 +765,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		CheckDamage(370.f, 160.f, TEXT("Three Seals add 60% at 37%"));
 		Test.TestFalse(TEXT("The Seal fires no waves"), Relics->GetSynergyProfile().bHasWaveTrigger);
 		Relics->ClearRelics();
-		if (auto* Knuckle = CommonRelic(TEXT("IronKnuckle")))
+		if (auto* Knuckle = StatRelic(TEXT("IronKnuckle"), EDuckRarity::Rare))
 		{
 			const float AttackPower = StatsBefore->GetAttackPower();
 			const float Percent = CommonPercent(Knuckle->RelicId, TEXT("OutgoingDamagePercent"));
@@ -862,7 +881,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			if (const auto Shots = CollectFriendlyProjectiles(); Test.TestTrue(TEXT("Hourglass Pearl fired"), Shots.Num() == 2))
 			{
 				Test.TestTrue(TEXT("Shown relic damage matches its shots"), RelicDetails(TEXT("HourglassPearl")).Contains(
-					FString::Printf(TEXT("2 × %.0f"), DuckDetails::HitDamage(HeroState, Shots[0]->AttackPowerScale))));
+					FString::Printf(TEXT("2 × %.0f"), DuckDetails::HitDamage(HeroState, Shots[0]->AttackPowerScale, 0.f, false, true))));
 			}
 			ClearProjectiles();
 			Test.TestTrue(TEXT("A relic the player lacks is shown as one copy"), RelicDetails(TEXT("GaleFan")).StartsWith(TEXT("With 1 copy:")));
@@ -941,7 +960,6 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				Give(TEXT("KingfisherBeak"));
 			}
 			Give(TEXT("GlacialHeart"));
-			Give(TEXT("CometFletching"));
 			Give(TEXT("BriarMirror"));
 			if (!bReverse)
 			{
@@ -952,7 +970,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestTrue(TEXT("GaleFan activates dash trigger with 1 crescent"), Profile.bHasDashTrigger && Profile.DashCount == 1);
 			Test.TestEqual(TEXT("Synergy Pierce count"), Profile.PierceCount, 1);
 			Test.TestEqual(TEXT("Synergy Split count"), Profile.SplitCount, 2);
-			Test.TestEqual(TEXT("Synergy Speed"), Profile.SpeedMultiplier, 1.5f);
+			Test.TestEqual(TEXT("Synergy Speed"), Profile.SpeedMultiplier, 1.25f);
 			Test.TestEqual(TEXT("Synergy Slow"), Profile.SlowFraction, 0.35f);
 			if (!bReverse)
 			{
@@ -1094,14 +1112,14 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		if (auto* Tart = HealRelic(TEXT("BerryTart")))
 		{
 			Relics->AddRelic(Tart, 1);
-			Strike(1.f, false, true, 10.f, TEXT("One Berry Tart heals 10 per kill"));
+			Strike(1.f, false, true, 8.f, TEXT("One Berry Tart heals 8 per kill"));
 			Relics->AddRelic(Tart, 1);
-			Strike(1.f, false, true, 20.f, TEXT("Two Berry Tarts heal 20 per kill"));
+			Strike(1.f, false, true, 16.f, TEXT("Two Berry Tarts heal 16 per kill"));
 			auto* const* Yolk = Registry->GetAllRelics().FindByPredicate([](const UDuckRelicData* Data) { return Data && Data->RelicId == TEXT("GoldenYolk"); });
 			if (Test.TestTrue(TEXT("Golden Yolk asset is available"), Yolk && (*Yolk)->IsAsset()))
 			{
 				Relics->AddRelic(*Yolk, 2);
-				Strike(1.f, false, true, 32.f, TEXT("Two Golden Yolks raise a heal by 60%"));
+				Strike(1.f, false, true, 25.6f, TEXT("Two Golden Yolks raise a heal by 60%"));
 				Test.TestEqual(TEXT("They raise regeneration too"), PS->GetHealthRegenPerSecond(), InitialMaxHP * 0.015f * 1.6f, 0.001f);
 			}
 			Relics->ClearRelics();
@@ -1116,11 +1134,11 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 				Event.EventTag = DuckTags::Event_Combat_OnDodge;
 				Event.Instigator = Event.Target = Hero;
 				ASC->HandleGameplayEvent(Event.EventTag, &Event);
-				Test.TestEqual(TEXT("Puddle Boots heal 15 per copy on a dash"), Stats->GetHealth() - 20.f, 15.f * Copies, 0.001f);
+				Test.TestEqual(TEXT("Puddle Boots heal 10 per copy on a dash"), Stats->GetHealth() - 20.f, 10.f * Copies, 0.001f);
 			}
 			Relics->ClearRelics();
 		}
-		if (auto* Nest = CommonRelic(TEXT("DownyNest")))
+		if (auto* Nest = StatRelic(TEXT("DownyNest")))
 		{
 			Relics->AddRelic(Nest, 2);
 			Test.TestEqual(TEXT("Two Downy Nests add 132% regeneration"), PS->GetHealthRegenPerSecond(), InitialMaxHP * 0.015f * 2.32f, 0.001f);
@@ -1349,8 +1367,8 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		TestTrue(Relic->RelicId.ToString() + TEXT(" grants at most two bonus stats"), Stats.Num() <= 2);
 	}
 	TestEqual(TEXT("Relic catalog holds 40 relics"), Registry->GetAllRelics().Num(), 40);
-	TestEqual(TEXT("Common relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Common)], 15);
-	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 15);
+	TestEqual(TEXT("Common relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Common)], 14);
+	TestEqual(TEXT("Rare relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Rare)], 16);
 	TestEqual(TEXT("Epic relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Epic)], 7);
 	TestEqual(TEXT("Legendary relic count"), RarityCounts[static_cast<uint8>(EDuckRarity::Legendary)], 3);
 	TArray<UDuckRelicData*> Shown = Registry->GetAllRelics();
@@ -1735,7 +1753,7 @@ bool FDuckHighlandsTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("Sandbox stacks after decrement"), Relics->GetTotalRelicCount(), 5);
 		TestEqual(TEXT("Sandbox live Synergy pierce"), Relics->GetSynergyProfile().PierceCount, 1);
-		TestTrue(TEXT("Sandbox passives updated"), FMath::IsNearlyEqual(PS->GetDuckAttributeSet()->GetDamageBonus(), 0.15f));
+		TestTrue(TEXT("Sandbox passives updated"), FMath::IsNearlyEqual(PS->GetDuckAttributeSet()->GetDamageBonus(), 0.3f));
 	}, 0.15f));
 	SandboxShot(TEXT("sandbox-relics"));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Stage]()

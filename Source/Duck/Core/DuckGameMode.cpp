@@ -1,4 +1,5 @@
 #include "Core/DuckGameMode.h"
+#include "Core/DuckArrival.h"
 #include "Core/DuckEnding.h"
 #include "Stage/DuckStageEvents.h"
 #include "Core/DuckCampaign.h"
@@ -16,6 +17,7 @@
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckStageThemeComponent.h"
 #include "Stage/DuckStageThemeData.h"
+#include "Stage/DuckPathfinder.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Boss/DuckBossPortal.h"
@@ -23,6 +25,7 @@
 #include "Haven/DuckHavenComponent.h"
 #include "World/DuckLootChest.h"
 #include "World/DuckLootPickup.h"
+#include "World/DuckReviveTotem.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
 #include "Items/DuckInventoryComponent.h"
@@ -253,6 +256,7 @@ void ADuckGameMode::SpawnLateJoiner(APlayerController* Joiner)
 	PS->SelectCharacterClass(PS->GetSelectedClass());
 	PS->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3.5f, 1.0f);
 	UpdatePartySize();
+	PlaceTotemPole();	// A lone host has none yet
 	const ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (GS->StagePhase == EDuckStagePhase::Haven)
 	{
@@ -295,9 +299,11 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	StageEvents->EndStage();
+	RemoveTotemPole();
 	Haven->Close();
 	if (GS)
 	{
+		GS->Travel = FDuckRealmTravel();
 		GS->StageIndex = 1;
 		GS->StagePhase = EDuckStagePhase::MainMenu;
 		GS->RunElapsedSeconds = 0.f;
@@ -413,36 +419,12 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 	UDuckCharacterClassData* ChosenClass = Reg->GetClassByIndex(ClassIndex);
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
 	{
-		ADuckPlayerState* PS = *It;
-		if (!PS) continue;
-		PS->SetReady(false);
-		PS->ResetRunStats();
-		if (UDuckRelicComponent* Rel = PS->GetRelicComponent())
-		{
-			Rel->ClearRelics();
-		}
-		if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
-		{
-			Inv->ResetForNewRun();
-		}
 		// Embark supplies the caller's choice. Other players keep their previewed kits.
-		UDuckCharacterClassData* PartyClass = Initiator && PS != Initiator ? PS->GetSelectedClass() : ChosenClass;
-		if (PartyClass)
-		{
-			PS->SelectCharacterClass(PartyClass);
-		}
+		ResetForNewRun(**It, Initiator && *It != Initiator ? It->GetSelectedClass() : ChosenClass);
 	}
 
 	// Only now: the resets above still sent what belongs to the last run.
 	RunId = FGuid::NewGuid();
-
-	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
-	{
-		if (ADuckPlayerCharacter* Player = *It)
-		{
-			Player->RefillDashCharges();
-		}
-	}
 
 	// Start Stage 1 Theme (smoothly reusing the freshly generated sunlit menu world if available)
 	UDuckStageThemeData* Theme = Reg->GetThemeForStage(1);
@@ -456,9 +438,9 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 	GS->OnRep_StageLighting();
 
 	GS->SetStageBanner(
-		TEXT("THE GILDED HIGHLANDS — STAGE I"),
+		TEXT("Stage 1: Gilded Highlands"),
 		Theme ? Theme->Description.ToString() : TEXT("Find the hidden rift among the sunlit ruins"),
-		5.2f);
+		ADuckArrival::IsWanted() ? 7.5f : 5.2f);
 
 	if (WorldBuilder && (!bHasFreshMenuWorld || bOldMapsRun))
 	{
@@ -473,6 +455,9 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 	}
 
 	TeleportPartyToStageStart();
+	NoteArrival(true);
+	RemoveTotemPole();
+	PlaceTotemPole();
 	StageEvents->BeginStage(1);
 
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -482,6 +467,19 @@ void ADuckGameMode::StartPartyRun(int32 ClassIndex, ADuckPlayerState* Initiator,
 			DuckPC->ClientCloseMenusToGameplay();
 		}
 	}
+}
+
+void ADuckGameMode::ResetForNewRun(ADuckPlayerState& Player, UDuckCharacterClassData* Class)
+{
+	auto* Hero = Cast<ADuckPlayerCharacter>(Player.GetPawn());
+	// On their feet first, so that the champion below starts with full health.
+	if (Hero && Hero->IsDead()) Hero->ReviveAtLocation(Hero->GetActorLocation());
+	Player.SetReady(false);
+	Player.ResetRunStats();
+	if (UDuckRelicComponent* Relics = Player.GetRelicComponent()) Relics->ClearRelics();
+	if (UDuckInventoryComponent* Bag = Player.GetInventoryComponent()) Bag->ResetForNewRun();
+	if (Class) Player.SelectCharacterClass(Class);
+	if (Hero) Hero->RefillDashCharges();
 }
 
 bool ADuckGameMode::StartSandbox(int32 ClassIndex)
@@ -495,6 +493,7 @@ bool ADuckGameMode::StartSandbox(int32 ClassIndex)
 	GS->Difficulty = EDuckDifficulty::Normal;
 	StartPartyRun(ClassIndex, nullptr, true);
 	bSandbox = true;
+	GS->Travel = FDuckRealmTravel();	// Straight to the testing
 	StageEvents->EndStage();
 	GS->ActiveThemeName = TEXT("SANDBOX");
 	GS->BannerExpireServerTime = 0.f;
@@ -638,14 +637,14 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	{
 		StageThemeComponent->SetActiveTheme(Theme);
 		GS->ActiveThemeName = Theme->DisplayName.ToString();
-		GS->ActiveThemeDesc = DuckCampaign::Stage(GS->StageIndex) == 1
+		GS->ActiveThemeDesc = GS->StageIndex > 1 && DuckCampaign::Stage(GS->StageIndex) == 1	// A new loop, not a new run
 			? TEXT("Find the hidden rift once more. Your relics endure and the patrols grow stronger.")
 			: Theme->Description.ToString();
 		GS->ActiveThemeColor = Theme->AccentColor;
 		GS->SetStageBanner(
-			FString::Printf(TEXT("STAGE %d — %s"), GS->StageIndex, *GS->ActiveThemeName),
+			FString::Printf(TEXT("Stage %d: %s"), GS->StageIndex, *GS->ActiveThemeName),
 			GS->ActiveThemeDesc,
-			5.0f);
+			ADuckArrival::IsWanted() ? 7.5f : 5.f);
 	}
 	GS->OnRep_StageLighting();
 
@@ -661,7 +660,32 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	}
 
 	TeleportPartyToStageStart();
+	NoteArrival(true);
+	RemoveTotemPole();
+	PlaceTotemPole();	// Before the events, which keep their distance from it
 	StageEvents->BeginStage(GS->StageIndex);
+}
+
+void ADuckGameMode::PlaceTotemPole()
+{
+	const auto* GS = GetGameState<ADuckGameState>();
+	if (!GS || bSandbox || !WorldBuilder || GS->PartySize <= 1 || GS->StagePhase != EDuckStagePhase::Exploring || TotemPole.IsValid()) return;
+	FVector Ground;
+	if (!StageEvents->FindSpot(Ground))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("No room for the revive totem in stage %d, seed %d"), GS->StageIndex, WorldBuilder->StageLayoutSeed);
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	TotemPole = GetWorld()->SpawnActor<ADuckTotemPole>(Ground, FRotator(0.f, (WorldBuilder->StageSpawnCenter - Ground).Rotation().Yaw, 0.f), Params);
+	if (auto* Paths = UDuckPathfinder::Get(GetWorld())) Paths->InvalidateObstacles();
+}
+
+void ADuckGameMode::RemoveTotemPole()
+{
+	if (TotemPole.IsValid()) TotemPole->Destroy();
+	TotemPole.Reset();
 }
 
 void ADuckGameMode::ActivateBossPortal()
@@ -685,6 +709,7 @@ void ADuckGameMode::ActivateBossPortal()
 
 	const float Delay = GS->PartySize > 1 ? 5.f : 2.f;
 	BeginRiftCountdown(Delay);
+	if (ADuckArrival::IsWanted()) GS->Travel.Leave = GS->GetServerWorldTimeSeconds() + Delay;
 	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::TeleportPartyToBossArena, Delay, false);
 }
 
@@ -706,9 +731,31 @@ void ADuckGameMode::ClearRiftCountdown()
 	RiftOpener.Reset();
 	if (ADuckGameState* GS = GetGameState<ADuckGameState>())
 	{
+		GS->Travel.Leave = 0.f;
 		GS->RiftOpenedBy.Reset();
 		GS->RiftDepartServerTime = 0.f;
 	}
+}
+
+void ADuckGameMode::LeaveRealm(void (ADuckGameMode::*Go)())
+{
+	if (!ADuckArrival::IsWanted())
+	{
+		(this->*Go)();
+		return;
+	}
+	GetGameState<ADuckGameState>()->Travel.Leave = GetWorld()->GetGameState()->GetServerWorldTimeSeconds() + ADuckArrival::LeaveSeconds;
+	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, Go, ADuckArrival::LeaveSeconds, false);
+}
+
+void ADuckGameMode::NoteArrival(bool bFilm)
+{
+	auto* GS = GetGameState<ADuckGameState>();
+	GS->Travel = FDuckRealmTravel();
+	if (!ADuckArrival::IsWanted() || !WorldBuilder) return;
+	GS->Travel.Arrive = FMath::Max(0.001f, float(GS->GetServerWorldTimeSeconds()));
+	GS->Travel.bFilm = bFilm;
+	GS->Travel.LayoutSeed = WorldBuilder->StageLayoutSeed;
 }
 
 void ADuckGameMode::TeleportPartyToBossArena()
@@ -724,9 +771,10 @@ void ADuckGameMode::TeleportPartyToBossArena()
 
 	GS->StagePhase = EDuckStagePhase::BossFight;
 	GS->OnRep_StageLighting();
+	RemoveTotemPole();
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
 	{
-		if (It->GetPawn()) It->BeginBossFight();
+		if (It->GetPawn() && !It->IsDowned()) It->BeginBossFight();
 	}
 	const FVector ArenaCenter = WorldBuilder->BossArenaCenter;
 
@@ -739,14 +787,9 @@ void ADuckGameMode::TeleportPartyToBossArena()
 		const float OffsetY = (PlayerIdx % 2 ? 1.f : -1.f) * ((PlayerIdx + 1) / 2) * 180.f;
 		const FVector Dest = WorldBuilder->GetIslandEntryPoint(ArenaCenter) + FVector(0.f, OffsetY, 0.f);
 		Player->GetCharacterMovement()->StopMovementImmediately();
-		if (Player->IsDead())
-		{
-			Player->ReviveAtLocation(Dest - FVector::UpVector * 100.f);
-		}
-		else
-		{
-			Player->SetActorLocation(Dest, false, nullptr, ETeleportType::TeleportPhysics);
-		}
+		// The rift heals nobody. Who is down stays down until the boss is beaten, and their totem waits by the way in.
+		if (Player->IsDead()) Player->CarryFallen(Dest);
+		else Player->SetActorLocation(Dest, false, nullptr, ETeleportType::TeleportPhysics);
 		FRotator Facing = (ArenaCenter - Dest).Rotation();
 		Facing.Pitch = -6.f;
 		if (AController* Controller = Player->GetController())
@@ -765,7 +808,7 @@ void ADuckGameMode::TeleportPartyToBossArena()
 		Boss->InitBossForStage(GS->StageIndex, GS->ThreatLevel, ArenaCenter);
 		ActiveBoss = Boss;
 	}
-
+	NoteArrival(false);
 }
 
 void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
@@ -798,8 +841,8 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	}
 	else
 	{
-		GS->SetStageBanner(ADuckBossCharacter::GetStageBossTitle(GS->StageIndex) + TEXT(" VANQUISHED"),
-			TEXT("Claim your loot \u00b7 Enter the Rift to Duck Haven"), 6.f);
+		GS->SetStageBanner(TEXT("You beat ") + ADuckBossCharacter::GetStageBossTitle(GS->StageIndex),
+			TEXT("Claim your loot, then take the rift to Duck Haven"), 6.f);
 	}
 
 	// One relic for each player, and gold.
@@ -862,11 +905,12 @@ void ADuckGameMode::LoopWithoutBoss()
 	StageChestPrice = DuckScaling::ComputeChestCost(GetDefault<ADuckLootChest>()->BaseGoldCost, GS->ThreatLevel);
 	if (GS->PartySize <= 1)
 	{
-		LeaveWithoutBoss();
+		LeaveRealm(&ADuckGameMode::LeaveWithoutBoss);
 		return;
 	}
 	if (WorldBuilder) WorldBuilder->CloseStageRifts();
 	BeginRiftCountdown(5.f);
+	if (ADuckArrival::IsWanted()) GS->Travel.Leave = GS->GetServerWorldTimeSeconds() + 5.f;
 	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::LeaveWithoutBoss, 5.f, false);
 }
 
@@ -883,21 +927,29 @@ void ADuckGameMode::AdvanceToNextStage()
 {
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || bSandbox) return;
+	// Already on the way
+	if (GetWorldTimerManager().IsTimerActive(PortalCountdownHandle)) return;
 	if (GS->StagePhase == EDuckStagePhase::Haven)
 	{
-		StartStage(GS->StageIndex + 1);
+		LeaveRealm(&ADuckGameMode::EnterNextStage);
 		return;
 	}
 	if (GS->StagePhase != EDuckStagePhase::StageCleared) return;
 	if (GS->PartySize <= 1)
 	{
-		EnterHaven();
+		LeaveRealm(&ADuckGameMode::EnterHaven);
 		return;
 	}
 	// Leave teammates time to pick up their boss loot.
-	if (GetWorldTimerManager().IsTimerActive(PortalCountdownHandle)) return;
 	BeginRiftCountdown(8.f);
+	if (ADuckArrival::IsWanted()) GS->Travel.Leave = GS->GetServerWorldTimeSeconds() + 8.f;
 	GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::EnterHaven, 8.f, false);
+}
+
+void ADuckGameMode::EnterNextStage()
+{
+	const auto* GS = GetGameState<ADuckGameState>();
+	if (GS && GS->StagePhase == EDuckStagePhase::Haven) StartStage(GS->StageIndex + 1);
 }
 
 void ADuckGameMode::EnterHaven()
@@ -925,16 +977,17 @@ void ADuckGameMode::EnterHaven()
 	GS->StagePhase = EDuckStagePhase::Haven;
 	GS->EndingServerTime = 0.f;
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CountHavenVisit();
-	GS->ActiveThemeName = TEXT("DUCK HAVEN");
+	GS->ActiveThemeName = TEXT("Duck Haven");
 	GS->ActiveThemeDesc = TEXT("A quiet island between the stages");
 	GS->ActiveThemeColor = FLinearColor(1.f, 0.78f, 0.25f);
 	GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
-	GS->SetStageBanner(TEXT("DUCK HAVEN"), TEXT("Spend your Duck Power, then take the Rift to the next stage"), 5.f);
+	GS->SetStageBanner(TEXT("Duck Haven"), TEXT("Spend your Duck Power, then take the Rift to the next stage"), 5.f);
 	GS->OnRep_StageLighting();
 	Haven->Open(GS->StageIndex);
 
 	int32 Lane = 0;
 	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It) MoveToHaven(*It, Lane++);
+	NoteArrival(false);
 }
 
 void ADuckGameMode::MoveToHaven(ADuckPlayerCharacter* Player, int32 Lane)
@@ -992,7 +1045,8 @@ void ADuckGameMode::TeleportPartyToStageStart()
 
 		if (UDuckAbilitySystemComponent* ASC = Player->GetDuckASC())
 		{
-			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3.5f, 1.0f);
+			// The film first, then a moment to look around
+			ASC->ApplyTimedTagEffect(DuckTags::State_Invulnerable, ADuckArrival::IsWanted() ? ADuckArrival::Length + 2.7f : 3.5f, 1.0f);
 		}
 
 		Idx++;
@@ -1019,7 +1073,7 @@ void ADuckGameMode::CheckTeamWipe()
 	{
 		if (IsParty())
 		{
-			// A pending rift would otherwise revive everyone after the defeat.
+			// A pending rift would otherwise still take the party along after the defeat.
 			GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
 			ClearRiftCountdown();
 		}
@@ -1032,7 +1086,7 @@ void ADuckGameMode::CheckTeamWipe()
 			if (State && State->StagePhase == EDuckStagePhase::TeamWipe) StageEvents->EndStage();
 		}));
 		GS->OnRep_StageLighting();
-		GS->SetStageBanner(TEXT("FALLEN"), bSandbox ? TEXT("Press [F6] to rise again") : TEXT("Press [F6] to rise again, or [Home] for the main menu"), 30.f);
+		GS->SetStageBanner(TEXT("You fell"), bSandbox ? TEXT("Press [F6] to try again") : TEXT("Press [F6] to try again, or [Home] for the main menu"), 30.f);
 		if (ThreatDirector) ThreatDirector->SetDirectorPaused(true);
 	}
 }
@@ -1047,19 +1101,10 @@ void ADuckGameMode::RestartRun()
 
 	ClearRunSummary();
 	StageEvents->EndStage();
-	// F6 preserves the loadout but starts fresh progression.
-	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It)
-	{
-		if (ADuckPlayerState* PS = *It)
-		{
-			PS->ResetRunStats();
-			if (UDuckInventoryComponent* Inv = PS->GetInventoryComponent())
-			{
-				Inv->ResetActiveItemCooldown();
-			}
-		}
-	}
+	// A new run like after Embark, with the same champions: no relics, no item, no gold, level 1.
+	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) ResetForNewRun(**It, It->GetSelectedClass());
 	RunId = FGuid::NewGuid();
+	bAssistedRun = bOldMapsRun;
 
 	if (ActiveBoss.IsValid())
 	{

@@ -125,11 +125,11 @@ FString ADuckBossCharacter::GetStageBossTitle(int32 StageIndex)
 	const TCHAR* DefaultTitle;
 	switch (DuckBoss::FormForStage(StageIndex))
 	{
-	case EDuckBossForm::GlacierRook: DefaultTitle = TEXT("THE GLACIER ROOK"); break;
-	case EDuckBossForm::Malcor: DefaultTitle = TEXT("MALCOR, THE CROW KING"); break;
-	case EDuckBossForm::Eclipse: DefaultTitle = TEXT("VEIL OF THE ECLIPSE"); break;
-	case EDuckBossForm::Caldera: DefaultTitle = TEXT("THE CALDERA KING"); break;
-	default: DefaultTitle = TEXT("SORREL, THE NINE-TAILED FOX"); break;
+	case EDuckBossForm::GlacierRook: DefaultTitle = TEXT("The Glacier Rook"); break;
+	case EDuckBossForm::Malcor: DefaultTitle = TEXT("Malcor, the Crow King"); break;
+	case EDuckBossForm::Eclipse: DefaultTitle = TEXT("Veil of the Eclipse"); break;
+	case EDuckBossForm::Caldera: DefaultTitle = TEXT("The Caldera King"); break;
+	default: DefaultTitle = TEXT("Sorrel, the Nine-Tailed Fox"); break;
 	}
 	return DuckBalance::BossText(StageIndex, TEXT("DisplayName"), DefaultTitle);
 }
@@ -425,14 +425,14 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 		FloorZ + GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f), false, nullptr, ETeleportType::TeleportPhysics);
 	MulticastSpawnVfx(GetCharacterMovement()->GetActorFeetLocation(), GetSpellColor(), 80.f, 650.f, .72f, EDuckVfxShape::ShockwaveRing);
 	float DefaultHP = 7000.f;
-	float DefaultAP = 48.f;
+	float DefaultAP = 38.4f;
 	float DefaultSpeed = 700.f;
 	switch (Form)
 	{
-	case EDuckBossForm::GlacierRook: DefaultHP = 8200.f; DefaultAP = 52.f; DefaultSpeed = 635.f; break;
-	case EDuckBossForm::Eclipse:     DefaultHP = 7200.f; DefaultAP = 50.f; DefaultSpeed = 890.f; break;
-	case EDuckBossForm::Caldera:     DefaultHP = 11800.f; DefaultAP = 54.f; DefaultSpeed = 615.f; break;
-	case EDuckBossForm::Malcor:      DefaultHP = 12500.f; DefaultAP = 55.f; DefaultSpeed = 950.f; break;
+	case EDuckBossForm::GlacierRook: DefaultHP = 8200.f; DefaultAP = 41.6f; DefaultSpeed = 635.f; break;
+	case EDuckBossForm::Eclipse:     DefaultHP = 7200.f; DefaultAP = 40.f; DefaultSpeed = 890.f; break;
+	case EDuckBossForm::Caldera:     DefaultHP = 11800.f; DefaultAP = 43.2f; DefaultSpeed = 615.f; break;
+	case EDuckBossForm::Malcor:      DefaultHP = 12500.f; DefaultAP = 44.f; DefaultSpeed = 950.f; break;
 	default: break;
 	}
 
@@ -456,7 +456,7 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 		GetCharacterMovement()->AirControl = 0.f;
 	}
 
-	DisplayTitle = FString::Printf(TEXT("%s — STAGE %d"), *GetStageBossTitle(StageIndex), StageIndex);
+	DisplayTitle = GetStageBossTitle(StageIndex);
 	BossPhase = 1;
 
 	SyncBossStateToGameState();

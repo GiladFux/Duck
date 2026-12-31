@@ -185,9 +185,14 @@ bool FDuckRunSummaryStep::Update()
 		PS->GetInventoryComponent()->SpendGold(50);
 		Test->TestTrue(TEXT("Spending does not lower it"), Stats.GoldEarned > PS->GetInventoryComponent()->Gold);
 
-		PS->GetRelicComponent()->ClearRelics();
+		PS->GetRelicComponent()->AddRelic(Registry->GetAllRelics()[0], 2);
+		PS->GetInventoryComponent()->SetActiveItem(Registry->GetRandomActiveItem(nullptr));
+		PS->GetInventoryComponent()->WeaponUpgradeLevel = 2;
+		PS->AddRunXP(4000);
 		Mode->RestartRun();
 		Mode->ThreatDirector->SetDirectorPaused(true);
+		Test->TestTrue(TEXT("Nothing is left in the bag"), PS->GetRelicComponent()->Relics.Entries.IsEmpty() && PS->GetInventoryComponent()->Gold == 0 &&
+			!PS->GetInventoryComponent()->ActiveItem && PS->GetInventoryComponent()->WeaponUpgradeLevel == 0 && PS->GetRunLevel() == 1);
 		Test->TestTrue(TEXT("A restart forgets everything"), PS->RunStats.DamageDealt == 0.f && PS->RunStats.Kills == 0 && PS->RunStats.GoldEarned == 0 && PS->RelicDamage.IsEmpty());
 		Test->TestTrue(TEXT("Nothing to show yet"), GS->LastRun.Rows.IsEmpty());
 		return Next(1.0);
@@ -233,6 +238,8 @@ bool FDuckRunSummaryStep::Update()
 		return Press(EKeys::F6, 1.0);
 	case 9:
 		Test->TestTrue(TEXT("F6 rises again from the summary"), GS->StagePhase == EDuckStagePhase::Exploring && !PS->IsDowned());
+		Test->TestTrue(TEXT("At full health"), PS->GetDuckASC()->GetNumericAttribute(UDuckAttributeSet::GetHealthAttribute()) >=
+			PS->GetDuckASC()->GetNumericAttribute(UDuckAttributeSet::GetMaxHealthAttribute()) - 0.5f);
 		IsOn(TEXT("Rising again closes the screen"), EDuckMenuScreen::None);
 		Test->TestTrue(TEXT("And clears the numbers"), GS->LastRun.Rows.IsEmpty() && PS->RunStats.Downs == 0);
 		Down();

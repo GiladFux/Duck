@@ -94,7 +94,9 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 	const float DamageScale = Spec.GetSetByCallerMagnitude(DuckTags::Data_DamageScale, false, 0.f);
 	float RawDamage = FlatDamage + (AttackPower * DamageScale);
 	// Environmental damage can be self-applied. Only amplify outgoing hits.
-	if (SourceASC && SourceASC != TargetASC)
+	// Relic damage has its own bonus, which the relic already added (Maestro's Lyre).
+	const auto* Dealer = Cast<UDuckAbilitySystemComponent>(SourceASC);
+	if (SourceASC && SourceASC != TargetASC && !(Dealer && Dealer->GetCurrentHit().IsRelicDamage()))
 	{
 		float DamageBonus = 0.f;
 		ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(DuckDamageStatics().DamageBonusDef, EvalParams, DamageBonus);
@@ -145,6 +147,8 @@ void UDuckDamageExecCalculation::Execute_Implementation(
 		if (const UDuckRelicComponent* RelicComp = SourcePS->GetRelicComponent())
 		{
 			RawDamage *= 1.f + DuckBalance::RelicRules().SealBonus(RelicComp->GetRelicStacksById(TEXT("ExecutionerSeal")), HealthLeft);
+			const auto* Foe = Cast<ADuckEnemyCharacter>(TargetASC->GetAvatarActor());
+			if (Foe && Foe->IsBigFoe()) RawDamage *= RelicComp->GetBigFoeScale();
 		}
 		if (MutableSpec && HealthLeft >= 1.f)
 		{

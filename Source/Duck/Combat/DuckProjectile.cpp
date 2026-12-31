@@ -597,7 +597,7 @@ void ADuckProjectile::ConfigureProjectile(
 
 	if (HomingTarget.IsValid())
 	{
-		HomingTurnRate = 7.5f;
+		HomingTurnRate = bFriendlyToPlayers ? 10.f : 7.5f;
 	}
 
 	if (MovementComp)
@@ -611,6 +611,16 @@ void ADuckProjectile::ConfigureProjectile(
 
 	ApplyColorToMesh();
 	bIsConfigured = true;
+}
+
+void ADuckProjectile::Accelerate(float Factor)
+{
+	MovementComp->InitialSpeed *= Factor;
+	MovementComp->MaxSpeed *= Factor;
+	MovementComp->Velocity *= Factor;
+	HomingTurnRate *= Factor;
+	LateralCurveRate *= Factor;
+	CurveFadeDuration /= Factor;
 }
 
 void ADuckProjectile::ApplySynergyConfig(

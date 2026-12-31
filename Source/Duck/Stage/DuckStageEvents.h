@@ -80,6 +80,8 @@ public:
 
 	/** Leaves an idle site at a spot on the ground. Trove variants are EDuckCurse, trial variants 0 = slay and 1 = feathers. */
 	ADuckEventSite* PlaceSite(EDuckStageEvent Type, const FVector& Ground, int32 Variant = -1);
+	/** A flat, reachable place with room to fight, away from everything else in the stage. */
+	bool FindSpot(FVector& OutGround) const;
 	bool IsActive() const;
 	bool IsStageOpen() const { return bStageOpen; }
 	bool IsRivalDue() const { return RivalIn >= 0.f; }
@@ -120,8 +122,6 @@ private:
 	void Finish(bool bWon, const FString& Title, const FString& Objective);
 	void Cleanup();
 
-	/** A flat, reachable place with room to fight, away from everything else in the stage. */
-	bool FindSpot(FVector& OutGround) const;
 	bool PlanFeathers(const FVector& From, TArray<FVector>& Out) const;
 	bool CanWalk(const FVector& From, const FVector& To) const;
 

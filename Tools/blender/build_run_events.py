@@ -1,4 +1,4 @@
-"""The Cursed Trove, the trial bell, the trial feather and the rival's sack.
+"""The Cursed Trove, the trial bell, the trial feather, the rival's sack and the revive totem.
 
 Run in background Blender with --factory-startup. Add -- --only=DuckTrialBell to rebuild some of them, and
 --preview=FOLDER to render them too. Shapes are in centimetres, +X faces front.
@@ -18,8 +18,8 @@ from build_haven import Model, OUT, dome, rounded  # noqa: E402
 
 HINGE = (-74, 0, 112)
 # Tools/unreal/import_run_events.py makes a material instance for each of these.
-haven.WORLD.update(TroveIron='34313F', TroveGlow='8B2CFF', TrialBronze='B9722E', TrialGlow='FFA814')
-GLOWS = {'TroveGlow': 2.2, 'TrialGlow': .7}
+haven.WORLD.update(TroveIron='34313F', TroveGlow='8B2CFF', TrialBronze='B9722E', TrialGlow='FFA814', TotemGlow='3FE0B0')
+GLOWS = {'TroveGlow': 2.2, 'TrialGlow': .7, 'TotemGlow': 1.4}
 
 
 def relic(model, name, at, turn=(0, 0, 0), size=1.):
@@ -274,7 +274,67 @@ def DuckRivalSack():
     return model.export('DuckRivalSack')
 
 
-ALL = (DuckCursedTrove, DuckCursedTroveLid, DuckTrialBell, DuckTrialFeather, DuckRivalSack)
+def DuckTotemPole():
+    """Three wooden decoys stacked on a stone, the top one with its wings spread. The eyes glow while it can still help."""
+    model = Model()
+    model.loft('stone', [rounded(74, 74, 26, 0), rounded(74, 74, 26, 12), rounded(68, 68, 24, 17)])
+    model.loft('TotemGlow', [rounded(60, 60, 22, 16), rounded(60, 60, 22, 20)])
+    model.loft('stone', [rounded(54, 54, 20, 16), rounded(54, 54, 20, 30), rounded(48, 48, 18, 35)])
+
+    def head(z, k, paint, cheek, glow=True, bill='amber'):
+        """A carved block of a head that is k times 100 cm tall, its foot at z"""
+        part = Model()
+        part.lathe(paint, [(39, 6), (45, 18), (47, 44), (44, 68), (34, 86), (22, 92)], n=10, turn=tau / 20)
+        # The white ring of a drake, and a groove above it
+        part.lathe('ivory', [(41, 0), (46, 2), (46, 11), (41, 13)], n=10, turn=tau / 20)
+        # A flat bill that turns up at the tip
+        rows = [(36, 25, 40, 58), (56, 23, 38, 52), (74, 25, 37, 46), (86, 20, 40, 47), (91, 11, 43, 47)]
+        part.loft(bill, [[(x, -w, lo), (x, w, lo), (x, w * .84, hi), (x, -w * .84, hi)] for x, w, lo, hi in rows])
+        part.loft('ink', [[(x, -w, z0), (x, w, z0), (x, w, z0 + 2.4), (x, -w, z0 + 2.4)] for x, w, z0 in ((44, 25.4, 42), (74, 25.8, 40.5), (85, 20.5, 42.5))])
+        for side in (-1, 1):
+            part.ball('ink', (43, side * 12, 53.5), (5, 2, 2), 1)
+            # Eyes in a carved socket, a brow over them
+            part.ball(cheek, (30, side * 28, 62), (15, 12, 15), 2)
+            part.ball('ink', (36, side * 31, 63), (11, 9.5, 11), 2)
+            part.ball('TotemGlow' if glow else 'ivory', (42, side * 33, 64), (8, 7.5, 8), 2)
+            part.plate(paint, [(side * 13, 84), (side * 41, 78), (side * 44, 70), (side * 15, 77)], 26, 47)
+        part.verts = [(x * k, y * k, z + h * k) for x, y, h in part.verts]
+        model.join(part)
+
+    def wing(z, span, drop, feathers, paint, tip):
+        for side in (-1, 1):
+            for i in range(feathers):
+                a = i / max(1, feathers - 1)
+                y0, y1, up = 30, 40 + span * (1 - .34 * a), z + 26 - 24 * a
+                rise = drop * (1 - a) - 14 * a
+                outline = [(side * y0, up + 11), (side * (y0 + (y1 - y0) * .6), up + 13 + rise * .62), (side * (y1 - 6), up + 9 + rise),
+                           (side * y1, up + rise), (side * (y1 - 10), up - 7 + rise), (side * y0, up - 11)]
+                x = -8 - 5 * i
+                model.plate(paint if i % 2 == 0 else tip, outline, x - 4.5, x + 4.5)
+
+    head(34, .98, 'teal', 'teal')
+    wing(70, 34, -30, 2, 'bark', 'wood')
+    head(126, .84, 'red', 'red')
+    wing(222, 104, 44, 4, 'teal', 'ivory')
+    head(204, .9, 'teal', 'teal')
+    # A crest of three feathers with a light in it
+    for i, (y, z, lean) in enumerate(((0, 334, 0), (-17, 322, -13), (17, 322, 13))):
+        model.plate('amber' if i == 0 else 'gold', [(y * .4 - 6, 280), (y * .4 + 6, 280), (y + 9, z - 22), (y + lean * .4, z), (y - 9, z - 22)], -9 - 3 * (i > 0), 1 - 3 * (i > 0))
+    model.ball('TotemGlow', (4, 0, 299), (7, 7, 9), 1)
+    # Ropes with feathers, tied by those who came home
+    for z, radius in ((123, 45), (202, 41)):
+        model.lathe('straw', [(radius - 3, z - 5), (radius + 2, z - 2), (radius + 2, z + 3), (radius - 3, z + 6)], n=10, turn=tau / 20)
+    for y, z, c in ((-38, 118, 'ivory'), (39, 116, 'gold'), (31, 197, 'ivory')):
+        model.plate(c, [(y - 1, z), (y + 5, z - 10), (y + 3, z - 28), (y - 1, z - 34), (y - 5, z - 26), (y - 5, z - 9)], 21, 24.5)
+    for a in range(5):
+        # Runes around the stone
+        spin = tau * a / 5 + .3
+        x, y = 71 * cos(spin), 71 * sin(spin)
+        model.box('TotemGlow', (x, y, 7), (3, 12, 4), spin)
+    return model.export('DuckTotemPole')
+
+
+ALL = (DuckCursedTrove, DuckCursedTroveLid, DuckTrialBell, DuckTrialFeather, DuckRivalSack, DuckTotemPole)
 
 
 def preview(built, folder):

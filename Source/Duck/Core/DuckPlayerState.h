@@ -129,7 +129,7 @@ protected:
 
 	struct FFeatCount { int32 Value = 0; bool bPending = false; };
 	TMap<TTuple<EDuckFeat, FName, int32>, FFeatCount> RunFeats;	// Feat, champion, param. A swap keeps each champion's own count
-	TSet<FName> RunRelics;			// Collected in this run. F6 keeps older ones in the bag
+	TSet<FName> RunRelics;			// Collected in this run
 	TArray<double> KillTimes;
 	TSet<FName> AnnouncedLoot;
 	bool bFlawlessFight = false;

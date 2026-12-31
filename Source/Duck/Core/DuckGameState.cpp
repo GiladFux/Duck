@@ -27,6 +27,7 @@ void ADuckGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckGameState, RiftDepartServerTime);
 	DOREPLIFETIME(ADuckGameState, RiftOpenedBy);
 	DOREPLIFETIME(ADuckGameState, EndingServerTime);
+	DOREPLIFETIME(ADuckGameState, Travel);
 	DOREPLIFETIME(ADuckGameState, bBossActive);
 	DOREPLIFETIME(ADuckGameState, BossTitle);
 	DOREPLIFETIME(ADuckGameState, BossGimmickPrompt);
@@ -78,10 +79,10 @@ float ADuckGameState::GetShownThreat() const
 FString ADuckGameState::GetThreatTierLabel() const
 {
 	const float Shown = GetShownThreat();
-	if (Shown < 1.6f) return TEXT("CALM");
-	if (Shown < 3.0f) return TEXT("RISING");
-	if (Shown < 6.0f) return TEXT("HOSTILE");
-	if (Shown < 14.0f) return TEXT("CHAOS");
-	if (Shown < 32.0f) return TEXT("CATACLYSM");
-	return TEXT("EXTINCTION");
+	if (Shown < 1.6f) return TEXT("Calm");
+	if (Shown < 3.0f) return TEXT("Rising");
+	if (Shown < 6.0f) return TEXT("Hostile");
+	if (Shown < 14.0f) return TEXT("Chaos");
+	if (Shown < 32.0f) return TEXT("Cataclysm");
+	return TEXT("Extinction");
 }

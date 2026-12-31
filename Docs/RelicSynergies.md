@@ -25,13 +25,14 @@ Equipped weapon picks the extra shot for any hero; inherits pierce/split/speed f
 - **Volley scaling:** per-shot damage = `AP / count^0.35` (2x Hourglass Pearl -> 2 shots at 150% AP base -> ~118% AP each).
 - **Splitting (Briar Mirror):** rolls proc coeff on first direct hit -> 2 smaller shots at 55% [+55%] hit dmg, <=1 pierce, ignoring original victim, cannot re-split.
 - **Meta-relics:**
-  - *Maestro's Lyre:* boosts relic-dealt dmg (shots, crescents, splits, echo slashes, blasts, shocks, frost); not stat bonuses (Iron Knuckle, Executioner's Seal, Sunfire Lantern mark).
+  - *Maestro's Lyre:* boosts relic-dealt dmg (shots, crescents, splits, echo slashes, blasts, shocks, frost); not Sunfire Lantern's mark. *Iron Knuckle* is its twin for the hero's own attacks, abilities and equipment, and leaves relic dmg alone (`FDuckProcInfo::IsRelicDamage`)
+  - *Giantsbane Arrow* (ID `CometFletching`): all of the holder's dmg against elites, minibosses and bosses (`IsBigFoe`), relics included.
   - *Evergreen Bonsai:* lengthens relic effects (fire orb, frost field, slows, stuns, dodge, Glass Crown, Sunfire marks) & ability effects (pools, gravity well, stuns, slows); adds hits/bounces for Starfall Cataclysm, Ricochet Glaive, thrown scythe, Omnislash, Epidemic Bloom. Ignores cooldowns, wind-ups, dash invuln, equipment.
   - *Brass Spyglass:* widens relics (Ember Core, Glacial Heart, Meteor Boot, Lotus Ward, Volt Coil, crescents) & abilities (swings, slams, pools, beams, throws), and lengthens Phantom Step. Ignores equipment.
   - *Golden Yolk:* boosts all heals (lifesteal, Berry Tart, Puddle Boots, potions, regen); barrier != healing.
   - *Early Bird Whistle:* re-strikes if hit lands on full-HP foe and leaves it alive.
   - *Ember Core:* implosion kills can't re-trigger implosion; fire orb kills can.
-- **Caps & budgets:** fractional counts sum before floor. Caps: **5** primary volley shots, **3** dash waves, **5** prisms, **5** pierces, **+200%** speed, **80%** slow. Bounces, homing, size, and blast radius still work as `Relics.ini` keys (unused). Shared extra-projectile budget: **28/player**.
+- **Caps & budgets:** fractional counts sum before floor. Caps: **5** primary volley shots, **3** dash waves, **5** prisms, **5** pierces, **+200%** speed, **2x** jump height (Phantom Feather), **80%** slow. Bounces, homing, size, and blast radius still work as `Relics.ini` keys (unused). Shared extra-projectile budget: **28/player**.
 
 ## Proc Coefficients
 Each hit has a `0..1` coeff multiplying on-hit/on-crit odds (`1`=full, `0.3`=30%, `0`=never; AoE=0, multi-hit bursts low, slow singles=1). Failed rolls keep CD relics ready. **Fox Mask** always fires; coeff scales its dmg & crescents' coeff.

@@ -24,7 +24,7 @@ public:
 	float AttackPowerScale = 1.6f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile")
-	float ProjectileSpeed = 8500.f;
+	float ProjectileSpeed = 11475.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile")
 	int32 ProjectileCount = 1;
@@ -51,6 +51,8 @@ public:
 
 	/** The shot after a roll: how many rounds, their share of the normal damage and the seconds between them at 100% attack speed. */
 	static constexpr int32 RollShotCount = 6;
+	/** They have to be used this soon after the roll. */
+	static constexpr float RollShotSeconds = 1.f;
 	static constexpr float RollShotRatio = 0.4f;
 	static constexpr float FanInterval = 0.075f;
 
@@ -346,7 +348,7 @@ protected:
 	void HandleMoveEnded(EDuckMove Ended);
 };
 
-/** Comet Punch — Wind up in the air, then fly with the fist. Stronger the faster you were when it began (Ironbeak Special) */
+/** Comet Punch — Draw back the fist for half a second while moving on, then fly with it. Stronger the faster you are at that moment (Ironbeak Special) */
 UCLASS()
 class DUCK_API UGA_DuckLeapSlam : public UDuckGameplayAbility
 {
@@ -359,13 +361,11 @@ public:
 	float WeakestScale = 2.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Punch")
-	float StrongestScale = 6.f;
+	float StrongestScale = 7.2f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Punch")
 	float PunchRadius = 185.f;
 
-	virtual bool IsBlockedFor(const ADuckCharacterBase& Hero) const override;
-	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
@@ -384,7 +384,7 @@ protected:
 	void HandleMoveEnded(EDuckMove Ended);
 };
 
-/** Deadeye Mark — One shot that grows against a nearly dead foe, crits only after a roll, and is ready again after a kill (Ricochet Special) */
+/** Deadeye Mark — One shot that grows the less HP a foe has left, crits only after a roll, and is ready again after a kill (Ricochet Special) */
 UCLASS()
 class DUCK_API UGA_DuckDeployTurret : public UDuckGameplayAbility
 {
@@ -400,14 +400,17 @@ public:
 	float BaseDamageScale = 2.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
-	float FinisherDamageScale = 10.f;
-
-	/** The damage starts to grow below this share of the foe's HP and is at its highest at the other. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
-	float GrowsBelow = 0.5f;
+	float HalfwayDamageScale = 4.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
-	float FullAt = 0.05f;
+	float FinisherDamageScale = 12.f;
+
+	/** The damage grows from full HP to this share of it, and faster from there to the other, where it is at its highest. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
+	float HalfwayAt = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Deadeye")
+	float FullAt = 0.1f;
 
 	/** Share of Attack Power dealt to a foe with this share of its HP left */
 	float GetScaleAt(float HealthLeft) const;
@@ -576,7 +579,7 @@ public:
 
 	/** Seconds it flies straight when it meets no foe on the way */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
-	float OutwardTime = 0.35f;
+	float OutwardTime = 0.26f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
 	float HuntDuration = 2.1f;
@@ -681,11 +684,11 @@ public:
 	UGA_DuckGaleCyclone();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
-	float ThrowSpeed = 1900.f;
+	float ThrowSpeed = 2565.f;
 
 	/** Times normal gravity */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
-	float ThrowGravity = 1.35f;
+	float ThrowGravity = 2.46f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bloom")
 	float BloomRadius = 440.f;

@@ -63,7 +63,7 @@ bool FDuckHeroParityCommand::Update()
 	if (!Hero || !PS || !GS || !Registry) return false;
 
 	static const TCHAR* Classes[] = {TEXT("Aegis"), TEXT("Strider"), TEXT("PyreSeer"), TEXT("UmbraBlade"), TEXT("VerdantWarden")};
-	static const TCHAR* DisplayNames[] = {TEXT("IRONBEAK"), TEXT("RICOCHET"), TEXT("SOLARIS"), TEXT("VEX"), TEXT("BRAMBLE")};
+	static const TCHAR* DisplayNames[] = {TEXT("Ironbeak"), TEXT("Ricochet"), TEXT("Solaris"), TEXT("Vex"), TEXT("Bramble")};
 	static const TCHAR* Weapons[] = {TEXT("ThundercladBlade"), TEXT("StarforgedCarbine"), TEXT("SolarStaff"), TEXT("VoidfangEdge"), TEXT("GroveHalberd")};
 	const int32 Index = State->Index;
 	const auto* Expected = Registry->GetClassByIndex(Index);
@@ -170,12 +170,6 @@ bool FDuckHeroParityCommand::Update()
 			case 6: TargetAbility = Expected->UtilityAbility;   SlotName = TEXT("SHIFT"); break;
 			case 7: TargetAbility = Expected->SpecialAbility;   SlotName = TEXT("R");     break;
 			default: break;
-			}
-			if (State->Step == 7 && Index == 0)
-			{
-				// Ironbeak's punch only starts in the air.
-				Hero->SetActorLocation(Hero->GetActorLocation() + FVector(0.f, 0.f, 350.f), false, nullptr, ETeleportType::TeleportPhysics);
-				Hero->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 			}
 			const bool bActivated = TargetAbility && ASC->TryActivateAbilityByClass(TargetAbility, true);
 			Test->TestTrue(FString::Printf(TEXT("%s %s (%s) activated"), Classes[Index], SlotName, *GetNameSafe(TargetAbility.Get())), bActivated);

@@ -60,6 +60,13 @@ namespace DuckCoopQA
 
 	double Now() { return FPlatformTime::Seconds(); }
 
+	/** The one in every stage, or the small one beside someone who fell */
+	ADuckReviveTotem* FindTotem(UWorld* World, bool bPole)
+	{
+		for (TActorIterator<ADuckReviveTotem> It(World); It; ++It) if (It->IsA<ADuckTotemPole>() == bPole) return *It;
+		return nullptr;
+	}
+
 	bool Wears(const APawn* Pawn, FName SkinId)
 	{
 		const auto* Hero = Cast<ADuckPlayerCharacter>(Pawn);
@@ -77,6 +84,8 @@ namespace DuckCoopQA
 		double Deadline = Now() + 110.;
 		double StepTime = 0.;
 		int32 GoldBefore[2] = {};
+		int32 Films = 0;
+		bool bInFilm = false;
 
 		static void Check(bool bOk, const TCHAR* What)
 		{
@@ -341,6 +350,11 @@ namespace DuckCoopQA
 			UDuckAbilitySystemComponent* ASC = PS->GetDuckASC();
 			const UDuckAttributeSet* Stats = PS->GetDuckAttributeSet();
 			const bool bChilled = ASC->HasMatchingGameplayTag(DuckTags::State_Chilled);
+			if (const bool bFilm = Local && Local->GetArrival(); bFilm != bInFilm)
+			{
+				bInFilm = bFilm;
+				Films += bFilm;
+			}
 			auto Record = [&](const TCHAR* Phase)
 			{
 				UE_LOG(LogTemp, Display, TEXT("DuckCoop %s seed=%d max_health=%.3f speed=%.3f power=%.3f"),
@@ -512,15 +526,25 @@ namespace DuckCoopQA
 				}
 				Check(GS->StagePhase == EDuckStagePhase::Exploring, TEXT("one downed player is not a wipe"));
 				if (Now() - StepTime < 2.5) break; // Let the guest observe the spectator camera.
-				if (TActorIterator<ADuckReviveTotem> Totem(World); Totem)
+				Check(!!FindTotem(World, false), TEXT("a small totem stands beside the fallen"));
+				if (ADuckReviveTotem* Totem = FindTotem(World, true))
 				{
-					IDuckInteractableInterface::Execute_Interact(*Totem, Cast<ADuckPlayerCharacter>(Local->GetPawn()));
+					if (Totem->bInBattle)
+					{
+						// Nobody is helped up in a battle
+						for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It) It->Destroy();
+						break;
+					}
+					IDuckInteractableInterface::Execute_Interact(Totem, Cast<ADuckPlayerCharacter>(Local->GetPawn()));
 				}
-				else Check(false, TEXT("revive totem exists"));
+				else Check(false, TEXT("the stage has its revive totem"));
 				Advance(EStep::Revive);
 				break;
 			case EStep::Revive:
+			{
 				if (PS->IsDowned() || (!bHost && Local->GetSpectateTarget())) break;
+				const auto* Pole = Cast<ADuckTotemPole>(FindTotem(World, true));
+				if (!Pole || !Pole->IsUsed() || FindTotem(World, false)) break;	// Both see it spent, and the small one gone.
 				UE_LOG(LogTemp, Display, TEXT("DuckCoop verified revive"));
 				if (!bHost)
 				{
@@ -530,6 +554,7 @@ namespace DuckCoopQA
 				}
 				Advance(EStep::RefusedRestart);
 				break;
+			}
 			case EStep::RefusedRestart:
 				if (!bHost) { Advance(EStep::Wipe); break; }
 				if (Now() - StepTime < 2.) break;
@@ -557,9 +582,10 @@ namespace DuckCoopQA
 			case EStep::Restart:
 				if (Seed == InitialSeed || GS->StageIndex != 1 || GS->StagePhase != EDuckStagePhase::Exploring ||
 					ClassId != TEXT("Strider")) break;
-				if (bHost && Now() - StepTime < 2.) break; // Let the guest see the restarted stage.
+				if (Local->GetArrival() || Local->IsArrivalDue() || (bHost && Now() - StepTime < 6.)) break; // Let the guest see the restarted stage.
 				Record(TEXT("restarted"));
 				Check(Local->ActiveMenuScreen == EDuckMenuScreen::None && GS->LastRun.Rows.IsEmpty(), TEXT("restart clears the summary"));
+				Check(Films >= 2, TEXT("both runs began with the film of the arrival"));
 				if (bHost)
 				{
 					GS->StageIndex = 5;
@@ -578,7 +604,7 @@ namespace DuckCoopQA
 			case EStep::Lobby:
 				if (!bMenu || !Local->IsInLobby() || Local->ActiveMenuScreen != EDuckMenuScreen::CharacterSelect || PS->IsReady()) break;
 				if (!bHost) { Advance(EStep::Farewell); break; }
-				if (Now() - StepTime < 3.) break;
+				if (Now() - StepTime < 12.) break;	// The guest builds the menu's land first, 4 s with six games on one machine
 				UE_LOG(LogTemp, Display, TEXT("DuckCoop PASS"));
 				Step = EStep::Done;
 				Local->LeaveParty();
@@ -625,6 +651,17 @@ namespace DuckCoopQA
 		}
 		double StepTime = 0.;
 		double Deadline = Now() + 100.;
+
+		/** From the lobby into a run: the guest takes this champion, the host starts. Step is 2 once both are there. */
+		void Embark(ADuckPlayerController* Local, const ADuckGameState* State, int32 ClassIndex, FName ClassId)
+		{
+			const auto* Mine = Local->GetPlayerState<ADuckPlayerState>();
+			if (State->StagePhase == EDuckStagePhase::Exploring) { Step = 2; StepTime = Now(); }
+			else if (State->PlayerArray.Num() != 2 || State->PartySize != 2 || !Local->IsInLobby() || !Mine->GetSelectedClass()) return;
+			else if (bHost && Step == 0 && Local->CanStartRun()) { Local->ConfirmChampion(); Step = 1; }
+			else if (!bHost && Step == 0) { Local->ServerSelectClassByIndex(ClassIndex); Step = 1; }
+			else if (!bHost && !Mine->IsReady() && Mine->GetSelectedClass()->ClassId == ClassId) Local->ConfirmChampion();
+		}
 
 		bool Finish(bool bOk)
 		{
@@ -712,7 +749,7 @@ namespace DuckCoopQA
 					FScenario::Check(bTalked && bSawPing && bSawEmote, TEXT("host gets the guest's ping and emote"));
 					// The guest quits as soon as it sees itself downed.
 					CastChecked<ADuckPlayerCharacter>(Guest->GetPawn())->EnterDownedState(nullptr);
-					FScenario::Check(!!TActorIterator<ADuckReviveTotem>(World), TEXT("downed guest leaves a totem"));
+					FScenario::Check(!!FindTotem(World, false), TEXT("downed guest leaves a totem"));
 					Guest->GetPlayerState<ADuckPlayerState>()->RunStats.DamageDealt = 777.f;
 					Step = 5;
 				}
@@ -723,7 +760,7 @@ namespace DuckCoopQA
 				}
 				else if (Step == 6 && Now() - StepTime > .5)
 				{
-					FScenario::Check(!TActorIterator<ADuckReviveTotem>(World), TEXT("totem leaves with its player"));
+					FScenario::Check(!FindTotem(World, false), TEXT("totem leaves with its player"));
 					FScenario::Check(GS->PartySize == 1 && GS->StagePhase == EDuckStagePhase::Exploring, TEXT("host plays on alone"));
 					CastChecked<ADuckPlayerCharacter>(Local->GetPawn())->EnterDownedState(nullptr);
 					const auto& Rows = GS->LastRun.Rows;
@@ -852,15 +889,22 @@ namespace DuckCoopQA
 			}
 			if (bHost && Step == 1)
 			{
-				if (GS->StagePhase != EDuckStagePhase::Exploring) return true;
-				// The visit after stage 6 has every station open.
-				ClearStage(Mode, GS, 6);
-				FScenario::Check(GS->StagePhase == EDuckStagePhase::Haven, TEXT("a lone host travels without a countdown"));
+				if (!bSent)
+				{
+					if (GS->StagePhase != EDuckStagePhase::Exploring) return true;
+					// The visit after stage 6 has every station open.
+					ClearStage(Mode, GS, 6);
+					FScenario::Check(GS->RiftDepartServerTime <= 0.f, TEXT("a lone host travels without a countdown"));
+					StepTime = Now();
+					bSent = true;
+				}
+				if (GS->StagePhase != EDuckStagePhase::Haven) return true;
+				FScenario::Check(Now() - StepTime < 3., TEXT("a lone host is in Haven as soon as the rift has closed"));
 				FFileHelper::SaveStringToFile(TEXT("ready"), *(FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename())) / TEXT("in-run")));
 				Next();
 				return true;
 			}
-			if (!PS) return true;
+			if (!PS) return bHost && Step == 11 ? Finish(true) : true;	// The guest is done and may be gone already.
 			auto* Haven = PS->GetHaven();
 			const float Power = PS->GetDuckAttributeSet()->GetAttackPower();
 
@@ -1142,6 +1186,88 @@ namespace DuckCoopQA
 		}
 	};
 
+	// The guest throws Comet Punch on a slow connection. Both sides must see it go off after the same half second.
+	struct FPunchScenario : FLateScenario
+	{
+		static constexpr int32 Wanted = 5;
+		static constexpr double Each = 3.;
+		int32 At = 0, Thrown = 0, Good = 0, Pulls = 0;
+		bool bCharging = false;
+		double Since = 0.;
+		FVector Before = FVector::ZeroVector;
+
+		bool Tick()
+		{
+			if (Now() > Deadline) return Finish(false);
+			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			if (!World || World->GetNetMode() != (bHost ? NM_ListenServer : NM_Client)) return !(bHost && Step > 3);
+			auto* GS = World->GetGameState<ADuckGameState>();
+			auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+			auto* PS = Local ? Local->GetPlayerState<ADuckPlayerState>() : nullptr;
+			if (!GS || !PS) return true;
+			if (Step < 2)
+			{
+				Embark(Local, GS, 0, TEXT("Aegis"));
+				return true;
+			}
+			if (Now() - StepTime < 6.) return true;
+			ADuckPlayerController* Guest = bHost ? nullptr : Local;
+			if (bHost)
+			{
+				auto* Director = World->GetAuthGameMode<ADuckGameMode>()->ThreatDirector.Get();
+				Director->SetDirectorPaused(true);
+				Director->ClearAllNonBossEnemies();
+				for (auto It = World->GetPlayerControllerIterator(); It; ++It) if (!It->Get()->IsLocalController()) Guest = Cast<ADuckPlayerController>(It->Get());
+				if (!Guest)
+				{
+					FScenario::Check(Good == Wanted, TEXT("the host sees every punch after half a second"));
+					return Finish(true);
+				}
+			}
+			auto* Hero = Cast<ADuckPlayerCharacter>(Guest->GetPawn());
+			if (!Hero) return true;
+			auto* Move = Hero->GetDuckMovement();
+			auto* ASC = Hero->GetDuckASC();
+			const FVector Place = Hero->GetActorLocation();
+			// Steps that the speed does not explain are corrections from the host.
+			if (!Before.IsZero() && FVector::Dist(Place, Before) > FMath::Max<double>(Move->Velocity.Size(), 640.) * .1 + 60.) ++Pulls;
+			Before = Place;
+
+			if (Move->IsChargingPunch() && !bCharging) Since = Now();
+			if (bCharging && !Move->IsChargingPunch())
+			{
+				const double Held = Now() - Since;
+				const bool bPunch = Move->GetMove() == EDuckMove::Punch;
+				// The host hears of both ends over a connection that is not always equally slow.
+				Good += bPunch && FMath::Abs(Held - .5) < (bHost ? .12 : .05);
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop punch %d: %s after %.3f s, strength %.2f, speed %.0f"), Thrown++, bPunch ? TEXT("thrown") : TEXT("lost"), Held, Move->GetPunchScore(), Move->Velocity.Size());
+			}
+			bCharging = Move->IsChargingPunch();
+			if (bHost)
+			{
+				if (!bCharging && Move->GetMove() == EDuckMove::None) ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::Cooldown_Special));
+				return true;
+			}
+
+			// Standing at first, then running back and forth, every other time with a jump
+			const double Turn = Now() - StepTime - 6.;
+			if (At > 0 && Turn > At * Each) Hero->AddMovementInput(Local->GetControlRotation().Vector().GetSafeNormal2D(), At % 2 ? 1.f : -1.f);
+			else if (At > 1) Hero->AddMovementInput(Local->GetControlRotation().Vector().GetSafeNormal2D(), At % 2 ? -1.f : 1.f);
+			if (At < Wanted && Turn > At * Each + 1.)
+			{
+				if (At && At % 2 == 0) Hero->DoDuckJump();
+				ASC->AbilityInputTagPressed(DuckTags::Ability_Special);
+				ASC->AbilityInputTagReleased(DuckTags::Ability_Special);
+				++At;
+			}
+			if (Turn < Wanted * Each + 1.) return true;
+			UE_LOG(LogTemp, Display, TEXT("DuckCoop punches %d of %d, %d pulls, ping %.0f ms"), Good, Wanted, Pulls, PS->GetPingInMilliseconds());
+			FScenario::Check(Good == Wanted, TEXT("the guest throws every punch after half a second"));
+			FScenario::Check(Pulls == 0, TEXT("the host accepts where the guest flies"));
+			return Finish(true);
+		}
+	};
+
 	// The guest walks or jumps onto jump pads as Bramble, with a slow connection, and must land where they lead.
 	struct FPadScenario : FLateScenario
 	{
@@ -1187,11 +1313,7 @@ namespace DuckCoopQA
 			if (!GS || !PS) return true;
 			if (Step < 2)
 			{
-				if (GS->StagePhase == EDuckStagePhase::Exploring) { Step = 2; StepTime = Now(); }
-				else if (GS->PlayerArray.Num() != 2 || GS->PartySize != 2 || !Local->IsInLobby() || !PS->GetSelectedClass()) return true;
-				else if (bHost && Step == 0 && Local->CanStartRun()) { Local->ConfirmChampion(); Step = 1; }
-				else if (!bHost && Step == 0) { Local->ServerSelectClassByIndex(4); Step = 1; }
-				else if (!bHost && !PS->IsReady() && PS->GetSelectedClass()->ClassId == TEXT("VerdantWarden")) Local->ConfirmChampion();
+				Embark(Local, GS, 4, TEXT("VerdantWarden"));
 				return true;
 			}
 			TActorIterator<ADuckWorldBuilder> Land(World);
@@ -1282,6 +1404,11 @@ namespace DuckCoopQA
 			{
 				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 					[Scenario = FPadScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
+			}
+			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopPunch")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+					[Scenario = FPunchScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
 			}
 			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopHaven")))
 			{

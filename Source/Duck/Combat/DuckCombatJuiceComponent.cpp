@@ -114,12 +114,8 @@ USoundBase* UDuckCombatJuiceComponent::ResolveCachedSound(const FString& AssetPa
 	return nullptr;
 }
 
-void UDuckCombatJuiceComponent::PlayWorldSfx(UWorld* World, const FString& AssetPath, const FVector& Location, float Volume, float BasePitch, float PitchJitter)
+USoundAttenuation* UDuckCombatJuiceComponent::GetWorldFalloff()
 {
-	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
-	USoundBase* Sound = ResolveCachedSound(AssetPath);
-	if (!Sound) return;
-
 	// The imported waves carry no falloff, so without this every sound plays as if it were right at the listener.
 	static USoundAttenuation* Falloff = nullptr;
 	if (!Falloff)
@@ -130,8 +126,17 @@ void UDuckCombatJuiceComponent::PlayWorldSfx(UWorld* World, const FString& Asset
 		Falloff->Attenuation.FalloffDistance = 3200.f;
 		Falloff->Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::Linear;
 	}
+	return Falloff;
+}
+
+void UDuckCombatJuiceComponent::PlayWorldSfx(UWorld* World, const FString& AssetPath, const FVector& Location, float Volume, float BasePitch, float PitchJitter)
+{
+	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
+	USoundBase* Sound = ResolveCachedSound(AssetPath);
+	if (!Sound) return;
+
 	const float Pitch = FMath::Clamp(BasePitch + FMath::FRandRange(-PitchJitter, PitchJitter), 0.4f, 2.0f);
-	UDuckMusicSubsystem::PlayScaledSfxAtLocationAttenuated(World, Sound, Location, Falloff, Volume, Pitch);
+	UDuckMusicSubsystem::PlayScaledSfxAtLocationAttenuated(World, Sound, Location, GetWorldFalloff(), Volume, Pitch);
 }
 
 void UDuckCombatJuiceComponent::PlayStylizedSfxByPath(

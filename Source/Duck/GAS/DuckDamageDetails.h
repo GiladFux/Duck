@@ -24,8 +24,8 @@ struct FDuckDamagePart
 /** Text lines shown while Alt is held: current damage with the player's stats and relics, then the proc coefficient. */
 namespace DuckDetails
 {
-	/** Damage of one hit against a target without damage marks, rounded like the real hit. */
-	DUCK_API float HitDamage(const ADuckPlayerState* PS, float Scale, float FlatDamage = 0.f, bool bCrit = false);
+	/** Damage of one hit against a target without damage marks, rounded like the real hit. Iron Knuckle leaves relic hits alone. */
+	DUCK_API float HitDamage(const ADuckPlayerState* PS, float Scale, float FlatDamage = 0.f, bool bCrit = false, bool bFromRelic = false);
 
 	DUCK_API TArray<FString> ForAbility(const UDuckGameplayAbility* Ability, const ADuckPlayerState* PS);
 	/** A relic the player does not hold is shown as if they had one copy. */

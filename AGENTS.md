@@ -21,4 +21,4 @@ UE 5.9.0 co-op roguelike (GAS, Enhanced Input, AIModule, UMG, unreal-mcp, blende
 - Build (no PIE): `~/UnrealEngine/5.9.0/Engine/Build/BatchFiles/Linux/Build.sh DuckEditor Linux Development -Project="$PWD/Duck.uproject" -WaitMutex` (restart on size mismatch).
 - Blender (:9876): `./Tools/blender/launch_blender_mcp.sh` (~/.local/bin/blender).
 - QA (Saved/DuckQA/): `python3 -B Tools/qa/{test_workflow,highlands,coop,package}.py` (--patrols/--visuals); Win/setup: Tools/qa/README.md, Tools/setup_duck.py --check.
-- Probes: unreal-mcp (list_toolsets), Blender (get_scene_info) - port!=right editor. Embark=clean (F6 keeps gear/relics); split scripted/unassisted/co-op/packaged.
+- Probes: unreal-mcp (list_toolsets), Blender (get_scene_info) - port!=right editor. Embark and F6=clean run (sandbox F6: position/health only); split scripted/unassisted/co-op/packaged.

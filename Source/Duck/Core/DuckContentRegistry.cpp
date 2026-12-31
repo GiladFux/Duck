@@ -375,11 +375,12 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Feather = NewObject<UDuckRelicData>(this, TEXT("Relic_PhantomFeather"));
 		Feather->RelicId = TEXT("PhantomFeather");
 		Feather->DisplayName = FText::FromString(TEXT("Phantom Feather"));
-		Feather->Description = FText::FromString(TEXT("Gain 1 [+1 per stack] extra jump in midair."));
+		Feather->Description = FText::FromString(TEXT("Gain 1 [+1 per stack] extra jump in midair. All your jumps go 20% [+20% per stack] higher."));
 		Feather->ShortGlyph = TEXT("PF");
 		Feather->Rarity = EDuckRarity::Rare;
 		Feather->AccentColor = FLinearColor(0.35f, 1.0f, 0.72f, 1.f);
 		Feather->PassiveStatBonus.BonusJumps = 1.f;
+		Feather->Synergy.JumpHeight = Feather->Synergy.JumpHeightPerExtraStack = 0.2f;
 		Relics.Add(Feather);
 	}
 
@@ -498,7 +499,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* Lotus = NewObject<UDuckRelicData>(this, TEXT("Relic_LotusWard"));
 		Lotus->RelicId = TEXT("LotusWard");
 		Lotus->DisplayName = FText::FromString(TEXT("Lotus Ward"));
-		Lotus->Description = FText::FromString(TEXT("When hit, repel nearby non-boss enemies and grant 44 [+24.2 per stack] Barrier to yourself and allies within 6.2 m. Recharges in 5s."));
+		Lotus->Description = FText::FromString(TEXT("When hit, repel nearby non-boss enemies and grant 44 [+24.2 per stack] Barrier to yourself and allies within 6.2 m. Recharges in 6s."));
 		Lotus->ShortGlyph = TEXT("LW");
 		Lotus->Rarity = EDuckRarity::Rare;
 		Lotus->AccentColor = FLinearColor(0.22f, 0.92f, 0.62f, 1.f);
@@ -508,7 +509,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		WardProc.BaseProcChance = 1.0f;
 		WardProc.BaseMagnitude = 44.f;
 		WardProc.MagnitudePerExtraStack = 24.2f;
-		WardProc.InternalCooldown = 5.0f;
+		WardProc.InternalCooldown = 6.0f;
 		WardProc.VfxColor = FLinearColor(0.22f, 0.92f, 0.62f, 1.f);
 		WardProc.Radius = 620.f;
 		Lotus->Procs.Add(WardProc);
@@ -553,8 +554,8 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relics.Add(Chalice);
 	}
 
-	auto AddCommonStat = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, const TCHAR* Description,
-		FLinearColor Color, float FDuckStatBonus::* Stat, float Amount)
+	auto AddStatRelic = [&](FName Id, const TCHAR* Name, const TCHAR* Glyph, const TCHAR* Description,
+		FLinearColor Color, float FDuckStatBonus::* Stat, float Amount, EDuckRarity Rarity = EDuckRarity::Common)
 	{
 		if (HasRelicId(Id)) return;
 		auto* Relic = NewObject<UDuckRelicData>(this, FName(*(TEXT("Relic_") + Id.ToString())));
@@ -562,16 +563,16 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relic->DisplayName = FText::FromString(Name);
 		Relic->ShortGlyph = Glyph;
 		Relic->Description = FText::FromString(Description);
-		Relic->Rarity = EDuckRarity::Common;
+		Relic->Rarity = Rarity;
 		Relic->AccentColor = Color;
 		Relic->PassiveStatBonus.*Stat = Amount;
 		Relics.Add(Relic);
 	};
-	AddCommonStat(TEXT("IronKnuckle"), TEXT("Iron Knuckle"), TEXT("IK"), TEXT("Deal 7.5% [+7.5% per stack] more damage."),
-		FLinearColor(1.f, 0.12f, 0.04f), &FDuckStatBonus::DamageBonus, 0.075f);
-	AddCommonStat(TEXT("SwiftSpool"), TEXT("Swift Spool"), TEXT("SS"), TEXT("Gain 10% [+10% per stack] Attack Speed."),
+	AddStatRelic(TEXT("IronKnuckle"), TEXT("Iron Knuckle"), TEXT("IK"), TEXT("Your attacks and abilities deal 15% [+15% per stack] more damage."),
+		FLinearColor(1.f, 0.12f, 0.04f), &FDuckStatBonus::DamageBonus, 0.15f, EDuckRarity::Rare);
+	AddStatRelic(TEXT("SwiftSpool"), TEXT("Swift Spool"), TEXT("SS"), TEXT("Gain 10% [+10% per stack] Attack Speed."),
 		FLinearColor(0.09f, 0.58f, 1.f), &FDuckStatBonus::AttackSpeed, 0.1f);
-	AddCommonStat(TEXT("HawksEye"), TEXT("Hawk's Eye"), TEXT("HE"), TEXT("Gain 10% [+10% per stack] Crit Chance."),
+	AddStatRelic(TEXT("HawksEye"), TEXT("Hawk's Eye"), TEXT("HE"), TEXT("Gain 10% [+10% per stack] Crit Chance."),
 		FLinearColor(0.36f, 1.f, 0.18f), &FDuckStatBonus::CritChance, 0.1f);
 
 	if (!HasRelicId(TEXT("EchoArmory")))
@@ -601,20 +602,22 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Relics.Add(Relic);
 		return &Relic->Synergy;
 	};
-	if (auto* Syn = AddShotRelic(TEXT("CometFletching"), TEXT("Comet Fletching"), TEXT("CO"), EDuckRarity::Common,
-		TEXT("Shots fly 50% [+50% per stack] faster."), FLinearColor(1.f, 0.55f, 0.06f)))
+	// Once Comet Fletching. The ID stays for saved collections, the icon and the model.
+	if (auto* Syn = AddShotRelic(TEXT("CometFletching"), TEXT("Giantsbane Arrow"), TEXT("GA"), EDuckRarity::Common,
+		TEXT("Deal 15% [+15% per stack] more damage to elites, minibosses and bosses."), FLinearColor(1.f, 0.55f, 0.06f)))
 	{
-		Syn->SpeedBonus = Syn->SpeedBonusPerExtraStack = 0.5f;
+		Syn->BigFoeDamage = Syn->BigFoeDamagePerExtraStack = 0.15f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("KingfisherBeak"), TEXT("Kingfisher Beak"), TEXT("KB"), EDuckRarity::Rare,
-		TEXT("Shots pierce 1 [+1 per stack] more enemy."), FLinearColor(0.06f, 0.82f, 1.f)))
+		TEXT("Shots pierce 1 [+1 per stack] more enemy and fly 25% [+25% per stack] faster."), FLinearColor(0.06f, 0.82f, 1.f)))
 	{
 		Syn->Pierce = Syn->PiercePerExtraStack = 1.f;
+		Syn->SpeedBonus = Syn->SpeedBonusPerExtraStack = 0.25f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("MaestroLyre"), TEXT("Maestro's Lyre"), TEXT("ML"), EDuckRarity::Rare,
-		TEXT("Your other relics deal 10% [+10% per stack] more damage."), FLinearColor(1.f, 0.36f, 0.62f)))
+		TEXT("Your other relics deal 15% [+15% per stack] more damage."), FLinearColor(1.f, 0.36f, 0.62f)))
 	{
-		Syn->RelicDamage = Syn->RelicDamagePerExtraStack = 0.1f;
+		Syn->RelicDamage = Syn->RelicDamagePerExtraStack = 0.15f;
 	}
 	if (auto* Syn = AddShotRelic(TEXT("EvergreenBonsai"), TEXT("Evergreen Bonsai"), TEXT("EB"), EDuckRarity::Common,
 		TEXT("Your relic and ability effects last 20% [+20% per stack] longer."), FLinearColor(0.16f, 0.9f, 0.5f)))
@@ -685,17 +688,17 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		FLinearColor(1.f, 0.08f, 0.13f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::AirRebound,
 		1.8f, 1.8f, 0.f, 3.f);
 	AddEventRelic(TEXT("PuddleBoots"), TEXT("Puddle Boots"), TEXT("PB"), EDuckRarity::Common,
-		TEXT("Dashing heals 15 [+15 per stack] HP."),
+		TEXT("Dashing heals 10 [+10 per stack] HP."),
 		FLinearColor(0.25f, 0.8f, 1.f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::VampiricHeal,
-		15.f, 15.f, 0.f, 0.f);
-	AddEventRelic(TEXT("BerryTart"), TEXT("Berry Tart"), TEXT("BT"), EDuckRarity::Common,
-		TEXT("Kills heal 10 [+10 per stack] HP."),
-		FLinearColor(1.f, 0.2f, 0.36f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::VampiricHeal,
 		10.f, 10.f, 0.f, 0.f);
+	AddEventRelic(TEXT("BerryTart"), TEXT("Berry Tart"), TEXT("BT"), EDuckRarity::Common,
+		TEXT("Kills heal 8 [+8 per stack] HP."),
+		FLinearColor(1.f, 0.2f, 0.36f), DuckTags::Event_Combat_OnKill, EDuckRelicProcType::VampiricHeal,
+		8.f, 8.f, 0.f, 0.f);
 	AddEventRelic(TEXT("EarlyWhistle"), TEXT("Early Bird Whistle"), TEXT("EW"), EDuckRarity::Common,
-		TEXT("Hitting an enemy at full health strikes it again for 110% [+110% per stack] Attack Power."),
+		TEXT("Hitting an enemy at full health strikes it again for 90% [+90% per stack] Attack Power."),
 		FLinearColor(1.f, 0.86f, 0.3f), DuckTags::Event_Combat_OnHit, EDuckRelicProcType::OpeningStrike,
-		1.1f, 1.1f, 0.f, 0.f);
+		0.9f, 0.9f, 0.f, 0.f);
 	AddEventRelic(TEXT("GaleFan"), TEXT("Gale Fan"), TEXT("GF"), EDuckRarity::Rare,
 		TEXT("Dash to erase hostile shots within 4 m [+1 m per stack]. Also fires a crescent."),
 		FLinearColor(0.03f, 0.95f, 0.78f), DuckTags::Event_Combat_OnDodge, EDuckRelicProcType::WindSweep,
@@ -758,9 +761,9 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* Aegis = NewObject<UDuckCharacterClassData>(this, TEXT("Class_Aegis"));
 		Aegis->ClassId = TEXT("Aegis");
-		Aegis->DisplayName = FText::FromString(TEXT("IRONBEAK"));
+		Aegis->DisplayName = FText::FromString(TEXT("Ironbeak"));
 		Aegis->RoleTitle = FText::FromString(TEXT("Juggernaut Grappler"));
-		Aegis->Description = FText::FromString(TEXT("Swing from a hook, dive with a fist first and come down with a Comet Punch that hits harder the faster you fly."));
+		Aegis->Description = FText::FromString(TEXT("Swing from a hook, dive with a fist first and charge a Comet Punch that hits harder the faster you move."));
 		Aegis->PrimaryColor = FLinearColor(0.88f, 0.46f, 0.14f, 1.f);
 		Aegis->AccentColor = FLinearColor(0.20f, 0.88f, 1.0f, 1.f);
 		Aegis->CharacterScale = 1.16f;
@@ -779,7 +782,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* Strider = NewObject<UDuckCharacterClassData>(this, TEXT("Class_Strider"));
 		Strider->ClassId = TEXT("Strider");
-		Strider->DisplayName = FText::FromString(TEXT("RICOCHET"));
+		Strider->DisplayName = FText::FromString(TEXT("Ricochet"));
 		Strider->RoleTitle = FText::FromString(TEXT("Cyborg Desperado"));
 		Strider->Description = FText::FromString(TEXT("Slow, heavy revolver shots. Roll to fan six quick rounds, throw a bouncing glaive and finish weak foes with Deadeye Mark."));
 		Strider->PrimaryColor = FLinearColor(0.14f, 0.78f, 0.98f, 1.f);
@@ -800,7 +803,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* PyreSeer = NewObject<UDuckCharacterClassData>(this, TEXT("Class_PyreSeer"));
 		PyreSeer->ClassId = TEXT("PyreSeer");
-		PyreSeer->DisplayName = FText::FromString(TEXT("SOLARIS"));
+		PyreSeer->DisplayName = FText::FromString(TEXT("Solaris"));
 		PyreSeer->RoleTitle = FText::FromString(TEXT("Astral Gravity Mage"));
 		PyreSeer->Description = FText::FromString(TEXT("Bounce into the air on a sun bolt, hold Space to hover and rain burning stars. Singularity Well gathers foes for your blasts."));
 		PyreSeer->PrimaryColor = FLinearColor(1.0f, 0.52f, 0.14f, 1.f);
@@ -822,7 +825,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* UmbraBlade = NewObject<UDuckCharacterClassData>(this, TEXT("Class_UmbraBlade"));
 		UmbraBlade->ClassId = TEXT("UmbraBlade");
-		UmbraBlade->DisplayName = FText::FromString(TEXT("VEX"));
+		UmbraBlade->DisplayName = FText::FromString(TEXT("Vex"));
 		UmbraBlade->RoleTitle = FText::FromString(TEXT("Phantom Scythe-Reaper"));
 		UmbraBlade->Description = FText::FromString(TEXT("Teleport into a pack, cut it down in combos and let your thrown scythe hunt the rest. Finish with an untouchable flurry of strikes."));
 		UmbraBlade->PrimaryColor = FLinearColor(0.58f, 0.20f, 0.96f, 1.f);
@@ -844,7 +847,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 	{
 		UDuckCharacterClassData* Verdant = NewObject<UDuckCharacterClassData>(this, TEXT("Class_VerdantWarden"));
 		Verdant->ClassId = TEXT("VerdantWarden");
-		Verdant->DisplayName = FText::FromString(TEXT("BRAMBLE"));
+		Verdant->DisplayName = FText::FromString(TEXT("Bramble"));
 		Verdant->RoleTitle = FText::FromString(TEXT("Bio-Alchemist Beast"));
 		Verdant->Description = FText::FromString(TEXT("Spit seeking spores, throw a flask that heals allies and slows foes, leap in with a stunning slam and heal the whole team at once."));
 		Verdant->PrimaryColor = FLinearColor(0.18f, 0.86f, 0.42f, 1.f);
@@ -1206,7 +1209,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Elder->DirectorCreditCost = 200.f;
 		Elder->SpawnWeight = 1.f;
 		Elder->BaseHealth = 2300.f;
-		Elder->BaseAttackPower = 36.f;
+		Elder->BaseAttackPower = 28.8f;
 		Elder->MoveSpeed = 455.f;
 		Elder->AttackRange = 820.f;
 		Elder->AttackCooldown = 1.5f;
@@ -1228,7 +1231,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Tortoise->DirectorCreditCost = 200.f;
 		Tortoise->SpawnWeight = 1.f;
 		Tortoise->BaseHealth = 2400.f;
-		Tortoise->BaseAttackPower = 38.f;
+		Tortoise->BaseAttackPower = 30.4f;
 		Tortoise->MoveSpeed = 390.f;
 		Tortoise->AttackRange = 1150.f;
 		Tortoise->AttackCooldown = 1.6f;
@@ -1250,7 +1253,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Mantis->DirectorCreditCost = 200.f;
 		Mantis->SpawnWeight = 1.f;
 		Mantis->BaseHealth = 2600.f;
-		Mantis->BaseAttackPower = 40.f;
+		Mantis->BaseAttackPower = 32.f;
 		Mantis->MoveSpeed = 560.f;
 		Mantis->AttackRange = 1100.f;
 		Mantis->AttackCooldown = 1.2f;
@@ -1272,7 +1275,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Toad->DirectorCreditCost = 200.f;
 		Toad->SpawnWeight = 1.f;
 		Toad->BaseHealth = 2500.f;
-		Toad->BaseAttackPower = 36.f;
+		Toad->BaseAttackPower = 28.8f;
 		Toad->MoveSpeed = 430.f;
 		Toad->AttackRange = 1250.f;
 		Toad->AttackCooldown = 1.4f;

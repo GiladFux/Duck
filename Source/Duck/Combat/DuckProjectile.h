@@ -135,6 +135,9 @@ public:
 	// Volt Coil: the orb pierces everything on its way and ends here (server-side)
 	TWeakObjectPtr<AActor> FinalTarget;
 
+	/** Before it is spawned: flies the same path, only faster. */
+	void Accelerate(float Factor);
+
 	void ConfigureProjectile(
 		AActor* InInstigator,
 		float InFlatDamage,
@@ -229,9 +232,9 @@ protected:
 	float HuntSeekRange = 0.f;
 	int32 HuntCuts = 0;
 	float ApproachTime = 0.f;
-	static constexpr float HuntSpeed = 850.f;
+	static constexpr float HuntSpeed = 1150.f;
 	static constexpr float LongestApproach = 0.9f;
-	static constexpr float ReturnSpeed = 2600.f;
+	static constexpr float ReturnSpeed = 3510.f;
 
 	void Break(const FVector& Location);
 	void BeginHunt();

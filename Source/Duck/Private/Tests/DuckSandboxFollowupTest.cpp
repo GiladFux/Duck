@@ -284,7 +284,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		// Replaced and new wording
 		TestEqual(TEXT("'shard' returns nothing"), QueryRelics(TEXT("shard")).Num(), 0);
 		for (const auto& [Query, Id] : TArray<TPair<const TCHAR*, FName>>{
-			{TEXT("split"), TEXT("BriarMirror")}, {TEXT("pierce"), TEXT("KingfisherBeak")}, {TEXT("velocity"), TEXT("CometFletching")}})
+			{TEXT("split"), TEXT("BriarMirror")}, {TEXT("pierce"), TEXT("KingfisherBeak")}, {TEXT("velocity"), TEXT("KingfisherBeak")}, {TEXT("bosses"), TEXT("CometFletching")}})
 		{
 			const TArray<FChoice> Res = QueryRelics(Query);
 			TestTrue(FString::Printf(TEXT("'%s' #1 is %s"), Query, *Id.ToString()), Res.Num() >= 1 && Res[0].Relic->RelicId == Id);
@@ -304,7 +304,7 @@ bool FDuckSandboxFollowupTest::RunTest(const FString& Parameters)
 		// "common" -> only Common relics
 		{
 			const TArray<FChoice> Res = QueryRelics(TEXT("common"));
-			TestEqual(TEXT("'common' matches all 15 Common relics"), Res.Num(), 15);
+			TestEqual(TEXT("'common' matches all 14 Common relics"), Res.Num(), 14);
 			for (const FChoice& C : Res)
 			{
 				TestEqual(TEXT("'common' match has Common rarity"), C.Rarity, EDuckRarity::Common);

@@ -20,7 +20,7 @@ CONTENT = ROOT / "Content/Duck"
 ASSET_FOLDERS = ("Audio", "VFX", "Textures/Icons", "Textures/UI", "UI/Fonts", "UI/Fonts/Faces")
 LANDMARKS = ("Meshes/SM_Belfry", "Meshes/SM_StageTerrain", "Materials/M_DuckStylized",
              "Materials/Highlands/MI_Ashlar")
-HUD = {"SerifFont": "F_DuckSerif", "SansFont": "F_DuckSans", "AbilityEmblems": "T_AbilityEmblems"}
+HUD = {"CarvedFace": "FF_DuckCarved_Bold", "TextFace": "FF_DuckSans_Semibold", "SansFont": "F_DuckSans", "AbilityEmblems": "T_AbilityEmblems"}
 
 
 def package(folder):

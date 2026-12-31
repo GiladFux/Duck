@@ -69,11 +69,11 @@ void ADuckHUD::DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState*
 	// Two short lines: what it is, then who says so and how far away.
 	const bool bOwn = Sender == PC->PlayerState;
 	const FLinearColor Tint = GetPlayerColor(Sender);
-	const FString Distance = FString::Printf(TEXT("%dm"), Meters);
-	const FString Who = bOwn ? Distance : CleanPlayerName(Sender->GetPlayerName()) + TEXT("  ·  ") + Distance;
+	const FString Distance = FString::Printf(TEXT("%d m"), Meters);
+	const FString Who = bOwn ? Distance : CleanPlayerName(Sender->GetPlayerName()) + TEXT("  ") + Distance;
 	const float Pt = FMath::Max(13.f, 14.f * S);
 	const float LineH = Pt * 1.42f;
-	const float NameW = Ping.Name.IsEmpty() ? 0.f : FMath::Min(230.f * S, float(MeasureStyledText(Ping.Name, EDuckTextStyle::MenuSerif, Pt * 1.08f / CachedUiScale).X));
+	const float NameW = Ping.Name.IsEmpty() ? 0.f : FMath::Min(230.f * S, float(MeasureStyledText(Ping.Name, EDuckTextStyle::MenuText, Pt * 1.08f / CachedUiScale).X));
 	const float WhoW = MeasureStyledText(Who, EDuckTextStyle::BadgeCompact, Pt / CachedUiScale).X;
 	const float TextW = FMath::Max(NameW, WhoW) + 2.f;
 	const float TextH = LineH * (Ping.Name.IsEmpty() ? 1.f : 2.f);
@@ -83,7 +83,7 @@ void ADuckHUD::DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState*
 	const float Pop = EaseOutBack(Age / 0.28f);
 	float Alpha = Fade(Age, UDuckCommsComponent::PingSeconds, 0.45f);
 
-	const float R = 27.f * S;	// Half height of the pin's lozenge
+	const float R = 27.f * S;	// The pin's radius
 	auto Pin = [&](float CX, float CY, float Scale)
 	{
 		const FMenuSpace U(*this, CX, CY, Scale * S);
@@ -91,11 +91,10 @@ void ADuckHUD::DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState*
 		{
 			// One ring runs out from a fresh ping.
 			const float Out = 27.f + 34.f * EaseOutCubic(Age / 0.7f);
-			U.SolidDiamond(WithAlpha(Look.Color, 0.34f * (1.f - Age / 0.7f)), 0.f, 0.f, Out, Out);
+			U.Disc(WithAlpha(Look.Color, 0.34f * (1.f - Age / 0.7f)), 0.f, 0.f, Out, Out, 40);
 		}
-		U.SolidDiamond(SRGB(0, 0, 0, 0.5f * Alpha), 0.f, 2.f, 30.f, 30.f);
-		U.SolidDiamond(WithAlpha(Look.Color, Alpha), 0.f, 0.f, 27.f, 27.f);
-		U.SolidDiamond(FMath::Lerp(InkDeep(Alpha), WithAlpha(Look.Color, Alpha), 0.16f), 0.f, 0.f, 24.f, 24.f);
+		U.Disc(WithAlpha(Look.Color, Alpha), 0.f, 0.f, 25.f, 25.f, 40);
+		U.Disc(Bottle(Alpha), 0.f, 0.f, 21.f, 21.f, 40);
 		if (UTexture2D* Icon = LoadCachedTexture(IconPath(TEXT("Ping"), Look.Icon)))
 		{
 			DrawTexture(Icon, CX - 15.f * Scale * S, CY - 15.f * Scale * S, 30.f * Scale * S, 30.f * Scale * S, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, Alpha));
@@ -107,7 +106,7 @@ void ADuckHUD::DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState*
 		float CY = Top + LineH * 0.5f;
 		if (!Ping.Name.IsEmpty())
 		{
-			DrawCombatLabel(Ping.Name, ParchmentIvory(Alpha), X, CY, TextW, Pt * 1.08f, Align);
+			DrawCombatLabel(Ping.Name, Feather(Alpha), X, CY, TextW, Pt * 1.08f, Align);
 			CY += LineH;
 		}
 		DrawCombatLabel(Who, WithAlpha(Tint, Alpha), X, CY, TextW, Pt, Align, EDuckTextStyle::BadgeCompact);
@@ -129,17 +128,13 @@ void ADuckHUD::DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState*
 		const float Wanted = Proj.Y - TipGap - UnitH * 0.5f;
 		const float CY = PlaceMarker(PX, Wanted, UnitW, UnitH, MaxY, true);
 		const float Top = CY - UnitH * 0.5f;
-		DrawTaperedInkRibbon(PX - UnitW * 0.5f - 18.f * S, Top - 2.f * S, UnitW + 36.f * S, TextH + 4.f * S, InkDeep(0.72f * Alpha), 14);
+		DrawBoard(PX - UnitW * 0.5f, Top - 3.f * S, UnitW, TextH + 6.f * S, Bottle(0.84f * Alpha));
 		Lines(PX, Top, EDuckTextAlign::Center);
 		const float PinY = Top + UnitH - R;
 		if (FMath::Abs(CY - Wanted) < 4.f)
 		{
 			// The pointer touches the marked spot.
-			const FMenuSpace U(*this, Proj.X, Proj.Y, S);
-			FCanvasTriangleItem Tip(FVector2D(Proj.X - 6.f * S, Proj.Y - TipGap - 3.f * S), FVector2D(Proj.X + 6.f * S, Proj.Y - TipGap - 3.f * S), FVector2D(Proj.X, Proj.Y), GWhiteTexture);
-			Tip.SetColor(WithAlpha(Look.Color, Alpha));
-			Tip.BlendMode = SE_BLEND_Translucent;
-			Canvas->DrawItem(Tip);
+			DrawPointer(FVector2D(Proj.X, Proj.Y), FVector2D(0.f, 1.f), 12.f * S, WithAlpha(Look.Color, Alpha));
 		}
 		Pin(Proj.X, PinY, Pop);
 		return;
@@ -160,19 +155,13 @@ void ADuckHUD::DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState*
 	const float AX = Center.X + Dir.X * Reach;
 	const float AY = PlaceMarker(AX, Center.Y + Dir.Y * Reach, CardW + 22.f * S, CardH + 8.f * S, MaxY);
 	const FMenuSpace U(*this, AX - CardW * 0.5f, AY - CardH * 0.5f, 1.f);
-	U.Down(InkPanel(0.90f * Alpha), InkDeep(0.92f * Alpha), 0.f, 0.f, CardW, CardH);
-	U.Frame(WithAlpha(Look.Color, 0.85f * Alpha), 0.f, 0.f, CardW, CardH, 1.2f);
+	U.Board(Bottle(0.92f * Alpha), 0.f, 0.f, CardW, CardH);
 	Pin(U.X + 29.f * S, AY, 0.78f * Pop);
 	Lines(U.X + 55.f * S, AY - TextH * 0.5f, EDuckTextAlign::Left);
 
 	const bool bSideways = FMath::Abs(Dir.X) * CardH > FMath::Abs(Dir.Y) * CardW || FMath::Abs(Dir.X) > 0.7f;
 	const FVector2D Aim = bSideways ? FVector2D(FMath::Sign(Dir.X), 0.) : FVector2D(0., FMath::Sign(Dir.Y));
-	const FVector2D Edge = FVector2D(AX, AY) + FVector2D(Aim.X * (CardW * 0.5f + 4.f * S), Aim.Y * (CardH * 0.5f + 4.f * S));
-	const FVector2D Across(-Aim.Y, Aim.X);
-	FCanvasTriangleItem Arrow(Edge + Across * 8.f * S, Edge - Across * 8.f * S, Edge + Aim * 10.f * S, GWhiteTexture);
-	Arrow.SetColor(WithAlpha(Look.Color, Alpha));
-	Arrow.BlendMode = SE_BLEND_Translucent;
-	Canvas->DrawItem(Arrow);
+	DrawPointer(FVector2D(AX, AY) + FVector2D(Aim.X * (CardW * 0.5f + 14.f * S), Aim.Y * (CardH * 0.5f + 14.f * S)), Aim, 11.f * S, WithAlpha(Look.Color, Alpha));
 }
 
 void ADuckHUD::DrawEmoteBubble(const ADuckPlayerController* PC, const ADuckPlayerState* Sender, EDuckEmote Emote, float Age)
@@ -197,17 +186,16 @@ void ADuckHUD::DrawEmoteBubble(const ADuckPlayerController* PC, const ADuckPlaye
 			Item.BlendMode = SE_BLEND_Translucent;
 			Canvas->DrawItem(Item);
 		};
-		U.Disc(SRGB(0, 0, 0, 0.42f * Alpha), 0.f, 3.f, 37.f, 37.f, 40);
 		U.Disc(WithAlpha(Rim, Alpha), 0.f, 0.f, 34.f, 34.f, 40);
 		Spike(WithAlpha(Rim, Alpha), 28., 47., 11.);
-		U.Disc(InkPanel(Alpha), 0.f, 0.f, 31.f, 31.f, 40);
-		Spike(InkPanel(Alpha), 26., 42., 8.);
+		U.Disc(Bottle(Alpha), 0.f, 0.f, 31.f, 31.f, 40);
+		Spike(Bottle(Alpha), 26., 42., 8.);
 		if (UTexture2D* Icon = LoadCachedTexture(EmoteIcon(Emote)))
 		{
 			const float Half = 24.f * U.S;
 			DrawTexture(Icon, CX - Half, CY - Half, Half * 2.f, Half * 2.f, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, Alpha));
 		}
-		else U.Text(UDuckCommsComponent::GetEmoteName(Emote), 0.f, 0.f, 14.f, 54.f, ParchmentIvory(Alpha), EDuckTextAlign::Center);
+		else U.Text(UDuckCommsComponent::GetEmoteName(Emote), 0.f, 0.f, 14.f, 54.f, Feather(Alpha), EDuckTextAlign::Center);
 	};
 
 	if (Body)
@@ -256,60 +244,20 @@ void ADuckHUD::DrawEmoteWheel(const ADuckPlayerController* PC)
 	const FMenuSpace U(*this, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f - 10.f * S, S);
 	const EDuckEmote Pick = PC->GetWheelEmote();
 	auto At = [](double Turn, double R) { return FVector2D(FMath::Sin(Turn * UE_DOUBLE_TWO_PI) * R, -FMath::Cos(Turn * UE_DOUBLE_TWO_PI) * R); };
-	auto Ring = [&](float R, FLinearColor Color, float Weight)
-	{
-		constexpr int32 Steps = 96;
-		for (int32 I = 0; I < Steps; ++I)
-		{
-			const FVector2D A = At(double(I) / Steps, R);
-			const FVector2D B = At(double(I + 1) / Steps, R);
-			DrawLine(U.X + A.X * S, U.Y + A.Y * S, U.X + B.X * S, U.Y + B.Y * S, Color, Weight * U.Hair);
-		}
-	};
-
-	U.Disc(SRGB(0, 0, 0, 0.35f), 0.f, 4.f, Rim + 10.f, Rim + 10.f, 96);
-	U.Disc(InkDeep(0.88f), 0.f, 0.f, Rim, Rim, 96);
+	U.Disc(Bottle(0.95f), 0.f, 0.f, Rim, Rim, 96);
 	if (Pick != EDuckEmote::MAX)
 	{
-		// The chosen slice glows towards the rim.
+		// The chosen slice
 		const double Mid = double(Pick) / Num;
 		constexpr int32 Steps = 14;
-		constexpr int32 Bands = 6;
-		for (int32 Band = 0; Band < Bands; ++Band)
+		for (int32 I = 0; I < Steps; ++I)
 		{
-			const double R0 = FMath::Lerp(double(Hub), double(Rim), double(Band) / Bands);
-			const double R1 = FMath::Lerp(double(Hub), double(Rim), double(Band + 1) / Bands);
-			const FLinearColor Glow = AgedGold(0.10f + 0.05f * Band);
-			for (int32 I = 0; I < Steps; ++I)
-			{
-				const double T0 = Mid + (double(I) / Steps - 0.5) / Num;
-				const double T1 = Mid + (double(I + 1) / Steps - 0.5) / Num;
-				const FVector2D O(U.X, U.Y);
-				const FVector2D P[4] = { O + At(T0, R0) * S, O + At(T1, R0) * S, O + At(T1, R1) * S, O + At(T0, R1) * S };
-				for (int32 Half = 0; Half < 2; ++Half)
-				{
-					FCanvasTriangleItem Item(P[0], P[1 + Half], P[2 + Half], GWhiteTexture);
-					Item.SetColor(Glow);
-					Item.BlendMode = SE_BLEND_Translucent;
-					Canvas->DrawItem(Item);
-				}
-			}
+			const FVector2D O(U.X, U.Y);
+			FCanvasTriangleItem Item(O, O + At(Mid + (double(I) / Steps - 0.5) / Num, Rim) * S, O + At(Mid + (double(I + 1) / Steps - 0.5) / Num, Rim) * S, GWhiteTexture);
+			Item.SetColor(Bill());
+			Canvas->DrawItem(Item);
 		}
 	}
-	for (int32 I = 0; I < Num; ++I)
-	{
-		const FVector2D A = At((I + 0.5) / Num, Hub + 12.f);
-		const FVector2D B = At((I + 0.5) / Num, Rim - 10.f);
-		DrawLine(U.X + A.X * S, U.Y + A.Y * S, U.X + B.X * S, U.Y + B.Y * S, FMath::Lerp(InkDeep(1.f), AgedGold(), 0.22f), U.Hair);
-	}
-	Ring(Rim, AgedGold(), 2.f);
-	Ring(Rim - 6.f, FMath::Lerp(InkDeep(1.f), AgedGold(), 0.4f), 1.f);
-	for (int32 I = 0; I < Num; ++I)
-	{
-		const FVector2D Stud = At((I + 0.5) / Num, Rim);
-		U.SolidDiamond(BurnishedGold(), Stud.X, Stud.Y, 5.f, 5.f);
-	}
-
 	for (int32 I = 0; I < Num; ++I)
 	{
 		const EDuckEmote Emote = static_cast<EDuckEmote>(I);
@@ -321,21 +269,21 @@ void ADuckHUD::DrawEmoteWheel(const ADuckPlayerController* PC)
 			DrawTexture(Icon, U.X + (Spot.X - Half) * S, U.Y + (Spot.Y - Half) * S, Half * 2.f * S, Half * 2.f * S, 0.f, 0.f, 1.f, 1.f,
 				FLinearColor(1.f, 1.f, 1.f, bPick || Pick == EDuckEmote::MAX ? 1.f : 0.72f));
 		}
-		else U.Text(UDuckCommsComponent::GetEmoteName(Emote), Spot.X, Spot.Y, 15.f, 80.f, bPick ? BurnishedGold() : ParchmentIvory(), EDuckTextAlign::Center);
+		else U.Text(UDuckCommsComponent::GetEmoteName(Emote), Spot.X, Spot.Y, 15.f, 80.f, ButtonInk(bPick), EDuckTextAlign::Center);
 	}
 
-	U.Disc(InkRecessed(1.f), 0.f, 0.f, Hub, Hub, 64);
-	Ring(Hub, Pick != EDuckEmote::MAX ? BurnishedGold() : AgedGold(), 1.6f);
+	U.Disc(NeckRing(), 0.f, 0.f, Hub + 4.f, Hub + 4.f, 64);
+	U.Disc(BottleLit(), 0.f, 0.f, Hub, Hub, 64);
 	if (Pick != EDuckEmote::MAX)
 	{
-		U.Text(UDuckCommsComponent::GetEmoteName(Pick), 0.f, 0.f, 19.f, Hub * 1.75f, BurnishedGold(), EDuckTextAlign::Center);
+		U.Text(UDuckCommsComponent::GetEmoteName(Pick), 0.f, 0.f, 19.f, Hub * 1.75f, Feather(), EDuckTextAlign::Center);
 	}
 	else
 	{
-		U.Text(TEXT("Emote"), 0.f, -9.f, 19.f, Hub * 1.7f, ParchmentIvory(), EDuckTextAlign::Center);
-		U.Text(TEXT("Pick one"), 0.f, 14.f, 14.f, Hub * 1.7f, MutedStone(), EDuckTextAlign::Center);
+		U.Text(TEXT("Emote"), 0.f, -9.f, 19.f, Hub * 1.7f, Feather(), EDuckTextAlign::Center);
+		U.Text(TEXT("Pick one"), 0.f, 14.f, 14.f, Hub * 1.7f, Reed(), EDuckTextAlign::Center);
 	}
 	// A small bead shows where the pointer is.
 	const FVector2D Bead = PC->GetWheelAim() * (Hub - 7.f);
-	U.SolidDiamond(BurnishedGold(), Bead.X, Bead.Y, 4.f, 4.f);
+	U.Disc(BillLit(), Bead.X, Bead.Y, 4.5f, 4.5f, 20);
 }

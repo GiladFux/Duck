@@ -59,6 +59,14 @@ struct FDuckSynergyContrib
 	float WeaponShot = 0.f;
 	float WeaponShotPerExtraStack = 0.f;
 
+	// Extra damage of every kind against elites, minibosses and bosses
+	float BigFoeDamage = 0.f;
+	float BigFoeDamagePerExtraStack = 0.f;
+
+	// Extra height of all jumps
+	float JumpHeight = 0.f;
+	float JumpHeightPerExtraStack = 0.f;
+
 	// Extra damage dealt by the holder's other relics
 	float RelicDamage = 0.f;
 	float RelicDamagePerExtraStack = 0.f;
@@ -95,7 +103,8 @@ struct FDuckSynergyContrib
 		return WaveCount > 0 || DashCount > 0 || OrbitalCount > 0 || TriggerVolleyCount > 0 || Pierce > 0.f || Bounces > 0.f ||
 			Splits > 0.f || Homing > 0.f || SizeBonus > 0.f || SpeedBonus > 0.f || BlastRadius > 0.f || Slow > 0.f ||
 			WeaponShot > 0.f || RelicDamage > 0.f || EffectDuration > 0.f || BaseMoveSpeed > 0.f ||
-			Area > 0.f || Regen > 0.f || Healing > 0.f || BaseCritDamage > 0.f || AbilityCooldownCut > 0.f;
+			Area > 0.f || Regen > 0.f || Healing > 0.f || BaseCritDamage > 0.f || AbilityCooldownCut > 0.f ||
+			BigFoeDamage > 0.f || JumpHeight > 0.f;
 	}
 };
 

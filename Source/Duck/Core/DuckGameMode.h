@@ -9,6 +9,8 @@ class UDuckThreatDirectorComponent;
 class UDuckStageThemeComponent;
 class UDuckStageEventComponent;
 class ADuckWorldBuilder;
+class ADuckTotemPole;
+class UDuckCharacterClassData;
 class ADuckPlayerState;
 class ADuckPlayerCharacter;
 class ADuckEnemyCharacter;
@@ -58,7 +60,7 @@ public:
 	/** Loads a fresh map of a campaign stage (1-5) into the sandbox. The build is kept, and enemies stay at starting strength. */
 	bool GoToSandboxStage(int32 Stage);
 	bool IsSandbox() const { return bSandbox; }
-	/** Debug keys were used: nothing counts for achievements until the next embark. */
+	/** Debug keys were used: nothing counts for achievements until the next run. */
 	void MarkAssistedRun() { bAssistedRun = true; }
 	bool IsAssistedRun() const { return bAssistedRun; }
 	/** New for every Embark and F6. Players' profiles use it to count each run once. */
@@ -80,6 +82,7 @@ public:
 	/** The second rift of the last stage: to Duck Haven and the next loop without fighting Malcor */
 	void LoopWithoutBoss();
 
+	/** A new run with the same champions. Nothing of the last one is kept. The sandbox keeps its build. */
 	UFUNCTION(BlueprintCallable, Category = "Stage")
 	void RestartRun();
 
@@ -92,6 +95,7 @@ public:
 	void RecordLeaver(const ADuckPlayerState* Leaving);
 
 	const ADuckWorldBuilder* GetWorldBuilder() const { return WorldBuilder; }
+	ADuckTotemPole* GetTotemPole() const { return TotemPole.Get(); }
 	TArray<TWeakObjectPtr<ADuckEnemyCharacter>> SpawnShrineAmbush(const FVector& Location);
 
 protected:
@@ -131,6 +135,8 @@ protected:
 	bool IsParty() const { return GetWorld()->GetNetDriver() != nullptr; }
 	bool IsRunInProgress() const;
 	void UpdatePartySize(const AController* Leaving = nullptr);
+	/** Takes everything the player collected and gives them this champion, at full health. */
+	void ResetForNewRun(ADuckPlayerState& Player, UDuckCharacterClassData* Class);
 	void BeginRiftCountdown(float Seconds);
 	void ClearRiftCountdown();
 	void StartPlaytestRun();
@@ -140,5 +146,15 @@ protected:
 	void EnterMainMenuWorld(bool bGenerateFreshWorld);
 	void PositionPlayersForMenuShowcase();
 	void TeleportPartyToBossArena();
+	/** Leaves for the next place in a moment, so that everyone sees the rift close over them. At once when nothing is shown. */
+	void LeaveRealm(void (ADuckGameMode::*Go)());
+	void EnterNextStage();
+	/** The party stands in a new place. A new stage begins with the film of its arrival. */
+	void NoteArrival(bool bFilm);
+
+	/** A party finds one totem in every stage that brings back the fallen. Alone there is nobody to bring back. */
+	void PlaceTotemPole();
+	void RemoveTotemPole();
+	TWeakObjectPtr<ADuckTotemPole> TotemPole;
 	void TeleportPartyToStageStart();
 };
