@@ -535,7 +535,7 @@ protected:
 // HERO 3 (UmbraBlade -> VEX · Phantom Scythe-Reaper) ABILITIES
 // ============================================================
 
-/** Reaper's Reave — Wide 3-hit Void-Scythe combo with Hit-3 piercing Crescent Wave & HP leech per foe (Vex Primary) */
+/** Reaper's Reave — Wide 3-hit Void-Scythe combo with Hit-3 piercing Crescent Wave (Vex Primary) */
 UCLASS()
 class DUCK_API UGA_DuckShadowFlurry : public UDuckGameplayAbility
 {
@@ -551,13 +551,7 @@ public:
 	float ForwardOffset = 155.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ShadowFlurry")
-	float BonusCritChance = 0.15f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ShadowFlurry")
 	float FinisherWaveScale = 1.10f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ShadowFlurry")
-	float FinisherLeechPerHit = 12.f;
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
@@ -585,7 +579,7 @@ public:
 	float HuntDuration = 2.1f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
-	float CutInterval = 0.7f;
+	float CutInterval = 0.5f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WhirlingScythe")
 	float CutRadius = 250.f;

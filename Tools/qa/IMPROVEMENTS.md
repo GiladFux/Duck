@@ -2,6 +2,19 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2026-12-31 Vex: Reave without crit and healing, a stronger Whirling Scythe
+
+Owner's request.
+
+| Area | Before | After |
+|---|---|---|
+| Reaper's Reave (LMB) | +15% crit chance on every swing, 12 HP per foe from the spin and its wave | neither. Damage, proc and Vex's own 26% crit chance stay |
+| Whirling Scythe (RMB) | 45% AP every 0.7 s, 3 cuts in 2.1 s (135% AP) | 60% AP every 0.5 s, 5 cuts in 2.1 s (300% AP) |
+
+**Checks.** New `Duck.HeroKits` case `reave`, run once: every blow at its plain share. It failed on two mistakes of its own: it counted the normal regeneration (5 x 75 HP) as healing and aimed the wave at the ground. Both are corrected, and `scythe` expects five cuts.
+**Not checked.** At the owner's request the tests were not run again, so the corrected `reave` and the new `scythe` numbers have only been compiled.
+**Rollback.** `UGA_DuckShadowFlurry` and `UGA_DuckShadowFan` in GAS/DuckAbilities.*.
+
 ## 2026-12-31 Fourteen balance and feel points
 
 Owner's list.

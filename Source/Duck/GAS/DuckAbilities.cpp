@@ -2179,7 +2179,7 @@ UGA_DuckShadowFlurry::UGA_DuckShadowFlurry()
 {
 	AbilityDisplayName = FText::FromString(TEXT("Reaper's Reave"));
 	AbilityHudLabel = FText::FromString(TEXT("Reave"));
-	AbilityDescription = FText::FromString(TEXT("Reave for 38%, 45%, then 90% AP (+{Crit} crit). Spin on hit 3, leech {Leech} HP per foe and fire a {Wave} AP wave at foes out of its reach. Hold back to leap away on the spin."));
+	AbilityDescription = FText::FromString(TEXT("Reave for 38%, 45%, then 90% AP. Spin on hit 3 and fire a {Wave} AP wave at foes out of its reach. Hold back to leap away on the spin."));
 	ProcCoefficient = 0.6f;
 	SecondaryProcCoefficient = 0.3f;
 	ProcDetail = FText::FromString(TEXT("{Proc} per swing, {Proc2} for the wave"));
@@ -2190,21 +2190,18 @@ UGA_DuckShadowFlurry::UGA_DuckShadowFlurry()
 	bScaleCooldownWithAttackSpeed = true;
 	StrikeRadius = 295.f;
 	ForwardOffset = 155.f;
-	BonusCritChance = 0.15f;
 	AbilityAccentColor = FLinearColor(0.68f, 0.22f, 1.0f, 1.f);
 }
 
 void UGA_DuckShadowFlurry::AddDescriptionArguments(FFormatNamedArguments& Args, float DurationScale) const
 {
-	Args.Add(TEXT("Crit"), FText::AsPercent(BonusCritChance));
 	Args.Add(TEXT("Wave"), FText::AsPercent(FinisherWaveScale));
-	Args.Add(TEXT("Leech"), FMath::RoundToInt(FinisherLeechPerHit));
 }
 
 TArray<FDuckDamagePart> UGA_DuckShadowFlurry::GetDamageParts(float DurationScale) const
 {
 	return {
-		{.Label = TEXT("Swings"), .Scales = TArray<float>(ReaveScales, 3), .SplitVolley = FDuckDamagePart::MeleeHit, .BonusCrit = BonusCritChance},
+		{.Label = TEXT("Swings"), .Scales = TArray<float>(ReaveScales, 3), .SplitVolley = FDuckDamagePart::MeleeHit},
 		{.Label = TEXT("Wave"), .Scales = {FinisherWaveScale}, .SplitVolley = 1}};
 }
 
@@ -2278,10 +2275,6 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 				RelicComp->SetSuppressNextAbilityUsedOrbital(true);
 			}
 
-			FDuckStatBonus FlurryCrit;
-			FlurryCrit.CritChance = BonusCritChance;
-			const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(FlurryCrit, 1.0f, -1.f);
-
 			bool bHitAnyTarget = false;
 			TArray<FOverlapResult> Overlaps;
 			FCollisionQueryParams QParams;
@@ -2301,19 +2294,7 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 					bHitAnyTarget = true;
 					ASC->ApplyDamageToTarget(Target, 0.f, Scale, DuckTags::Damage_Physical, ProcCoefficient, Char, nullptr, nullptr, NAME_None, true);
 					if (RelicComp) RelicComp->NotifyMeleeHit(Target, Scale, ProcCoefficient);
-
-					if (bFinisher)
-					{
-						// Soul leech for every foe
-						ASC->ApplyHealToSelf(FinisherLeechPerHit);
-					}
-
 				}
-			}
-
-			if (CritHandle.IsValid())
-			{
-				ASC->RemoveActiveGameplayEffect(CritHandle);
 			}
 
 			// Hit 3 releases a short-range piercing violet Crescent Wave (2565 cm/s for 0.41 s, a good 10 m)
@@ -2346,8 +2327,6 @@ void UGA_DuckShadowFlurry::ActivateAbility(
 					Crescent->VisualScale = 1.15f;
 					// The swing already cut these.
 					for (AActor* Cut : HitSet) Crescent->AddIgnoredAlreadyHitActor(Cut);
-					Crescent->BioLeechHeal = FinisherLeechPerHit;
-					Crescent->BioLeechChilledHeal = FinisherLeechPerHit;
 					if (RelicComp)
 					{
 						RelicComp->StampRangedProjectile(Crescent, 1);
@@ -2392,7 +2371,7 @@ UGA_DuckShadowFan::UGA_DuckShadowFan()
 	CooldownTag = DuckTags::Cooldown_Secondary;
 	BaseCooldown = 5.0f;
 	bScaleCooldownWithAttackSpeed = false;
-	AttackPowerScale = 0.45f;
+	AttackPowerScale = 0.6f;
 	ProjectileSpeed = 3040.f;
 	ProjectileCount = 1;
 	SpreadDegrees = 0.f;

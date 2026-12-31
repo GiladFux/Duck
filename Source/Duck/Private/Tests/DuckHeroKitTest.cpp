@@ -726,10 +726,43 @@ bool FDuckHeroKitTest::RunTest(const FString& Parameters)
 		if (R.Age > .5f) Once(R, [&] { R.T.TestTrue(TEXT("An invulnerable duck shines"), Effects->IsShining()); }, 1);
 		if (R.Age > 1.5f) Once(R, [&] { R.T.TestFalse(TEXT("Then it stops"), Effects->IsShining()); }, 2);
 	}, [](FRun&) {}, {.5f, .75f, 1.55f}});
+	// The heroes have no crit chance here, so a blow above its share of Attack Power would be one that the reave adds.
+	const TSharedRef<TArray<float>> Before = MakeShared<TArray<float>>();
+	Cases.Add({Vex, TEXT("reave"), 4.f, [=](FRun& R)
+	{
+		R.AddFoe(200.f);
+		R.AddFoe(240.f, 130.f);
+		R.AddFoe(240.f, -130.f);
+		R.AddFoe(800.f);
+		Before->Init(0.f, R.Foes.Num());
+		R.ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1000.f);
+	}, [=](FRun& R)
+	{
+		R.LookAt(R.Foes[3]->GetActorLocation());
+		R.Use(Primary);
+		for (int32 I = 0; I < R.Dealt.Num(); ++I)
+		{
+			const float Blow = R.Dealt[I] - (*Before)[I];
+			if (Blow < .01f) continue;
+			(*Before)[I] = R.Dealt[I];
+			++R.Stage;
+			bool bPlain = false;
+			for (const float Share : {.38f, .45f, .9f, 1.1f}) bPlain |= FMath::IsNearlyEqual(Blow, Share, .03f);
+			R.T.TestTrue(FString::Printf(TEXT("A plain blow of the reave: %.2f"), Blow), bPlain);
+		}
+		// Health comes back once a second for every hero.
+		const float Health = R.Stats->GetHealth(), Healed = R.A > 0.f ? Health - R.A : 0.f;
+		if (Healed > .1f) R.Near(TEXT("Only the usual regeneration heals"), Healed, R.Hero->GetPlayerState<ADuckPlayerState>()->GetHealthRegenPerSecond(), .5f);
+		R.A = Health;
+	}, [](FRun& R)
+	{
+		R.T.TestTrue(FString::Printf(TEXT("The reave lands many blows: %d"), R.Stage), R.Stage >= 25);
+		R.T.TestTrue(TEXT("The wave reaches the far foe"), R.Dealt[3] > 1.f);
+	}, {.3f, .75f}});
 	Cases.Add({Vex, TEXT("scythe"), 4.f, [](FRun& R) { R.AddFoe(800.f, 200.f); }, [=](FRun& R)
 	{
 		Once(R, [&] { R.Use(Secondary); });
-	}, [](FRun& R) { R.Near(TEXT("Three cuts of the hunting scythe"), R.Dealt[0], 1.35f, .1f); }, {.3f, .8f, 1.5f}});
+	}, [](FRun& R) { R.Near(TEXT("Five cuts of the hunting scythe"), R.Dealt[0], 3.f, .1f); }, {.3f, .8f, 1.5f}});
 	Cases.Add({Vex, TEXT("step"), .6f, nullptr, [=](FRun& R)
 	{
 		Once(R, [&]
