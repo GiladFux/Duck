@@ -313,7 +313,7 @@ void ADuckWorldBuilder::BuildDecks(int32 Seed)
 		if (!bVisual) continue;
 		// The same rock and grass as the land below, with the same grain
 		UMaterialInterface* Material = I == Masonry ? LoadOptionalMaterial(MasonryMaterial(Chapter)) : nullptr;
-		if (!Material) Material = LandscapeMesh->GetMaterial(I == Top ? Ground : I == Path ? Lane : Rock);
+		if (!Material) Material = LandscapeMesh->GetMaterial(I == Top ? Ground : I == DuckDeck::Path ? Lane : Rock);
 		DeckMesh->SetMaterial(I, Material);
 	}
 	for (const bool bLow : {true, false})

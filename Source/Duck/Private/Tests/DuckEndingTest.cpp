@@ -124,16 +124,20 @@ bool FDuckEndingTest::RunTest(const FString& Parameters)
 			Mode->ActivateBossPortal();
 		});
 		WaitFor(TEXT("the boss fight"), 6.f, [=]() { return State->StagePhase == EDuckStagePhase::BossFight; });
-		Step(1.2f, [=, this]()
+		Step(1.2f, []() {});
+		// Dealt as real damage, so the boss dies the way he does in a run. No blow skips a phase, so each phase takes one.
+		WaitFor(TEXT("his death"), 30.f, [=]()
 		{
-			// Dealt as real damage, so the boss dies the way he does in a run.
 			for (TActorIterator<ADuckBossCharacter> It(World); It; ++It)
 			{
-				It->GetDuckASC()->SetLooseGameplayTagCount(DuckTags::State_Invulnerable, 0);
+				if (It->IsDead() || It->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable)) continue;
 				It->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 0.f);
-				It->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1.f);
-				GetHero()->GetDuckASC()->ApplyDamageToTarget(*It, 500.f, 1.f, DuckTags::Damage_Arcane, 0.f, GetHero(), nullptr);
+				GetHero()->GetDuckASC()->ApplyDamageToTarget(*It, 1.e7f, 1.f, DuckTags::Damage_Arcane, 0.f, GetHero(), nullptr);
 			}
+			return State->StagePhase == EDuckStagePhase::StageCleared;
+		});
+		Step(0.f, [=, this]()
+		{
 			TestTrue(TEXT("The stage is won"), State->StagePhase == EDuckStagePhase::StageCleared && State->EndingServerTime > 0.f);
 			TestTrue(TEXT("Winners cannot be hurt"), GetHero()->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable));
 		});
