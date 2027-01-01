@@ -229,7 +229,7 @@ FDuckFoxKey UDuckFoxRigComponent::Locomotion() const
 	Trot.HeadPitch = -9.f;
 	Trot.Ears = 0.35f;
 	Trot.TailPitch = 40.f;
-	Trot.TailSpread = 46.f;
+	Trot.TailSpread = 78.f;
 
 	// Bounding: the back folds while the hind legs reach forward, and stretches when they push.
 	const float Fold = FMath::Cos(Turn - 0.5f);
@@ -241,7 +241,7 @@ FDuckFoxKey UDuckFoxRigComponent::Locomotion() const
 	Gallop.Ears = 0.85f;
 	Gallop.Jaw = 7.f;
 	Gallop.TailPitch = 17.f;
-	Gallop.TailSpread = 24.f;
+	Gallop.TailSpread = 44.f;
 	Gallop.TailSway = 1.5f;
 
 	FDuckFoxKey Key = Mix(Mix(Idle, Trot, Walk), Gallop, Run);
@@ -642,7 +642,10 @@ void UDuckFoxRigComponent::TickFeet(float DeltaTime, const FDuckFoxKey& Key)
 			// Lands ahead of its place, so that it passes below the joint in the middle of the step,
 			// and aims at a fixed place in the world, or it would still be moving when it touches the ground.
 			const float At = FMath::Min(Foot.Swing, 1.f);
-			const FVector Goal = Home + ((Going * (Cycle * (1.f - Airborne) * 0.5f)).GetClampedToMaxSize(105.) + Going * ((1.f - Foot.Swing) * Foot.SwingTime)) * (bMoving ? 1. : 0.);
+			FVector Goal = Home + ((Going * (Cycle * (1.f - Airborne) * 0.5f)).GetClampedToMaxSize(105.) + Going * ((1.f - Foot.Swing) * Foot.SwingTime)) * (bMoving ? 1. : 0.);
+			// Near the end the place is settled, whatever the pace does now.
+			if (At < 0.7f || Foot.Swing <= DeltaTime / FMath::Max(Foot.SwingTime, 0.05f)) Foot.Goal = Rig.TransformPosition(Goal);
+			else Goal = Rig.InverseTransformPosition(Foot.Goal);
 			const FVector Left = Rig.InverseTransformPosition(Foot.From);
 			Spot = FMath::Lerp(Left, Goal, Ease(0.f, 1.f, At));
 			const float High = FMath::Lerp(bMoving ? 26.f : 15.f, 52.f, Run);
