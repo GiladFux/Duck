@@ -1,4 +1,5 @@
 #include "Boss/DuckCrowKing.h"
+#include "Boss/DuckCrowKingShared.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/CapsuleComponent.h"
@@ -15,23 +16,6 @@
 #include "Stage/DuckWorldBuilder.h"
 #include "EngineUtils.h"
 
-namespace DuckCrow
-{
-	constexpr float CutReach = 470.f, CutAngle = 78.f;
-	constexpr float ChopLength = 660.f, ChopWidth = 130.f;
-	constexpr float DartSpeed = 3800.f, DartWidth = 62.f;
-	constexpr float GatherTime = .35f;		// Until he is a heap of crows
-	constexpr float TravelTime = .5f;		// From there until he steps out. The feather is lit for both.
-	constexpr float RoadReach = 950.f;		// A feather this close to a hero is a way to them
-	constexpr float SwoopWindup = .75f, SwoopTime = .7f, SwoopWidth = 130.f;
-	constexpr float FlyHeight = 560.f;
-	constexpr float RowDelay = 1.1f, RowSpeed = 1500.f, RowAhead = 1500.f, RowLength = 3100.f;
-	constexpr float TossTime = .4f, CrownTime = .55f;
-	const FLinearColor Gold(1.f, .68f, .16f);
-	const FLinearColor Violet(.62f, .16f, 1.f);
-
-	UStaticMesh* LoadPart(const TCHAR* Name) { return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Duck/Meshes/SM_Crow_%s.SM_Crow_%s"), Name, Name)); }
-}
 
 
 // ---------------------------------------------------------------- What flies
@@ -763,6 +747,12 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		End = Burst(End + .1f, 0.);
 		After(End + .2f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.3f); });
 		return true;
+	case ECrowAttack::Reaper: case ECrowAttack::Web: case ECrowAttack::Maelstrom: case ECrowAttack::Nightfall:
+		return BeginBlade(ECrowAttack(Next), Target);
+	case ECrowAttack::Juggle: case ECrowAttack::Mirror: case ECrowAttack::Devour:
+		return BeginShadow(ECrowAttack(Next), Target);
+	case ECrowAttack::Sundial: case ECrowAttack::Wings: case ECrowAttack::Sunfall:
+		return BeginDawn(ECrowAttack(Next), Target);
 	default:
 		return false;
 	}
@@ -1581,6 +1571,12 @@ void ADuckCrowKing::TickKind(float DeltaTime)
 	TickShade(DeltaTime);
 	TickDawn();
 	if (IsDead()) return;
+	TickBlade(DeltaTime);
+	if (IsDead()) return;
+	TickShadow(DeltaTime);
+	if (IsDead()) return;
+	TickSun(DeltaTime);
+	if (IsDead()) return;
 	Swarms.RemoveAll([](const auto& Swarm) { return !Swarm.IsValid(); });
 	for (int32 I = 0; I < Swarms.Num(); ++I) for (ADuckPlayerCharacter* Player : LivingPlayers())
 	{
@@ -1592,6 +1588,9 @@ void ADuckCrowKing::TickKind(float DeltaTime)
 
 void ADuckCrowKing::ClearKind()
 {
+	ClearBlade();
+	ClearShadow();
+	ClearSun();
 	for (const auto& Swarm : Swarms) if (Swarm.IsValid()) Swarm->Destroy();
 	Swarms.Reset();
 	Glides.Reset();
@@ -1636,6 +1635,16 @@ FString ADuckCrowKing::DescribeAttack() const
 	case ECrowAttack::Carousel: return TEXT("FEATHER CIRCLE  ·  KEEP MOVING");
 	case ECrowAttack::Swap: return TEXT("THE CROWN FLIES  ·  STRIKE WHO WEARS IT");
 	case ECrowAttack::Sunburst: return TEXT("SUNBURST  ·  STAND BETWEEN THE FEATHERS");
+	case ECrowAttack::Reaper: return TEXT("REAPER  ·  IT COMES BACK");
+	case ECrowAttack::Web: return TEXT("WEB  ·  BREAK A FEATHER TO CUT ITS THREADS");
+	case ECrowAttack::Maelstrom: return TEXT("MAELSTROM  ·  RUN WITH THE GAP");
+	case ECrowAttack::Nightfall: return TEXT("NIGHTFALL  ·  LEAVE HIS SHADOW");
+	case ECrowAttack::Juggle: return TEXT("THE SCYTHE FLIES  ·  KEEP OFF ITS LINE");
+	case ECrowAttack::Mirror: return TEXT("MIRROR  ·  FIND THE FREE QUARTER");
+	case ECrowAttack::Devour: return TEXT("DEVOUR  ·  REACH AN ISLAND OF LIGHT");
+	case ECrowAttack::Sundial: return TEXT("SUNDIAL  ·  OUTRUN THE BEAM");
+	case ECrowAttack::Wings: return TEXT("WINGS OF DAWN  ·  CROSS TO THE OTHER SIDE");
+	case ECrowAttack::Sunfall: return TEXT("SUNFALL  ·  KEEP MOVING");
 	case ECrowAttack::Clap: return TEXT("WING CLAP  ·  BACK OFF");
 	default: return FString();
 	}

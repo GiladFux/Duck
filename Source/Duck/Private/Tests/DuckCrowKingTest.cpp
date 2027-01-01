@@ -386,6 +386,24 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 		[this]() { AddError(TEXT("The king never came")); return true; }, 15.f));
 	Step(.3f, []() {});
 
+	// New attacks per part of the fight. Each part keeps to its own list.
+	static const TArray<FCrowCase> BladeOne = {
+	};
+	static const TArray<FCrowCase> BladeTwo = {
+	};
+	static const TArray<FCrowCase> ShadowCases = {
+	};
+	static const TArray<FCrowCase> DawnCases = {
+	};
+	// -DuckCrowCase=Reaper,Web plays only these
+	FString Only;
+	FParse::Value(FCommandLine::Get(), TEXT("DuckCrowCase="), Only, false);
+	auto Play = [=, this](const FCrowCase& Case)
+	{
+		TArray<FString> Names;
+		Only.ParseIntoArray(Names, TEXT(","));
+		if (Case.Name && (Names.IsEmpty() || Names.Contains(Case.Name))) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
+	};
 	static const FCrowCase Later[3][8] = {
 		{{TEXT("Dive"), C::Dive, 1000., false}, {TEXT("Dive"), C::Dive, 1000., true}, {TEXT("Rows"), C::Rows, 1200., false}, {TEXT("Rows"), C::Rows, 1200., true}},
 		{{TEXT("Pincer"), C::Pincer, 800., false}, {TEXT("Pincer"), C::Pincer, 800., true}, {TEXT("Scissors"), C::Scissors, 900., false}, {TEXT("Scissors"), C::Scissors, 900., true},
@@ -398,7 +416,8 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 		{TEXT("Lunge"), C::Lunge, 1100., false}, {TEXT("Lunge"), C::Lunge, 1100., true},
 		{TEXT("Clap"), C::Clap, 250., false}, {TEXT("Clap"), C::Clap, 250., true}
 	};
-	for (const FCrowCase& Case : Cases) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
+	for (const FCrowCase& Case : Cases) Play(Case);
+	for (const FCrowCase& Case : BladeOne) Play(Case);
 
 	// A feather takes three blows. Broken while he is on his way, it throws him to the ground.
 	Step(.2f, [=, this]()
@@ -548,7 +567,8 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 				if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Spark-2.png"), true, false);
 			});
 		}
-		for (const FCrowCase& Case : Later[Phase - 2]) if (Case.Name) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
+		for (const FCrowCase& Case : Later[Phase - 2]) Play(Case);
+		for (const FCrowCase& Case : Phase == 2 ? BladeTwo : Phase == 3 ? ShadowCases : DawnCases) Play(Case);
 	}
 	Step(.2f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("Something to clean up"), King->ForceAttack(int32(C::Plant))); });
 	Step(.5f, [=, this]()

@@ -13,7 +13,11 @@ class UStaticMeshComponent;
 
 enum class ECrowPose : uint8
 {
-	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Toss, Catch, Drink, Worn, Tumble, Death, Sit, Rise, Count
+	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Toss, Catch, Drink, Worn, Tumble, Death, Sit, Rise,
+	Hurl, Snatch, Conduct, Vanish,		// The blade and the murder
+	Juggle, Cross, Devour,				// The shadow
+	Point, Sweep, Ascend,				// The dawn
+	Count
 };
 
 /** Where his hands, blade, feet and wings are. Hands are in the space of the chest, feet in that of the body. */
@@ -262,7 +266,20 @@ enum class ECrowAttack : int32
 	Scissors,	// A chop between two volleys
 	Carousel,	// The shade circles as Malcor closes in
 	Swap,		// The crown flies to the other head
-	Sunburst	// Golden feathers to all sides, three times, each time through the gaps of the last
+	Sunburst,	// Golden feathers to all sides, three times, each time through the gaps of the last
+	// The blade and the murder (DuckCrowKingBlade.cpp)
+	Reaper,		// The scythe flies out, circles and comes back to his hand
+	Web,		// Violet threads between his feathers, snapping one after the other
+	Maelstrom,	// A storm of crows whose arms turn round the hall
+	Nightfall,	// Out of sight into the dark, and down again on whoever his shadow follows
+	// The shadow (DuckCrowKingShadow.cpp)
+	Juggle,		// The scythe flies between him and his shade
+	Mirror,		// Both strike the same cross, from two sides
+	Devour,		// The shade drinks the floor dark but for a few islands
+	// The dawn (DuckCrowKingDawn.cpp)
+	Sundial,	// A beam from the cage turns through the hall
+	Wings,		// Two golden wings, one half of the hall after the other
+	Sunfall		// Drops of the sun, then he himself
 };
 
 enum class ECrowGlide : uint8
@@ -381,6 +398,24 @@ private:
 	ECrowAttack Opening = ECrowAttack::None;	// What a phase begins with
 	FVector SwoopEnd = FVector::ZeroVector;
 	FVector RowWay = FVector::ForwardVector;
+
+	// ---- The blade and the murder: phases 1 and 2 (DuckCrowKingBlade.cpp)
+	bool BeginBlade(ECrowAttack Next, ADuckPlayerCharacter& Target);
+	void TickBlade(float DeltaTime);
+	void ClearBlade();
+	// ---- end of blade
+
+	// ---- The shadow: phase 3, and what he keeps of it (DuckCrowKingShadow.cpp)
+	bool BeginShadow(ECrowAttack Next, ADuckPlayerCharacter& Target);
+	void TickShadow(float DeltaTime);
+	void ClearShadow();
+	// ---- end of shadow
+
+	// ---- The dawn: phase 4 (DuckCrowKingDawn.cpp)
+	bool BeginDawn(ECrowAttack Next, ADuckPlayerCharacter& Target);
+	void TickSun(float DeltaTime);
+	void ClearSun();
+	// ---- end of dawn
 
 	TArray<TWeakObjectPtr<ADuckCrowRoad>> Roads;
 	TArray<TWeakObjectPtr<ADuckCrowSwarm>> Swarms;
