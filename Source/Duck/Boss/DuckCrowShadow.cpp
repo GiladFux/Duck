@@ -15,8 +15,8 @@
 
 namespace
 {
-	const FLinearColor Blood(1.f, .035f, .05f);
-	const FLinearColor Moon(1.f, .90f, .80f);
+	const FLinearColor WheelRed(1.f, .035f, .05f);
+	const FLinearColor IslandLight(1.f, .90f, .80f);
 
 	double ServerNow(const AActor& Actor)
 	{
@@ -62,7 +62,7 @@ namespace
 	}
 
 	UStaticMesh* LoadShape(const TCHAR* Name) { return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name)); }
-	float Smooth(float From, float To, float X) { X = FMath::Clamp((X - From) / (To - From), 0.f, 1.f); return X * X * (3.f - 2.f * X); }
+	float SoftStep(float From, float To, float X) { X = FMath::Clamp((X - From) / (To - From), 0.f, 1.f); return X * X * (3.f - 2.f * X); }
 }
 
 // ---------------------------------------------------------------- The scythe between the two
@@ -102,7 +102,7 @@ void ADuckCrowScythe::BeginPlay()
 	Light->SetIntensityUnits(ELightUnits::Candelas);
 	Light->SetIntensity(0.f);
 	Light->SetAttenuationRadius(900.f);
-	Light->SetLightColor(Blood);
+	Light->SetLightColor(WheelRed);
 	Light->SetupAttachment(RootComponent);
 	Light->RegisterComponent();
 	Draw();
@@ -179,8 +179,8 @@ void ADuckCrowScythe::Draw()
 		for (double S : {-1., 1.}) Bars.Add(FTransform(FRotator(0.f, Facing.Yaw + 90.f + 38.f * float(S), 0.f), Place + Side * S * 38., FVector(.95, Lit, .04)));
 	}
 	PutAll(Line, Bars);
-	const float Heat = Flown > 0. ? .55f : Smooth(.55f, 1.f, float(Ready));
-	SetGlow(Glow, FMath::Lerp(FLinearColor(.72f, .05f, .9f), Blood, Heat), FMath::Lerp(1.1f, 2.6f, Heat));
+	const float Heat = Flown > 0. ? .55f : SoftStep(.55f, 1.f, float(Ready));
+	SetGlow(Glow, FMath::Lerp(FLinearColor(.72f, .05f, .9f), WheelRed, Heat), FMath::Lerp(1.1f, 2.6f, Heat));
 	if (!IsFlying()) return;
 
 	// A wheel as tall as he is, sawing along the floor
@@ -224,8 +224,8 @@ FVector ADuckCrowGloom::GetIsland(int32 Index, float Age, float& Radius) const
 	while (Next < Bites - 1 && Age > BiteTimes[Next] + .2f) ++Next;
 	const int32 Last = FMath::Max(0, Next - 1);
 	// It lies still for a moment before each bite.
-	const float X = Next ? Smooth(BiteTimes[Last] + .2f, BiteTimes[Next] - .5f, Age) : 1.f;
-	Radius = FMath::Lerp(Radii[Last], Radii[Next], X) * Smooth(0.f, .35f, Age);
+	const float X = Next ? SoftStep(BiteTimes[Last] + .2f, BiteTimes[Next] - .5f, Age) : 1.f;
+	Radius = FMath::Lerp(Radii[Last], Radii[Next], X) * SoftStep(0.f, .35f, Age);
 	return FMath::Lerp(FVector(Spots[Index * Bites + Last]), FVector(Spots[Index * Bites + Next]), double(X));
 }
 
@@ -248,7 +248,7 @@ void ADuckCrowGloom::BeginPlay()
 	if (GetNetMode() == NM_DedicatedServer) return;
 	if (auto* Plume = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/Instances/MI_CrowPlume.MI_CrowPlume"))) Skin = UMaterialInstanceDynamic::Create(Plume, this);
 	Glow = MakeGlow(*this);
-	SetGlow(Glow, Moon, 2.6f);
+	SetGlow(Glow, IslandLight, 2.6f);
 	Carpet = AddMany(*this, LoadShape(TEXT("Cone")), Skin);
 	Rims = AddMany(*this, LoadShape(TEXT("Cube")), Glow);
 	for (int32 I = 0; I < GetIslands(); ++I)
@@ -262,7 +262,7 @@ void ADuckCrowGloom::BeginPlay()
 		Lamp->LightFalloffExponent = 1.2f;
 		Lamp->SetIntensityUnits(ELightUnits::Unitless);
 		Lamp->SetIntensity(0.f);
-		Lamp->SetLightColor(Moon);
+		Lamp->SetLightColor(IslandLight);
 		Lamp->SetupAttachment(RootComponent);
 		Lamp->RegisterComponent();
 		Lamps.Add(Lamp);
@@ -299,8 +299,8 @@ void ADuckCrowGloom::Draw()
 	float Dread = 0.f, Bite = 0.f;
 	for (float At : BiteTimes)
 	{
-		if (Age < At) { Dread = Smooth(At - .95f, At, Age); break; }
-		Bite = Age < At + .07f ? Smooth(0.f, .07f, Age - At + .035f) : FMath::Exp(-(Age - At - .07f) * 4.5f);
+		if (Age < At) { Dread = SoftStep(At - .95f, At, Age); break; }
+		Bite = Age < At + .07f ? SoftStep(0.f, .07f, Age - At + .035f) : FMath::Exp(-(Age - At - .07f) * 4.5f);
 	}
 	if (Age > Recede) Dread = 0.f;
 	const int32 Islands = GetIslands();
@@ -339,13 +339,13 @@ void ADuckCrowGloom::Draw()
 		const float Burn = FMath::Max(Dread * Dread * .8f, Bite);
 		Skin->SetVectorParameterValue(TEXT("BaseColor"), FMath::Lerp(FLinearColor(.006f, .004f, .016f), FLinearColor(.09f, .004f, .012f), Burn));
 		Skin->SetVectorParameterValue(TEXT("AccentColor"), FMath::Lerp(FLinearColor(.05f, .02f, .13f), FLinearColor(.5f, .01f, .03f), Burn));
-		Skin->SetVectorParameterValue(TEXT("EmissiveColor"), FMath::Lerp(FLinearColor(.10f, .02f, .25f), Blood, Burn));
+		Skin->SetVectorParameterValue(TEXT("EmissiveColor"), FMath::Lerp(FLinearColor(.10f, .02f, .25f), WheelRed, Burn));
 		Skin->SetScalarParameterValue(TEXT("EmissiveIntensity"), .05f + .55f * Burn);
 	}
 
 	TArray<FTransform> Edges;
 	constexpr int32 Pieces = 28;
-	const float Out = 1.f - Smooth(Recede, Gone, Age);
+	const float Out = 1.f - SoftStep(Recede, Gone, Age);
 	for (int32 I = 0; I < Islands; ++I)
 	{
 		const double Around = UE_TWO_PI * Wides[I] / Pieces / 100.;
@@ -358,7 +358,7 @@ void ADuckCrowGloom::Draw()
 		const float Cone = FMath::RadiansToDegrees(FMath::Atan2(Wides[I], 1900.f));
 		Lamps[I]->SetOuterConeAngle(Cone + 1.5f);
 		Lamps[I]->SetInnerConeAngle(Cone);
-		Lamps[I]->SetIntensity(26.f * Out * Smooth(0.f, .3f, Age));
+		Lamps[I]->SetIntensity(26.f * Out * SoftStep(0.f, .3f, Age));
 	}
 	PutAll(Rims, Edges);
 }

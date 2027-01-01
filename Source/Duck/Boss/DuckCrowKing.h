@@ -9,6 +9,7 @@ class ADuckCrowEcho;
 class ADuckCrowGloom;
 class ADuckCrowKing;
 class ADuckCrowScythe;
+class ADuckCrowSun;
 class UPointLightComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
@@ -67,6 +68,8 @@ public:
 	/** How high the seat of his throne is above the place of his feet, and how far behind it (SM_Arena_Throne) */
 	static constexpr double SeatHeight = 128., SeatBack = 84.;
 	void SetGilt(float Share) { Gilt = Share; Paint(); }
+	/** How much of the light still reaches him in the last phase, 0 to 1. He glows, burns and strikes as wide as that. */
+	void SetFire(float Share) { Fire = Share; }
 
 protected:
 	virtual void Describe(TArray<FDuckJoint>& Out) const override;
@@ -81,6 +84,7 @@ protected:
 	void ClearView();
 	void Paint();
 	float Gilt = 0.f;		// How much of the light he has drunk
+	float Fire = 1.f;
 	bool IsBare() const { return (Stage & Bare) != 0; }
 	int32 GetPhase() const { return Stage & 15; }
 
@@ -251,6 +255,10 @@ public:
 
 protected:
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Rays;
+	/** One burning feather behind his head and one flame on his blade for each ray */
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Plumes;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Flames;
+	void DrawFire();
 	float Thick[MostRays] = {};
 	float Age = 0.f;
 };
@@ -282,7 +290,8 @@ enum class ECrowAttack : int32
 	// The dawn (DuckCrowKingDawn.cpp)
 	Sundial,	// A beam from the cage turns through the hall
 	Wings,		// Two golden wings, one half of the hall after the other
-	Sunfall		// Drops of the sun, then he himself
+	Sunfall,	// Drops of the sun, then he himself
+	Beg			// Without a ray left he turns to the cage and begs for one. Blows break it off.
 };
 
 enum class ECrowGlide : uint8
@@ -326,6 +335,10 @@ public:
 	void TakeForShade(AActor* InstigatorActor, float Damage, bool bWasCrit, const FVector& HitLocation);
 	/** For tests and pictures: plants one feather and begins to step out of it */
 	bool ForceRoad(const FVector& Floor);
+	/** For tests and pictures: so many rays reach him */
+	void ForceRays(int32 Count);
+	/** Each ray makes him quicker, without any he is slow. Never below what one can answer. */
+	float Fervor(float Windup) const;
 
 protected:
 	virtual TConstArrayView<float> PhaseStarts() const override;
@@ -333,7 +346,7 @@ protected:
 	virtual bool BeginAttack(int32 Next, ADuckPlayerCharacter& Target) override;
 	virtual float BeginPhase(int32 Phase) override;
 	virtual void Appear(bool bSeen) override;
-	virtual float Pause() const override { return .45f - .06f * BossPhase; }
+	virtual float Pause() const override { return BossPhase == 4 ? .75f - .135f * GetRays() : .45f - .06f * BossPhase; }
 	virtual void Stalk(ADuckPlayerCharacter& Target, float DeltaTime) override;
 	virtual void TickKind(float DeltaTime) override;
 	virtual void ClearKind() override;
@@ -423,7 +436,7 @@ private:
 	TArray<FEcho> Echoes;
 	TArray<TWeakObjectPtr<ADuckCrowEcho>> Ghosts;
 	TArray<TWeakObjectPtr<AActor>> EchoMarks;
-	void BeginEcho(ECrowPose Pose, const FEcho& Echo);
+	void BeginEcho(ECrowPose Pose, FEcho Echo);
 
 	void BeginJuggle();
 	void BeginMirror();
@@ -433,7 +446,7 @@ private:
 	void StrikeBoth(ECrowPose Pose, float Duration);
 	void PlaceShade(const FVector& Floor, const FVector& LookAt);
 	/** Both walk round this point, face to face */
-	struct FRound { FVector Hub; double Yaw, Rate, Radius; bool bOn = false; } Round;
+	struct FRound { FVector Hub; double Yaw, Rate, Radius; bool bOn = false; } Circuit;
 	void TickRound(float DeltaTime);
 	FVector RoundHub(double& OutRadius) const;
 	FVector MirrorAt = FVector::ZeroVector;
@@ -449,6 +462,22 @@ private:
 	bool BeginDawn(ECrowAttack Next, ADuckPlayerCharacter& Target);
 	void TickSun(float DeltaTime);
 	void ClearSun();
+	/** The next of the great attacks, or None when it is the turn of a small one */
+	ECrowAttack PickSun();
+	float FarCut() const;
+	float FarChop() const;
+	void BeginSundial(ADuckPlayerCharacter& Target);
+	void BeginWings(ADuckPlayerCharacter& Target);
+	void BeginSunfall(ADuckPlayerCharacter& Target);
+	void BeginBeg();
+	float Recall(float At, double Turn);
+	void DropSun(const FVector& Place);
+	TWeakObjectPtr<ADuckCrowSun> Sun;
+	TArray<ECrowAttack> SunDeck;
+	int32 SinceSmall = 0;
+	float BegHealth = 0.f;
+	TMap<TWeakObjectPtr<AActor>, double> Scorched;	// When the light last burned them
+	TSet<TWeakObjectPtr<AActor>> Shut;				// Whom the walls of feathers have passed
 	// ---- end of dawn
 
 	TArray<TWeakObjectPtr<ADuckCrowRoad>> Roads;

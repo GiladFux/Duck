@@ -501,6 +501,46 @@ void ADuckCrowDawn::Tick(float DeltaTime)
 		const float Wide = Thick[I] * (.75f + .2f * FMath::Sin(Age * 9.f + I * 1.7f));
 		Rays[I]->SetWorldTransform(FTransform((To - From).Rotation(), From, FVector(FVector::Dist(From, To) / 100., Wide, Wide)));
 	}
+	DrawFire();
+}
+
+/** What the light does to him: a burning feather behind his head and a flame on his blade for each ray. One goes out with each ray. */
+void ADuckCrowDawn::DrawFire()
+{
+	using namespace DuckCrow;
+	UDuckCrowBody* Crow = King ? King->GetCrow() : nullptr;
+	if (!Crow) return;
+	Crow->SetFire(float(Lit) / MostRays);
+	auto* Gleam = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/Instances/MI_CrowDawn.MI_CrowDawn"));
+	auto Add = [&](UStaticMesh* Mesh)
+	{
+		auto* Part = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Part->SetStaticMesh(Mesh);
+		for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot) Part->SetMaterial(Slot, Gleam);
+		Part->SetMobility(EComponentMobility::Movable);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->SetupAttachment(RootComponent);
+		Part->RegisterComponent();
+		return Part;
+	};
+	while (Plumes.Num() < MostRays) Plumes.Add(Add(LoadPart(TEXT("Road"))));
+	while (Flames.Num() < MostRays) Flames.Add(Add(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Duck/Meshes/SM_Shot_Wisp.SM_Shot_Wisp"))));
+	const FTransform Back = Crow->GetJoint(1), Blade = Crow->GetJoint(8);	// Chest and blade
+	for (int32 I = 0; I < MostRays; ++I)
+	{
+		const bool bSeen = Thick[I] > .02f && !King->IsBurrowed();
+		Plumes[I]->SetVisibility(bSeen);
+		Flames[I]->SetVisibility(bSeen);
+		if (!bSeen) continue;
+		// The outer ones go first.
+		static constexpr float Leans[MostRays] = {-20.f, 20.f, 56.f, -56.f};
+		const FQuat Lean(FVector::ForwardVector, FMath::DegreesToRadians(Leans[I] + 2.5f * FMath::Sin(Age * 2.3f + I)));
+		const FVector Out = Lean.RotateVector(FVector::UpVector);
+		Plumes[I]->SetWorldTransform(FTransform(Lean, FVector(-62., 0., 60.) + Out * 62., FVector(1., 1., .62 * Thick[I])) * Back);
+		const float Flick = Thick[I] * (.8f + .2f * FMath::Sin(Age * 17.f + I * 2.f));
+		Flames[I]->SetWorldTransform(FTransform(FRotator(-90.f, 0.f, 0.f), Blade.TransformPosition(FVector(6., 0., 90. + 48. * I)), FVector(1.5 * Flick, 1.1, 1.1)));
+	}
 }
 
 // ---------------------------------------------------------------- Malcor
@@ -603,12 +643,12 @@ int32 ADuckCrowKing::PickAttack(ADuckPlayerCharacter& Target, double Distance)
 		if (SinceSwap >= 2) return int32(ECrowAttack::Swap);
 		return int32(PickShadow());
 	}
+	if (BossPhase == 4) if (const ECrowAttack Great = PickSun(); Great != ECrowAttack::None) return int32(Great);
 	const int32 Standing = GetRoads().Num();
 	TArray<TPair<ECrowAttack, float>, TInlineAllocator<8>> Options;
 	auto Offer = [&](ECrowAttack Option, float Weight) { if (Weight > 0.f && int32(Option) != LastAttack) Options.Emplace(Option, Weight); };
 	Offer(ECrowAttack::Chain, Distance < 1100. ? 4.f : 0.f);
 	Offer(ECrowAttack::Dive, BossPhase == 2 ? 7.f : BossPhase > 2 ? 2.f : 0.f);
-	Offer(ECrowAttack::Sunburst, BossPhase == 4 ? 5.f : 0.f);
 	Offer(ECrowAttack::Rows, BossPhase == 2 ? 3.f : 0.f);
 	// Later on each swoop leaves a row of them.
 	if (BossPhase == 1) Offer(ECrowAttack::Plant, Standing == 0 ? 5.f : Standing < 4 ? 2.f : 0.f);
@@ -637,10 +677,11 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		End = Cut(Close(End, 330.), true, .5f, .8f);
 		End = Cut(Close(End + .08f, 330.), false, .48f, .8f);
 		End = Chop(Close(End + .08f, 290.), .95f);
-		if (BossPhase == 4) After(End, [this]()
+		if (BossPhase == 4 && GetRays() > 0) After(End, [this]()
 		{
-			// Full of light, the blow goes on along the floor.
-			Shockwave(Feet(), 180.f, 1700.f, 950.f, .6f, .4f);
+			// Full of light, the blow goes on along the floor, and with all of it a second one follows.
+			Shockwave(Feet(), 180.f, 1100.f + 200.f * GetRays(), 950.f, .6f, .4f);
+			if (GetRays() == 4) Shockwave(Feet(), 180.f, 1900.f, 950.f, .6f, 1.15f);
 		});
 		After(End + .25f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.15f); });
 		return true;
@@ -742,14 +783,16 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		});
 		End = Burst(.15f, 0.);
 		End = Burst(End + .1f, 22.5);
-		End = Burst(End + .1f, 0.);
+		if (GetRays() > 0) End = Burst(End + .1f, 0.);
+		// With most of the light in him, the feathers come home.
+		if (GetRays() >= 3) End = Recall(End + .1f, 22.5);
 		After(End + .2f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.3f); });
 		return true;
 	case ECrowAttack::Reaper: case ECrowAttack::Web: case ECrowAttack::Maelstrom: case ECrowAttack::Nightfall:
 		return BeginBlade(ECrowAttack(Next), Target);
 	case ECrowAttack::Juggle: case ECrowAttack::Mirror: case ECrowAttack::Devour:
 		return BeginShadow(ECrowAttack(Next), Target);
-	case ECrowAttack::Sundial: case ECrowAttack::Wings: case ECrowAttack::Sunfall:
+	case ECrowAttack::Sundial: case ECrowAttack::Wings: case ECrowAttack::Sunfall: case ECrowAttack::Beg:
 		return BeginDawn(ECrowAttack(Next), Target);
 	default:
 		return false;
@@ -799,21 +842,22 @@ float ADuckCrowKing::SideStep(float At)
 float ADuckCrowKing::Cut(float At, bool bRight, float Windup, float Damage)
 {
 	using namespace DuckCrow;
+	Windup = Fervor(Windup);
 	After(At, [=, this]()
 	{
 		// One step toward whoever has moved off, then the mark holds still.
 		ADuckPlayerCharacter* Target = Aim();
 		if (!Target) return;
 		Strike(bRight ? ECrowPose::CutRight : ECrowPose::CutLeft, Windup);
-		WarnFan(Feet(), GetActorForwardVector(), CutReach, CutAngle, Windup);
+		WarnFan(Feet(), GetActorForwardVector(), FarCut(), CutAngle, Windup);
 		Cry(TEXT("SFX_ScytheThrow"), bRight ? .8f : .9f, .6f);
 	});
 	After(At + Windup, [=, this]()
 	{
 		Cry(TEXT("SFX_ScytheCut"), .7f);
-		EchoFan(bRight ? ECrowPose::CutRight : ECrowPose::CutLeft, CutReach, CutAngle, .45f);
+		EchoFan(bRight ? ECrowPose::CutRight : ECrowPose::CutLeft, FarCut(), CutAngle, .45f);
 		// The first one must not push anyone out of reach of the second.
-		HitFan(Feet(), GetActorForwardVector(), CutReach, CutAngle, 190.f, Damage, bRight ? 0.f : 300.f);
+		HitFan(Feet(), GetActorForwardVector(), FarCut(), CutAngle, 190.f, Damage, bRight ? 0.f : 300.f);
 	});
 	return At + Windup;
 }
@@ -822,20 +866,21 @@ float ADuckCrowKing::Cut(float At, bool bRight, float Windup, float Damage)
 float ADuckCrowKing::Chop(float At, float Windup)
 {
 	using namespace DuckCrow;
+	Windup = Fervor(Windup);
 	After(At, [=, this]()
 	{
 		if (!Aim()) return;
 		Strike(ECrowPose::Chop, Windup);
-		WarnLane(Feet(), Feet() + GetActorForwardVector() * ChopLength, ChopWidth, Windup);
+		WarnLane(Feet(), Feet() + GetActorForwardVector() * FarChop(), ChopWidth, Windup);
 		Cry(TEXT("SFX_DuckQuack"), .45f, .9f);		// The caw of a very large crow
 	});
 	After(At + Windup, [this]()
 	{
 		const FVector Tip = Feet() + GetActorForwardVector() * 380.;
-		EchoLane(ECrowPose::Chop, ChopLength, ChopWidth, .55f);
+		EchoLane(ECrowPose::Chop, FarChop(), ChopWidth, .55f);
 		Cry(TEXT("SFX_StoneSlam"), 1.1f);
 		MulticastSpawnVfx(Tip, GetSpellColor(), 60.f, 330.f, .35f, EDuckVfxShape::ShockwaveRing);
-		HitLane(Feet(), Feet() + GetActorForwardVector() * ChopLength, ChopWidth, 190.f, 1.1f, 700.f);
+		HitLane(Feet(), Feet() + GetActorForwardVector() * FarChop(), ChopWidth, 190.f, 1.1f, 700.f);
 	});
 	return At + Windup;
 }
@@ -843,6 +888,7 @@ float ADuckCrowKing::Chop(float At, float Windup)
 /** A feather travels exactly down the marked lane, even if the thrower moves away. */
 float ADuckCrowKing::Dart(float At, float Windup, bool bShade)
 {
+	Windup = Fervor(Windup);
 	After(At, [=, this]()
 	{
 		if (bShade && !Shade.IsValid()) return;
@@ -1402,7 +1448,8 @@ void ADuckCrowKing::ThrowCrown()
 float ADuckCrowKing::Burst(float At, double Turn)
 {
 	constexpr int32 Count = 8;
-	constexpr float Windup = .7f, Length = 1900.f;
+	constexpr float Length = 1900.f;
+	const float Windup = Fervor(.7f);
 	After(At, [=, this]()
 	{
 		for (int32 I = 0; I < Count; ++I)
@@ -1650,6 +1697,7 @@ FString ADuckCrowKing::DescribeAttack() const
 	case ECrowAttack::Sundial: return TEXT("SUNDIAL  ·  OUTRUN THE BEAM");
 	case ECrowAttack::Wings: return TEXT("WINGS OF DAWN  ·  CROSS TO THE OTHER SIDE");
 	case ECrowAttack::Sunfall: return TEXT("SUNFALL  ·  KEEP MOVING");
+	case ECrowAttack::Beg: return TEXT("HE BEGS FOR LIGHT  ·  STRIKE HIM");
 	case ECrowAttack::Clap: return TEXT("WING CLAP  ·  BACK OFF");
 	default: return FString();
 	}

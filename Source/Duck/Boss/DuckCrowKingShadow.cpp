@@ -107,26 +107,26 @@ void ADuckCrowKing::BeginJuggle()
 	After(0.f, [this]()
 	{
 		if (!Shade.IsValid()) return;
-		Round.Hub = RoundHub(Round.Radius);
+		Circuit.Hub = RoundHub(Circuit.Radius);
 		const ADuckPlayerCharacter* Focus = GetFocusTarget();
 		const ADuckPlayerCharacter* Other = ShadeTarget();
 		// With two heroes each of them stands behind his own prey.
-		FVector Out = Feet() - Round.Hub;
-		if (Focus && Other && Focus != Other && Round.Radius > 0.)
+		FVector Out = Feet() - Circuit.Hub;
+		if (Focus && Other && Focus != Other && Circuit.Radius > 0.)
 		{
 			const FVector Line = Focus->GetActorLocation() - Other->GetActorLocation();
 			if (Line.Size2D() < 1900. && Line.Size2D() > 200.) Out = Line;
 		}
-		Round.Yaw = Out.GetSafeNormal2D(UE_SMALL_NUMBER, GetActorForwardVector()).Rotation().Yaw;
-		Round.Rate = FMath::RandBool() ? 1. : -1.;
-		const FVector Way = FRotator(0., Round.Yaw, 0.).Vector() * Round.Radius;
+		Circuit.Yaw = Out.GetSafeNormal2D(UE_SMALL_NUMBER, GetActorForwardVector()).Rotation().Yaw;
+		Circuit.Rate = FMath::RandBool() ? 1. : -1.;
+		const FVector Way = FRotator(0., Circuit.Yaw, 0.).Vector() * Circuit.Radius;
 		StrikeBoth(ECrowPose::Hop, 0.f);
 		FVector Mine, Theirs;
-		if (!FindRoom(Round.Hub + Way, Mine)) Mine = Feet();
-		if (!FindRoom(Round.Hub - Way, Theirs)) Theirs = Shade->GetCharacterMovement()->GetActorFeetLocation();
+		if (!FindRoom(Circuit.Hub + Way, Mine)) Mine = Feet();
+		if (!FindRoom(Circuit.Hub - Way, Theirs)) Theirs = Shade->GetCharacterMovement()->GetActorFeetLocation();
 		Glide(*this, Mine, RoundSlide, ECrowGlide::Floor);
 		Glide(*Shade, Theirs, RoundSlide, ECrowGlide::Floor);
-		FaceNow(Round.Hub);
+		FaceNow(Circuit.Hub);
 		Cry(TEXT("SFX_DashWhoosh"), .7f);
 	});
 	After(RoundSlide + .03f, [this]()
@@ -137,10 +137,10 @@ void ADuckCrowKing::BeginJuggle()
 		GetCharacterMovement()->SetMovementMode(MOVE_None);
 		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 		bAloft = true;
-		Round.bOn = true;
+		Circuit.bOn = true;
 		FActorSpawnParameters Params;
 		Params.Owner = this;
-		Scythe = GetWorld()->SpawnActor<ADuckCrowScythe>(Round.Hub, FRotator::ZeroRotator, Params);
+		Scythe = GetWorld()->SpawnActor<ADuckCrowScythe>(Circuit.Hub, FRotator::ZeroRotator, Params);
 		Scythe->SetLifeSpan(12.f);
 	});
 	float At = RoundSlide + .05f;
@@ -150,7 +150,7 @@ void ADuckCrowKing::BeginJuggle()
 		{
 			if (!Shade.IsValid() || !Scythe.IsValid()) return;
 			const bool bMine = I % 2 == 0;
-			Round.Rate = FMath::Sign(Round.Rate) * TurnRate[I];
+			Circuit.Rate = FMath::Sign(Circuit.Rate) * TurnRate[I];
 			(bMine ? GetCrow() : Shade->GetBody())->Strike(uint8(ECrowPose::Juggle), ThrowWindup[I]);
 			// Whoever has just caught it is still turning with it; the other one opens his claws.
 			(bMine ? Shade->GetBody() : GetCrow())->Strike(uint8(ECrowPose::Seize), ThrowWindup[I] + ThrowFlight[I]);
@@ -176,7 +176,7 @@ void ADuckCrowKing::BeginJuggle()
 	After(At + .12f, [this]()
 	{
 		if (Scythe.IsValid()) Scythe->Destroy();
-		Round.bOn = false;
+		Circuit.bOn = false;
 		Land();
 		EndDuet(1.6f);
 	});
@@ -185,32 +185,32 @@ void ADuckCrowKing::BeginJuggle()
 void ADuckCrowKing::TickRound(float DeltaTime)
 {
 	using namespace DuckShadow;
-	if (!Round.bOn) return;
-	if (!Shade.IsValid()) { Round.bOn = false; Land(); return; }
+	if (!Circuit.bOn) return;
+	if (!Shade.IsValid()) { Circuit.bOn = false; Land(); return; }
 	double Radius;
 	const FVector Want = RoundHub(Radius);
 	// The middle creeps after its prey, slower than anyone walks.
-	FVector Step = (Want - Round.Hub).GetClampedToMaxSize2D(210. * DeltaTime);
+	FVector Step = (Want - Circuit.Hub).GetClampedToMaxSize2D(210. * DeltaTime);
 	Step.Z = 0.;
-	Round.Hub += Step;
-	Round.Radius = FMath::FInterpConstantTo(Round.Radius, Radius, DeltaTime, 260.);
-	Round.Yaw += Round.Rate * DeltaTime;
+	Circuit.Hub += Step;
+	Circuit.Radius = FMath::FInterpConstantTo(Circuit.Radius, Radius, DeltaTime, 260.);
+	Circuit.Yaw += Circuit.Rate * DeltaTime;
 	auto Put = [&](ADuckEnemyCharacter& Who, double Yaw)
 	{
-		FVector Place = Round.Hub + FRotator(0., Yaw, 0.).Vector() * Round.Radius, Floor;
+		FVector Place = Circuit.Hub + FRotator(0., Yaw, 0.).Vector() * Circuit.Radius, Floor;
 		// Around the piers, not through them: closer to the middle where the way is blocked
 		const FCollisionShape Shape = FCollisionShape::MakeCapsule(UDuckCrowBody::Radius, UDuckCrowBody::HalfHeight - 30.f);
 		FHitResult Wall;
 		const FVector Lift(0., 0., UDuckCrowBody::HalfHeight + 30.);
-		const FVector Inner = FVector(Round.Hub.X, Round.Hub.Y, FloorZ()) + Lift, Outer = FVector(Place.X, Place.Y, FloorZ()) + Lift;
+		const FVector Inner = FVector(Circuit.Hub.X, Circuit.Hub.Y, FloorZ()) + Lift, Outer = FVector(Place.X, Place.Y, FloorZ()) + Lift;
 		if (GetWorld()->SweepSingleByObjectType(Wall, Inner, Outer, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), Shape) && !Wall.bStartPenetrating) Place = Wall.Location - Lift;
 		if (!FindFloor(Place, Floor)) Floor = FVector(Place.X, Place.Y, FloorZ());
 		const FVector Here = Who.GetCharacterMovement()->GetActorFeetLocation();
 		const FVector Next = FMath::VInterpConstantTo(Here, Floor, DeltaTime, 1900.f);
-		Who.SetActorLocationAndRotation(Next + FVector(0., 0., UDuckCrowBody::HalfHeight + 2.), FRotator(0., (Round.Hub - Next).Rotation().Yaw, 0.), false, nullptr, ETeleportType::TeleportPhysics);
+		Who.SetActorLocationAndRotation(Next + FVector(0., 0., UDuckCrowBody::HalfHeight + 2.), FRotator(0., (Circuit.Hub - Next).Rotation().Yaw, 0.), false, nullptr, ETeleportType::TeleportPhysics);
 	};
-	Put(*this, Round.Yaw);
-	Put(*Shade, Round.Yaw + 180.);
+	Put(*this, Circuit.Yaw);
+	Put(*Shade, Circuit.Yaw + 180.);
 	if (!Scythe.IsValid() || !Scythe->IsFlying()) return;
 	for (ADuckPlayerCharacter* Player : LivingPlayers())
 	{
@@ -526,9 +526,11 @@ void ADuckCrowKing::EchoLane(ECrowPose Pose, float Length, float HalfWidth, floa
 	BeginEcho(Pose, {Feet(), GetActorForwardVector(), Delay, Length, HalfWidth, Damage, false});
 }
 
-void ADuckCrowKing::BeginEcho(ECrowPose Pose, const FEcho& Echo)
+void ADuckCrowKing::BeginEcho(ECrowPose Pose, FEcho Echo)
 {
 	if (!HasAuthority() || BossPhase != 4 || IsDead()) return;
+	// As quick as the light makes him, but never too quick to answer
+	Echo.Left = FMath::Max(.5f, Fervor(Echo.Left));
 	Ghosts.RemoveAll([](const auto& Ghost) { return !Ghost.IsValid(); });
 	auto* Free = Ghosts.FindByPredicate([](const auto& Ghost) { return Ghost->IsFree(); });
 	// Two at once are enough. A third blow has none.
@@ -584,7 +586,7 @@ void ADuckCrowKing::TickShadow(float DeltaTime)
 
 void ADuckCrowKing::ClearShadow()
 {
-	Round.bOn = false;
+	Circuit.bOn = false;
 	if (Scythe.IsValid()) Scythe->Destroy();
 	if (Gloom.IsValid()) Gloom->Destroy();
 	for (const auto& Mark : EchoMarks) if (Mark.IsValid()) Mark->Destroy();

@@ -179,13 +179,14 @@ void UDuckCrowBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	ClearView();
 	// Eyes, crown, heart and blade light up with an attack.
-	const float Full = GetPhase() == 4 ? 1.f : 0.f;
+	// In the last phase he is as golden as the light that still reaches him.
+	const float Full = GetPhase() == 4 ? .1f + .9f * Fire : 0.f;
 	if (Gilt != Full)
 	{
 		Gilt = FMath::FInterpConstantTo(Gilt, Full, DeltaTime, .55f);
 		Paint();
 	}
-	const float Level = IsBare() ? (Cast<ADuckCrowEcho>(GetOwner()) ? .9f : .12f) : FMath::Max(.1f, .6f + 1.2f * Shine);
+	const float Level = (IsBare() ? (Cast<ADuckCrowEcho>(GetOwner()) ? .9f : .12f) : FMath::Max(.1f, .6f + 1.2f * Shine)) * (GetPhase() == 4 ? .45f + .85f * Fire : 1.f);
 	for (const FSkin& Look : Looks) if (Look.Light > 0.f && Look.Skin.IsValid()) Look.Skin->SetScalarParameterValue(TEXT("EmissiveIntensity"), Look.Light * Level);
 	if (Halo)
 	{
@@ -482,6 +483,43 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		});
 		return Play(Time, {{0.f, FS()}, {D * .6f, Deep}, {D, Call, 2.f}, {D + 30.f, Call}});
 	}
+	case ECrowPose::Point:
+	{
+		// The blade rammed into the floor, one claw up at the cage. The light comes down into that claw.
+		const FS Call = With(FS(), [](FS& S) { S.Hips.Z = -58.; S.Chest = FRotator(-30.f, -24.f, 0.f); S.Free = FVector(34., -10., -30.); S.Hand = FVector(30., 62., 20.); S.Blade = FVector(.1, .1, 1.); S.Edge = FVector(1., .2, 0.); S.Wings = .5f; S.Lift = -30.f; S.Glow = .5f; });
+		const FS Hold = With(FS(), [this](FS& S)
+		{
+			const float Shake = Wave(Clock * 29.f);
+			S.Hips = FVector(0., 0., -14.); S.FootL = FVector(30., -40., 0.); S.FootR = FVector(-34., 40., 0.); S.Chest = FRotator(12.f, 8.f, 4.f); S.Head = FRotator(-6.f, 0.f, 0.f);
+			S.Free = FVector(2. + Shake, -34., 172. + 1.5 * Shake); S.Hand = FVector(30., 76., 18.); S.Blade = FVector(.05, .1, 1.); S.Edge = FVector(1., .2, 0.);
+			S.Wings = .95f; S.Lift = 4.f + 4.f * Wave(Clock * 3.f); S.Jaw = .7f; S.Glow = 1.f; S.Cape = 22.f + 4.f * Shake;
+		});
+		return Play(Time, {{0.f, FS()}, {D * .4f, Call}, {D * .8f, Hold, 1.6f}, {D + 30.f, Hold}});
+	}
+	case ECrowPose::Sweep:
+	{
+		// Curls up, then flings arms and wings apart. At the end of his time he throws all of it shut in front of him.
+		const FS Curl = With(FS(), [](FS& S) { S.Hips.Z = -66.; S.Chest = FRotator(-40.f, 0.f, 0.f); S.Free = FVector(44., 16., 20.); S.Hand = FVector(40., 2., 10.); S.Blade = FVector(.1, -.5, .9); S.Wings = .7f; S.Sweep = -70.f; S.Glow = .5f; });
+		const FS Wide = With(FS(), [this](FS& S)
+		{
+			S.Hips.Z = -8.; S.Chest = FRotator(22.f, 0.f, 0.f); S.Free = FVector(-10., -116., 92.); S.Hand = FVector(-10., 116., 92.); S.Blade = FVector(-.2, .9, .5); S.Wings = 1.f; S.Lift = 24.f + 4.f * Wave(Clock * 7.f);
+			S.Jaw = 1.f; S.Head.Pitch = 12.f; S.Glow = 1.f; S.Cape = 26.f; S.FootL = FVector(20., -38., 0.); S.FootR = FVector(-20., 38., 0.);
+		});
+		const FS Shut = With(Wide, [](FS& S) { S.Hips = FVector(14., 0., -40.); S.Chest = FRotator(-34.f, 0.f, 0.f); S.Free = FVector(84., -14., 50.); S.Hand = FVector(80., 16., 50.); S.Blade = FVector(.5, 0., .9); S.Sweep = -76.f; S.Lift = 0.f; S.Cape = 44.f; });
+		return Play(Time, {{0.f, FS()}, {D * .25f, Curl}, {D * .5f, Wide, 1.8f}, {D - .12f, Wide}, {D, Shut, 2.f}, {D + .4f, Shut}, {D + .8f, FS()}});
+	}
+	case ECrowPose::Ascend:
+	{
+		// Springs up, then hangs under the sun he gathers, arms wide, the claws of his feet drawn up
+		const FS Low = With(FS(), [](FS& S) { S.Hips.Z = -80.; S.Chest = FRotator(-38.f, 0.f, 0.f); S.Wings = 1.f; S.Lift = 50.f; S.Glow = .6f; S.Free = FVector(20., -60., -40.); });
+		const FS Hang = With(FS(), [this](FS& S)
+		{
+			const float Beat = Wave(Clock * 5.f);
+			S.Hips.Z = -2. - 6. * Beat; S.Chest = FRotator(14.f, 0.f, 0.f); S.Head.Pitch = -26.f; S.Wings = 1.f; S.Lift = 22.f + 22.f * Beat; S.Free = FVector(6., -104., 112.); S.Hand = FVector(6., 104., 104.); S.Blade = FVector(.1, .5, .85);
+			S.FootL = FVector(-14., -14., 30.); S.FootR = FVector(-34., 14., 44.); S.Cape = 16.f + 6.f * Beat; S.Jaw = .8f; S.Glow = 1.f;
+		});
+		return Play(Time, {{0.f, FS()}, {D * .75f, Low}, {D + .2f, Hang, 1.5f}, {D + 30.f, Hang}});
+	}
 	case ECrowPose::Toss:
 	{
 		// Takes the crown from his head and hurls it
@@ -681,7 +719,7 @@ void UDuckCrowBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float D
 	if ((bCut || Pose == ECrowPose::Chop) && After > -.05f && After < .17f)
 	{
 		const float X = (After + .05f) / .22f;
-		Arc.Size = FVector(3.7, 3.7, 1.f + 5.f * FMath::Sin(X * PI)) * (.86f + .14f * X);
+		Arc.Size = FVector(3.7, 3.7, 1.f + 5.f * FMath::Sin(X * PI)) * (.86f + .14f * X) * (GetPhase() == 4 ? .94f + .16f * Fire : 1.f);
 		if (bWide) Arc.Size *= FVector(1.65, 1.65, 1.2);
 		if (bCut) Arc.Turn = FRotator(0.f, (bRight ? 1.f : -1.f) * FMath::Lerp(75.f, -62.f, Ease(0.f, .6f, X)), 0.f);
 		else Arc.Turn = (FQuat(FVector::RightVector, FMath::DegreesToRadians(FMath::Lerp(-95.f, -8.f, Ease(0.f, .5f, X)))) * FQuat(FVector::ForwardVector, UE_HALF_PI)).Rotator();
