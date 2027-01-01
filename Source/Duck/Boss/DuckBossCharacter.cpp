@@ -2,6 +2,7 @@
 #include "Core/DuckCampaign.h"
 #include "Boss/DuckCalderaKing.h"
 #include "Boss/DuckCrowKing.h"
+#include "Boss/DuckEclipseVeil.h"
 #include "Boss/DuckFoxBoss.h"
 #include "Boss/DuckGlacierRook.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -125,6 +126,7 @@ TSubclassOf<ADuckBossCharacter> ADuckBossCharacter::GetStageBossClass(int32 Stag
 	case EDuckBossForm::NineTailedFox: return ADuckFoxBoss::StaticClass();
 	case EDuckBossForm::GlacierRook: return ADuckGlacierRook::StaticClass();
 	case EDuckBossForm::Caldera: return ADuckCalderaKing::StaticClass();
+	case EDuckBossForm::Eclipse: return ADuckEclipseVeil::StaticClass();
 	case EDuckBossForm::Malcor: return ADuckCrowKing::StaticClass();
 	default: return StaticClass();
 	}
@@ -151,7 +153,7 @@ FString ADuckBossCharacter::GetStageBossHint(int32 StageIndex)
 	{
 	case EDuckBossForm::GlacierRook: DefaultHint = TEXT("Lure its charge into a wall of ice to crack its armour"); break;
 	case EDuckBossForm::Malcor: DefaultHint = TEXT("His feathers are his roads. Break the one that glows"); break;
-	case EDuckBossForm::Eclipse: DefaultHint = TEXT("Follow the blink and escape the star seals"); break;
+	case EDuckBossForm::Eclipse: DefaultHint = TEXT("Gold spares whoever stands in the light, violet whoever stands in the dark"); break;
 	case EDuckBossForm::Caldera: DefaultHint = TEXT("Strike when his furnace opens, and hide from it behind his own boulders"); break;
 	default: DefaultHint = TEXT("Leave the marked lanes, and find the fox that casts a shadow"); break;
 	}
