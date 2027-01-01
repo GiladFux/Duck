@@ -302,14 +302,14 @@ function MapPage({ S, id }) {
   const now = list.find(x => x.id === id) || list[0];
   return html`<div class="page wide"><div class="head"><div class="grow"><h1>Work map</h1><p class="dim">What was done along the way. Drag to move around, Ctrl and scroll to zoom, click a card for details.</p></div>
     ${now && html`<select class="auto" style="max-width:min(420px,100%)" aria-label="Whose work" value=${now.id} onChange=${e => go('map/' + e.target.value)}>${list.map(x => html`<option value=${x.id}>${x.title.slice(0, 60)} (${AI[x.ai]}, ${nameOf(S, x.folder)})</option>`)}</select>`}</div>
-    ${now ? html`<${WorkMap} source=${now.id} key=${now.id} />` : html`<${Empty} title="No work to map yet"><p>Start an agent, or open Claude or Codex in the project.</p><//>`}</div>`;
+    ${now ? html`<${WorkMap} source=${now.id} key=${now.id} />` : html`<${Empty} title="No work to map yet"><p>Start an agent, or open Claude, Codex or Gemini in the project.</p><//>`}</div>`;
 }
 
 // A pipeline checks one agent's work, or whatever sessions were open in its folder.
 function LedHere({ S, p }) {
   const near = S.external.filter(e => e.folder === p.folder), [pick, set] = useState(null);
   const source = p.agent && S.agents.some(a => a.id === p.agent) ? 'agent-' + p.agent : near.length ? 'session-' + (pick || near[0].id) : null;
-  if (!source) return html`<${Empty} title="No recorded work in this folder"><p>The map appears for pipelines on an agent's work, or in a folder where you used Claude or Codex in the last day.</p><//>`;
+  if (!source) return html`<${Empty} title="No recorded work in this folder"><p>The map appears for pipelines on an agent's work, or in a folder where you used Claude, Codex or Gemini in the last day.</p><//>`;
   return html`<div class="chat">${!p.agent && near.length > 1 && html`<select class="auto" style="max-width:100%;align-self:start" aria-label="Session" value=${pick || near[0].id} onChange=${e => set(e.target.value)}>${near.map(e => html`<option value=${e.id}>${e.title.slice(0, 70)} (${AI[e.provider]})</option>`)}</select>`}<${WorkMap} source=${source} until=${p.created} current=${p.id} key=${source} /></div>`;
 }
 
@@ -376,7 +376,7 @@ function App() {
   const view = page === 'agents' && id ? html`<${Agent} S=${S} id=${id} key=${id} />` : page === 'pipelines' && id ? html`<${Pipeline} S=${S} id=${id} picked=${sub} />` : page === 'map' ? html`<${MapPage} S=${S} id=${id} />` : html`<${{ agents: Agents, pipelines: Pipelines, branches: Branches, manager: Manager, skills: Skills, team: Team }[page] || Agents} S=${S} />`;
   return html`<div class="frame"><aside class="side"><a class="logo" href="#/agents"><img src="/logo.png" alt="Duck agent hub" /></a>
     <nav class="nav" aria-label="Main">${nav.map(([k, w, n]) => html`<a href="#/${k}" aria-current=${page === k ? 'page' : null}><${Icon} name=${k} />${w}${n > 0 && html`<span class="count ${k === 'agents' ? 'hot' : ''}">${n}</span>`}</a>`)}</nav>
-    <div class="usage">${Object.entries(S.limits).filter(([, w]) => Object.keys(w).length).map(([p, w]) => html`<div><b>${AI[p]} plan used</b>${Object.entries(w).map(([k, v]) => html`<div class="m"><span>${k}</span><span class="meter ${v >= 80 ? 'high' : ''}"><i style=${{ width: Math.min(v, 100) + '%' }} /></span><span class="right">${v}%</span></div>`)}</div>`)}</div></aside>
+    <div class="usage">${Object.keys(AI).filter(p => Object.keys(S.limits[p] || {}).length).map(p => [p, S.limits[p]]).map(([p, w]) => html`<div><b>${AI[p]} plan used</b>${Object.entries(w).map(([k, v]) => html`<div class="m"><span>${k}</span><span class="meter ${v >= 80 ? 'high' : ''}"><i style=${{ width: Math.min(v, 100) + '%' }} /></span><span class="right">${v}%</span></div>`)}</div>`)}</div></aside>
     <main class="body">${down ? html`<div class="note" role="alert"><${Icon} name="alert" /><span>Lost the hub. Start it again with: python3 -B Tools/agents/hub.py</span></div>` : html`<${Notes} S=${S} />`}${view}</main>
     ${note && html`<div class="toast" role="alert">${note}</div>`}</div>`;
 }

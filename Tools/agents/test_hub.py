@@ -171,6 +171,32 @@ class HubTest(unittest.TestCase):
                          [("looked", "Reading first"), ("improved", "Eclipse Veil"), ("added", "Veil's moon dash"), ("note", "All done")])
         self.assertEqual(turns[0]["steps"][2]["tests"], 1)
 
+    def test_gemini_sessions_and_usage(self):
+        home = Path(self.root.parent) / "home"
+        logs = home / ".gemini/antigravity-cli/brain/g1/.system_generated/logs"
+        logs.mkdir(parents=True)
+        call = lambda name, **args: {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": name, "args": args}]}
+        rows = [{"type": "USER_INPUT", "created_at": "2027-01-01T10:00:00Z", "content": "<USER_REQUEST>\nadd boots\n</USER_REQUEST>\nx"},
+                call("write_file", Path=str(self.root / "Source/DuckBoots.cpp")), {"type": "GENERIC", "content": "At: 1\nCreated file."},
+                {"type": "PLANNER_RESPONSE", "content": "Testing."}, call("run_command", CommandLine="python3 Tools/qa/test_workflow.py"),
+                {"type": "GENERIC", "content": "Command exited with code 1."}, {"type": "PLANNER_RESPONSE", "content": "It broke."}]
+        (logs / "transcript_full.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        with hub.sqlite3.connect(home / ".gemini/antigravity-cli/conversation_summaries.db") as db:
+            db.execute("create table conversation_summaries (conversation_id, title, preview, workspace_uris, non_top_level, last_modified_time)")
+            db.executemany("insert into conversation_summaries values (?, 'Boots', '', ?, ?, 1)",
+                           [("g1", json.dumps([self.root.as_uri()]), 0), ("g2", json.dumps([self.root.as_uri()]), 1)])
+        db.close()
+        with mock.patch.object(hub.Path, "home", lambda: home):
+            (item,) = hub.terminal_sessions(set())[0]
+        self.assertEqual((item["title"], item["last"], item["provider"]), ("Boots", "It broke.", "gemini"))
+        cards = steps.build(self.hub.sessions.events("gemini", item["path"]))[0]["steps"]
+        self.assertEqual([(c["kind"], c["title"], c["errors"]) for c in cards],
+                         [("added", "Boots", 0), ("tested", "Test workflow", 1), ("note", "It broke", 0)])
+        report = {"command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [
+            {"window": "weekly", "remaining_fraction": .78}, {"window": "5h", "remaining_fraction": .16}]}]}}}
+        with mock.patch.object(hub, "run", lambda *a, **k: mock.Mock(stdout=json.dumps(report))):
+            self.assertEqual(hub.gemini_usage(), {"5h": 84, "week": 22})
+
     def test_map_shows_pipelines_and_keeps_ai_titles(self):
         self.jobs(ja="pass")
         one = self.make(checks="quick")

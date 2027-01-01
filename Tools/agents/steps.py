@@ -78,7 +78,7 @@ def facts(name, args):
     if path and re.search(r"write|edit|replace|create", lower):
         return {"files": [relative(path)]}
     if lower in ("agent", "task", "define_subagent", "invoke_subagent", "spawn_agent"):
-        return {"helper": clip(str(args.get("description") or args.get("Role") or "a helper"), 90)}
+        return {"helper": clip(str(args.get("description") or args.get("Role") or args.get("TypeName") or "a helper"), 90)}
     return {}
 
 
@@ -273,6 +273,35 @@ def codex_row(row, add, tools):
         add({"kind": "tool", "name": server, "text": str(item.get("tool")), **facts(server, {})})
 
 
+def gemini_row(row, add, tools):
+    text = str(row.get("content") or "")
+    waiting = tools.setdefault("waiting", [])
+    if row.get("type") == "USER_INPUT":
+        asked = re.search(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", text, re.S)
+        if asked and asked[1].strip():
+            waiting.clear()
+            add({"kind": "user", "text": asked[1].strip(), "at": stamp(row.get("created_at"))})
+    elif row.get("type") == "PLANNER_RESPONSE":
+        if text.strip():
+            add({"kind": "text", "text": text})
+        for call in row.get("tool_calls") or []:
+            args = call.get("args") if isinstance(call.get("args"), dict) else {}
+            brief = next((args[k] for k in ("toolSummary", "CommandLine", "Role", "Path", "Query") if args.get(k)), "")
+            event = {"kind": "tool", "name": call["name"], "text": clip(str(brief), 240), **facts(call["name"], args)}
+            add(event)
+            waiting.append(event)
+    elif row.get("type") == "GENERIC" and waiting:  # results come back in the order of the calls
+        event = waiting.pop(0)
+        if event.get("files") and re.search(r"^Created file\b", text, re.M):
+            event["new"] = True
+        if event.get("test") and re.search(r"exited with code [1-9]", text[:400]):
+            add({"kind": "error", "text": ""})
+
+
+ROWS = {"claude": (claude_row, (b'"type":"assistant"', b'"type":"user"')), "codex": (codex_row, (b'"item_completed"',)),
+        "gemini": (gemini_row, (b'"USER_INPUT"', b'"PLANNER_RESPONSE"', b'"GENERIC"'))}
+
+
 class Sessions:
     """Reads session logs once, then only what was added since. Some are over 100 MB."""
 
@@ -284,8 +313,7 @@ class Sessions:
         known = self.cache.get(path)
         if not known or size < known["offset"]:
             known = self.cache[path] = {"offset": 0, "events": [], "tools": {}}
-        read = claude_row if provider == "claude" else codex_row
-        wanted = (b'"type":"assistant"', b'"type":"user"') if provider == "claude" else (b'"item_completed"',)
+        read, wanted = ROWS[provider]
         with open(path, "rb") as handle:
             handle.seek(known["offset"])
             for line in handle:
@@ -296,7 +324,7 @@ class Sessions:
                     continue
                 try:
                     row = json.loads(line)
-                    if provider == "codex" or row.get("type") in ("assistant", "user"):
+                    if provider != "claude" or row.get("type") in ("assistant", "user"):
                         read(row, known["events"].append, known["tools"])
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue

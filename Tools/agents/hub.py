@@ -13,13 +13,14 @@ import re
 import secrets
 import shutil
 import socket
+import sqlite3
 import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from common import (LOCK, ROOT, HubError, changed_files, child_env, clip, git, proc_start, run, spawn, stop_tree, write_json)
 import steps
@@ -631,6 +632,13 @@ class Hub:
             diff += git("diff", "--no-index", "--no-color", "--no-ext-diff", "--", os.devnull, name, cwd=folder).stdout
         return {"files": changed_files(folder), "diff": clip(diff, 200_000)}
 
+    def usage(self):
+        """Ask agy now and then; Claude and Codex usage comes from their own logs."""
+        used = gemini_usage()
+        if used:
+            with LOCK:
+                self.limits["gemini"] = used
+
     def scan(self):
         """Slow look at worktrees, ports and terminal sessions, off the request path."""
         self.config = {**load_config()}
@@ -716,6 +724,50 @@ def text_of(content):
     return "\n".join(b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("text"))
 
 
+def gemini_sessions(mine, cutoff):
+    """Gemini (agy) keeps titles in a database and each conversation as a plain transcript."""
+    home, found = Path.home() / ".gemini/antigravity-cli", []
+    if not (home / "conversation_summaries.db").is_file():
+        return found
+    try:
+        database = sqlite3.connect(f"{(home / 'conversation_summaries.db').as_uri()}?mode=ro", uri=True, timeout=2)
+        try:  # non_top_level marks helper agents and scripted runs
+            rows = database.execute("select conversation_id, title, preview, workspace_uris from conversation_summaries "
+                                    "where non_top_level = 0 order by last_modified_time desc limit 40").fetchall()
+        finally:
+            database.close()
+    except sqlite3.Error as error:
+        print(f"Gemini sessions: {error}", flush=True)
+        return found
+    for key, title, preview, folders in rows:
+        path = home / "brain" / key / ".system_generated/logs/transcript_full.jsonl"
+        try:
+            changed = path.stat().st_mtime
+            folder = unquote(urlparse(json.loads(folders)[0]).path)
+            if changed < cutoff or key in mine or not inside(folder):
+                continue
+            last = next((r["content"] for r in reversed(list(tail_json(path)))
+                         if r.get("type") == "PLANNER_RESPONSE" and r.get("content")), "")
+        except (OSError, ValueError, IndexError, TypeError):
+            continue
+        found.append({"provider": "gemini", "id": key, "path": str(path), "title": title or clip(preview, 90),
+                      "last": last, "folder": folder, "changed": changed})
+    return found
+
+
+def gemini_usage():
+    """Percent of the Gemini plan used, from agy's own report. It uses no quota."""
+    exe = shutil.which(PROVIDERS["gemini"])
+    if not exe:
+        return None
+    report = json.loads(run([exe, "usage", "--json"], timeout=40).stdout)
+    group = next(g for g in report["command"]["data"]["groups"] if "gemini" in g["name"].lower())
+    names = {"5h": "5h", "weekly": "week"}
+    used = {names[b["window"]]: round(100 * (1 - b["remaining_fraction"])) for b in group["buckets"]
+            if b.get("window") in names and b.get("remaining_fraction") is not None}
+    return {k: used[k] for k in ("5h", "week") if k in used}
+
+
 def terminal_sessions(mine):
     """Read-only look at Claude and Codex sessions from the last day in this project."""
     found, limits, cutoff = [], {}, time.time() - 86400
@@ -774,6 +826,7 @@ def terminal_sessions(mine):
             continue
         if inside(item["folder"]) and meta.get("id") not in mine and not helper:
             found.append({**item, "changed": changed})
+    found += gemini_sessions(mine, cutoff)
     for item in found:
         item["active"] = time.time() - item["changed"] < 90
         item["title"], item["last"] = item["title"] or "Untitled session", clip(item["last"], 1500)
@@ -940,6 +993,7 @@ def main():
     repeat(Handler.hub.tick, 1)
     repeat(Handler.hub.pipelines.tick, 1)
     repeat(Handler.hub.scan, 10)
+    repeat(Handler.hub.usage, 180)
     print(f"Agent hub: http://127.0.0.1:{args.port}  (Ctrl+C stops the page; running agents carry on)", flush=True)
     try:
         server.serve_forever()
