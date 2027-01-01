@@ -71,7 +71,7 @@ public:
 	void SetStylizedColors(FLinearColor PrimaryColor, FLinearColor AccentColor);
 
 	UFUNCTION(BlueprintCallable, Category = "Duck|Visuals")
-	void PlayHitFlash(FLinearColor FlashColor = FLinearColor(1.0f, 0.78f, 0.32f, 1.f));
+	virtual void PlayHitFlash(FLinearColor FlashColor = FLinearColor(1.0f, 0.78f, 0.32f, 1.f));
 
 	/** A glowing layer over the whole body and the weapon. 0 turns it off. Local and cosmetic. */
 	void SetShine(float Strength, const FLinearColor& Color);

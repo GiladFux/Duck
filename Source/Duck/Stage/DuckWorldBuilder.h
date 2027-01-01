@@ -133,6 +133,18 @@ public:
 
 	static constexpr float BossFloorRadius = 5700.f;
 
+	/** Server. The boss of the stage turns its arena into the next act. */
+	void SetArenaAct(uint8 Act);
+	uint8 GetArenaAct() const { return ArenaAct; }
+	/** Feet of a hero in lava or in the storm wall of the current act. The same on every machine. */
+	bool IsArenaDeadly(const FVector& Feet) const;
+	/** Within this distance from the middle the arena of the current act is safe */
+	float GetArenaRadius() const;
+	/** Stage 3. Server: turns the border between light and dark. Degrees is where the middle of the bright half lies now. */
+	void SetDial(float Degrees, float DegreesPerSecond);
+	bool IsInLight(const FVector& Point) const;
+	/** Stage 5. Feet of a boss on top of each pier, above the heads of the heroes. */
+	TArray<FVector> GetPerches() const;
 	bool IsNearBossArena(const FVector& Loc) const { return Loc.X > BossArenaCenter.X * 0.5f; }
 
 	/** Where the party enters whichever island is nearest to Loc */
@@ -197,6 +209,12 @@ protected:
 	/** The map is made up from the seed, not drawn by hand */
 	UPROPERTY(ReplicatedUsing = OnRep_StageLayoutSeed)
 	bool bWild = false;
+	/** How far the boss has changed its arena. 0 is the start. */
+	UPROPERTY(ReplicatedUsing = OnRep_ArenaAct)
+	uint8 ArenaAct = 0;
+	UFUNCTION()
+	void OnRep_ArenaAct();
+	void ShowArenaAct(bool bAtOnce);
 	int32 AppliedSeed = 0;
 	uint8 AppliedChapter = 0;
 	bool bAppliedWild = false;

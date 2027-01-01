@@ -37,6 +37,7 @@ public:
 	UPROPERTY(Replicated) float Hold = 0.f;			// How long a fire ring wanders once it is small
 	UPROPERTY(Replicated) FVector_NetQuantize Goal = FVector::ZeroVector;	// Where a fire ring wanders to
 	UPROPERTY(Replicated) double StartTime = 0.;
+	UPROPERTY(Replicated) FColor Tint = FColor(0, 0, 0, 0);	// Colour of the caster. Without alpha it is foxfire.
 
 	static ADuckFoxMark* Lane(AActor& Caster, const FVector& From, const FVector& To, float HalfWidth, float Windup);
 	static ADuckFoxMark* Fan(AActor& Caster, const FVector& Center, const FVector& Facing, float Radius, float HalfAngle, float Windup);

@@ -220,7 +220,7 @@ bool FDuckRockMapTest::RunTest(const FString& Parameters)
 							Rock.Beside(Open[I].X, Open[I].Y, [&](int32 Next, int32 F) { if (Rock.Floors[F].bReach && !Seen.Contains(F)) { Seen.Add(F); Open.Add(FIntPoint(Next, F)); } });
 						}
 						FString Text;
-						for (const auto& [What, N] : Walls) Text += FString::Printf(TEXT(" %s %d"), *What, N);
+						for (const auto& [What, Count] : Walls) Text += FString::Printf(TEXT(" %s %d"), *What, Count);
 						AddInfo(FString::Printf(TEXT("%s: cannot walk to %s, %d squares around, shut off by%s"), *Tag, *Perch.At.ToCompactString(), Open.Num(), *Text));
 					}
 					Grown += !Land->IsClearOfFoliage(Perch.At, 140.f);

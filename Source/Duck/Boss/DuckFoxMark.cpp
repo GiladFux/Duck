@@ -1,4 +1,5 @@
 #include "Boss/DuckFoxMark.h"
+#include "Boss/DuckDuelBoss.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -47,6 +48,7 @@ void ADuckFoxMark::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME_CONDITION(ADuckFoxMark, Hold, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ADuckFoxMark, Goal, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ADuckFoxMark, StartTime, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckFoxMark, Tint, COND_InitialOnly);
 }
 
 ADuckFoxMark* ADuckFoxMark::Begin(AActor& Caster, const FVector& Place, const FRotator& Facing, EDuckFoxMarkShape InShape)
@@ -55,6 +57,7 @@ ADuckFoxMark* ADuckFoxMark::Begin(AActor& Caster, const FVector& Place, const FR
 	auto* Mark = World->SpawnActorDeferred<ADuckFoxMark>(StaticClass(), FTransform(Facing, Place), &Caster, Cast<APawn>(&Caster), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	Mark->Shape = InShape;
 	Mark->StartTime = World->GetTimeSeconds();
+	if (const auto* Boss = Cast<ADuckDuelBoss>(&Caster)) Mark->Tint = Boss->GetMarkColor().ToFColor(true);
 	return Mark;
 }
 
@@ -241,7 +244,7 @@ void ADuckFoxMark::Draw()
 	{
 		// Turns white-hot in the last moments, whatever the shape.
 		const float Heat = Shape == EDuckFoxMarkShape::Lane || Shape == EDuckFoxMarkShape::Fan ? FMath::Clamp((Done - .7f) / .25f, 0.f, 1.f) : 0.f;
-		const FLinearColor Color = FMath::Lerp(Amber, BlueWhite, Heat);
+		const FLinearColor Color = FMath::Lerp(Tint.A ? FLinearColor::FromSRGBColor(Tint) : Amber, BlueWhite, Heat);
 		Glow->SetVectorParameterValue(TEXT("Color"), Color);
 		Glow->SetVectorParameterValue(TEXT("EmissiveColor"), Color * FMath::Lerp(1.6f, 4.5f, Heat));
 	}

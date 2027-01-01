@@ -155,6 +155,7 @@ void ADuckWorldBuilder::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(ADuckWorldBuilder, StageLayoutSeed);
 	DOREPLIFETIME(ADuckWorldBuilder, Chapter);
 	DOREPLIFETIME(ADuckWorldBuilder, bWild);
+	DOREPLIFETIME(ADuckWorldBuilder, ArenaAct);
 }
 
 void ADuckWorldBuilder::BeginPlay()
