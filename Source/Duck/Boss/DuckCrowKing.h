@@ -19,7 +19,7 @@ enum class ECrowPose : uint8
 struct FCrowStance
 {
 	FVector Hand = FVector(8., 60., -26.);		// Right hand
-	FVector Blade = FVector(-.82, .26, -.5);	// Where the blade points
+	FVector Blade = FVector(-.9, .34, -.26);	// Where the blade points
 	FVector Edge = FVector(0., 0., -1.);		// Where its edge looks
 	FVector Free = FVector(16., -58., -22.);	// Left hand, when it does not hold the pole
 	float Grip = 0.f;							// 1: the left hand holds the pole too
@@ -46,8 +46,8 @@ class DUCK_API UDuckCrowBody : public UDuckBossBody
 	GENERATED_BODY()
 
 public:
-	static constexpr float Radius = 80.f;
-	static constexpr float HalfHeight = 165.f;
+	static constexpr float Radius = 95.f;
+	static constexpr float HalfHeight = 205.f;
 
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -64,7 +64,10 @@ protected:
 	FCrowStance StanceAt(ECrowPose Pose, float Time, float Duration) const;
 	void Apply(const FCrowStance& Stance, FDuckBossKey& Key) const;
 
+	void ClearView();
+
 	uint8 Stage = 1;
+	bool bCleared = false;
 	mutable float Shine = 0.f;
 	TArray<TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>> Lights;
 };

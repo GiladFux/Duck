@@ -12,8 +12,8 @@
 
 namespace DuckCrow
 {
-	constexpr float CutReach = 400.f, CutAngle = 78.f;
-	constexpr float ChopLength = 560.f, ChopWidth = 120.f;
+	constexpr float CutReach = 470.f, CutAngle = 78.f;
+	constexpr float ChopLength = 660.f, ChopWidth = 130.f;
 	constexpr float DartSpeed = 3800.f, DartWidth = 62.f;
 	constexpr float GatherTime = .35f;		// Until he is a heap of crows
 	constexpr float TravelTime = .5f;		// From there until he steps out. The feather is lit for both.
@@ -322,7 +322,7 @@ int32 ADuckCrowKing::PickAttack(ADuckPlayerCharacter& Target, double Distance)
 	Offer(ECrowAttack::Plant, Standing == 0 ? 5.f : Standing < 4 ? 2.f : 0.f);
 	Offer(ECrowAttack::Road, FindRoad(Target) ? 5.f : 0.f);
 	Offer(ECrowAttack::Lunge, Distance > 700. ? 4.f : 0.f);
-	Offer(ECrowAttack::Clap, Distance < 330. ? 3.f : 0.f);
+	Offer(ECrowAttack::Clap, Distance < 370. ? 3.f : 0.f);
 	float Sum = 0.f;
 	for (const auto& Option : Options) Sum += Option.Value;
 	float Roll = FMath::FRand() * Sum;
@@ -339,9 +339,9 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 	case ECrowAttack::Chain:
 		if (FMath::RandBool()) End = SideStep(End);
 		// He stays on whoever backs off, but always leaves one step to walk out of the next cut.
-		End = Cut(Close(End, 290.), true, .5f, .8f);
-		End = Cut(Close(End + .08f, 290.), false, .48f, .8f);
-		End = Chop(Close(End + .08f, 250.), .95f);
+		End = Cut(Close(End, 330.), true, .5f, .8f);
+		End = Cut(Close(End + .08f, 330.), false, .48f, .8f);
+		End = Chop(Close(End + .08f, 290.), .95f);
 		After(End + .25f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.15f); });
 		return true;
 	case ECrowAttack::Plant:
@@ -364,14 +364,14 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		After(0.f, [this]()
 		{
 			Strike(ECrowPose::Clap, .6f);
-			WarnFan(Feet(), GetActorForwardVector(), 380.f, 180.f, .6f);
+			WarnFan(Feet(), GetActorForwardVector(), 430.f, 180.f, .6f);
 			Cry(TEXT("SFX_BossTelegraph"), 1.3f, .7f);
 		});
 		After(.6f, [this]()
 		{
 			Cry(TEXT("SFX_GaleCast"), .9f);
 			MulticastSpawnVfx(Feet() + FVector(0., 0., 60.), Violet, 120.f, 420.f, .3f, EDuckVfxShape::ShockwaveRing);
-			HitFan(Feet(), GetActorForwardVector(), 380.f, 180.f, 190.f, .7f, 1000.f);
+			HitFan(Feet(), GetActorForwardVector(), 430.f, 180.f, 190.f, .7f, 1000.f);
 		});
 		After(1.15f, [this]() { FinishAttack(); });
 		return true;
@@ -466,9 +466,11 @@ float ADuckCrowKing::Stab(float At, float Windup)
 	{
 		ADuckPlayerCharacter* Target = Aim();
 		if (!Target) return;
-		const FVector To = Lead(*Target, .15f) - Feet();
-		const FVector End = Feet() + To.GetSafeNormal2D() * FMath::Clamp(To.Size2D() + 320., 600., 1700.);
-		if (!Dash(End, Windup, 4200.f, 105.f, .9f)) return;
+		// Past his prey on one side, so that he never ends up inside them
+		FVector To = Lead(*Target, .15f) - Feet();
+		To += FVector(-To.Y, To.X, 0.).GetSafeNormal2D() * (FMath::RandBool() ? 90. : -90.);
+		const FVector End = Feet() + To.GetSafeNormal2D() * FMath::Clamp(To.Size2D() + 300., 600., 1700.);
+		if (!Dash(End, Windup, 4200.f, 125.f, .9f)) return;
 		Strike(ECrowPose::Thrust, Windup);
 		Cry(TEXT("SFX_BossTelegraph"), 1.15f, .8f);
 	});
@@ -493,7 +495,7 @@ float ADuckCrowKing::Throw(float At, int32 Count)
 		if (!Target) return;
 		Strike(ECrowPose::Throw, Windup);
 		Cry(TEXT("SFX_BossTelegraph"), 1.4f, .7f);
-		const FVector Hand = Feet() + FVector(0., 0., 190.);
+		const FVector Hand = Feet() + FVector(0., 0., 235.);
 		const FVector To = Target->GetCharacterMovement()->GetActorFeetLocation() - Feet();
 		TArray<FVector> Spots;
 		for (int32 I = 0; I < Count; ++I)

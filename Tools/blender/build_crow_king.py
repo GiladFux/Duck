@@ -23,19 +23,20 @@ def material(name, rgb, accent=None, glow=0., metal=.05, rough=.55):
     return mat
 
 
-plume = material("CrowPlume", (.075, .06, .21), (.19, .15, .46))
-sheen = material("CrowSheen", (.15, .15, .52), (.30, .28, .85), glow=.10, rough=.4)
+plume = material("CrowPlume", (.13, .11, .42), (.42, .30, 1.), glow=.10)
+sheen = material("CrowSheen", (.20, .27, .86), (.52, .48, 1.), glow=.16, rough=.4)
 # Tips: pale enough to draw his outline in the dark
-down = material("CrowDown", (.50, .36, .86), (.72, .56, 1.), glow=.28, rough=.7)
-leather = material("CrowLeather", (.085, .05, .075), (.17, .10, .13), rough=.7)
-gold = material("CrowGold", (.80, .44, .07), (1, .70, .20), metal=.55, rough=.3)
-gold_dark = material("CrowGoldDark", (.40, .20, .05), (.60, .34, .09), metal=.5, rough=.4)
+down = material("CrowDown", (.70, .58, 1.), (.90, .78, 1.), glow=.34, rough=.7)
+leather = material("CrowLeather", (.13, .07, .17), (.34, .20, .50), rough=.7)
+gold = material("CrowGold", (.92, .55, .09), (1, .80, .30), glow=.10, metal=.4, rough=.3)
+gold_dark = material("CrowGoldDark", (.55, .28, .06), (.85, .50, .14), metal=.4, rough=.4)
 horn = material("CrowHorn", (.66, .56, .40), (.86, .77, .60), rough=.5)
-horn_dark = material("CrowHornDark", (.20, .16, .15), (.34, .28, .26), rough=.45)
-steel = material("CrowSteel", (.30, .31, .44), (.55, .56, .74), metal=.6, rough=.25)
+horn_dark = material("CrowHornDark", (.30, .24, .24), (.52, .42, .44), rough=.45)
+steel = material("CrowSteel", (.42, .46, .72), (.78, .80, 1.), glow=.10, metal=.4, rough=.25)
 glow = material("CrowGlow", (.60, .07, 1.), (.80, .30, 1.), glow=1.7, rough=.2)
 arc = material("CrowArc", (.42, .03, 1.), (.60, .15, 1.), glow=2.2, rough=.2)
-toy = material("CrowToy", (1., .68, .04), (1., .82, .2), rough=.35)
+toy = material("CrowToy", (1., .84, .03), (1., .95, .35), glow=.45, rough=.35)
+bill = material("CrowBill", (1., .26, .02), (1., .45, .1), glow=.3, rough=.4)
 
 
 def add(points, polygons, paint):
@@ -188,13 +189,18 @@ def export(name, bevel=0.):
 # --- Trunk ---------------------------------------------------------------------
 loft([(0, 0, -20, 15, 12), (0, 0, -6, 26, 19), (0, 0, 8, 25, 18), (0, 0, 16, 21, 15)], [leather, leather, gold], 8)
 loft([(19, 0, 2, 9, 4), (23, 0, 4, 5, 3)], gold, 6, (0, 1, 0))
-for y, l in ((0, 62), (17, 52), (-17, 52)):
-    feather(l, 13, (17 - abs(y)*.35, y, 2), (.16, y*.006, -1), (1, y*.03, 0), plume, sheen if y else down, gold if not y else None)
-# The collector wears one small yellow duck on his belt
-loft([(6, 30, -14, 5, 2), (2, 30, -19, 8, 6.5), (-7, 30, -18, 7, 6), (-14, 30, -12, 1.5, 1.5)], toy, 7)
-loft([(6, 30, -12, 4, 4), (6, 30, -6, 5.5, 5.5), (6, 30, -1, 3, 3)], toy, 7)
-spike((10, 30, -7), (17, 30, -8), 3, gold, 1.6)
-loft([(1, 28, 6, 1, 1), (2, 30, -14, 1, 1)], gold_dark, 4)
+for y, l in ((0, 66), (19, 56), (-19, 56)):
+    feather(l, 13, (17 - abs(y)*.35, y, 2), (.16, y*.006, -1), (1, y*.03, 0), sheen if y else plume, down, gold if not y else None)
+# The collector wears one small yellow duck on his belt, where everybody sees it
+loft([(0, 0, 3, 29, 22), (0, 0, 11, 28.5, 21.5)], leather, 8)
+start = len(verts)
+loft([(0, 0, -2, 8, 4), (0, 0, -8, 14, 11), (-1, 0, -17, 14, 11), (-1, 0, -23, 8, 6)], toy, 8)
+spike((-9, 0, -8), (-20, 0, 1), 6, toy, 4)
+loft([(4, 0, -4, 6, 6), (5, 0, 3, 9.5, 9.5), (5, 0, 10, 8, 8), (4, 0, 14, 3, 3)], toy, 8)
+loft([(12, 0, 3, 6, 3), (22, 0, 1.5, 5, 2)], bill, 6)
+for side in (-1, 1):
+    loft([(11, side*5, 7, 1.8, 1.8), (13.4, side*5.4, 7, 1, 1)], leather, 5, (0, 0, 1))
+moved(start, (34, 17, -4), None, 1.25)
 export("Hips", .8)
 
 # A narrow waist, a deep chest and a mane of big feathers that frames the head
@@ -204,15 +210,24 @@ start = mark()
 add([(29, 0, 64), (27, 21, 72), (26, 30, 56), (30, 17, 36), (27, 0, 20), (35, 0, 54), (36, 12, 54)],
     [(0, 1, 6, 5), (1, 2, 6), (2, 3, 6), (3, 4, 5, 6), (0, 4, 3, 2, 1)], [gold, gold, gold_dark, gold, gold_dark])
 # Shoulders: three stacked feathers over a gold cap
-for k, (l, w, z, out) in enumerate(((76, 24, 76, .95), (66, 21, 70, .62), (54, 18, 63, .3))):
+for k, (l, w, z, out) in enumerate(((92, 30, 78, .98), (80, 27, 71, .64), (64, 23, 63, .3))):
     feather(l, w, (-2 + 4*k, 24 + 4*k, z + 4), (-.12 + .1*k, out, .34 - .42*k), (.25, -.35, 1), (sheen, plume, plume)[k], (down, sheen, sheen)[k], None, 5)
-loft([(3, 30, 80, 17, 12), (3, 45, 77, 15, 11), (3, 56, 69, 7, 6)], [gold, gold_dark], 6, (1, 0, 0))
+loft([(3, 28, 82, 20, 15), (3, 48, 79, 19, 14), (3, 63, 68, 8, 7)], [gold, gold_dark], 6, (1, 0, 0))
 mirror(start)
 loft([(33, 0, 52, 11, 12), (38, 0, 52, 10, 11)], gold_dark, 6, (0, 1, 0))
 loft([(34, 0, 52, 0, 0), (39, 0, 52, 8, 9.5), (46, 0, 52, 0, 0)], glow, 6, (0, 1, 0))
-for a, l in ((180, 112), (152, 108), (-152, 108), (124, 100), (-124, 100), (97, 80), (-97, 80), (70, 50), (-70, 50)):
+for z, r, paint in ((70, 37, gold_dark), (76, 34, gold)):
+    loft([(0, 0, z, r+2, r*.72), (0, 0, z+7, r-3, r*.66)], paint, 10)
+start = len(verts)
+loft([(-33, 0, 20, 0, 0), (-36, 0, 27, 15, 7), (-37, 0, 42, 20, 9), (-36, 0, 58, 14, 7), (-33, 0, 66, 0, 0)], gold, 8)
+loft([(-44, 7, 62, .4, .6), (-46.5, -3, 52, 2, 1.6), (-47, 5, 43, 2, 1.6), (-46, -4, 32, 2, 1.6), (-43, 2, 24, .4, .6)], glow, 4)
+for side in (-1, 1):
+    spike((-34, side*14, 50), (-38, side*58, 74), 8, gold, 4, 4, (0, 0, 1))
+    spike((-34, side*14, 38), (-38, side*50, 46), 7, gold_dark, 4, 4, (0, 0, 1))
+moved(start, (-15, 0, 4))
+for a, l in ((180, 128), (154, 130), (-154, 130), (128, 126), (-128, 126), (101, 106), (-101, 106), (74, 66), (-74, 66)):
     c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
-    feather(l, 21, (c*9, s*13, 72), (c*.8, s*1.15, .84), (-c, -s, .5), plume if abs(a) in (180, 122, 70) else sheen, down, None, 4.5)
+    feather(l, 27, (c*9, s*15, 70), (c*.74, s*1.3, .80), (-c, -s, .5), plume if abs(a) in (180, 122, 70) else sheen, down, None, 4.5)
 export("Torso", 1.)
 
 # --- Head: a horned mask with a beak like a dagger --------------------------------
@@ -269,12 +284,12 @@ loft([(0, 0, 4, 15, 15), (0, 0, 12, 13, 13), (0, 0, 17, 5, 5)], glow, 8)
 export("Crown", .5)
 
 # --- Arms ----------------------------------------------------------------------------
-loft([(0, 0, 8, 11, 11), (0, 0, -8, 13, 13), (0, 0, -34, 10, 10), (0, 0, -58, 8.5, 8.5)], [plume, plume, leather], 7, (1, 0, 0))
+loft([(0, 0, 8, 13, 13), (0, 0, -8, 16, 16), (0, 0, -34, 12.5, 12.5), (0, 0, -58, 10, 10)], [plume, plume, leather], 7, (1, 0, 0))
 for k in range(4):
     a = math.tau*(k+.5)/4
-    feather(36, 11, (7*math.cos(a), 7*math.sin(a), -2), (.28*math.cos(a), .28*math.sin(a), -1), (math.cos(a), math.sin(a), 0), sheen if k % 2 else plume, None, None, 3, False)
+    feather(36, 11, (7*math.cos(a), 7*math.sin(a), -2), (.28*math.cos(a), .28*math.sin(a), -1), (math.cos(a), math.sin(a), 0), sheen if k % 2 else plume, down, None, 3, False)
 export("ArmUpper")
-loft([(0, 0, 5, 8, 8), (0, 0, -6, 11.5, 11.5), (0, 0, -38, 9.5, 9.5), (0, 0, -52, 7, 7)], [gold_dark, gold, gold_dark], 7, (1, 0, 0))
+loft([(0, 0, 5, 9, 9), (0, 0, -6, 14.5, 14.5), (0, 0, -38, 11.5, 11.5), (0, 0, -52, 8, 8)], [gold_dark, gold, gold_dark], 7, (1, 0, 0))
 spike((-8, 0, -8), (-34, 0, 12), 8, sheen, 3, 4, (0, 1, 0))
 spike((-8, 0, -24), (-28, 0, -8), 7, plume, 3, 4, (0, 1, 0))
 export("ArmLower", .8)
@@ -286,10 +301,15 @@ export("Hand", .8)
 
 # --- Legs -------------------------------------------------------------------------------
 loft([(0, 0, 8, 14, 15), (1, 0, -14, 17, 18), (1, 0, -48, 11, 12), (0, 0, -78, 8, 8)], [plume, plume, leather], 7, (0, 1, 0))
-feather(50, 15, (8, 0, 2), (.18, 0, -1), (1, 0, 0), sheen, None, None, 4)
+for a in (0, 90, 180, 270):
+    c, s_ = math.cos(math.radians(a)), math.sin(math.radians(a))
+    feather(52, 15, (9*c, 9*s_, 2), (.2*c, .2*s_, -1), (c, s_, 0), sheen, down, None, 4)
 export("Thigh")
 loft([(0, 0, 6, 8, 8), (2, 0, -6, 12, 11), (0, 0, -40, 8.5, 9), (0, 0, -72, 6, 6)], [gold, gold, gold_dark], 7, (0, 1, 0))
-spike((8, 0, -8), (22, 0, 14), 8, gold, 4)
+spike((8, 0, -8), (24, 0, 18), 9, gold, 5)
+for side in (-1, 1):
+    spike((-2, side*8, -14), (-16, side*22, 10), 7, gold, 3, 4, (0, 1, 0))
+loft([(0, 0, -52, 10.5, 11), (0, 0, -60, 9.5, 10)], gold, 7)
 export("Shin", .8)
 loft([(-6, 0, -2, 7, 7), (4, 0, -3, 8.5, 6), (13, 0, -6, 7, 4)], horn_dark, 6)
 for a in (-26, 0, 26):
@@ -315,31 +335,38 @@ def strip(width, low, length, tail):
 
 add(*strip(36, 21, 80, 1), plume)
 for y in (-9, 9):
-    feather(50, 10, (-5, y, -24), (-.06, 0, -1), (-1, y*.02, 0), sheen, None, None, 2.5)
+    feather(56, 11, (-6, y, -22), (-.06, 0, -1), (-1, y*.02, 0), sheen, down, None, 2.5)
 export("CapeUp")
 add(*strip(40, 15, 52, 44), plume)
-feather(74, 14, (-5, 0, -14), (-.03, 0, -1), (-1, 0, 0), plume, down, None, 2.5)
+for y in (-10, 10):
+    feather(56, 11, (-5, y, 8), (-.05, y*.004, -1), (-1, y*.02, 0), sheen, down, None, 2.5)
+feather(82, 16, (-6, 0, -12), (-.03, 0, -1), (-1, 0, 0), sheen, down, gold, 2.5)
 export("CapeLow")
 loft([(0, 0, 6, 9, 9), (0, 0, -20, 11, 9), (0, 0, -70, 8, 7), (0, 0, -96, 7, 6)], [sheen, plume, plume], 6, (0, 1, 0))
 for z in (-18, -44, -70):
-    feather(44, 14, (5, 0, z+8), (.12, 0, -1), (1, 0, 0), sheen if z == -44 else plume, None, None, 3)
+    feather(44, 14, (5, 0, z+8), (.12, 0, -1), (1, 0, 0), sheen, down, None, 3)
 export("WingArm")
-feather(168, 20, (0, 0, 4), (0, 0, -1), (1, 0, 0), plume, sheen, None, 4.5)
+feather(168, 22, (0, 0, 4), (0, 0, -1), (1, 0, 0), sheen, down, None, 4.5)
 loft([(0, 0, 8, 3.5, 6), (0, 0, -80, 2.6, 5), (0, 0, -150, .6, 1.5)], horn_dark, 4, (0, 1, 0), 0)
 export("Quill")
 
-# --- The Feather of Kings: a pole with one enormous quill of steel ------------------------------
-loft([(0, 0, -96, 3.4, 3.4), (0, 0, 34, 3.8, 3.8)], leather, 6, (1, 0, 0))
-spike((0, 0, -92), (0, 0, -122), 7, gold, 7, 5)
-for z in (-62, -22, 18):
-    loft([(0, 0, z-3, 5, 5), (0, 0, z+3, 5, 5)], gold, 6, (1, 0, 0))
+# --- The Feather of Kings: a pole with one enormous quill of steel, barbs and all ----------------
+loft([(0, 0, -108, 4, 4), (0, 0, 34, 4.4, 4.4)], leather, 6, (1, 0, 0))
+spike((0, 0, -100), (0, 0, -134), 9, gold, 9, 5)
+for z in (-76, -24, 18):
+    loft([(0, 0, z-4, 6.2, 6.2), (0, 0, z+4, 6.2, 6.2)], gold, 6, (1, 0, 0))
 start = len(verts)
-sheet([(-7, 0), (-21, 22), (-31, 60), (-19, 66), (-29, 98), (-17, 104), (-22, 130), (0, 178), (13, 140), (20, 96), (21, 50), (15, 16), (7, 0)], 6, steel, None, plume, (0, 1, 0))
+sheet([(-9, 0), (-34, 30), (-40, 92), (-34, 170), (0, 236), (26, 168), (30, 92), (25, 30), (9, 0)], 7, steel, None, None, (0, 1, 0))
 moved(start, (0, 0, 34))
-loft([(0, 0, 30, 3, 8.5), (0, 0, 120, 2.4, 7), (0, 0, 196, .6, 1)], glow, 4, (1, 0, 0), 0)
-for s in (-1, 1):
-    spike((s*4, 0, 32), (s*34, 0, 50), 8, gold, 5, 4, (0, 1, 0), (0, 0, -7))
-loft([(0, 0, 26, 11, 9), (0, 0, 42, 9, 9)], gold, 6, (1, 0, 0))
+# Barbs along both edges, longer on the cutting one
+for k in range(5):
+    z = 62 + 38*k
+    feather(72 - 5*k, 17 - k, (-24 + k*2, 0, z), (-.62 + .05*k, 0, 1), (0, 1, 0), steel, down, None, 5)
+    feather(52 - 4*k, 13 - k, (18 - k*2, 0, z), (.5 - .05*k, 0, 1), (0, 1, 0), steel, sheen, None, 4.5)
+loft([(0, 0, 30, 3.6, 10), (0, 0, 180, 2.8, 8.5), (0, 0, 292, .6, 1)], glow, 4, (1, 0, 0), 0)
+for s_ in (-1, 1):
+    spike((s_*4, 0, 34), (s_*48, 0, 58), 11, gold, 6, 4, (0, 1, 0), (0, 0, -10))
+loft([(0, 0, 24, 14, 11), (0, 0, 46, 11, 11)], gold, 6, (1, 0, 0))
 export("Blade", .8)
 
 # --- Loose things ---------------------------------------------------------------------------------

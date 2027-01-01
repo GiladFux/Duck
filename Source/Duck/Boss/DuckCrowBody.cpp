@@ -1,5 +1,7 @@
 #include "Boss/DuckCrowKing.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 /** The looks of Malcor: his joints, and how every pose bends them. Meshes come from Tools/blender/build_crow_king.py. */
@@ -15,10 +17,12 @@ namespace DuckCrow
 		Slash = WingL + 9,
 		Total
 	};
-	const FVector HipsPlace(0., 0., 161.), ChestPlace(0., 0., 14.), HeadPlace(8., 0., 92.);
-	const FVector Shoulder(0., 45., 73.), HipSocket(0., 15., -4.);
-	constexpr float Upper = 57.f, Lower = 52.f, Thigh = 78.f, Shin = 72.f, Ankle = 11.f;
-	constexpr float BladeSize = 1.25f, HeadSize = 1.2f;
+	const FVector HipsPlace(0., 0., 137.), ChestPlace(0., 0., 14.), HeadPlace(8., 0., 92.);
+	const FVector Shoulder(0., 54., 73.), HipSocket(0., 17., -4.);
+	constexpr float Upper = 57.f, Lower = 52.f, Thigh = 66.f, Shin = 60.f, Ankle = 11.f;
+	constexpr float BladeSize = 1.25f, HeadSize = 1.25f;
+	constexpr float Size = 1.25f;		// Of everything
+	constexpr float Crouch = .84f;		// Poses were drawn for longer legs
 
 	FVector Side(const FVector& V, double S) { return FVector(V.X, V.Y * S, V.Z); }
 
@@ -100,8 +104,8 @@ void UDuckCrowBody::Describe(TArray<FDuckJoint>& Out) const
 		Out.Add(Joint);
 	};
 	const FVector Big(HeadSize);
-	Add(TEXT("Hips"), INDEX_NONE, TEXT("Hips"), HipsPlace);
-	Add(TEXT("Chest"), Hips, TEXT("Torso"), ChestPlace);
+	Add(TEXT("Hips"), INDEX_NONE, TEXT("Hips"), HipsPlace, FRotator::ZeroRotator, FVector(1.05, 1.12, 1.));
+	Add(TEXT("Chest"), Hips, TEXT("Torso"), ChestPlace, FRotator::ZeroRotator, FVector(1.05, 1.14, 1.));
 	Add(TEXT("Head"), Chest, TEXT("Head"), HeadPlace, FRotator::ZeroRotator, Big);
 	Add(TEXT("Jaw"), Head, TEXT("Jaw"), FVector(12., 0., 4.) * HeadSize, FRotator::ZeroRotator, Big);
 	Add(TEXT("Crown"), Head, TEXT("Crown"), FVector(-2., 0., 36.) * HeadSize, FRotator(7.f, 0.f, 5.f), Big);
@@ -110,25 +114,25 @@ void UDuckCrowBody::Describe(TArray<FDuckJoint>& Out) const
 		const int32 First = Out.Num();
 		Add(TEXT("Arm"), Chest, TEXT("ArmUpper"), Side(Shoulder, S));
 		Add(TEXT("Fore"), First, TEXT("ArmLower"), FVector(0., 0., -Upper));
-		Add(TEXT("Hand"), First + 1, TEXT("Hand"), FVector(0., 0., -Lower), FRotator::ZeroRotator, FVector(1.1, 1.1 * S, 1.1));
+		Add(TEXT("Hand"), First + 1, TEXT("Hand"), FVector(0., 0., -Lower), FRotator::ZeroRotator, FVector(1.25, 1.25 * S, 1.2));
 		if (S > 0.) Add(TEXT("Blade"), First + 2, TEXT("Blade"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(BladeSize));
 	}
 	for (double S : {1., -1.})
 	{
 		const int32 First = Out.Num();
-		Add(TEXT("Thigh"), Hips, TEXT("Thigh"), Side(HipSocket, S));
-		Add(TEXT("Shin"), First, TEXT("Shin"), FVector(0., 0., -Thigh));
-		Add(TEXT("Foot"), First + 1, TEXT("Foot"), FVector(0., 0., -Shin), FRotator::ZeroRotator, FVector(1.15));
+		Add(TEXT("Thigh"), Hips, TEXT("Thigh"), Side(HipSocket, S), FRotator::ZeroRotator, FVector(1.2, 1.2, .85));
+		Add(TEXT("Shin"), First, TEXT("Shin"), FVector(0., 0., -Thigh), FRotator::ZeroRotator, FVector(1.25, 1.25, .84));
+		Add(TEXT("Foot"), First + 1, TEXT("Foot"), FVector(0., 0., -Shin), FRotator::ZeroRotator, FVector(1.3));
 	}
 	for (int32 I = -2; I <= 2; ++I)
 	{
-		Add(TEXT("Cape"), Chest, TEXT("CapeUp"), FVector(-27. + 7. * FMath::Abs(I), 20. * I, 76.), FRotator(-13.f, -19.f * I, 0.f), FVector(1., 1.3, 1.), .07f);
+		Add(TEXT("Cape"), Chest, TEXT("CapeUp"), FVector(-27. + 7. * FMath::Abs(I), 23. * I, 76.), FRotator(-13.f, -19.f * I, 0.f), FVector(1., 1.3, 1.), .07f);
 		Add(TEXT("CapeEnd"), Out.Num() - 1, TEXT("CapeLow"), FVector(0., 0., -77.), FRotator::ZeroRotator, FVector(1., 1.45, I ? .95 : 1.05), .13f);
 	}
 	for (double S : {1., -1.})
 	{
 		const int32 First = Out.Num();
-		Add(TEXT("Wing"), Chest, TEXT("WingArm"), FVector(-34., 26. * S, 76.));
+		Add(TEXT("Wing"), Chest, TEXT("WingArm"), FVector(-36., 30. * S, 76.));
 		Add(TEXT("WingTip"), First, TEXT("WingArm"), FVector(-3., 0., -94.), FRotator::ZeroRotator, FVector(.85, .85, 1.));
 		for (int32 K = 0; K < 3; ++K) Add(TEXT("Quill"), First, TEXT("Quill"), FVector(-4. - 2. * K, 0., -22. - 30. * K), FRotator::ZeroRotator, FVector(1., 1., .72 + .06 * K), .05f);
 		for (int32 K = 0; K < 4; ++K) Add(TEXT("Quill"), First + 1, TEXT("Quill"), FVector(-10. - 2. * K, 0., -12. - 27. * K), FRotator::ZeroRotator, FVector(1., 1., .84 + .08 * K), .06f);
@@ -152,8 +156,26 @@ void UDuckCrowBody::BeginPlay()
 void UDuckCrowBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	ClearView();
 	// Eyes, crown, heart and blade light up with an attack.
 	for (const auto& Light : Lights) if (Light.Key.IsValid()) Light.Key->SetScalarParameterValue(TEXT("EmissiveIntensity"), Light.Value * FMath::Max(.1f, .6f + 1.2f * Shine));
+}
+
+/** A part that the camera is in would fill the whole picture. */
+void UDuckCrowBody::ClearView()
+{
+	const APlayerController* Viewer = GetWorld()->GetFirstPlayerController();
+	if (!Viewer || !Viewer->PlayerCameraManager || IsGone()) return;
+	const FVector Eye = Viewer->PlayerCameraManager->GetCameraLocation();
+	const bool bNear = FVector::DistSquared2D(Eye, GetComponentLocation()) < FMath::Square(700.);
+	if (!bNear && !bCleared) return;
+	bCleared = bNear;
+	for (int32 I = 0; I < Total; ++I) if (UStaticMeshComponent* Part = GetPart(I))
+	{
+		const FBoxSphereBounds& Bounds = Part->Bounds;
+		const double Gap = FVector::Dist(Eye, FBox(Bounds.Origin - Bounds.BoxExtent, Bounds.Origin + Bounds.BoxExtent).GetClosestPointTo(Eye));
+		Part->SetHiddenInGame(Gap < 70.);
+	}
 }
 
 FVector UDuckCrowBody::GetHandPlace() const { return GetJoint(HandL).GetLocation(); }
@@ -192,7 +214,7 @@ FCrowStance UDuckCrowBody::Roam() const
 
 	// A foot on the ground stays where it is, whichever way he goes.
 	const FVector Way = Drift.GetSafeNormal2D();
-	const double Reach = Stride * .25 * Walk;
+	const double Reach = Stride * .25 / Size * Walk;
 	auto Step = [&](FVector& Foot, float Phase)
 	{
 		const float U = FMath::Frac(Phase / (2.f * PI));
@@ -251,7 +273,7 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		const FS High = With(Wind, [](FS& S) { S.Hand.Z += 6.; S.Chest.Pitch += 7.f; S.Blade = FVector(-.95, 0., .3); S.Glow = 1.f; });
 		const FS Hit = With(Guard, [](FS& S)
 		{
-			S.Hand = FVector(80., 8., 6.); S.Blade = FVector(.93, 0., -.36); S.Edge = FVector(-.36, 0., -.93);
+			S.Hand = FVector(80., 8., 6.); S.Blade = FVector(.9, 0., .43); S.Edge = FVector(.43, 0., -.9);
 			S.Chest = FRotator(-44.f, 0.f, 0.f); S.Hips = FVector(14., 0., -52.); S.Glow = 1.f; S.Cape = 46.f;
 			S.FootL = FVector(66., -32., 0.); S.FootR = FVector(-58., 34., 0.); S.Wings = .3f; S.Lift = -30.f;
 		});
@@ -269,7 +291,7 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		const FS Coil = With(Wind, [](FS& S) { S.Hips += FVector(-10., 0., -8.); S.Hand.X -= 8.; S.Glow = 1.f; });
 		const FS Go = With(Guard, [](FS& S)
 		{
-			S.Hand = FVector(92., 24., 52.); S.Blade = FVector(1., 0., .1); S.Edge = FVector(0., 0., -1.); S.Grip = 0.f; S.Free = FVector(-50., -60., 20.);
+			S.Hand = FVector(92., 24., 52.); S.Blade = FVector(.86, 0., .5); S.Edge = FVector(.5, 0., -.86); S.Grip = 0.f; S.Free = FVector(-50., -60., 20.);
 			S.Chest = FRotator(-38.f, -22.f, 0.f); S.Hips = FVector(24., 0., -40.); S.FootL = FVector(54., -22., 12.); S.FootR = FVector(-96., 24., 22.); S.Glow = 1.f; S.Cape = 30.f;
 			S.Wings = .3f; S.Sweep = 50.f;
 		});
@@ -383,7 +405,7 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 	{
 		const FS Skid = With(Guard, [](FS& S)
 		{
-			S.Hips = FVector(-22., 0., -72.); S.Chest = FRotator(-22.f, -24.f, 0.f); S.Hand = FVector(56., 34., -16.); S.Blade = FVector(.6, .55, -.5); S.Grip = 0.f; S.Free = FVector(20., -76., -40.);
+			S.Hips = FVector(-22., 0., -72.); S.Chest = FRotator(-22.f, -24.f, 0.f); S.Hand = FVector(56., 34., -16.); S.Blade = FVector(.6, .7, .1); S.Grip = 0.f; S.Free = FVector(20., -76., -40.);
 			S.Wings = .8f; S.Lift = 20.f; S.FootL = FVector(64., -38., 0.); S.FootR = FVector(-40., 38., 0.); S.Cape = 40.f;
 		});
 		const FS Down = With(Skid, [](FS& S) { S.Wings = .25f; S.Lift = -30.f; S.Chest = FRotator(-40.f, -10.f, 0.f); S.Cape = 0.f; S.Head.Pitch = -14.f; });
@@ -396,7 +418,7 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		const FS Knee = With(Guard, [this](FS& S)
 		{
 			const float Pant = Wave(Clock * 5.f);
-			S.Hips = FVector(-8., 0., -80. + 3. * Pant); S.Chest = FRotator(-32.f + 4.f * Pant, -6.f, 0.f); S.Hand = FVector(50., 18., 44.); S.Blade = FVector(-.26, -.06, 1.); S.Edge = FVector(1., 0., 0.);
+			S.Hips = FVector(-8., 0., -80. + 3. * Pant); S.Chest = FRotator(-32.f + 4.f * Pant, -6.f, 0.f); S.Hand = FVector(48., 34., 44.); S.Blade = FVector(-.1, .42, 1.); S.Edge = FVector(1., 0., 0.);
 			S.FootL = FVector(44., -28., 0.); S.FootR = FVector(-62., 26., 0.); S.Head.Pitch = -26.f; S.Jaw = .4f + .3f * Pant; S.Glow = -.4f; S.Wings = .12f; S.Lift = -30.f;
 		});
 		if (Pose == ECrowPose::Worn) return Knee;
@@ -448,10 +470,12 @@ void UDuckCrowBody::Apply(const FCrowStance& S, FDuckBossKey& Key) const
 {
 	Key.Glow = Shine = S.Glow;
 	Key.Root.Turn = S.Turn;
+	Key.Root.Size = FVector(Size);
 	// He turns around his middle, not around his feet.
 	const FVector Middle(0., 0., 100.);
-	Key.Root.Move = S.Move + Middle - S.Turn.RotateVector(Middle);
-	Key[Hips].Move = S.Hips;
+	Key.Root.Move = (S.Move + Middle - S.Turn.RotateVector(Middle)) * Size;
+	const FVector Low(S.Hips.X, S.Hips.Y, S.Hips.Z * Crouch);
+	Key[Hips].Move = Low;
 	Key[Hips].Turn = S.HipsTurn;
 	Key[Chest].Turn = S.Chest;
 	// His eyes stay on his prey, however the chest turns.
@@ -471,7 +495,7 @@ void UDuckCrowBody::Apply(const FCrowStance& S, FDuckBossKey& Key) const
 	Arm(ArmR, 1., S.Hand, Blade);
 	Arm(ArmL, -1., FMath::Lerp(S.Free, S.Hand + S.Blade.GetSafeNormal() * 24., S.Grip), FQuat::Slerp(Claw, Blade, S.Grip));
 
-	const FTransform Pelvis(S.HipsTurn, HipsPlace + S.Hips);
+	const FTransform Pelvis(S.HipsTurn, HipsPlace + Low);
 	auto Leg = [&](int32 First, double Way, const FVector& Foot)
 	{
 		FQuat A, B;
