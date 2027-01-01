@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 import hub
+import runs
 import steps
 import usage
 
@@ -183,8 +184,8 @@ class HubTest(unittest.TestCase):
                 {"type": "GENERIC", "content": "Command exited with code 1."}, {"type": "PLANNER_RESPONSE", "content": "It broke."}]
         (logs / "transcript_full.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         with hub.sqlite3.connect(home / ".gemini/antigravity-cli/conversation_summaries.db") as db:
-            db.execute("create table conversation_summaries (conversation_id, title, preview, workspace_uris, non_top_level, last_modified_time)")
-            db.executemany("insert into conversation_summaries values (?, 'Boots', '', ?, ?, 1)",
+            db.execute("create table conversation_summaries (conversation_id, title, preview, workspace_uris, non_top_level, last_modified_time, parent_conversation_id)")
+            db.executemany("insert into conversation_summaries values (?, 'Boots', '', ?, ?, 1, '')",
                            [("g1", json.dumps([self.root.as_uri()]), 0), ("g2", json.dumps([self.root.as_uri()]), 1)])
         db.close()
         with mock.patch.object(hub.Path, "home", lambda: home):
@@ -197,6 +198,54 @@ class HubTest(unittest.TestCase):
             {"window": "weekly", "remaining_fraction": .78}, {"window": "5h", "remaining_fraction": .16}]}]}}}
         with mock.patch.object(usage, "run", lambda *a, **k: mock.Mock(stdout=json.dumps(report))):
             self.assertEqual(usage.gemini("agy", None), {"5h": 84, "week": 22})
+
+    def test_recorded_runs_become_pipelines(self):
+        base, now = self.root / "Saved/DuckQA", time.time()
+
+        def run(name, minutes_ago, test=None, failed=0, log="RunTests Duck.Haven"):
+            folder = base / name
+            (folder / "report").mkdir(parents=True)
+            (folder / "game.log").write_text(log + "\n")
+            (folder / "shot.png").write_bytes(b"png")
+            if test:
+                (folder / "report/index.json").write_text(json.dumps({"succeeded": 1 - failed, "failed": failed, "tests": [{"fullTestPath": test}]}))
+            at = now - minutes_ago * 60
+            for path in [*folder.rglob("*"), folder]:
+                os.utime(path, (at, at))
+        run("old", 300, "Duck.Haven")
+        run("a", 10, "Duck.Boss.Veil", failed=1)
+        run("b", 5, "Duck.Boss.Veil")
+        run("c", 0)
+        found = runs.Runs()
+        with mock.patch.object(runs, "build_logs", lambda: []), mock.patch.object(
+                runs, "started", lambda folder, files: folder.stat().st_mtime):
+            found.scan([{"path": str(self.root), "branch": "main"}])
+            for name, day, status in (("smoke-1", 1, "FAIL"), ("smoke-2", 0, "PASS")):
+                smoke = base / "package-x" / name
+                smoke.mkdir(parents=True)
+                (smoke / "summary.json").write_text(json.dumps({"status": status}))
+                for path in (smoke / "summary.json", smoke):
+                    os.utime(path, (now - day * 86400 - 60,) * 2)
+            (base / "package-x/uat.log").write_text("x")
+            os.utime(base / "package-x/uat.log", (now - 90000,) * 2)
+            os.utime(base / "package-x", (now - 90000,) * 2)
+            package = runs.read_run(base / "package-x")
+            self.assertEqual((package["name"], package["state"]), ("Package game", "passed"))
+            self.assertLess(now - package["started"], 3600)
+        new, old = found.groups
+        self.assertEqual([(j["name"], j["state"], j["attempt"]) for j in new["jobs"]], [("Boss Veil", "passed", 2), ("Haven", "running", 1)])
+        self.assertEqual((new["state"], new["stages"], old["state"]), ("running", ["Game tests", "Bosses and arenas"], "passed"))
+        self.assertIn("RunTests", found.log("b")["text"])
+        self.assertTrue(found.image("b", "shot.png"))
+        self.assertIsNone(found.image("b", "../a/shot.png"))
+
+    def test_build_log_is_read(self):
+        log = self.root / "Log.txt"
+        log.write_text("Log started at 01/01/2027 23:29:23 (2027-01-01T21:29:23Z)\nCommand line: x.dll DuckEditor Linux Development "
+                       f"-Project={self.root}/Duck.uproject -WaitMutex\na.cpp(3): error: no\nResult: Failed (OtherCompilationError)\n")
+        folder, job = runs.read_build(log)
+        self.assertEqual((folder, job["state"], job["started"]), (str(self.root), "failed", 1798838963))
+        self.assertIn("error: no", job["note"])
 
     def test_claude_usage_stops_if_it_ever_costs_tokens(self):
         text = "Current session: 41% used\nCurrent week (all models): 63% used"

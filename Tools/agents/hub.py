@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from common import (LOCK, ROOT, HubError, changed_files, child_env, clip, git, proc_start, run, spawn, stop_tree, write_json)
+import runs
 import steps
 import usage
 from pipelines import Pipelines, load_config
@@ -179,7 +180,7 @@ class Hub:
         self.views, self.procs, self.reading = {}, {}, threading.Lock()
         self.project = {"worktrees": [], "overlaps": [], "editor": False, "blender": False}
         self.external, self.limits = [], {}
-        self.sessions, self.paths = steps.Sessions(), {}
+        self.sessions, self.paths, self.runs = steps.Sessions(), {}, runs.Runs()
         self.titles_file = STATE / "titles.json"
         self.titles = json.loads(self.titles_file.read_text()) if self.titles_file.exists() else {}
         self.config = load_config()
@@ -542,7 +543,7 @@ class Hub:
         with LOCK:
             agents = sorted((self.summary(a) for a in self.agents.values()), key=lambda a: -a["created"])
             return {"agents": agents, "external": self.external, "project": self.project, "limits": self.limits,
-                    "pipelines": self.pipelines.summary(), "config": self.config,
+                    "pipelines": self.all_pipelines(), "config": self.config,
                     "auto_manager": self.auto_manager, "now": time.time(),
                     "providers": {k: bool(shutil.which(v)) for k, v in PROVIDERS.items()}}
 
@@ -550,6 +551,10 @@ class Hub:
         with LOCK:
             agent = self.get(agent_id)
             return {**self.summary(agent), "events": self.view(agent)["events"][-400:], "queue": agent["queue"]}
+
+    def all_pipelines(self):
+        """Pipelines run from the site, and those recorded from tests any AI ran."""
+        return sorted(self.pipelines.summary() + self.runs.groups, key=lambda p: -p.get("updated", p["created"]))
 
     def turns(self, source):
         """The steps behind one map. source is agent-<id> or session-<id>."""
@@ -562,7 +567,7 @@ class Hub:
         if not item:
             raise HubError("That session is no longer in the list.")
         with self.reading:
-            return item, steps.build(self.sessions.events(item["provider"], item["path"]))
+            return item, steps.build(self.sessions.events(item.get("reader", item["provider"]), item["path"]))
 
     def work_map(self, source):
         item, turns = self.turns(source)
@@ -571,11 +576,13 @@ class Hub:
             for step in turn["steps"]:
                 step.update(self.titles.get(step["key"], {}))
         with LOCK:
-            extra = [(p["created"], {"kind": "checks", "title": f"Pipeline #{p['id']}", "link": f"pipelines/{p['id']}",
+            extra = [(p["created"], {"kind": "checks", "title": f"Pipeline #{p['id']}" if not p.get("recorded") else
+                                     f"{sum(j['state'] == 'passed' for j in p['jobs'])} of {len(p['jobs'])} checks passed", "link": f"pipelines/{p['id']}",
                                      "pipeline": p["id"], "state": p["state"],
                                      "jobs": [{"name": j["name"], "state": j["state"]} for j in p["jobs"]]})
-                     for p in self.pipelines.summary()
-                     if (p["agent"] == item["id"] if is_agent else not p["agent"] and p["folder"] == item["folder"])]
+                     for p in self.all_pipelines()
+                     if (p["agent"] == item["id"] if is_agent else not p["agent"] and p["folder"] == item["folder"] and not item.get("parent")
+                         and p["created"] < item["changed"] + 1200)]
             if is_agent:
                 extra += [(a["created"], {"kind": "review", "title": f"Review by {a['provider'].title()}", "link": f"agents/{a['id']}",
                                           "state": self.progress(item)["review"]["state"]
@@ -652,7 +659,10 @@ class Hub:
         with LOCK:
             mine = {a.get("session") for a in self.agents.values()}
         external = terminal_sessions(mine)
-        paths = {e["id"]: {**e, "path": e.pop("path")} for e in external}
+        self.runs.scan(trees)
+        paths = {}
+        for item in [x for e in external for x in (e, *e["helpers"])]:
+            paths[item["id"]] = {**item, "path": item.pop("path")}
         with LOCK:
             self.paths = paths
             self.project = {"worktrees": trees, "overlaps": overlaps,
@@ -724,6 +734,50 @@ def text_of(content):
     return "\n".join(b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("text"))
 
 
+def claude_helpers(path, folder, cutoff):
+    """Helper agents a Claude session started, from the files beside its log."""
+    found = []
+    for meta in Path(path).with_suffix("").glob("subagents/*.meta.json"):
+        log = Path(str(meta).removesuffix(".meta.json") + ".jsonl")
+        try:
+            changed = log.stat().st_mtime
+            if changed < cutoff:
+                continue
+            about = json.loads(meta.read_text())
+            last = next((t for t in (steps.words((r.get("message") or {}).get("content")) for r in reversed(list(tail_json(log, 200_000)))
+                                     if r.get("type") == "assistant") if t), "")
+        except (OSError, ValueError, AttributeError):
+            continue
+        found.append({"provider": "claude", "reader": "claude-helper", "id": log.stem, "path": str(log), "folder": folder, "last": last,
+                      "title": about.get("description") or "Helper", "changed": changed, "parent": Path(path).stem,
+                      "busy": not about.get("finished")})
+    return found
+
+
+def gemini_transcript(home, key):
+    path = home / "brain" / key / ".system_generated/logs/transcript_full.jsonl"
+    rows = [r for r in tail_json(path) if isinstance(r, dict)]
+    last = next((r["content"] for r in reversed(rows) if r.get("type") == "PLANNER_RESPONSE" and r.get("content")), "")
+    end = rows[-1] if rows else {}
+    return {"path": str(path), "changed": path.stat().st_mtime, "last": last,
+            "busy": bool(rows) and not (end.get("type") == "PLANNER_RESPONSE" and not end.get("tool_calls"))}
+
+
+def gemini_helpers(home, parent, folder, children, cutoff):
+    found = []
+    for key in children:
+        try:
+            item = gemini_transcript(home, key)
+            with open(item["path"], encoding="utf-8", errors="replace") as handle:
+                opening = "\n".join(str(json.loads(line).get("content") or "") for _, line in zip(range(3), handle))
+            role = re.search(r"You are (?:the |a |an )?(?:read-only )?\**([^*\n.]{3,60}?)\**(?: for\b|\.|,|\n)", opening)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if item["changed"] > cutoff:
+            found.append({**item, "provider": "gemini", "id": key, "folder": folder, "parent": parent, "title": role[1] if role else "Helper"})
+    return found
+
+
 def gemini_sessions(mine, cutoff):
     """Gemini (agy) keeps titles in a database and each conversation as a plain transcript."""
     home, found = Path.home() / ".gemini/antigravity-cli", []
@@ -734,30 +788,33 @@ def gemini_sessions(mine, cutoff):
         try:  # non_top_level marks helper agents and scripted runs
             rows = database.execute("select conversation_id, title, preview, workspace_uris from conversation_summaries "
                                     "where non_top_level = 0 order by last_modified_time desc limit 40").fetchall()
+            children = collections.defaultdict(list)
+            for key, parent in database.execute("select conversation_id, parent_conversation_id from conversation_summaries "
+                                                "where parent_conversation_id != '' order by last_modified_time desc limit 200"):
+                children[parent].append(key)
         finally:
             database.close()
     except sqlite3.Error as error:
         print(f"Gemini sessions: {error}", flush=True)
         return found
     for key, title, preview, folders in rows:
-        path = home / "brain" / key / ".system_generated/logs/transcript_full.jsonl"
         try:
-            changed = path.stat().st_mtime
             folder = unquote(urlparse(json.loads(folders)[0]).path)
-            if changed < cutoff or key in mine or not inside(folder):
+            if key in mine or not inside(folder):
                 continue
-            last = next((r["content"] for r in reversed(list(tail_json(path)))
-                         if r.get("type") == "PLANNER_RESPONSE" and r.get("content")), "")
+            item = gemini_transcript(home, key)
+            if item["changed"] < cutoff:
+                continue
         except (OSError, ValueError, IndexError, TypeError):
             continue
-        found.append({"provider": "gemini", "id": key, "path": str(path), "title": title or clip(preview, 90),
-                      "last": last, "folder": folder, "changed": changed})
+        found.append({**item, "provider": "gemini", "id": key, "title": title or clip(preview, 90), "folder": folder,
+                      "helpers": gemini_helpers(home, key, folder, children[key], cutoff)})
     return found
 
 
 def terminal_sessions(mine):
     """Read-only look at Claude and Codex sessions from the last day in this project."""
-    found, cutoff = [], time.time() - 86400
+    found, cutoff, helpers = [], time.time() - 86400, collections.defaultdict(list)
     home = Path.home()
     encoded = re.sub(r"[^A-Za-z0-9]", "-", str(ROOT))
     for path in glob.glob(str(home / ".claude/projects" / (glob.escape(encoded) + "*") / "*.jsonl")):
@@ -775,14 +832,17 @@ def terminal_sessions(mine):
                         item["title"] = row.get("aiTitle") or item["title"]
                     elif row.get("type") == "last-prompt" and not item["title"]:
                         item["title"] = clip(row.get("lastPrompt") or "", 90)
+                    elif row.get("type") == "user" and not row.get("isSidechain") and not row.get("isMeta"):
+                        item["busy"] = "[Request interrupted" not in str((row.get("message") or {}).get("content"))[:200]
                     elif row.get("type") == "assistant" and not row.get("isSidechain"):
+                        item["busy"] = (row.get("message") or {}).get("stop_reason") in (None, "tool_use", "pause_turn")
                         item["last"] = text_of((row.get("message") or {}).get("content")) or item["last"]
-                if item["folder"]:
+                if item["folder"] and "busy" in item and item["last"]:
                     break
         except OSError:
             continue
         if inside(item["folder"]) and not scripted:
-            found.append({**item, "changed": changed})
+            found.append({**item, "changed": changed, "helpers": claude_helpers(path, item["folder"], cutoff)})
     for path in glob.glob(str(home / ".codex/sessions/*/*/*/*.jsonl")):
         try:
             changed = os.path.getmtime(path)
@@ -795,6 +855,8 @@ def terminal_sessions(mine):
                     "folder": meta.get("cwd", "")}
             for row in tail_json(path):
                 body = row.get("payload") or {}
+                if body.get("type") in ("task_started", "task_complete", "turn_aborted"):
+                    item["busy"] = body["type"] == "task_started"
                 if body.get("type") == "message" and body.get("role") == "user":
                     text = text_of(body.get("content")).strip()
                     if text and not text.startswith(("<", "# AGENTS")):
@@ -803,12 +865,24 @@ def terminal_sessions(mine):
                     item["last"] = text_of(body.get("content")) or item["last"]
         except (OSError, ValueError):
             continue
-        if inside(item["folder"]) and meta.get("id") not in mine and not helper:
-            found.append({**item, "changed": changed})
+        spawn = ((meta.get("source") or {}).get("subagent") or {}).get("thread_spawn") if isinstance(meta.get("source"), dict) else None
+        if isinstance(spawn, dict):
+            helpers[spawn.get("parent_thread_id")].append({
+                **item, "changed": changed, "parent": spawn.get("parent_thread_id"),
+                "title": str(spawn.get("agent_path") or spawn.get("agent_nickname") or "Helper").split("/")[-1].capitalize()})
+        elif inside(item["folder"]) and meta.get("id") not in mine and not helper:
+            found.append({**item, "changed": changed, "helpers": helpers[item["id"]]})
     found += gemini_sessions(mine, cutoff)
     for item in found:
-        item["active"] = time.time() - item["changed"] < 90
-        item["title"], item["last"] = item["title"] or "Untitled session", clip(item["last"], 1500)
+        for one in (*item["helpers"], item):
+            quiet = time.time() - one["changed"]
+            # A long build writes nothing for a while, so trust an unfinished turn for half an hour.
+            one["active"] = bool(one.pop("busy", False)) and quiet < 1800
+            one["title"], one["last"] = one["title"] or "Untitled session", clip(one["last"], 1500)
+        item["helpers"].sort(key=lambda h: (not h["active"], -h["changed"]))
+        item["active"] |= any(h["active"] for h in item["helpers"])
+        item["changed"] = max([item["changed"], *(h["changed"] for h in item["helpers"])])
+        item["waiting"] = not item["active"] and time.time() - item["changed"] < 7200
     return sorted(found, key=lambda s: -s["changed"])[:20]
 
 
@@ -896,6 +970,10 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         files = {"/": WEB / "index.html", "/logo.png": ROOT / "AssetsStaging/Textures/UI/T_UI_Logo.png",
                  **{f"/{f.relative_to(WEB).as_posix()}": f for f in WEB.rglob("*") if f.suffix in TYPES}}
+        if url.path == "/api/shot":
+            image = self.hub.runs.image(query.get("run"), query.get("file"))
+            kind = "image/png" if image and image.suffix.lower() == ".png" else "image/jpeg"
+            return self.reply(200, image.read_bytes(), kind) if image else self.reply(404, {"error": "Not found."})
         if url.path in files:
             path = files[url.path]
             if not path.is_file():
@@ -906,7 +984,8 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/api/state": self.hub.snapshot,
                   "/api/agent": lambda: self.hub.detail(query.get("id")),
                   "/api/changes": lambda: self.hub.changes(query.get("id")),
-                  "/api/log": lambda: self.hub.pipelines.log(int(query.get("pipeline", 0)), query.get("job"),
+                  "/api/log": lambda: self.hub.runs.log(query.get("job"), int(query.get("from", 0)))
+                  if query.get("pipeline", "").startswith("auto-") else self.hub.pipelines.log(int(query.get("pipeline", 0)), query.get("job"),
                                                              int(query.get("from", 0)), int(query.get("attempt", 0))),
                   "/api/map": lambda: self.hub.work_map(query.get("source", "")),
                   "/api/skills": list_skills,

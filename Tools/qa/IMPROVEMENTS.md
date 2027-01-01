@@ -14,6 +14,11 @@ Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPRO
 **Not checked.** Sound by ear, a gamepad, two separate PCs, the packaged game.
 **Rollback.** Restore Source/Duck, Content/Duck, AssetsStaging/Meshes and Tools from c302c0e.
 
+## 2027-01-01: Agent hub shows terminal work
+- Before: Agents and Pipelines listed only work started from the site, so they looked frozen while terminal agents worked.
+- After: terminal sessions and helpers show live states; builds and QA runs become recorded pipelines with logs and screenshots. 22 hub tests pass.
+- Rollback: revert the changes to `Tools/agents/` (new file `runs.py`).
+
 ## 2027-01-01 GUI: one clear thing per screen, fewer boxes, movement, sandbox bosses
 
 - **Before:** slate and brass colours, but many small boxes, text that stuck out (sandbox), a relic card over the stage banner, an achievement toast over the Collection title, no movement, no way to practise a boss.

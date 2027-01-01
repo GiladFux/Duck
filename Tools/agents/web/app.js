@@ -71,22 +71,34 @@ function steps(a) {
 }
 
 // ---- agents
+const sessionState = e => e.active ? 'working' : e.waiting ? 'waiting' : 'idle';
+const SESSION = { working: ['run', 'Working'], waiting: ['wait', 'Your turn'], idle: ['off', 'Idle'] };
+const SessionRow = ({ S, e }) => { const live = e.helpers.filter(h => h.active); return html`<a class="item agent" href="#/sessions/${e.id}">
+  <div class="main"><div class="title">${e.title}</div><div class="line dim">${plain(e.last || 'No reply yet').split('\n')[0]}</div><div class="small dim">${AI[e.provider]} in your terminal, ${nameOf(S, e.folder)}, ${ago(e.changed)}</div>
+    ${live.length > 0 && html`<div class="helpers">${live.slice(0, 6).map(h => html`<span class="fchip">${h.title}</span>`)}</div>`}</div>
+  <span class="small dim">${e.helpers.length ? live.length ? many(live.length, 'helper') + ' working' : many(e.helpers.length, 'helper') : ''}</span><span class="right"><${Pill} of=${sessionState(e)} map=${SESSION} /></span></a>`; };
+
+function Session({ S, id }) {
+  const parent = S.external.find(e => e.id === id || e.helpers.some(h => h.id === id)), helper = parent?.id !== id && parent?.helpers.find(h => h.id === id), e = helper || parent, [tab, setTab] = useState('map');
+  if (!e) return html`<div class="page"><${Empty} title="This session is no longer listed"><p>Sessions are listed for a day after they were last used.</p><a class="btn" href="#/agents">Back to agents</a><//></div>`;
+  const tests = S.pipelines.filter(p => p.folder === e.folder && !p.agent);
+  return html`<div class="page wide"><div class="head"><div class="grow"><div class="crumb"><a href="#/agents">Agents</a>${helper && html` / <a href="#/sessions/${parent.id}">${parent.title}</a>`}</div><h1 class="wrapany">${e.title}</h1><p class="dim">${AI[e.provider]}${helper ? ' helper' : ' in your terminal'}, ${nameOf(S, e.folder)}, last active ${ago(e.changed)}. Reply in the terminal.</p></div><${Pill} of=${helper ? e.active ? 'working' : 'idle' : sessionState(e)} map=${helper ? { ...SESSION, idle: ['ok', 'Finished'] } : SESSION} /></div>
+    <div class="tabs" role="tablist">${[['map', 'Work map'], ['last', 'Latest message'], ...(helper ? [] : [['helpers', `Helpers ${e.helpers.length || ''}`], ['tests', `Pipelines ${tests.length || ''}`]])].map(([k, w]) => html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}>${w}</button>`)}</div>
+    ${tab === 'map' && html`<${WorkMap} source=${'session-' + id} key=${id} />`}${tab === 'last' && html`<div class="msg">${rich(e.last || 'Nothing yet.')}</div>`}
+    ${tab === 'helpers' && (e.helpers.length ? html`<div class="list">${e.helpers.map(h => html`<a class="item agent" href="#/sessions/${h.id}" key=${h.id}><div class="main"><div class="title">${h.title}</div><div class="line dim">${plain(h.last || 'Working').split('\n')[0]}</div></div><span class="small dim">${ago(h.changed)}</span><span class="right"><${Pill} of=${h.active ? 'working' : 'idle'} map=${{ ...SESSION, idle: ['ok', 'Finished'] }} /></span></a>`)}</div>` : html`<${Empty} title="This session has not used helpers today" />`)}
+    ${tab === 'tests' && (tests.length ? html`<${PipeList} S=${S} items=${tests} />` : html`<${Empty} title="No tests have run in this folder lately" />`)}</div>`;
+}
 function Agents({ S }) {
-  const [tab, setTab] = useState('open'), [making, make] = useState(false);
-  const workers = S.agents.filter(a => a.role !== 'manager');
-  const lists = { open: workers.filter(a => a.state !== 'done'), done: workers.filter(a => a.state === 'done'), terminals: S.external };
-  const rank = { finished: 1, waiting: 0, failed: 0, stopped: 1, stalled: 1, working: 2 };
-  lists.open.sort((a, b) => rank[shownState(a)] - rank[shownState(b)] || b.created - a.created);
-  return html`<div class="page">
-    <div class="head"><h1 class="grow">Agents</h1><button class="btn main" onClick=${() => make(true)}>New agent</button></div>
-    <div class="tabs" role="tablist">${[['open', 'Open'], ['done', 'Done'], ['terminals', 'In your terminals']].map(([k, w]) => html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}>${w} <span class="count">${lists[k].length}</span></button>`)}</div>
-    ${!lists[tab].length ? html`<${Empty} title=${{ open: 'No agents are open', done: 'Nothing is done yet', terminals: 'No terminal sessions today' }[tab]}>${tab === 'open' && html`<p>Start one and give it a task. By default it works in its own copy of the project.</p><button class="btn main" onClick=${() => make(true)}>New agent</button>`}<//>` :
-      tab === 'terminals' ? html`<p class="dim">You opened these yourself, so you can watch them here but reply in the terminal.</p><div class="list">${S.external.map(e => html`<details class="item" key=${e.title + e.folder}><summary style="cursor:pointer"><b class="wrapany">${e.title}</b> <span class="dim small">${AI[e.provider]} in ${nameOf(S, e.folder)}, ${e.active ? 'active now' : ago(e.changed)}</span></summary><div class="msg">${rich(e.last || 'No reply yet.')}</div></details>`)}</div>` :
-      html`<div class="list">${lists[tab].map(a => html`<a class="item agent" key=${a.id} href="#/agents/${a.id}">
+  const [making, make] = useState(false), [old, showOld] = useState(false);
+  const site = S.agents.filter(a => a.role !== 'manager').map(a => ({ key: a.id, at: a.ended || a.started, state: a.state === 'done' || shownState(a) === 'finished' ? 'old' : ['working', 'stalled'].includes(a.state) ? 'live' : 'you', row: html`<a class="item agent" key=${a.id} href="#/agents/${a.id}">
         <div class="main"><div class="title">${a.title}</div><div class="line dim">${a.error || plain(a.last ? (a.last.kind === 'tool' ? a.last.name + ': ' : '') + a.last.text : 'Starting')}</div>
-          <div class="small dim">${AI[a.provider]} in ${nameOf(S, a.folder)}, ${ago(a.ended || a.started)}${a.editor ? ', has the Unreal editor' : ''}${a.queued ? ', ' + many(a.queued, 'message') + ' queued' : ''}</div></div>
+          <div class="small dim">${AI[a.provider]}, started here, ${nameOf(S, a.folder)}, ${ago(a.ended || a.started)}${a.editor ? ', has the Unreal editor' : ''}${a.queued ? ', ' + many(a.queued, 'message') + ' queued' : ''}</div></div>
         ${a.role === 'worker' ? html`<span class="mini">${steps(a).map(s => html`<${Dot} tone=${s.tone} title=${s.name + ': ' + s.text} />`)}</span>` : html`<span />`}
-        <span class="right"><${Pill} of=${shownState(a)} map=${AGENT} /></span></a>`)}</div>`}
+        <span class="right"><${Pill} of=${shownState(a)} map=${AGENT} /></span></a>` }));
+  const all = [...site, ...S.external.map(e => ({ key: e.id, at: e.changed, state: { working: 'live', waiting: 'you', idle: 'old' }[sessionState(e)], row: html`<${SessionRow} S=${S} e=${e} key=${e.id} />` }))].sort((a, b) => b.at - a.at);
+  const part = (state, title) => { const rows = all.filter(x => x.state === state), shown = state === 'old' && !old ? rows.slice(0, 5) : rows; return rows.length > 0 && html`<section class="part"><h2>${title} <span class="count">${rows.length}</span></h2><div class="list">${shown.map(x => x.row)}</div>${shown.length < rows.length && html`<button class="btn" onClick=${() => showOld(true)}>Show ${rows.length - shown.length} more</button>`}</section>`; };
+  return html`<div class="page"><div class="head"><div class="grow"><h1>Agents</h1><p class="dim">Everything Claude, Codex and Gemini are doing in this project, here and in your terminals.</p></div><button class="btn main" onClick=${() => make(true)}>New agent</button></div>
+    ${part('live', 'Working now') || html`<p class="dim">Nothing is working right now.</p>`}${part('you', 'Waiting for you')}${part('old', 'Earlier')}
     ${making && html`<${NewAgent} S=${S} close=${() => make(false)} />`}</div>`;
 }
 
@@ -162,14 +174,16 @@ function Changes({ id, version }) {
 }
 
 // ---- pipelines
+const pipeTitle = (S, p, a) => a ? a.title : p.recorded ? 'Tests in ' + nameOf(S, p.folder) : p.subject || 'Checks';
+const score = p => `${p.jobs.filter(j => j.state === 'passed').length} of ${p.jobs.length} passed`;
 const PipeList = ({ S, items }) => html`<div class="list">${items.map(p => { const a = S.agents.find(x => x.id === p.agent); return html`<a class="item pipe" key=${p.id} href="#/pipelines/${p.id}">
-  <span><${Pill} of=${p.state} map=${PIPE} /></span><div class="main"><div class="title">${a ? a.title : p.subject || 'Checks'}</div><div class="small dim wrapany">#${p.id} on ${nameOf(S, p.folder)} at <span class="mono">${p.commit}</span>${p.dirty ? ' with ' + many(p.dirty, 'uncommitted file') : ''}</div></div>
-  <${Mini} p=${p} /><div class="right small"><div>${took(p)}</div><div class="dim">${ago(p.created)}</div></div></a>`; })}</div>`;
+  <span><${Pill} of=${p.state} map=${PIPE} /></span><div class="main"><div class="title">${pipeTitle(S, p, a)}</div><div class="small dim wrapany">${p.recorded ? html`${score(p)}, ${many(p.runs, 'run')}, on ${p.branch || 'no branch'}. ${p.jobs.slice(-4).map(j => j.name).join(', ')}` : html`#${p.id} on ${nameOf(S, p.folder)} at <span class="mono">${p.commit}</span>${p.dirty ? ' with ' + many(p.dirty, 'uncommitted file') : ''}`}</div></div>
+  <${Mini} p=${p} /><div class="right small"><div>${took(p)}</div><div class="dim">${ago(p.updated || p.created)}</div></div></a>`; })}</div>`;
 
 function Pipelines({ S }) {
   const [tab, setTab] = useState('all'), [running, run] = useState(false);
   const groups = { all: S.pipelines, active: S.pipelines.filter(p => ['running', 'waiting'].includes(p.state)), failed: S.pipelines.filter(p => p.state === 'failed') };
-  return html`<div class="page"><div class="head"><h1 class="grow">Pipelines</h1><button class="btn main" onClick=${() => run(true)}>Run pipeline</button></div>
+  return html`<div class="page"><div class="head"><div class="grow"><h1>Pipelines</h1><p class="dim">Builds and tests from every AI appear here by themselves, grouped by folder. You can also run your own.</p></div><button class="btn main" onClick=${() => run(true)}>Run pipeline</button></div>
     <div class="tabs" role="tablist">${[['all', 'All'], ['active', 'Running'], ['failed', 'Failed']].map(([k, w]) => html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}>${w} <span class="count">${groups[k].length}</span></button>`)}</div>
     ${groups[tab].length ? html`<${PipeList} S=${S} items=${groups[tab]} />` : html`<${Empty} title=${{ all: 'No pipelines yet', active: 'Nothing is running', failed: 'No failures' }[tab]}><p>A pipeline runs the project's own checks: ${S.config.jobs.map(j => j.name.toLowerCase()).join(', ')}.</p>${tab === 'all' && html`<button class="btn main" onClick=${() => run(true)}>Run pipeline</button>`}<//>`}
     ${running && html`<${RunPipeline} S=${S} close=${() => run(false)} />`}</div>`;
@@ -189,15 +203,15 @@ function RunPipeline({ S, agent, close }) {
 }
 
 function Pipeline({ S, id, picked }) {
-  const p = S.pipelines.find(x => x.id === +id);
+  const p = S.pipelines.find(x => String(x.id) === id);
   if (!p) return html`<div class="page"><${Empty} title="This pipeline is no longer kept"><a class="btn" href="#/pipelines">Back to pipelines</a><//></div>`;
   const job = p.jobs.find(j => j.id === picked) || p.jobs.find(j => j.state === 'failed') || p.jobs.find(j => j.state === 'running') || p.jobs.filter(j => j.started).at(-1) || p.jobs[0];
   const live = ['running', 'waiting'].includes(p.state), a = S.agents.find(x => x.id === p.agent);
   const log = picked ? picked !== 'map' : p.state === 'failed'; // a failure opens on its log, anything else on the work
   return html`<div class="page">
-    <div class="head"><div class="grow"><div class="crumb"><a href="#/pipelines">Pipelines</a> / #${p.id}</div><h1 class="wrapany">${a ? a.title : p.subject || 'Checks'}</h1>
-      <p class="dim wrapany">${nameOf(S, p.folder)}${p.branch ? ' on ' + p.branch : ''} at <span class="mono">${p.commit}</span>${p.dirty ? ' with ' + many(p.dirty, 'uncommitted file') : ''}. Started ${ago(p.created)}${took(p) ? `, ${live ? 'running for' : 'took'} ${took(p)}` : ''}.</p></div>
-      <${Pill} of=${p.state} map=${PIPE} />${a && html`<a class="btn" href="#/agents/${a.id}">Open agent</a>`}${live && html`<${Button} tone="danger" run=${() => api('cancel', { pipeline: p.id })}>Cancel<//>`}</div>
+    <div class="head"><div class="grow"><div class="crumb"><a href="#/pipelines">Pipelines</a> / ${p.recorded ? nameOf(S, p.folder) : '#' + p.id}</div><h1 class="wrapany">${pipeTitle(S, p, a)}</h1>
+      <p class="dim wrapany">${nameOf(S, p.folder)}${p.branch ? ' on ' + p.branch : ''}${p.recorded ? `. ${score(p)}, recorded from ${many(p.runs, 'run')}` : html` at <span class="mono">${p.commit}</span>${p.dirty ? ' with ' + many(p.dirty, 'uncommitted file') : ''}`}. Started ${ago(p.created)}${took(p) ? `, ${live ? 'running for' : 'took'} ${took(p)}` : ''}.</p></div>
+      <${Pill} of=${p.state} map=${PIPE} />${a && html`<a class="btn" href="#/agents/${a.id}">Open agent</a>`}${live && !p.recorded && html`<${Button} tone="danger" run=${() => api('cancel', { pipeline: p.id })}>Cancel<//>`}</div>
     <div class="graph">${p.stages.map(s => html`<div class="stage" key=${s}><h3>${s}</h3>${p.jobs.filter(j => j.stage === s).map(j => html`<button class="jobbox" aria-pressed=${log && j === job} onClick=${() => go(`pipelines/${p.id}/${j.id}`)}><${Dot} tone=${PIPE[j.state][0]} title=${PIPE[j.state][1]} /><span class="grow">${j.name}</span><span class="dim small">${j.started ? span((j.ended || NOW) - j.started) : ''}</span></button>`)}</div>`)}</div>
     <div class="tabs" role="tablist"><button role="tab" aria-selected=${!log} onClick=${() => go('pipelines/' + p.id + '/map')}>What was done</button><button role="tab" aria-selected=${log} onClick=${() => go(`pipelines/${p.id}/${job.id}`)}>Job log: ${job.name}</button></div>
     ${log ? html`<${Log} p=${p} job=${job} agent=${a} live=${live} key=${p.id + job.id} />` : html`<${LedHere} S=${S} p=${p} />`}</div>`;
@@ -211,8 +225,8 @@ function Log({ p, job, agent, live }) {
   const all = useMemo(() => log.text.replace(/\n$/, '').split('\n'), [log.text]), lines = all.slice(-3000);
   return html`<section class="term" aria-label="${job.name} log"><div class="bar"><b>${job.name}</b><span class="grow small">${job.note || { running: 'Running', waiting: job.engine ? 'Waiting for its turn. Unreal jobs run one at a time.' : 'Waiting for its turn', passed: 'Passed' }[job.state]}${job.attempt > 1 ? ` Attempt ${job.attempt}.` : ''}</span>
     ${!live && job.state === 'failed' && agent && agent.state !== 'done' && html`<${Button} run=${async () => { const r = await api('fix', { pipeline: p.id, job: job.id }); toast('Sent the failure to the agent.'); go('agents/' + r.id); }}>Ask agent to fix<//>`}
-    ${!live && html`<${Button} run=${() => api('retry', { pipeline: p.id, job: job.id })}>${job.started ? 'Run again' : 'Run now'}<//>`}</div>
-    <pre ref=${ref} tabindex="0" onScroll=${e => { const t = e.target; follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }}>${(log.cut || all.length > 3000) && html`<div class="small" style="padding:0 14px 8px">Showing the end of a long log.</div>`}${log.text ? lines.map(l => html`<span class=${/\b(error|fatal)\b|^FAIL|Traceback/i.test(l) && !/\b0 error/i.test(l) ? 'e' : /\bwarning\b/i.test(l) ? 'w' : ''}>${l || ' '}</span>`) : html`<div style="padding:0 14px">${job.started ? 'No output yet.' : 'This job has not run.'}</div>`}</pre></section>`;
+    ${!live && !p.recorded && html`<${Button} run=${() => api('retry', { pipeline: p.id, job: job.id })}>${job.started ? 'Run again' : 'Run now'}<//>`}</div>
+    <pre ref=${ref} tabindex="0" onScroll=${e => { const t = e.target; follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }}>${(log.cut || all.length > 3000) && html`<div class="small" style="padding:0 14px 8px">Showing the end of a long log.</div>`}${log.text ? lines.map(l => html`<span class=${/\b(error|fatal)\b|^FAIL|Traceback/i.test(l) && !/\b0 error/i.test(l) ? 'e' : /\bwarning\b/i.test(l) ? 'w' : ''}>${l || ' '}</span>`) : html`<div style="padding:0 14px">${job.started ? 'No output yet.' : 'This job has not run.'}</div>`}</pre></section>${job.shots?.length > 0 && html`<h2>${many(job.shots.length, 'screenshot')}</h2><div class="shots">${job.shots.slice(0, 60).map(f => { const src = `/api/shot?run=${encodeURIComponent(job.id)}&file=${encodeURIComponent(f)}`; return html`<a href=${src} target="_blank" rel="noopener"><img loading="lazy" src=${src} alt="" /><span class="small">${f.replace(/\.\w+$/, '')}</span></a>`; })}</div>`}`;
 }
 
 // ---- work map: an Obsidian-style canvas of what was done
@@ -282,10 +296,10 @@ function WorkMap({ source, until, current }) {
       <div class="world" style=${{ transform: `translate(${v.x}px,${v.y}px) scale(${v.k})` }}>
         ${g.groups.map(r => html`<div class="mgroup" style=${{ left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }} />`)}
         <svg class="wires" width="1" height="1"><defs><marker id="tip" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1l6 3-6 3z" /></marker></defs>${g.edges.map(([a, b, how]) => html`<path d=${wire(byId[a], byId[b], how)} marker-end="url(#tip)" />`)}</svg>
-        ${g.nodes.map(n => { const p = at(n), st = n.step; return html`<div key=${n.id} role="button" tabindex="0" class="card ${st ? 'k-' + st.kind : 'ask'} ${open === n.id ? 'on' : ''} ${st?.pipeline && st.pipeline === current ? 'here' : ''}" style=${{ left: p.x + 'px', top: p.y + 'px', width: n.w + 'px', height: n.h + 'px' }} onPointerDown=${e => down(e, n.id)} onKeyDown=${e => { if (e.key === 'Enter') setOpen(n.id); }}>
+        ${g.nodes.map(n => { const p = at(n), st = n.step; return html`<div key=${n.id} role="button" tabindex="0" class="card ${st ? 'k-' + st.kind : 'ask'} ${open === n.id ? 'on' : ''} ${st?.pipeline && String(st.pipeline) === String(current) ? 'here' : ''}" style=${{ left: p.x + 'px', top: p.y + 'px', width: n.w + 'px', height: n.h + 'px' }} onPointerDown=${e => down(e, n.id)} onKeyDown=${e => { if (e.key === 'Enter') setOpen(n.id); }}>
           <div class="ktop"><b>${st ? KIND[st.kind].replace(/s$/, st.pipeline || st.kind === 'review' ? '' : 's') : 'You asked'}</b>${st?.state ? html`<${Pill} of=${st.state} map=${{ ...AGENT, ...PIPE, ...(st.kind === 'review' ? { passed: ['ok', 'Approved'], failed: ['bad', 'Needs work'] } : {}) }} />` : st?.errors && st.tests ? html`<span class="small" style="color:var(--bad)">hit errors</span>` : n.at ? html`<span class="small dim">${ago(n.at)}</span>` : ''}</div>
           <div class="ktitle">${st ? st.title : n.ask}</div>
-          ${st && (st.jobs ? html`<div class="files">${st.jobs.map(j => html`<${Dot} tone=${PIPE[j.state][0]} title=${j.name + ': ' + PIPE[j.state][1]} />`)}</div>` : st.files.length ? html`<div class="files">${st.files.slice(0, 2).map(f => html`<span class="fchip">${base(f.path)}</span>`)}${st.files.length > 2 ? html`<span class="small dim">+${st.files.length - 2}</span>` : ''}</div>` : st.said && st.said !== st.title ? html`<div class="said">${st.said}</div>` : '')}</div>`; })}
+          ${st && (st.jobs ? html`<div class="files">${st.jobs.slice(0, 7).map(j => html`<${Dot} tone=${PIPE[j.state][0]} title=${j.name + ': ' + PIPE[j.state][1]} />`)}</div>` : st.files.length ? html`<div class="files">${st.files.slice(0, 2).map(f => html`<span class="fchip">${base(f.path)}</span>`)}${st.files.length > 2 ? html`<span class="small dim">+${st.files.length - 2}</span>` : ''}</div>` : st.said && st.said !== st.title ? html`<div class="said">${st.said}</div>` : '')}</div>`; })}
       </div>
       <div class="zoom" onPointerDown=${e => e.stopPropagation()}><button class="btn" aria-label="Zoom in" onClick=${() => zoom(1.25)}>+</button><button class="btn" aria-label="Zoom out" onClick=${() => zoom(.8)}>-</button><button class="btn" onClick=${() => fit(true)}>Fit all</button></div>
       ${picked && html`<aside class="detail" onPointerDown=${e => e.stopPropagation()} onWheel=${e => e.stopPropagation()}><div class="head"><b class="grow">${s ? KIND[s.kind] : 'You asked'}</b><button class="btn" onClick=${() => setOpen(null)}>Close</button></div>
@@ -307,10 +321,10 @@ function MapPage({ S, id }) {
 
 // A pipeline checks one agent's work, or whatever sessions were open in its folder.
 function LedHere({ S, p }) {
-  const near = S.external.filter(e => e.folder === p.folder), [pick, set] = useState(null);
+  const exact = S.external.filter(e => e.folder === p.folder), near = exact.length ? exact : S.external.filter(e => e.changed > p.created), [pick, set] = useState(null);
   const source = p.agent && S.agents.some(a => a.id === p.agent) ? 'agent-' + p.agent : near.length ? 'session-' + (pick || near[0].id) : null;
   if (!source) return html`<${Empty} title="No recorded work in this folder"><p>The map appears for pipelines on an agent's work, or in a folder where you used Claude, Codex or Gemini in the last day.</p><//>`;
-  return html`<div class="chat">${!p.agent && near.length > 1 && html`<select class="auto" style="max-width:100%;align-self:start" aria-label="Session" value=${pick || near[0].id} onChange=${e => set(e.target.value)}>${near.map(e => html`<option value=${e.id}>${e.title.slice(0, 70)} (${AI[e.provider]})</option>`)}</select>`}<${WorkMap} source=${source} until=${p.created} current=${p.id} key=${source} /></div>`;
+  return html`<div class="chat">${!p.agent && near.length > 1 && html`<select class="auto" style="max-width:100%;align-self:start" aria-label="Session" value=${pick || near[0].id} onChange=${e => set(e.target.value)}>${near.map(e => html`<option value=${e.id}>${e.title.slice(0, 70)} (${AI[e.provider]})</option>`)}</select>`}<${WorkMap} source=${source} until=${p.updated || p.created} current=${p.id} key=${source} /></div>`;
 }
 
 // ---- other pages
@@ -371,11 +385,11 @@ function App() {
   usePoll(async () => { try { await refresh(); setDown(false); } catch { setDown(true); } }, 1500, []);
   const [page = 'agents', id, sub] = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!S) return html`<div class="page">${down ? 'The hub is not running. Start it with: python3 -B Tools/agents/hub.py' : ''}</div>`;
-  const need = S.agents.filter(a => a.role === 'worker' && ['waiting', 'failed'].includes(a.state)).length, live = S.pipelines.filter(p => ['running', 'waiting'].includes(p.state)).length;
-  const nav = [['agents', 'Agents', need], ['pipelines', 'Pipelines', live], ['map', 'Work map'], ['branches', 'Branches'], ['manager', 'Manager'], ['skills', 'Skills'], ['team', 'Team']];
-  const view = page === 'agents' && id ? html`<${Agent} S=${S} id=${id} key=${id} />` : page === 'pipelines' && id ? html`<${Pipeline} S=${S} id=${id} picked=${sub} />` : page === 'map' ? html`<${MapPage} S=${S} id=${id} />` : html`<${{ agents: Agents, pipelines: Pipelines, branches: Branches, manager: Manager, skills: Skills, team: Team }[page] || Agents} S=${S} />`;
+  const need = S.agents.filter(a => a.role === 'worker' && ['waiting', 'failed'].includes(a.state)).length, busy = S.external.filter(e => e.active).length + S.agents.filter(a => a.state === 'working').length, live = S.pipelines.filter(p => ['running', 'waiting'].includes(p.state)).length;
+  const nav = [['agents', 'Agents', need || busy], ['pipelines', 'Pipelines', live], ['map', 'Work map'], ['branches', 'Branches'], ['manager', 'Manager'], ['skills', 'Skills'], ['team', 'Team']];
+  const view = page === 'sessions' ? html`<${Session} S=${S} id=${id} key=${id} />` : page === 'agents' && id ? html`<${Agent} S=${S} id=${id} key=${id} />` : page === 'pipelines' && id ? html`<${Pipeline} S=${S} id=${id} picked=${sub} />` : page === 'map' ? html`<${MapPage} S=${S} id=${id} />` : html`<${{ agents: Agents, pipelines: Pipelines, branches: Branches, manager: Manager, skills: Skills, team: Team }[page] || Agents} S=${S} />`;
   return html`<div class="frame"><aside class="side"><a class="logo" href="#/agents"><img src="/logo.png" alt="Duck agent hub" /></a>
-    <nav class="nav" aria-label="Main">${nav.map(([k, w, n]) => html`<a href="#/${k}" aria-current=${page === k ? 'page' : null}><${Icon} name=${k} />${w}${n > 0 && html`<span class="count ${k === 'agents' ? 'hot' : ''}">${n}</span>`}</a>`)}</nav>
+    <nav class="nav" aria-label="Main">${nav.map(([k, w, n]) => html`<a href="#/${k}" aria-current=${page === k || (k === 'agents' && page === 'sessions') ? 'page' : null}><${Icon} name=${k} />${w}${n > 0 && html`<span class="count ${k === 'agents' && need ? 'hot' : 'busy'}">${n}</span>`}</a>`)}</nav>
     <div class="usage">${Object.keys(AI).filter(p => Object.keys(S.limits[p] || {}).length).map(p => [p, S.limits[p]]).map(([p, w]) => html`<div><b>${AI[p]} plan used</b>${Object.entries(w).map(([k, v]) => html`<div class="m"><span>${k}</span><span class="meter ${v >= 80 ? 'high' : ''}"><i style=${{ width: Math.min(v, 100) + '%' }} /></span><span class="right">${v}%</span></div>`)}</div>`)}</div></aside>
     <main class="body">${down ? html`<div class="note" role="alert"><${Icon} name="alert" /><span>Lost the hub. Start it again with: python3 -B Tools/agents/hub.py</span></div>` : html`<${Notes} S=${S} />`}${view}</main>
     ${note && html`<div class="toast" role="alert">${note}</div>`}</div>`;
