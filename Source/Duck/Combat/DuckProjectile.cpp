@@ -274,7 +274,8 @@ void ADuckProjectile::CreateSpellVisuals()
 		{EDuckProjectileStyle::Magma, TEXT("/Game/Duck/Meshes/SM_Shot_Magma.SM_Shot_Magma"), 1.f, true},
 		{EDuckProjectileStyle::PrismDart, TEXT("/Game/Duck/Meshes/SM_Shot_Prism.SM_Shot_Prism"), .9f, false},
 		{EDuckProjectileStyle::Wisp, TEXT("/Game/Duck/Meshes/SM_Shot_Wisp.SM_Shot_Wisp"), .9f, false},
-		{EDuckProjectileStyle::Ember, TEXT("/Game/Duck/Meshes/SM_Shot_Ember.SM_Shot_Ember"), .8f, false}
+		{EDuckProjectileStyle::Ember, TEXT("/Game/Duck/Meshes/SM_Shot_Ember.SM_Shot_Ember"), .8f, false},
+		{EDuckProjectileStyle::Acid, TEXT("/Game/Duck/Meshes/SM_Shot_Acid.SM_Shot_Acid"), 1.f, false}
 	};
 	for (const FThrown& Item : Thrown)
 	{
@@ -284,9 +285,9 @@ void ADuckProjectile::CreateSpellVisuals()
 		UseModel(Item.Path, FRotator::ZeroRotator, Item.Scale * ClampedScale);
 		if (ExtraVisualLayers.IsEmpty()) return;
 		UStaticMeshComponent* Body = ExtraVisualLayers[0];
-		if (ElementTag == DuckTags::Damage_Frost)
+		if (ElementTag == DuckTags::Damage_Frost || Item.Style == EDuckProjectileStyle::Acid)
 		{
-			// The creatures of the frozen stage throw the same thing made of ice.
+			// The creatures of the frozen stage throw the same thing made of ice. Acid takes its own green.
 			for (int32 Slot = 0; Slot < Body->GetNumMaterials(); ++Slot)
 			{
 				UMaterialInterface* Paint = Body->GetMaterial(Slot);

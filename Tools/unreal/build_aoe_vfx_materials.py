@@ -99,6 +99,61 @@ return float4(col, alpha * quadMask * fade);
 """
 
 # ---------------------------------------------------------------------------
+# 2b. M_VfxAcidPool — Rift Borer acid: no healing signs, a burnt edge, big popping bubbles
+# ---------------------------------------------------------------------------
+HLSL_ACID_POOL = r"""
+float2 p = UV * 2.0 - 1.0;
+float r = length(p);
+float ang = atan2(p.y, p.x + 1e-5);
+float aa = clamp(max(length(ddx(p)), length(ddy(p))), 0.002, 0.04);
+float fill = saturate(FillProgress);
+float fade = saturate(FadeAlpha);
+float t = TimeSec + ZoneAge * 0.3;
+
+// A splash: long uneven tongues instead of a circle
+float tongues = 0.085 * pow(0.5 + 0.5 * sin(ang * 5.0 + 0.7), 3.0) + 0.07 * pow(0.5 + 0.5 * sin(ang * 8.0 + 2.1), 4.0)
+              + 0.018 * sin(ang * 17.0 + t * 1.1);
+float edge = 0.80 + tongues;
+float inside = 1.0 - smoothstep(edge - aa * 2.0, edge + aa, r);
+float rim = 1.0 - smoothstep(0.0, 0.035 + aa * 2.0, abs(r - edge + 0.02));
+// The ground around it turns black
+float burnt = (1.0 - smoothstep(edge, edge + 0.085, r)) * (1.0 - inside);
+// The same circle in every state shows how far it reaches
+float reach = 1.0 - smoothstep(0.0, 0.012 + aa * 2.0, abs(r - 0.955));
+
+// Two layers of bubbles that swell and burst
+float bubbles = 0.0;
+float foam = 0.0;
+[unroll] for (int layer = 0; layer < 2; ++layer)
+{
+    float2 field = p * (layer == 0 ? 3.1 : 6.3) + float2(9.1, 4.7) * (layer + 1) + 0.10 * sin(p.yx * 5.0 + t);
+    float2 cell = floor(field);
+    float2 spot = field - cell - 0.5;
+    float3 rnd = frac(sin(float3(dot(cell, float2(127.1, 311.7)), dot(cell, float2(269.5, 183.3)), dot(cell, float2(419.2, 371.9)))) * 43758.5453);
+    spot -= (rnd.xy - 0.5) * 0.36;
+    float phase = frac(t * (0.45 + 0.5 * rnd.z) + rnd.x);
+    float size = lerp(0.05, 0.30, smoothstep(0.0, 0.8, phase));
+    float alive = smoothstep(0.0, 0.1, phase) * (1.0 - smoothstep(0.84, 0.92, phase));
+    float d = length(spot);
+    bubbles += (1.0 - smoothstep(0.02, 0.05 + aa * 5.0, abs(d - size))) * alive;
+    bubbles += (1.0 - smoothstep(0.0, 0.06, length(spot - float2(-0.35, 0.35) * size))) * alive;
+    foam += (1.0 - smoothstep(0.1, 0.5, d)) * 0.5;
+}
+float swirl = 0.5 + 0.5 * sin(r * 9.0 - t * 1.6 + 2.0 * sin(ang * 3.0 + t * 0.6));
+
+float3 deep = RingColor.rgb * float3(0.20, 0.30, 0.25);
+float3 col = lerp(deep, RingColor.rgb * 0.95, saturate(0.25 + 0.35 * swirl + 0.25 * foam) * (0.45 + 0.55 * fill));
+col += SecondaryColor.rgb * (saturate(bubbles) * 1.1 + rim * 1.5);
+col = lerp(col, float3(0.012, 0.016, 0.004), saturate(burnt * 1.2));
+col = lerp(col, RingColor.rgb * 2.0, reach * (1.0 - inside));
+// Before it lands the pool creeps outwards
+float spread = 1.0 - smoothstep(fill * 1.02 - 0.03, fill * 1.02 + 0.01, r * 0.93);
+float body = inside * (0.28 + 0.62 * spread) + burnt * 0.75 * spread;
+float alpha = saturate(max(body, max(rim * inside, reach * 0.9)));
+return float4(col, alpha * (1.0 - smoothstep(0.975, 0.995, r)) * fade);
+"""
+
+# ---------------------------------------------------------------------------
 # 2. M_VfxSporePool — Bramble Mushroom Caustic Poison + Sanctuary Heal Pool
 # ---------------------------------------------------------------------------
 HLSL_SPORE_POOL = r"""
@@ -862,6 +917,13 @@ GROUND_SPECS = [
         "secondary_color": (0.76, 1.00, 0.56, 1.0),
     },
     {
+        "name": "M_VfxAcidPool",
+        "desc": "Splash of bubbling acid with a burnt edge",
+        "code": HLSL_ACID_POOL,
+        "ring_color": (0.62, 1.00, 0.05, 1.0),
+        "secondary_color": (0.95, 1.00, 0.45, 1.0),
+    },
+    {
         "name": "M_VfxSkyTarget",
         "desc": "Solaris starfall meteor celestial astrolabe lock-on",
         "code": HLSL_SKY_TARGET,
@@ -1129,15 +1191,19 @@ def _build_prop_material(spec):
     return _compile_save_verify(mat, path)
 
 
-def build_all():
+def build_all(only=()):
+    """only: names of the materials to build, all of them when empty"""
     les = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
     if les and les.is_in_play_in_editor():
         raise RuntimeError("Refusing to build VFX materials while in Play-In-Editor (PIE).")
 
     results = []
-    for spec in GROUND_SPECS:
+    ground = [spec for spec in GROUND_SPECS if not only or spec["name"] in only]
+    for spec in ground:
         results.append(_build_ground_material(spec))
     for spec in PROP_SPECS:
+        if only and spec["name"] not in only:
+            continue
         results.append(_build_prop_material(spec))
 
     expected_ground_scalars = ["FadeAlpha", "FillProgress", "ZoneAge"]
@@ -1147,8 +1213,8 @@ def build_all():
 
     contract_failures = []
     for i, item in enumerate(results):
-        exp_s = expected_ground_scalars if i < len(GROUND_SPECS) else expected_prop_scalars
-        exp_v = expected_ground_vectors if i < len(GROUND_SPECS) else expected_prop_vectors
+        exp_s = expected_ground_scalars if i < len(ground) else expected_prop_scalars
+        exp_v = expected_ground_vectors if i < len(ground) else expected_prop_vectors
         if item["scalars"] != exp_s or item["vectors"] != exp_v:
             contract_failures.append(
                 f"{item['path']}: scalars={item['scalars']} (exp {exp_s}), "

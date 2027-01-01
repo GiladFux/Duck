@@ -20,7 +20,8 @@ enum class EDuckHazardVisualStyle : uint8
 	FrostCrystalField,  // 6-fold glacial crystal ground fractures + erupting SM_VfxIceSpikes crown!
 	VoidStarSeal,       // Counter-rotating hexagram star/moon seal + descending spinning SM_VfxVoidSpire!
 	BlazingMagmaPool,   // Flowing molten lava with floating obsidian crust plates + periodic ember bursts!
-	HealingLotus        // Warm golden seal with a big lotus that opens in its middle
+	HealingLotus,       // Warm golden seal with a big lotus that opens in its middle
+	AcidPool            // Rift Borer: a splash of bubbling acid that eats into the ground
 };
 
 UCLASS()

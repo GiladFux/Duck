@@ -62,7 +62,7 @@ public:
 
 	virtual float GetEffectiveAttackCooldown() const;
 
-	/** Attack 0 is the usual attack and 1 the second one of the kinds that have two. -1 picks one. */
+	/** Attack 0 is the usual attack. Some kinds have a second (1) and the Rift Borer a third (2). -1 picks one. */
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	virtual void PerformPrimaryEnemyAction(AActor* Target, int32 Attack = -1);
 
@@ -163,7 +163,32 @@ protected:
 	bool CanBurrowTo(const FVector& TargetLocation, FVector& OutGoal) const;
 	bool BeginBurrow(const FVector& TargetLocation);
 	void ThrowRubbleRing(const TSet<AActor*>& Spared);
-	void SpitMagma();
+	void SpitAcid();
+
+	// Rift Borer: rolled up into a ball that hops after the player.
+	UPROPERTY(ReplicatedUsing = OnRep_Ball)
+	bool bBall = false;
+	UFUNCTION()
+	void OnRep_Ball();
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> BallBody;
+	float BallAge = 0.f;
+	float BallTurn = 0.f;
+	int32 HopsLeft = 0;
+	float HopWait = 0.f;
+	TWeakObjectPtr<AActor> HopTarget;
+	void SpinBall(float DeltaTime);
+	void Hop();
+	void BallLanding();
+	void Uncurl();
+
+	// Mirrorback Beetle: a ray of light straight out of the mirror
+	FVector GetMirrorFace() const;
+	FVector GetRayEnd(const FVector& Mirror) const;
+	void FireMirrorRay();
+
+	void ClapShields();	// Stone Sentinel, up close
+	void CallThunder();	// Storm Tengu: a row of lightning
 	void TickBurrow(float DeltaTime);
 	void FinishBurrow(bool bErupt);
 	bool FindBurrowExit(FVector& OutCenter) const;
@@ -228,7 +253,7 @@ protected:
 	void StrikePulse(const FLinearColor& Color, const TCHAR* Sound, float Volume = .8f, float Pitch = 1.f);
 	void Cry(const TCHAR* Sound, const FVector& Location, float Volume = .8f, float Pitch = 1.f);
 
-	bool bSecondAttack = false;
+	int32 AttackKind = 0;
 	float BoulderFlight = 0.f;	// Seconds the thrown boulder is in the air
 	void ThrowBoulder();
 
@@ -253,6 +278,7 @@ protected:
 	{
 		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
 		float Intensity;
+		FLinearColor Glow;
 	};
 	TArray<FLuminousSlot> LuminousSlots;
 	float LightUpdateIn = 0.f;

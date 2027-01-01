@@ -37,6 +37,9 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
+	/** A ground warning that moves along with its owner. */
+	void FollowOwner(float Radius) { FollowRadius = Radius; }
+
 	/** Null-safe helper to spawn any Niagara system asset by path (e.g. /Game/Duck/VFX/NS_HitImpact.NS_HitImpact) */
 	static void SpawnNiagaraEffect(
 		UWorld* World,
@@ -126,6 +129,7 @@ protected:
 	FRotator SlashBaseRot = FRotator::ZeroRotator;
 	float SlashSweepDegrees = 75.f;
 	float WaveHeight = 1.f;
+	float FollowRadius = 0.f;
 	FLinearColor BaseColor = FLinearColor::White;
 	FLinearColor SecondaryColor = FLinearColor::White;
 	bool bUsingCustomGroundMat = false;

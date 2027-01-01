@@ -1201,7 +1201,7 @@ def TwinChest_Base():
         model.plate('gold', [(side * 31 + a, 27 + b) for a, b in ((0, -16), (13, 0), (0, 16), (-13, 0))], 38, 41)
         model.ball('jade', (41, side * 31, 27), (5, 8, 10), 1)
     model.box('gold', (0, 0, 27), (76, 9, 50))
-    model.box('gold', (0, 0, 51), (64, 7, 10))
+    model.box('gold', (0, 0, 51.5), (64, 7, 10.6))
     return model.export('TwinChest_Base')
 
 
@@ -1245,7 +1245,7 @@ def LargeChest_Lid():
     dome(model, 'ivory', -72, 72, 30)
     for y in (-66, -37, 37, 66):
         dome(model, 'gold', y - 5, y + 5, 33, 41, 2)
-    dome(model, 'purple', -17, 17, 33, 40, 2)
+    dome(model, 'purple', -17, 17, 33, 40, 2.6)
     for y in (-19, 19):
         dome(model, 'gold', y - 3, y + 3, 35, 42, 2)
     # A crown on top
@@ -1281,7 +1281,8 @@ def CursedChest_Base():
 
 def CursedChest_Lid():
     model = Model()
-    dome(model, 'ink', -58, 58, 24)
+    # Ends inside the outer bands. Two faces in one plane flicker.
+    dome(model, 'ink', -56.5, 56.5, 24)
     for y in (-54, -18, 18, 54):
         dome(model, 'red', y - 4, y + 4, 28, 41, 2)
         model.rod('ivory', (2, y, 28), (-8, y, 47 if abs(y) < 30 else 42), 6, 6, .5)
@@ -1317,7 +1318,7 @@ def GambleChest_Base():
 
 def GambleChest_Lid():
     model = Model()
-    model.loft('purple', [rounded(39, 58, 9, 0), rounded(39, 58, 9, 8), rounded(30, 48, 9, 20)])
+    model.loft('purple', [rounded(39, 58, 9, .8), rounded(39, 58, 9, 8), rounded(30, 48, 9, 20)])
     model.loft('gold', [rounded(41, 60, 9, 0), rounded(41, 60, 9, 5)])
     # A die balanced on one corner, over a coin
     model.lathe('gold', [(25, 19), (25, 24), (20, 26)], n=16)

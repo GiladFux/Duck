@@ -31,7 +31,8 @@ enum class EDuckProjectileStyle : uint8
 	Magma			UMETA(DisplayName = "Magma Glob"),
 	PrismDart		UMETA(DisplayName = "Prism Dart"),
 	Wisp			UMETA(DisplayName = "Lantern Wisp"),
-	Ember			UMETA(DisplayName = "Ember")
+	Ember			UMETA(DisplayName = "Ember"),
+	Acid			UMETA(DisplayName = "Acid Glob")
 };
 
 enum class EDuckAttackOrigin : uint8
@@ -123,14 +124,14 @@ enum class EDuckEnemyBehavior : uint8
 	Swarmer				UMETA(DisplayName = "Swarmer (Fast Melee / Leap)"),
 	Spitter				UMETA(DisplayName = "Spitter (Ranged Kiter)"),
 	Charger				UMETA(DisplayName = "Charger (Bull Rush + Long Boulder Throw)"),
-	Weaver				UMETA(DisplayName = "Weaver (Three Ground Eruptions)"),
+	Weaver				UMETA(DisplayName = "Weaver (Four Ground Eruptions)"),
 	LanternWraith		UMETA(DisplayName = "Lantern Wraith (3-Bolt Spread + Misty Blink)"),
-	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Leaping Slam + Ally Barrier)"),
-	StormTengu			UMETA(DisplayName = "Storm Tengu (Lightning Dive + Second Dash)"),
+	TerracottaSentinel	UMETA(DisplayName = "Terracotta Sentinel (Leaping Slam + Shield Clap + Ally Barrier)"),
+	StormTengu			UMETA(DisplayName = "Storm Tengu (Lightning Dive + Second Dash + Row of Lightning)"),
 	EmberJackal			UMETA(DisplayName = "Ember Jackal (Pounce + Ember Breath)"),
 	MoonMoth			UMETA(DisplayName = "Moonsilk Moth (Homing Mothlings)"),
-	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrow + Stone Ring + Magma)"),
-	MirrorBeetle		UMETA(DisplayName = "Mirrorback Beetle (Reflecting Shield + Shard Fan)"),
+	RiftBorer			UMETA(DisplayName = "Rift Borer (Burrow + Stone Ring + Acid + Hopping Ball)"),
+	MirrorBeetle		UMETA(DisplayName = "Mirrorback Beetle (Reflecting Shield + Shard Fan + Ray)"),
 	BellKeeper			UMETA(DisplayName = "Bell Keeper (Protects Allies + Toll)"),
 	CinderPuffer		UMETA(DisplayName = "Cinder Puffer (Rolling Bomb)"),
 	// Minibosses. ADuckMiniboss::IsKind counts on them being together and last.

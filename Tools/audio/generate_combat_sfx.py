@@ -605,6 +605,115 @@ def _(m):
     return room(drive(m.tape, 1.6), .5, .18, 2600)
 
 
+@sound("AcidSpit", 1., .9)
+def _(m):
+    # It hawks, retches and spits: a wet rattle in the throat, then the burst from the lips
+    rattle = .5 + .5 * np.sign(np.sin(2 * np.pi * np.cumsum(glide(.53, 19, 34)) / RATE))
+    m.add(growl(m, .53, 92, 138, 38, (520, 1350)) * swell(.53, .8, 1.1), 0, 1.1)
+    m.add(band(m.noise(.53), 700, 2600) * rattle * swell(.53, .85, 1.3), 0, 1.)
+    m.add(band(m.noise(.03), 300, 5200) * fall(.03, .006, .0005), .55, 1.8)
+    m.add(moving_band(m.noise(.26), glide(.26, 3400, 900, 2.), .9) * fall(.26, .06, .004), .55, 2.2)
+    m.add(tone(glide(.16, 520, 150, 2.)) * fall(.16, .05, .004), .56, .9)
+    for _ in range(9):
+        f = m.rng.uniform(380, 950)
+        m.add(tone(glide(.045, f, f * 1.9)) * fall(.045, .012, .002), m.rng.uniform(.59, .87), m.rng.uniform(.2, .45))
+    return drive(m.tape, 1.25)
+
+
+@sound("AcidSplash", 2.1, .85)
+def _(m):
+    # A wet slap, bubbles, and the ground hissing long after
+    m.add(band(m.noise(.14), 250, 3800) * fall(.14, .03, .001), 0, 2.).add(thump(.25, 190, 62, .05), 0, .9)
+    m.add(moving_band(m.noise(.4), glide(.4, 2600, 600, 2.), .9) * fall(.4, .09, .004), .01, 1.5)
+    t = clock(2.05)
+    hiss = band(m.noise(2.05), 4200, 13000) * (.7 + .3 * band(m.noise(2.05), 3, 14) * 14)
+    m.add(hiss * np.minimum(1, t / .09) * np.exp(-t / .75), .04, 1.15)
+    m.add(crackle(m, 2., 130, 2600, 9000) * np.exp(-clock(2.) / .8), .05, .8)
+    for _ in range(26):
+        at, f = m.rng.uniform(.06, 1.6), m.rng.uniform(240, 820)
+        m.add(tone(glide(.07, f, f * m.rng.uniform(1.7, 2.6))) * fall(.07, .018, .004), at, m.rng.uniform(.15, .5) * np.exp(-at * .9))
+    return m.tape
+
+
+@sound("BorerCurl", .75, .8)
+def _(m):
+    # Plates snap shut one over another, then the ball spins up
+    for i in range(8):
+        f = 380 + 55 * i
+        m.add(ring(.09, [(f, 1, .016), (f * 2.3, .6, .010), (f * 3.9, .3, .006)]), .02 + i * .036, .55)
+        m.add(band(m.noise(.02), 900, 6000) * fall(.02, .004), .02 + i * .036, .6)
+    t = clock(.5)
+    spin = .35 + .65 * np.abs(np.sin(np.pi * np.cumsum(glide(.5, 7, 21)) / RATE))
+    m.add(band(m.noise(.5), 120, 1100) * spin * swell(.5, .75, 1.2), .25, 1.7)
+    return drive(m.tape, 1.3)
+
+
+@sound("BorerBounce", .55, .85)
+def _(m):
+    m.add(thump(.35, 150, 48, .07), 0, 1.3).add(band(m.noise(.1), 200, 2200) * fall(.1, .02), 0, 1.)
+    for i, f in enumerate((430, 610, 820)):
+        m.add(ring(.14, [(f, 1, .022), (f * 2.4, .5, .013)]), .004 + i * .018, .4)
+    m.add(shards(m, .4, 16, 300, 1500, .012, .03, .12), 0, .5)
+    return drive(m.tape, 1.4)
+
+
+@sound("MirrorCharge", .8, .7)
+def _(m):
+    # Light gathers in the glass: two rubbed notes that climb and beat against each other
+    t = clock(.78)
+    for f, g in ((587, .6), (594, .5), (1174, .35), (1766, .25)):
+        m.add(tone(glide(.78, f, f * 1.5, .6)) * (t / .78) ** 1.4 * np.minimum(1, (.78 - t) / .02), 0, g)
+    m.add(moving_band(m.noise(.78), glide(.78, 2200, 9000, .7), .3) * swell(.78, .9, 1.8), 0, .9)
+    return room(m.tape, .3, .2, 9000)
+
+
+@sound("MirrorRay", .6, .9)
+def _(m):
+    # A glassy zap, sharp at the front with a falling tail
+    m.add(band(m.noise(.015), 2500, 14000) * fall(.015, .003, .0002), 0, 1.5)
+    m.add(tone(glide(.3, 3900, 700, 3.), (1, .45, .3, .15)) * fall(.3, .07, .001), 0, 1.)
+    m.add(tone(glide(.25, 420, 130, 2.)) * fall(.25, .06), 0, .7)
+    m.add(ring(.5, [(1976, .5, .12), (2960, .4, .09), (4434, .3, .05)]), .01, .45)
+    return room(m.tape, .3, .2, 9000)
+
+
+@sound("ShieldClap", 1.1, .95)
+def _(m):
+    # Two slabs of jade slammed together
+    m.add(band(m.noise(.03), 600, 7000) * fall(.03, .006, .0004), 0, 1.7).add(thump(.5, 150, 46, .12), 0, 1.4)
+    m.add(ring(.9, [(311, 1, .14), (523, .8, .19), (784, .6, .15), (1245, .4, .08), (1905, .25, .05)]), 0, .75)
+    m.add(ring(.9, [(318, .8, .13), (533, .6, .17), (1262, .3, .07)]), .012, .6)
+    m.add(moving_band(m.noise(.5), glide(.5, 1500, 260, 2.), .9) * fall(.5, .1, .004), .01, 1.1)
+    m.add(shards(m, .9, 26, 380, 2200, .016, .05, .2), 0, .4)
+    return room(drive(m.tape, 1.3), .5, .2, 4000)
+
+
+@sound("TenguScreech", .85, .85)
+def _(m):
+    # A hoarse raptor's cry that calls the storm
+    t = clock(.62)
+    f = np.concatenate([glide(.10, 1150, 2750), glide(.20, 2750, 2450), glide(.32, 2450, 1050)])[:len(t)]
+    f = np.pad(f, (0, len(t) - len(f)), mode="edge")
+    rasp = 1 + .05 * np.sin(2 * np.pi * 58 * t) + .03 * np.sin(2 * np.pi * 91 * t)
+    cry = tone(f * rasp, (1, .7, .5, .3, .2)) * (.7 + .3 * np.sin(2 * np.pi * 58 * t))
+    m.add(cry * np.minimum(1, t / .02) * np.minimum(1, (.62 - t) / .18), 0, .8)
+    m.add(moving_band(m.noise(.62), f * 1.3, .5) * swell(.62, .3, 1.2), 0, 1.3)
+    m.add(crackle(m, .5, 120, 2200, 9000) * swell(.5, .7), .25, .8)
+    return room(m.tape, .6, .25, 6000)
+
+
+@sound("ThunderStrike", 1.2, .9)
+def _(m):
+    # Close lightning: the crack tears, the boom rolls after it
+    m.add(m.noise(.012) * fall(.012, .002, .0002), 0, 1.8)
+    for _ in range(7):
+        m.add(band(m.noise(.03), 1400, 12000) * fall(.03, .006, .0004), m.rng.uniform(0, .09), m.rng.uniform(.5, 1.2))
+    m.add(moving_band(m.noise(.5), glide(.5, 5200, 420, 2.5), 1.) * fall(.5, .09, .001), 0, 1.7)
+    m.add(thump(.9, 110, 34, .24), .015, 1.2)
+    m.add(band(m.noise(1.1), 50, 420) * fall(1.1, .3, .03) * (.7 + .3 * np.sin(2 * np.pi * 9 * clock(1.1))), .03, 1.7)
+    return room(drive(m.tape, 1.5), .5, .2, 3200)
+
+
 @sound("TenguDive", .75, .8)
 def _(m):
     t = clock(.55)

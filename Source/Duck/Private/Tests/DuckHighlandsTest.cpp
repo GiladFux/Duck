@@ -1102,7 +1102,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		// XP follows threat, which has climbed a little by now. The checks below run in this frame.
 		PS->GetWorld()->GetGameState<ADuckGameState>()->ThreatLevel = 1.f;
 		Strike(4.f, true, true, 0.f, TEXT("Fang kills no longer heal"));
-		Test.TestEqual(TEXT("Standard enemy awards 2 XP"), PS->GetRunXP(), 2);
+		Test.TestEqual(TEXT("Standard enemy awards 3 XP"), PS->GetRunXP(), 3);
 		Relics->ClearRelics();
 		// These two heal through a proc, unlike the plain stat relics above.
 		auto HealRelic = [&](FName Id) -> UDuckRelicData*
@@ -1147,11 +1147,11 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Two Downy Nests add 132% regeneration"), PS->GetHealthRegenPerSecond(), (InitialMaxHP * 0.0075f + 1.f) * 2.32f, 0.001f);
 			Relics->ClearRelics();
 		}
-		Test.TestEqual(TEXT("An early kill gives 2 XP"), PS->GetRunXP(), 8);
+		Test.TestEqual(TEXT("An early kill gives 3 XP"), PS->GetRunXP(), 12);
 		Test.TestEqual(TEXT("Still level one"), PS->GetRunLevel(), 1);
 		Strike(1.f, false, true, 0.f, TEXT("A kill without relics does not heal"));
-		Test.TestEqual(TEXT("Fifth kill counts as well"), PS->GetRunXP(), 10);
-		PS->AddRunXP(40);
+		Test.TestEqual(TEXT("Fifth kill counts as well"), PS->GetRunXP(), 15);
+		PS->AddRunXP(35);
 		Test.TestEqual(TEXT("50 XP grant a level"), PS->GetRunLevel(), 2);
 		Test.TestEqual(TEXT("Exact threshold consumes earned XP"), PS->GetRunXP(), 0);
 		Test.TestEqual(TEXT("Next threshold is 1.55 times as high"), PS->GetXPToNextLevel(), 78);

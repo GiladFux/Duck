@@ -66,10 +66,10 @@ struct FDuckScalingConfig
 
 struct FDuckProgression
 {
-	int32 EnemyXP = 2;
-	int32 EliteXP = 5;
-	int32 BossXP = 40;
-	float XPThreatExponent = 2.5f;
+	int32 EnemyXP = 3;
+	int32 EliteXP = 8;
+	int32 BossXP = 60;
+	float XPThreatExponent = 1.75f;
 	int32 FirstLevelXP = 50;
 	float XPGrowthPerLevel = 1.55f;
 	float MaxHealthPercent = 30.f;
