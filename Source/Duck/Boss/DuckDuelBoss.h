@@ -35,7 +35,15 @@ public:
 	/** For tests and pictures: goes to the health at which this phase starts */
 	void ForcePhase(int32 Phase);
 
+	/** Out of sight and out of the fight while the film of its entrance runs */
+	void Hold();
+	/** The fight starts. bSeen: the players watched the whole entrance. */
+	void Release(bool bSeen);
+	bool IsHeld() const { return bHeld; }
+
 protected:
+	/** Shows itself after Release, or at once when there is no film */
+	virtual void Appear(bool bSeen) {}
 	/** For constructors: gives the boss its size and its body */
 	template <class T> T* MakeBody(float Radius, float HalfHeight)
 	{
@@ -141,6 +149,7 @@ private:
 	float Entrance = 0.f;		// Left of the start of a phase
 	bool bEnteringPhase = false;
 	bool bPhaseDue = false;
+	bool bHeld = false;
 	int32 PendingPhase = 1;
 	double NextFlinch = 0.;
 	float ArenaTick = 0.f;

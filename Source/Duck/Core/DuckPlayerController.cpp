@@ -1,6 +1,7 @@
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckArrival.h"
 #include "Core/DuckEnding.h"
+#include "Core/DuckBossFilm.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckCommsComponent.h"
 #include "Core/DuckPlayerState.h"
@@ -558,6 +559,7 @@ void ADuckPlayerController::Tick(float DeltaTime)
 	}
 
 	TickEnding(DeltaTime);
+	TickBossFilm(DeltaTime);
 	TickArrival();
 	TickRaceLeave(DeltaTime);
 
@@ -1197,9 +1199,56 @@ void ADuckPlayerController::TickEnding(float DeltaTime)
 	}
 }
 
+void ADuckPlayerController::TickBossFilm(float DeltaTime)
+{
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!GS) return;
+	const float Start = GS->StagePhase == EDuckStagePhase::BossFight ? GS->BossFilmServerTime : 0.f;
+	if (BossFilm)
+	{
+		// It holds its last picture until the host has put the real one in his place.
+		const bool bHeld = IsInputKeyDown(EKeys::SpaceBar) || IsInputKeyDown(EKeys::Escape) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+		BossFilm->SkipHold = bHeld && BossFilm->GetTime() > .5f ? BossFilm->SkipHold + DeltaTime / .6f : 0.f;
+		const bool bSkip = BossFilm->SkipHold >= 1.f;
+		if (Start == SeenBossFilm && !bSkip && ActiveMenuScreen == EDuckMenuScreen::None && BossFilm->GetTime() < ADuckBossFilm::Length + 2.f) return;
+		const bool bWatched = Start != SeenBossFilm && GetPawn();
+		BossFilm->Retire();
+		if (GetViewTarget() == BossFilm && GetPawn()) SetViewTargetWithBlend(GetPawn(), bWatched ? .7f : .25f, VTBlend_EaseInOut, 2.f);
+		BossFilm = nullptr;
+		if (Start == SeenBossFilm) ServerBossFilmDone();
+		return;
+	}
+	if (Start <= 0.f || Start == SeenBossFilm || !GetPawn()) return;
+	const TActorIterator<ADuckWorldBuilder> Land(GetWorld());
+	const float Since = GS->GetServerWorldTimeSeconds() - Start;
+	if (!Land || (Since < 3.f && !Land->IsNearBossArena(GetPawn()->GetActorLocation()))) return;
+	SeenBossFilm = Start;
+	// Who joins in the middle just waits for the fight.
+	if (Since >= 3.f) { ServerBossFilmDone(); return; }
+	ReleaseHeldInputs();
+	bShowInventoryOverlay = false;
+	bShowClassSelectOverlay = false;
+	FActorSpawnParameters Params;
+	Params.Owner = this;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	BossFilm = GetWorld()->SpawnActor<ADuckBossFilm>(Params);
+	if (BossFilm) BossFilm->Begin(this, FMath::Max(0.f, Since));
+}
+
+bool ADuckPlayerController::IsWaitingForBossFilm() const
+{
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	return GS && !BossFilm && GS->StagePhase == EDuckStagePhase::BossFight && GS->BossFilmServerTime > 0.f && SeenBossFilm == GS->BossFilmServerTime;
+}
+
+void ADuckPlayerController::ServerBossFilmDone_Implementation()
+{
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ADuckGameMode>()) Mode->NoteBossFilmDone(this);
+}
+
 bool ADuckPlayerController::IsPanelOpen() const
 {
-	return bSandboxPanelOpen || HavenPanel.IsSet() || Ending || (Arrival && !Arrival->HasLanded());
+	return bSandboxPanelOpen || HavenPanel.IsSet() || Ending || BossFilm || (Arrival && !Arrival->HasLanded());
 }
 
 bool ADuckPlayerController::IsArrivalDue() const

@@ -1944,6 +1944,7 @@ void ADuckHUD::DrawHUD()
 	}
 
 	if (PC && DrawEnding(PC, PS)) return;
+	if (PC && DrawBossFilm(PC)) return;
 	if (PC && DrawArrival(PC)) return;
 
 	if (PC && PC->HavenPanel.IsSet())

@@ -274,6 +274,8 @@ void ADuckWorldBuilder::PlaceArenaLamp(const FVector& Offset, const FLinearColor
 	Light->SetCastShadows(false);
 	Light->bUseInverseSquaredFalloff = false;
 	Light->LightFalloffExponent = 2.f;
+	// The polished floor of the hall must not throw the egg back as a white spot.
+	if (Chapter == 5) Light->SetSpecularScale(.12f);
 	Light->RegisterComponent();
 	Light->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 	Light->SetWorldLocation(BossArenaCenter - FVector(0., 0., 140.) + Offset);
@@ -416,7 +418,7 @@ void ADuckWorldBuilder::BuildShrineGarden()
 	Night.SunColor = FLinearColor(.56f, .72f, 1.f);
 	Night.Rayleigh = FLinearColor(.05f, .12f, .42f);
 	Night.SkyLum = FLinearColor(.16f, .24f, .5f);
-	Night.SkyLightIntensity = 1.5f;
+	Night.SkyLightIntensity = 1.25f;
 	Night.SkyLightColor = FLinearColor(.42f, .56f, 1.f);
 	Night.FogColor = FLinearColor(.05f, .09f, .24f);
 	Night.FogDirColor = FLinearColor(.5f, .55f, .7f);
@@ -706,6 +708,16 @@ void ADuckWorldBuilder::BuildCrowHall()
 	}
 	for (const FVector& Perch : GetPerches()) PlaceArenaPiece(TEXT("HallPier"), FVector(Perch - BossArenaCenter) * FVector(1., 1., 0.), 0.f, FVector::OneVector, true);
 
+	// The throne under the cage, guards along the walls, bowls of fire along the carpet
+	PlaceArenaPiece(TEXT("Throne"), FVector(ThroneX, 0., 0.), 0.f, FVector::OneVector, true);
+	for (const double Angle : {72., 98., 124., 150., 210., 236., 262., 288.}) PlaceArenaPiece(TEXT("CrowGuard"), Polar(Angle, 5250.), Angle + 180., FVector::OneVector, true);
+	for (const double X : {-3250., -2450., 2450., 3250.})
+	{
+		for (const double Side : {-1., 1.}) PlaceArenaPiece(TEXT("HallBrazier"), FVector(X, Side * 780., 0.), Side * 90.f, FVector::OneVector, true);
+		PlaceArenaLamp(FVector(X, 0., 420.), FLinearColor(1.f, .36f, .10f), 1900.f, {7.f, 6.f, 6.f, 3.f});
+	}
+	PlaceArenaLamp(FVector(ThroneX - 420., 0., 330.), FLinearColor(1.f, .07f, .12f), 1100.f, {5.f, 3.f, 3.f, 0.f});
+
 	// Four chandeliers hang from the ribs of the lost roof
 	int32 Number = 0;
 	for (const double X : {-1150., 1150.}) for (const double Side : {-1., 1.})
@@ -786,7 +798,7 @@ void ADuckWorldBuilder::BuildCrowHall()
 	// Night with a violet sky. The moon comes from behind the party and shows the crow, the egg warms its breast.
 	FDuckSky Night;
 	Night.SunRot = FRotator(-50.f, 28.f, 0.f);
-	Night.SunIntensity = 4.2f;
+	Night.SunIntensity = 3.6f;
 	Night.SunColor = FLinearColor(.66f, .66f, 1.f);
 	Night.Rayleigh = FLinearColor(.16f, .09f, .42f);
 	Night.MieScale = .02f;
@@ -800,7 +812,7 @@ void ADuckWorldBuilder::BuildCrowHall()
 	Night.FogColor = FLinearColor(.17f, .10f, .34f);
 	Night.FogDirColor = FLinearColor(.5f, .3f, .8f);
 	Night.Bloom = .7f;
-	Night.Vignette = .3f;
+	Night.Vignette = .42f;
 	Night.Exposure = .1f;
 	FDuckSky Gale = Night;
 	Gale.SunIntensity = 3.2f;

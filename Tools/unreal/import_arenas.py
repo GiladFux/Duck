@@ -21,7 +21,7 @@ library = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
 EXACT, NONE, FLOOR = "exact", "none", "floor"
 # Exact: what is seen is what one bumps into. Floor: level ground at height 0, joints and all. None: out of reach.
 PIECES = {
-    "HallFloor": FLOOR, "HallWall": NONE, "HallWallBroken": NONE, "Crow": NONE, "CrowWing": NONE, "HallSteps": EXACT, "HallPier": EXACT,
+    "HallFloor": FLOOR, "HallWall": NONE, "HallWallBroken": NONE, "Crow": NONE, "CrowWing": NONE, "HallSteps": EXACT, "HallPier": EXACT, "Throne": EXACT, "CrowGuard": EXACT, "HallBrazier": EXACT,
     "Chandelier": NONE, "ChandelierFallen": EXACT, "HallChain": NONE, "HallRib": NONE, "HallBanner": NONE, "HallSpires": NONE, "StormRing": NONE, "CloudSea": NONE,
     "GardenFloor": FLOOR, "Torii": NONE, "MapleRed": NONE, "MapleGold": NONE, "Lantern": EXACT, "GardenRocks": EXACT, "TeaDeck": EXACT, "LanternString": NONE, "LanternPole": NONE, "Pagoda": NONE,
     "Hills": NONE, "SunDisc": NONE, "MoonDisc": NONE, "Lilies": NONE, "Water": NONE, "Bridge": NONE, "SkyLanterns": NONE, "LeafFall": NONE,

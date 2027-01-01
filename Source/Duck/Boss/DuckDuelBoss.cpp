@@ -176,8 +176,34 @@ FString ADuckDuelBoss::GetTell() const
 	return bResting ? TEXT("WORN OUT  ·  STRIKE") : FString();
 }
 
+void ADuckDuelBoss::Hold()
+{
+	if (!HasAuthority()) return;
+	ResetMove(.5f);
+	bHeld = true;
+	Body->SetGone(true);
+	// Without collision he would fall through the floor.
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->SetMovementMode(MOVE_None);
+	AbilitySystemComponent->ApplyTimedTagEffect(DuckTags::State_Invulnerable, 3600.f, 1.f);
+}
+
+void ADuckDuelBoss::Release(bool bSeen)
+{
+	if (!HasAuthority() || !bHeld || IsDead()) return;
+	bHeld = false;
+	AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Invulnerable));
+	Body->SetGone(false);
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Wait = .9f;
+	Time = 0.f;
+	Appear(bSeen);
+	ForceNetUpdate();
+}
+
 void ADuckDuelBoss::TickFight(float DeltaTime)
 {
+	if (bHeld) return;
 	if (AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Stunned))
 	{
 		AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Stunned));

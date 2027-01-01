@@ -19,10 +19,10 @@ namespace DuckCrow
 		Total
 	};
 	const FVector HipsPlace(0., 0., 137.), ChestPlace(0., 0., 14.), HeadPlace(8., 0., 92.);
-	const FVector Shoulder(0., 54., 73.), HipSocket(0., 17., -4.);
+	const FVector Shoulder(0., 60., 73.), HipSocket(0., 17., -4.);
 	constexpr float Upper = 57.f, Lower = 52.f, Thigh = 66.f, Shin = 60.f, Ankle = 11.f;
 	constexpr float BladeSize = 1.25f, HeadSize = 1.25f;
-	constexpr float Size = 1.25f;		// Of everything
+	constexpr float Size = 1.36f;		// Of everything
 	constexpr float Crouch = .84f;		// Poses were drawn for longer legs
 
 	FVector Side(const FVector& V, double S) { return FVector(V.X, V.Y * S, V.Z); }
@@ -106,7 +106,7 @@ void UDuckCrowBody::Describe(TArray<FDuckJoint>& Out) const
 	};
 	const FVector Big(HeadSize);
 	Add(TEXT("Hips"), INDEX_NONE, TEXT("Hips"), HipsPlace, FRotator::ZeroRotator, FVector(1.05, 1.12, 1.));
-	Add(TEXT("Chest"), Hips, TEXT("Torso"), ChestPlace, FRotator::ZeroRotator, FVector(1.05, 1.14, 1.));
+	Add(TEXT("Chest"), Hips, TEXT("Torso"), ChestPlace, FRotator::ZeroRotator, FVector(1.12, 1.2, 1.));
 	Add(TEXT("Head"), Chest, TEXT("Head"), HeadPlace, FRotator::ZeroRotator, Big);
 	Add(TEXT("Jaw"), Head, TEXT("Jaw"), FVector(12., 0., 4.) * HeadSize, FRotator::ZeroRotator, Big);
 	Add(TEXT("Crown"), Head, TEXT("Crown"), FVector(-2., 0., 36.) * HeadSize, FRotator(7.f, 0.f, 5.f), Big);
@@ -272,7 +272,9 @@ FCrowStance UDuckCrowBody::Roam() const
 	const float Breath = Wave(Clock * 1.7f);
 	const float Walk = FMath::Clamp(Speed / 130.f, 0.f, 1.f);
 	const float Run = Ease(260.f, 720.f, Speed);
-	S.Chest = FRotator(-5.f - 21.f * Run + 1.2f * Breath, 8.f * Wave(Gait) * Walk, FMath::Clamp(TurnRate * .045f, -12.f, 12.f));
+	// He leans over his prey and looks up from under his brows, the wings never quite shut.
+	S.Wings = .13f + .02f * Breath;
+	S.Chest = FRotator(-17.f - 12.f * Run + 1.6f * Breath, 8.f * Wave(Gait) * Walk, FMath::Clamp(TurnRate * .045f, -12.f, 12.f));
 	S.Hips = FVector(0., 0., -12. - 14. * Run + 1.5 * Breath + 7. * FMath::Abs(Wave(Gait)) * Walk);
 	S.HipsTurn = FRotator(-5.f * Run, -6.f * Wave(Gait) * Walk, 0.f);
 	S.Hand += FVector(-16. * Run + 9. * Wave(Gait) * Walk, 4., 6. * Run + 2. * Breath);
@@ -536,6 +538,31 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		const FS Ball = With(Knee, [](FS& S) { S.Turn.Pitch = -330.f; S.Move.Z = 70.; S.Wings = .7f; S.Lift = 30.f; S.Free = FVector(40., -90., 60.); S.Grip = 0.f; S.Jaw = 1.f; });
 		const FS Flat = With(Ball, [](FS& S) { S.Turn.Pitch = -20.f; S.Move.Z = 0.; });
 		return Play(Time, {{0.f, Ball}, {.5f, Flat}, {.75f, Knee}});
+	}
+	case ECrowPose::Sit:
+	case ECrowPose::Rise:
+	{
+		// On his throne: chin on his claw, the blade beside him. His eyes are out until he hears somebody.
+		const FS Bored = With(FS(), [this](FS& S)
+		{
+			const float Breath = Wave(Clock * 1.1f);
+			S.Hips = FVector(-SeatBack / Size, 0., (SeatHeight + 26. - HipsPlace.Z * Size) / Size / Crouch); S.HipsTurn = FRotator(4.f, 0.f, 0.f);
+			S.Chest = FRotator(-10.f + 1.5f * Breath, 5.f, -9.f); S.Head = FRotator(-20.f, -4.f, -10.f);
+			S.Hand = FVector(44., 74., 38.); S.Blade = FVector(.04, .1, 1.); S.Edge = FVector(.3, 1., 0.); S.Free = FVector(38., -26., 74.);
+			S.FootL = FVector(34., -38., 0.); S.FootR = FVector(12., 40., 0.); S.Glow = -.5f;
+		});
+		const FS Awake = With(Bored, [](FS& S)
+		{
+			S.Chest = FRotator(-22.f, 0.f, 0.f); S.Head = FRotator(4.f, 0.f, 7.f); S.Free = FVector(30., -84., -18.); S.Glow = 1.f; S.Wings = .22f; S.Lift = -10.f;
+		});
+		if (Pose == ECrowPose::Sit) return D < .02f ? Bored : Play(Time, {{0.f, Bored}, {D, Bored}, {D + .16f, Awake, 1.5f}, {D + 30.f, Awake}});
+		const FS Lean = With(Awake, [](FS& S) { S.Hips += FVector(34., 0., 4.); S.Chest.Pitch = -50.f; S.Head.Pitch = 6.f; S.Hand = FVector(58., 62., 30.); });
+		const FS Tall = With(FS(), [](FS& S)
+		{
+			S.Hips.Z = -4.; S.Chest = FRotator(4.f, 0.f, 0.f); S.Head = FRotator(-12.f, 0.f, 0.f); S.Hand = FVector(30., 84., 40.); S.Blade = FVector(.04, .12, 1.); S.Edge = FVector(.3, 1., 0.);
+			S.Free = FVector(14., -86., -24.); S.Wings = .8f; S.Lift = 14.f; S.Glow = 1.f; S.Cape = 10.f;
+		});
+		return Play(Time, {{0.f, Awake}, {D * .45f, Lean}, {D, Tall}, {D + 30.f, Tall}});
 	}
 	case ECrowPose::Death:
 	{

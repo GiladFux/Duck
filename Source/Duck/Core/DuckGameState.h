@@ -79,6 +79,10 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
 	float EndingServerTime = 0.f;
 
+	/** When the film of the last boss's entrance started. 0 when none runs. */
+	UPROPERTY(Replicated)
+	float BossFilmServerTime = 0.f;
+
 	// --- Boss HUD State ---
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Boss")
 	bool bBossActive = false;

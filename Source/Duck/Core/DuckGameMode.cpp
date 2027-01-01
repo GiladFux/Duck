@@ -1,6 +1,8 @@
 #include "Core/DuckGameMode.h"
 #include "Core/DuckArrival.h"
 #include "Core/DuckEnding.h"
+#include "Core/DuckBossFilm.h"
+#include "Boss/DuckCrowKing.h"
 #include "Stage/DuckStageEvents.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
@@ -309,6 +311,7 @@ void ADuckGameMode::EnterMainMenuWorld(bool bGenerateFreshWorld)
 		GS->RunElapsedSeconds = 0.f;
 		GS->ThreatLevel = 1.0f;
 		GS->EndingServerTime = 0.f;
+	GS->BossFilmServerTime = 0.f;
 		GS->ActiveThemeName = TEXT("THE GILDED HIGHLANDS");
 		GS->ActiveThemeDesc = TEXT("");
 		GS->BannerTitle = TEXT("");
@@ -649,6 +652,7 @@ void ADuckGameMode::StartStage(int32 NewStageIndex)
 	GS->StageIndex = FMath::Max(1, NewStageIndex);
 	GS->StagePhase = EDuckStagePhase::Exploring;
 	GS->EndingServerTime = 0.f;
+	GS->BossFilmServerTime = 0.f;
 	// Refresh ThreatLevel immediately so newly spawned chests & anvils use this stage's prices
 	GS->ThreatLevel = DuckScaling::ComputeThreatLevel(GS->StageIndex, GS->RunElapsedSeconds, GS->PartySize, GS->Difficulty);
 	if (const UDuckPlaytestSettings* Playtest = UDuckPlaytestSettings::GetActive(); Playtest && Playtest->bOverrideDifficulty)
@@ -837,8 +841,40 @@ void ADuckGameMode::TeleportPartyToBossArena()
 	{
 		Boss->InitBossForStage(GS->StageIndex, GS->ThreatLevel, ArenaCenter);
 		ActiveBoss = Boss;
+		BossFilmDone.Reset();
+		GS->BossFilmServerTime = 0.f;
+		GetWorldTimerManager().ClearTimer(BossFilmHandle);
+		if (auto* King = Cast<ADuckCrowKing>(Boss); King && ADuckBossFilm::IsWanted())
+		{
+			King->Hold();
+			GS->BossFilmServerTime = GS->GetServerWorldTimeSeconds();
+			GetWorldTimerManager().SetTimer(BossFilmHandle, this, &ADuckGameMode::EndBossFilm, ADuckBossFilm::Length, false);
+		}
 	}
 	if (!bSandbox) NoteArrival(false);
+}
+
+void ADuckGameMode::NoteBossFilmDone(ADuckPlayerController* Player)
+{
+	const auto* GS = GetGameState<ADuckGameState>();
+	if (!Player || !GS || GS->BossFilmServerTime <= 0.f) return;
+	BossFilmDone.Add(Player);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		auto* Other = Cast<ADuckPlayerController>(It->Get());
+		if (Other && Other->GetPawn() && !BossFilmDone.Contains(Other)) return;
+	}
+	EndBossFilm();
+}
+
+void ADuckGameMode::EndBossFilm()
+{
+	GetWorldTimerManager().ClearTimer(BossFilmHandle);
+	auto* GS = GetGameState<ADuckGameState>();
+	if (!GS || GS->BossFilmServerTime <= 0.f) return;
+	const bool bSeen = GS->GetServerWorldTimeSeconds() - GS->BossFilmServerTime > ADuckBossFilm::Length - .3f;
+	GS->BossFilmServerTime = 0.f;
+	if (auto* King = Cast<ADuckCrowKing>(ActiveBoss.Get())) King->Release(bSeen);
 }
 
 void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
@@ -1013,6 +1049,7 @@ void ADuckGameMode::EnterHaven()
 
 	GS->StagePhase = EDuckStagePhase::Haven;
 	GS->EndingServerTime = 0.f;
+	GS->BossFilmServerTime = 0.f;
 	for (TActorIterator<ADuckPlayerState> It(GetWorld()); It; ++It) It->CountHavenVisit();
 	GS->ActiveThemeName = TEXT("Duck Haven");
 	GS->ActiveThemeDesc = TEXT("A quiet island between the stages");

@@ -1617,6 +1617,7 @@ namespace DuckCoopQA
 		double BeatTime = 0.;
 		bool bHostMarked = false, bGuestMarked = false;
 		bool bMalcorHitFocus = false, bShadeHitOther = false;
+		bool bSawFilm = false;		// Of Malcor's entrance, while the real one was out of sight
 		float MinHostMark = 1e9f, MinGuestMark = 1e9f;
 
 		static FString SentinelPath(const TCHAR* Name)
@@ -1815,8 +1816,11 @@ namespace DuckCoopQA
 					TActorIterator<ADuckCrowKing> KingIt(World);
 					ADuckCrowKing* Malcor = KingIt ? *KingIt : nullptr;
 					if (!Malcor) return true;
+					bSawFilm |= Local->GetBossFilm() && Malcor->IsHeld() && Malcor->IsBurrowed();
+					if (Malcor->IsHeld()) return true;
 					if (Beat == 0)
 					{
+						FScenario::Check(bSawFilm, TEXT("Host sees Malcor come down from his throne"));
 						ProtectAndPlace(*Land, Local, Guest);
 						Malcor->ForcePhase(3);
 						SetBeat(1);
@@ -1960,8 +1964,11 @@ namespace DuckCoopQA
 				TActorIterator<ADuckCrowShade> ShadeIt(World);
 				ADuckCrowShade* Shade = ShadeIt ? *ShadeIt : nullptr;
 				const FVector OutsideStorm = Floor + FVector(4500., 0., 0.);
+				bSawFilm |= Local->GetBossFilm() && Malcor && Malcor->IsBurrowed();
 				if (Beat == 0 && Malcor && Malcor->BossPhase == 3 && Land->GetArenaAct() == 2 && Shade && Malcor->GetCrowned() == Malcor)
 				{
+					FScenario::Check(bSawFilm, TEXT("Guest sees Malcor come down from his throne"));
+					FScenario::Check(!Local->GetBossFilm() && !Malcor->IsBurrowed(), TEXT("The film is over for the guest and Malcor is there"));
 					SetBeat(1);
 				}
 				else if (Beat == 1)

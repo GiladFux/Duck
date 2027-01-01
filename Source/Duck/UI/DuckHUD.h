@@ -398,6 +398,8 @@ protected:
 	// The ending (DuckEndingHud.cpp)
 	/** The film's black bars, captions and skip hint. True while it owns the screen. */
 	bool DrawEnding(ADuckPlayerController* PC, ADuckPlayerState* PS);
+	/** True while the last boss comes down from his throne */
+	bool DrawBossFilm(ADuckPlayerController* PC);
 	void DrawWinScreen(ADuckPlayerController* PC, ADuckPlayerState* PS);
 
 	// Buttons of the last frame let a gamepad move between them.

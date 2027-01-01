@@ -5,8 +5,8 @@ divided by ROOM, so that new colours leave finished meshes as they are.
 """
 PALETTE = {
     # 5 The hall of the crow king
-    "HallLight": ("8F8068", .78, 0, 0), "HallPale": ("6F6A8C", .8, 0, 0), "HallGrout": ("3A3552", .95, 0, 0),
-    "HallStone": ("6A5E98", .85, 0, 0), "HallDark": ("453B6C", .85, 0, 0), "HallTrim": ("8C80B0", .7, 0, 0),
+    "HallLight": ("574A68", .62, 0, 0), "HallPale": ("332B4D", .58, 0, 0), "HallGrout": ("110D1C", .8, 0, 0),
+    "HallStone": ("42376A", .7, 0, 0), "HallDark": ("241D3C", .6, 0, 0), "HallTrim": ("63558C", .5, 0, 0),
     "CrowBlack": ("17152B", .5, 0, 0), "CrowSheen": ("272D60", .38, 0, 0), "CrowEdge": ("454C92", .4, 0, 0),
     "Gold": ("E8AE3C", .32, .75, 0), "GoldDark": ("9A6420", .42, .7, 0), "Amber": ("FFB040", .5, 0, 5), "Violet": ("9B5BFF", .5, 0, 3.5),
     "Plum": ("7C2860", .85, 0, 0), "PlumDark": ("4A1740", .9, 0, 0), "SpireFar": ("4A3F78", .95, 0, 0),
@@ -28,5 +28,7 @@ PALETTE = {
     "ForgeIron": ("31343D", .42, .82, 0), "ForgeIronEdge": ("585D6B", .35, .85, 0), "ForgeBronze": ("8F5A2B", .38, .78, 0),
     "SlagDark": ("381814", .92, 0, 0), "CraterNear": ("472622", .94, 0, 0), "CraterFar": ("6B3528", .95, 0, 0),
     "EmberGrout": ("FF5E14", .55, 0, 2.2), "EmberGlow": ("FF8A1E", .4, 0, 5.2), "MoltenHot": ("FFD24C", .35, 0, 7.),
+    # 5 again: the throne, its guards and the carpet
+    "Blood": ("FF0A1C", .4, 0, 2.6), "Carpet": ("5A1236", .95, 0, 0), "CarpetDark": ("35091F", .95, 0, 0), "Flame": ("FF9A38", .5, 0, 6.5),
 }
 ROOM = 128

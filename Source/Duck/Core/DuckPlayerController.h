@@ -58,6 +58,8 @@ enum class EDuckSummaryAction : uint8
 	LeaveParty
 };
 
+class ADuckBossFilm;
+
 UCLASS()
 class DUCK_API ADuckPlayerController : public APlayerController
 {
@@ -94,6 +96,11 @@ public:
 	const class ADuckArrival* GetArrival() const { return Arrival; }
 	/** It is about to start, as soon as the map is up. Until then the screen stays inside the rift. */
 	bool IsArrivalDue() const;
+
+	/** The film in which the last boss comes down from his throne */
+	const class ADuckBossFilm* GetBossFilm() const { return BossFilm; }
+	/** This player skipped it, and the others are still watching */
+	bool IsWaitingForBossFilm() const;
 
 	/** The film after the last boss, and the win screen that follows it */
 	const class ADuckEnding* GetEnding() const { return Ending; }
@@ -426,6 +433,12 @@ protected:
 	bool bRaceLeaveArmed = false;
 	float EndingRunTime = 0.f;
 	void TickEnding(float DeltaTime);
+
+	UPROPERTY(Transient) TObjectPtr<ADuckBossFilm> BossFilm;
+	float SeenBossFilm = 0.f;
+	void TickBossFilm(float DeltaTime);
+	UFUNCTION(Server, Reliable)
+	void ServerBossFilmDone();
 
 	UPROPERTY(Transient) TObjectPtr<ADuckArrival> Arrival;
 	/** The last arrival and departure that were shown, by their server time */

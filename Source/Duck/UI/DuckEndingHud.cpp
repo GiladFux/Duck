@@ -2,6 +2,8 @@
 #include "Core/DuckCampaign.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckEnding.h"
+#include "Core/DuckBossFilm.h"
+#include "Boss/DuckBossCharacter.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
@@ -70,6 +72,57 @@ bool ADuckHUD::DrawEnding(ADuckPlayerController* PC, ADuckPlayerState* PS)
 	const float X = W - 40.f * S, Y = H - 42.f * S;
 	DrawCombatLabel(TEXT("Hold [Space] to skip"), Reed(Film->SkipHold > 0.f ? 1.f : 0.75f), X, Y, 300.f * S, 15.f * S, EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 	if (Film->SkipHold > 0.f) DrawProgressBar(X - 160.f * S, Y + 13.f * S, 160.f * S, 5.f * S, Film->SkipHold, BillLit(), Hollow(0.85f), TEXT(""), 0);
+	return true;
+}
+
+bool ADuckHUD::DrawBossFilm(ADuckPlayerController* PC)
+{
+	const float W = Canvas->ClipX, H = Canvas->ClipY;
+	const float S = FMath::Min(W / 1280.f, H / 720.f);
+	const ADuckBossFilm* Film = PC->GetBossFilm();
+	if (!Film)
+	{
+		if (PC->IsWaitingForBossFilm() && PC->IsInParty())
+			DrawCombatLabel(TEXT("Waiting for the others to finish watching"), Feather(), W * .5f, H * .3f, W * .7f, 20.f * S, EDuckTextAlign::Center, EDuckTextStyle::MenuText);
+		return false;
+	}
+	const float Time = Film->GetTime();
+	auto Shade = [&](const FLinearColor& Ink, float Alpha) { if (Alpha > 0.f) DrawRect(WithAlpha(Ink, FMath::Min(Alpha, 1.f)), 0.f, 0.f, W, H); };
+	Shade(FLinearColor::Black, 1.f - Time / .8f);
+	Shade(FLinearColor::Black, 1.f - FMath::Abs(Time - ADuckBossFilm::ThroneShot) / .2f);
+	// His eyes open, and he hits the floor.
+	Shade(FLinearColor(1.f, .1f, .16f), .22f * (Time > ADuckBossFilm::Wakes ? 1.f - (Time - ADuckBossFilm::Wakes) / .35f : 0.f));
+	Shade(FLinearColor(.9f, .84f, 1.f), .5f * (Time > ADuckBossFilm::Lands ? 1.f - (Time - ADuckBossFilm::Lands) / .3f : 0.f));
+
+	const float Away = FMath::Clamp((Time - ADuckBossFilm::Length + .35f) / .35f, 0.f, 1.f);
+	const float Bar = 84.f * S * EaseOutCubic(Time / .5f) * (1.f - Away);
+	DrawRect(FLinearColor::Black, 0.f, 0.f, W, Bar);
+	DrawRect(FLinearColor::Black, 0.f, H - Bar, W, Bar);
+	struct FLine { float From, To; const TCHAR* Text; };
+	const FLine Lines[] = {{.8f, ADuckBossFilm::ThroneShot - .2f, TEXT("He stole the sun from the ponds and hung it over his chair.")},
+		{ADuckBossFilm::Wakes + .25f, ADuckBossFilm::Rises + .6f, TEXT("Somebody has come to take it back.")}};
+	for (const FLine& Line : Lines)
+	{
+		const float A = FMath::Min3(1.f, (Time - Line.From) / .5f, (Line.To - Time) / .4f);
+		if (A > 0.f) DrawCombatLabel(Line.Text, Feather(A), W * .5f, H - 42.f * S, W * .6f, 19.f * S, EDuckTextAlign::Center, EDuckTextStyle::MenuText);
+	}
+	// His name, large, while he roars
+	if (const float A = FMath::Min(1.f, (Time - ADuckBossFilm::Roars) / .25f) * (1.f - Away); A > 0.f)
+	{
+		FString Name = ADuckBossCharacter::GetStageBossTitle(5), Rank;
+		if (Name.Split(TEXT(","), &Name, &Rank)) Rank.TrimStartInline();
+		if (Rank.Len()) Rank[0] = FChar::ToUpper(Rank[0]);
+		const float X = 92.f * S, Y = H - 212.f * S, Slide = 46.f * S * (1.f - EaseOutCubic((Time - ADuckBossFilm::Roars) / .4f));
+		DrawRect(FLinearColor(1.f, .10f, .18f, A), X, Y + 48.f * S, FMath::Min(1.f, (Time - ADuckBossFilm::Roars) / .5f) * 330.f * S, 3.f * S);
+		DrawCombatLabel(Name, Feather(A), X - Slide, Y, W * .6f, 76.f * S, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		DrawCombatLabel(Rank, BillLit(A), X + Slide, Y + 74.f * S, W * .6f, 30.f * S, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	}
+	if (Away <= 0.f)
+	{
+		const float X = W - 40.f * S, Y = H - 42.f * S;
+		DrawCombatLabel(TEXT("Hold [Space] to skip"), Reed(Film->SkipHold > 0.f ? 1.f : .75f), X, Y, 300.f * S, 15.f * S, EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+		if (Film->SkipHold > 0.f) DrawProgressBar(X - 160.f * S, Y + 13.f * S, 160.f * S, 5.f * S, Film->SkipHold, BillLit(), Hollow(.85f), TEXT(""), 0);
+	}
 	return true;
 }
 

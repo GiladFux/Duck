@@ -177,6 +177,8 @@ public:
 	void PoseDawnCage(float Break, float Freed);
 	/** Both from the middle of the arena */
 	static FVector GetCagePlace() { return FVector(4710., 0., 1000.); }
+	/** Middle of the throne of the crow king, from the middle of his arena. Its foot rest is 2 m above the floor. */
+	static constexpr double ThroneX = 4550.;
 	static FVector GetFreePlace() { return FVector(3340., 0., 640.); }
 	void GenerateStageLayout(int32 StageIndex, int32 NewSeed);
 	void PopulateStageInteractables(int32 StageIndex);

@@ -23,6 +23,9 @@ class DUCK_API ADuckGameMode : public AGameModeBase
 	GENERATED_BODY()
 
 public:
+	/** A player has seen enough of the boss's entrance. The fight starts when everyone has, or when the film is over. */
+	void NoteBossFilmDone(class ADuckPlayerController* Player);
+
 	ADuckGameMode();
 
 	virtual void BeginPlay() override;
@@ -109,6 +112,11 @@ protected:
 
 	UPROPERTY()
 	TWeakObjectPtr<ADuckBossCharacter> ActiveBoss;
+
+	FTimerHandle BossFilmHandle;
+	/** Who has watched or skipped the entrance of the last boss */
+	TSet<TWeakObjectPtr<class ADuckPlayerController>> BossFilmDone;
+	void EndBossFilm();
 
 	UPROPERTY()
 	TObjectPtr<ADuckHaven> Haven;

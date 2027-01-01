@@ -13,7 +13,7 @@ class UStaticMeshComponent;
 
 enum class ECrowPose : uint8
 {
-	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Toss, Catch, Drink, Worn, Tumble, Death, Count
+	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Toss, Catch, Drink, Worn, Tumble, Death, Sit, Rise, Count
 };
 
 /** Where his hands, blade, feet and wings are. Hands are in the space of the chest, feet in that of the body. */
@@ -57,6 +57,8 @@ public:
 	/** Where feathers leave his left hand */
 	FVector GetHandPlace() const;
 	/** At once full of the golden light, or empty. Otherwise that takes its time. */
+	/** How high the seat of his throne is above the place of his feet, and how far behind it (SM_Arena_Throne) */
+	static constexpr double SeatHeight = 128., SeatBack = 84.;
 	void SetGilt(float Share) { Gilt = Share; Paint(); }
 
 protected:
@@ -310,6 +312,7 @@ protected:
 	virtual int32 PickAttack(ADuckPlayerCharacter& Target, double Distance) override;
 	virtual bool BeginAttack(int32 Next, ADuckPlayerCharacter& Target) override;
 	virtual float BeginPhase(int32 Phase) override;
+	virtual void Appear(bool bSeen) override;
 	virtual float Pause() const override { return .45f - .06f * BossPhase; }
 	virtual void Stalk(ADuckPlayerCharacter& Target, float DeltaTime) override;
 	virtual void TickKind(float DeltaTime) override;

@@ -197,6 +197,8 @@ def hall_floor():
         for k in range(count):
             a0, a1 = TAU * k / count, TAU * (k + 1) / count
             p.flat([(centre + cos(a) * r, sin(a) * r, .012) for a, r in ((a0, radius), (a1, radius), (a1, radius + width), (a0, radius + width))], "Gold")
+    crow_crest(p)
+    carpet(p)
     # A worn kerb at the rim and the rock below it
     for k in range(72):
         a = TAU * (k + .5) / 72
@@ -206,6 +208,40 @@ def hall_floor():
     rings = [[polar3(TAU * k / 48, r, z) for k in range(48)] for r, z in ((59.4, -.1), (58.8, -3.), (53., -9.), (55., -16.))]
     p.loft(rings, "M_HallDark", cap_start=False, cap_end=False)
     p.export()
+
+
+def crow_crest(p):
+    """The crest of the king in the middle of the fight: a crow with open wings under a crown, laid in gold"""
+    def leaf(a, b, width, mat="GoldDark"):
+        a, b = Vector((*a, .013)), Vector((*b, .013))
+        side = (b - a).cross(Vector((0, 0, 1))).normalized() * width
+        p.flat([a - side * .35, a.lerp(b, .6) - side, b, a.lerp(b, .6) + side, a + side * .35], mat)
+    for s in (-1, 1):
+        for k in range(8):
+            a = math.radians(14 + 15 * k)
+            root = (1.2 - .5 * k, s * (1.5 + .35 * k))
+            leaf(root, (root[0] + cos(a) * (10.2 - .75 * k), s * (abs(root[1]) + sin(a) * (9.4 - .5 * k))), .62 - .03 * k, "GoldDark")
+        leaf((3.2, s * .9), (6.6, s * 2.1), .42, "Gold")
+        leaf((-3.4, s * .6), (-9.6, s * 2.3), .6)
+    leaf((-3.2, 0), (-11., 0), .7, "Gold")
+    leaf((-4.2, 0), (3.2, 0), .9, "CrowBlack")
+    leaf((2.6, 0), (6.4, 0), .85, "CrowBlack")
+    leaf((3.4, 0), (8.2, 0), .5, "Gold")
+
+
+def carpet(p):
+    """From the way in to the steps of the throne, worn and torn, with a break round the crest"""
+    for start, end in ((-34., -14.), (14., 33.6)):
+        steps = 10
+        for k in range(steps):
+            x0, x1 = (start + (end - start) * t / steps for t in (k, k + 1))
+            worn = p.u(-.12, .12)
+            for y0, y1, mat in ((-3.1, 3.1, "Carpet" if k % 2 else "CarpetDark"), (-3.55, -3.1, "Gold"), (3.1, 3.55, "Gold")):
+                p.flat([(x0, y0 + worn, .016), (x1, y0 + worn, .016), (x1, y1 + worn, .016), (x0, y1 + worn, .016)], mat)
+        for k in range(9):
+            y = -3.2 + .8 * k
+            edge, way = (start, -1) if start < 0 else (end, 1)
+            p.flat([(edge, y - .3, .016), (edge, y + .3, .016), (edge + way * p.u(.5, 1.5), y, .016)], "GoldDark")
 
 
 def polar3(a, r, z=0.):
@@ -412,6 +448,117 @@ def hall_steps():
         a = TAU * k / 18
         b = TAU * (k + 1) / 18
         p.flat([(CAGE.x + cos(t) * r, sin(t) * r, 1.152) for t, r in ((a, 4.3), (b, 4.3), (b, 4.75), (a, 4.75))], "Gold")
+    p.export()
+
+
+def throne():
+    """The seat of the king, under the cage. Blades fan out behind it and round the cage, so that the egg burns above his head.
+    He looks along -X. Seat 3.25 m, foot of the seat 2 m (UDuckCrowBody sits by these numbers)."""
+    p = Arena("Throne", 41)
+    p.fade = (0., 9., .7)
+    for x, wide, deep, low, top in ((-.5, 10.6, 8.6, .9, 1.44), (0., 8.8, 7.2, 1.3, 1.72), (.4, 7.4, 6., 1.6, 2.)):
+        p.stone((x, 0, (low + top) / 2), (deep, wide, top - low), "HallDark", top="HallTrim", wear=.01, bevel=.08)
+        p.stone((x - deep / 2 - .02, 0, top - .12), (.12, wide * .97, .1), "Gold", wear=0., bevel=.02)
+    # Seat with a cushion, arms that end in the heads of crows
+    p.stone((1.1, 0, 2.6), (2.5, 3.5, 1.2), "CrowBlack", wear=.01, bevel=.1)
+    p.stone((-.13, 0, 2.5), (.14, 2.6, .6), "GoldDark", wear=0., bevel=.04)
+    p.stone((1., 0, 3.2), (2.2, 3., .22), "Carpet", wear=.02, bevel=.1)
+    for s in (-1, 1):
+        p.stone((1.1, s * 1.95, 3.1), (2.5, .6, 1.9), "CrowBlack", wear=.01, bevel=.1)
+        p.stone((.9, s * 1.95, 4.12), (2.9, .76, .24), "GoldDark", wear=0., bevel=.08)
+        p.hull([(-.5, s * 1.95 + y, 4.1 + z) for y in (-.42, .42) for z in (-.3, .42)] + [(-1.2, s * 1.95 + y, 4.1 + z) for y in (-.3, .3) for z in (-.3, .3)], "CrowBlack")
+        p.hull([(-1.1, s * 1.95 + y, 4.1 + z) for y in (-.26, .26) for z in (-.22, .2)] + [(-2.1, s * 1.95, 3.6), (-1.8, s * 1.95, 4.05)], "Gold")
+        for side in (-1, 1):
+            p.rock((-.95, s * 1.95 + side * .36, 4.24), (.16, .08, .12), "Blood", count=8, rot=(0, 0, 0))
+        # Claws clutch the steps
+        for k in range(3):
+            y = s * (2.7 + .62 * k)
+            p.tube([(-.4 - .3 * k, y, 2.5), (-2.3 - .2 * k, y + s * .15, 2.55), (-3.3 - .25 * k, y + s * .2, 1.9), (-3.7 - .25 * k, y + s * .2, 1.35)], [.5, .42, .32, .05], 6, "M_GoldDark")
+    # Back: a slab with a burning crest
+    p.slab([(-1.75, 2., 5.2), (-1.2, 2., 6.1), (0., 2., 6.5), (1.2, 2., 6.1), (1.75, 2., 5.2)], .3, "HallDark", lambda v: Vector((2.5 + v.y, v.x, v.z)))
+    for s in (-1, 1):
+        p.tube([(2.15, s * 1.72, 3.2), (2.15, s * 1.72, 5.2), (2.15, s * 1.18, 6.1), (2.15, 0, 6.5)], [.13] * 4, 5, "M_Gold")
+        for k in range(3):
+            p.hull([(2.14, s * .25, 4.1 + .28 * k), (2.14, s * .4, 4.3 + .3 * k), (2.14, s * (1.35 - .1 * k), 4.75 + .42 * k), (2.06, s * .6, 4.4 + .32 * k)], "Blood")
+    # Blades: short under the cage, long beside it
+    count = 21
+    for k in range(count):
+        t = 2. * k / (count - 1) - 1.
+        a = math.radians(96. * t)
+        away = min(1., abs(t) / .42)
+        length = (3.1 + 7.4 * away ** 1.5) * (1. - .42 * max(0., abs(t) - .5) * 2.) * (1. if k % 2 else .86)
+        root = Vector((2.7 + .2 * (k % 2), 1.5 * sin(a), 3.6 + 1.1 * cos(a)))
+        tip = root + Vector((.9 + .5 * (k % 2), sin(a) * length, cos(a) * length))
+        feather(p, root, tip, 1.15 if k % 2 else .95, .17, (-1, 0, .1), "CrowBlack" if k % 2 else "CrowSheen", "CrowEdge" if k % 2 else "GoldDark", quill="Gold" if k % 2 else None)
+    for s in (-1, 1):
+        # Two great horns on the outside
+        p.tube([(2.6, s * 2.2, 2.2), (2.5, s * 5.2, 3.2), (2.1, s * 7., 6.), (1.6, s * 6.9, 9.3), (1., s * 5.9, 11.6)], [.85, .75, .58, .34, .03], 7, "M_CrowBlack")
+        for x, y, z, r in ((2.5, 5.2, 3.2, .82), (2.1, 7., 6., .66), (1.6, 6.9, 9.3, .42)):
+            p.tube([(x, s * y - .1 * s, z - .16), (x, s * y + .05 * s, z + .2)], [r, r], 7, "M_Gold")
+        # Candles on the steps
+        for k in range(7):
+            x, y = p.u(-3.9, -1.6), s * p.u(3.9, 5.1)
+            tall = p.u(.25, .8)
+            p.prism((x, y, 1.44 + tall / 2), .11, .1, tall, 6, "M_Cloud", bevel=.02)
+            p.rock((x, y, 1.44 + tall + .14), (.06, .06, .16), "Flame", count=8, rot=(0, 0, 0))
+    p.export()
+
+
+def crow_guard():
+    """A crow of black stone that bows over the hall from its column. It looks along +X."""
+    p = Arena("CrowGuard", 42)
+    p.fade = (0., 15., .55)
+    p.prism((0, 0, .1), 2.1, 1.95, .5, 8, "M_HallTrim", phase=pi / 8, bevel=.1)
+    p.prism((0, 0, 4.2), 1.6, 1.25, 7.2, 8, "M_HallDark", phase=pi / 8, bevel=.1)
+    # Filled, so that nobody finds room to stand inside
+    for r in (1.2, .8, .4):
+        p.prism((0, 0, 4.15), r, r, 7.7, 8, "M_HallDark", phase=pi / 8, bevel=0)
+    for z, r in ((1.3, 1.75), (7.2, 1.45)):
+        p.prism((0, 0, z), r, r, .36, 8, "M_GoldDark", phase=pi / 8, bevel=.07)
+    p.prism((0, 0, 8.), 1.7, 2.1, .7, 8, "M_HallTrim", phase=pi / 8, bevel=.1)
+    for k in range(4):
+        p.stone(polar3(TAU * k / 4, 1.42, 4.2), (.16, .3, 3.4), "Violet", rot=(0, 0, TAU * k / 4), wear=0., bevel=.04)
+
+    def ring(x, z, rx, ry, tilt):
+        out = []
+        for k in range(8):
+            a = TAU * (k + .5) / 8
+            v = Vector((cos(a) * rx, sin(a) * ry, 0))
+            v.rotate(Euler((0, tilt, 0)))
+            out.append(Vector((x, 0, z)) + v)
+        return out
+    p.loft([ring(-.3, 8.3, .9, 1., 0.), ring(-.2, 9.6, 1.5, 1.7, .2), ring(.3, 11.2, 1.5, 1.75, .5), ring(1.3, 12.5, 1., 1.2, .9), ring(2.3, 13., .7, .8, 1.3)], "M_CrowBlack")
+    head = Vector((2.9, 0, 12.9))
+    p.hull([head + Vector(v) for v in ((-1., .7, .7), (-1., -.7, .7), (.5, .6, .7), (.5, -.6, .7), (-.9, .85, -.3), (-.9, -.85, -.3), (.7, .55, -.4), (.7, -.55, -.4), (-.4, 0, -.9))], "CrowBlack")
+    p.loft([[head + Vector(v) for v in ((x, -w, z), (x, 0, z + w), (x, w, z), (x, 0, z - w))] for x, w, z in ((.5, .5, 0.), (1.5, .36, -.35), (2.2, .2, -1.2), (2.2, .02, -2.1))], "M_GoldDark")
+    for s in (-1, 1):
+        p.rock(head + Vector((.35, s * .62, .2)), (.34, .16, .17), "Blood", count=9, rot=(0, .35, 0))
+        p.hull([head + Vector((x, s * y, z)) for x, y, z in ((.9, .2, .5), (-.5, .95, .95), (-.6, .7, .5), (.8, .6, .32), (.1, .6, .9))], "CrowSheen")
+        for k in range(5):
+            feather(p, (.5 - .35 * k, s * (1.35 + .1 * k), 12. - .3 * k), (-1. - .5 * k, s * (2.3 - .12 * k), 6.6 + .55 * k), 1.15, .16, (.1, s, .25), "CrowBlack" if k % 2 else "CrowSheen", "CrowEdge")
+        for k in range(3):
+            y = s * (.55 + .4 * k)
+            p.tube([(.5, y, 8.7), (1.7, y, 8.65), (2.2, y, 8.1), (2.1, y, 7.6)], [.3, .24, .17, .03], 5, "M_GoldDark")
+    for k in range(5):
+        a = TAU * k / 5
+        p.hull([head + Vector((-.3 + cos(a + d) * .55, sin(a + d) * .55, .7)) for d in (-.35, .35)] + [head + Vector((-.3 + cos(a) * .4, sin(a) * .4, .7)), head + Vector((-.4 + cos(a) * .9, sin(a) * .9, 2.))], "Gold")
+    p.export()
+
+
+def hall_brazier():
+    """Three talons hold a bowl of fire, 3 m high"""
+    p = Arena("HallBrazier", 43)
+    p.prism((0, 0, .12), 1.1, 1., .36, 6, "M_HallDark", bevel=.06)
+    for k in range(3):
+        a = TAU * k / 3
+        p.tube([polar3(a, .75, .2), polar3(a, .28, 1.2), polar3(a, .75, 2.1), polar3(a, 1.15, 2.8), polar3(a, .95, 3.5)], [.16, .15, .15, .12, .02], 5, "M_GoldDark")
+    p.profile_turn((0, 0, 0), ((1.75, .15), (1.9, .55), (2.3, .9), (2.5, .92), (2.42, .75)), 9, "M_CrowBlack")
+    for k in range(7):
+        a = TAU * k / 7
+        p.rock(polar3(a, .45, 2.5), (.3, .3, .26), "Blood", count=9)
+    for k in range(5):
+        a = TAU * k / 5
+        p.hull([polar3(a, .5, 2.45), polar3(a + .9, .45, 2.5), polar3(a + .4, .1, 2.45), polar3(a + .5, .3, 3.1 + .35 * (k % 3))], "Flame")
     p.export()
 
 
@@ -1871,7 +2018,7 @@ Arena.export_raw = export_raw
 
 MESHES = {
     "HallFloor": hall_floor, "HallWall": lambda: window_wall("HallWall", 21, False), "HallWallBroken": lambda: window_wall("HallWallBroken", 22, True),
-    "Crow": crow_colossus, "CrowWing": crow_wing, "HallSteps": hall_steps, "HallPier": hall_pier, "Chandelier": lambda: chandelier(False),
+    "Crow": crow_colossus, "CrowWing": crow_wing, "HallSteps": hall_steps, "HallPier": hall_pier, "Throne": throne, "CrowGuard": crow_guard, "HallBrazier": hall_brazier, "Chandelier": lambda: chandelier(False),
     "ChandelierFallen": lambda: chandelier(True), "HallChain": hall_chain, "HallRib": hall_rib, "HallBanner": hall_banner, "HallSpires": hall_spires,
     "StormRing": storm_ring, "CloudSea": cloud_sea,
     "GardenFloor": garden_floor, "Torii": torii, "MapleRed": lambda: maple("MapleRed", 33, ("LeafRed", "LeafOrange", "VermilionDark"), 8.5), "MapleGold": lambda: maple("MapleGold", 34, ("LeafOrange", "LeafGold", "LeafRed"), 7.),

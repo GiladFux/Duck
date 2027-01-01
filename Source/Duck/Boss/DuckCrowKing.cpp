@@ -530,11 +530,20 @@ ADuckCrowKing::ADuckCrowKing()
 void ADuckCrowKing::InitBossForStage(int32 StageIndex, float ThreatLevel, const FVector& InArenaCenter)
 {
 	Super::InitBossForStage(StageIndex, ThreatLevel, InArenaCenter);
-	if (!HasAuthority()) return;
+	if (HasAuthority()) Appear(false);
+}
 
+void ADuckCrowKing::Appear(bool bSeen)
+{
+	Aim();
+	if (bSeen)
+	{
+		// The film ended on his roar.
+		Strike(ECrowPose::Roam);
+		return;
+	}
 	// Three flocks fold into his mantle. The wings snap open as the last birds arrive.
 	// Use the opening wait so he stays hittable and the first move starts on time.
-	Aim();
 	const FVector Chest = GetActorLocation() + FVector(0., 0., 45.);
 	constexpr float Gather = .54f;
 	for (double Side : {-1., 0., 1.})

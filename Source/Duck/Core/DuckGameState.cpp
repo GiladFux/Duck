@@ -27,6 +27,7 @@ void ADuckGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADuckGameState, RiftDepartServerTime);
 	DOREPLIFETIME(ADuckGameState, RiftOpenedBy);
 	DOREPLIFETIME(ADuckGameState, EndingServerTime);
+	DOREPLIFETIME(ADuckGameState, BossFilmServerTime);
 	DOREPLIFETIME(ADuckGameState, Travel);
 	DOREPLIFETIME(ADuckGameState, bBossActive);
 	DOREPLIFETIME(ADuckGameState, BossTitle);
