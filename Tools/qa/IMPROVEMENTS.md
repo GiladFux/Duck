@@ -10,6 +10,14 @@ Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPRO
 - **Open:** Haven's scripted race runner did not finish in 2 of 2 uncapped runs at 90-110 fps on the panels branch, passed at 60-80 fps there, on the old build and combined; unknown whether real jumps depend on the frame rate. Duck.Boss.Crow failed 1 of 3 (-nullrhi: one Carousel hit on the dodger). PartyUI fails at 1024x768 (a line wraps). Damage numbers overlap under very fast hits. No real mouse, gamepad, two-PC or packaged check.
 - **Rollback:** restore `Source/Duck` from a29f474.
 
+## 2027-01-01 Agent hub
+
+Before: Claude, Codex and Gemini agents were started and tracked by hand in separate terminals. After: `Tools/agents/hub.py` serves a local page to start, message, stop and review them, edit skills, and spot files changed in more than one worktree. Pipelines (`Tools/agents/pipelines.json`) run the workflow tests, editor build, Highlands, co-op and package jobs on any worktree. A work map draws what each agent or session did as connected cards. Added Anthropic's `frontend-design` skill (anthropics/skills 719bc4d, licence included). No game code or assets changed.
+
+**Checks (Linux):** `Tools/agents/test_hub.py` with fake CLIs; live Claude and Gemini runs, and a live Claude run with automatic quick checks. **Not checked:** Windows, a live Codex run, and the Unreal jobs (build, Highlands, co-op, package) started from the hub.
+
+**Rollback:** delete `Tools/agents/`, `.agents/skills/frontend-design/` and its line in `AGENTS.md`; state is in `Saved/AgentHub`.
+
 ## 2027-01-01 Arena 4 Lava Forge, high-FPS boss livelock, Snow/CSM/Co-op Bosses, and Carved Slate GUI
 
 | Area | Before | After |

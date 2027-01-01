@@ -18,6 +18,7 @@ UE 5.9.0 co-op roguelike (GAS, Enhanced Input, AIModule, UMG, unreal-mcp, blende
 
 ## Linux
 - Workers (.agents/skills/manager-worker-orchestration/SKILL.md): isolate worktrees/editors, 1 owner/interface+binary, one editor operator, stop after 3 failed repairs.
+- Agent hub (run/watch Claude, Codex, Gemini): `python3 -B Tools/agents/hub.py` (Tools/agents/README.md).
 - Build (no PIE): `~/UnrealEngine/5.9.0/Engine/Build/BatchFiles/Linux/Build.sh DuckEditor Linux Development -Project="$PWD/Duck.uproject" -WaitMutex` (restart on size mismatch).
 - Blender (:9876): `./Tools/blender/launch_blender_mcp.sh` (~/.local/bin/blender).
 - QA (Saved/DuckQA/): `python3 -B Tools/qa/{test_workflow,highlands,coop,package}.py` (--patrols/--visuals); Win/setup: Tools/qa/README.md, Tools/setup_duck.py --check.
