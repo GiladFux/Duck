@@ -14,7 +14,7 @@ sys.path.insert(0, str(PROJECT / "Tools" / "unreal"))
 from import_sanctum import import_mesh  # noqa: E402
 
 PARTS = ("Hips", "Torso", "Head", "Jaw", "Crown", "ArmUpper", "ArmLower", "Hand", "Thigh", "Shin", "Foot", "CapeUp", "CapeLow",
-         "WingArm", "Quill", "Blade", "Dart", "Bird", "BirdWing", "Slash", "Road")
+         "WingArm", "Quill", "Blade", "Dart", "Bird", "BirdWing", "Slash", "Road", "Spark", "Ray")
 INSTANCES = "/Game/Duck/Materials/Instances"
 DETAIL = dict(DetailUVScale=2., DetailAlbedoStrength=.10, DetailNormalStrength=.15, DetailRoughnessStrength=.2)
 

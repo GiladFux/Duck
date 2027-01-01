@@ -444,7 +444,7 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	case EDuckBossForm::GlacierRook: DefaultHP = 12600.f; DefaultAP = 41.6f; DefaultSpeed = 635.f; break;
 	case EDuckBossForm::Eclipse:     DefaultHP = 7200.f; DefaultAP = 40.f; DefaultSpeed = 890.f; break;
 	case EDuckBossForm::Caldera:     DefaultHP = 11800.f; DefaultAP = 43.2f; DefaultSpeed = 615.f; break;
-	case EDuckBossForm::Malcor:      DefaultHP = 12500.f; DefaultAP = 44.f; DefaultSpeed = 950.f; break;
+	case EDuckBossForm::Malcor:      DefaultHP = 15000.f; DefaultAP = 44.f; DefaultSpeed = 950.f; break;
 	default: break;
 	}
 

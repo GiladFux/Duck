@@ -35,6 +35,7 @@ horn_dark = material("CrowHornDark", (.30, .24, .24), (.52, .42, .44), rough=.45
 steel = material("CrowSteel", (.42, .46, .72), (.78, .80, 1.), glow=.10, metal=.4, rough=.25)
 glow = material("CrowGlow", (.60, .07, 1.), (.80, .30, 1.), glow=1.7, rough=.2)
 arc = material("CrowArc", (.42, .03, 1.), (.60, .15, 1.), glow=2.2, rough=.2)
+dawn = material("CrowDawn", (1., .58, .08), (1., .85, .4), glow=3., rough=.3)
 toy = material("CrowToy", (1., .84, .03), (1., .95, .35), glow=.45, rough=.35)
 bill = material("CrowBill", (1., .26, .02), (1., .45, .1), glow=.3, rough=.4)
 
@@ -405,6 +406,15 @@ loft([(0, 0, 0, 9, 7), (0, 0, 12, 7, 6)], gold, 6, (1, 0, 0))
 for a, l in ((.5, 26), (2.4, 20), (4.3, 23)):
     spike((9*math.cos(a), 9*math.sin(a), -4), (26*math.cos(a), 26*math.sin(a), l-8), 7, horn_dark, 5)
 export("Road", .6)
+
+# A spark of the light that he drank, and one metre of a ray, along +X
+loft([(0, 0, -26, 0, 0), (0, 0, -8, 13, 13), (0, 0, 6, 15, 15), (0, 0, 30, 0, 0)], dawn, 6)
+for k in range(5):
+    a = math.tau*k/5
+    spike((10*math.cos(a), 10*math.sin(a), 0), (30*math.cos(a), 30*math.sin(a), 9*(-1)**k), 4, dawn, 4)
+export("Spark")
+loft([(0, 0, 0, 10, 10), (100, 0, 0, 10, 10)], dawn, 6)
+export("Ray")
 
 (OUT / "crow_palette.json").write_text(json.dumps(palette, indent=1))
 print("TOTAL tris of the meshes", total)

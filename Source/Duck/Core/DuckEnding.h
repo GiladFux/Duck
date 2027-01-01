@@ -6,6 +6,7 @@
 
 class ADuckPlayerController;
 class ADuckWorldBuilder;
+class UDuckCrowBody;
 class UCameraComponent;
 
 /**
@@ -48,10 +49,7 @@ public:
 
 protected:
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
-	UPROPERTY() TObjectPtr<USceneComponent> Crow;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> CrowBody;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> WingL;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> WingR;
+	UPROPERTY() TObjectPtr<UDuckCrowBody> Crow;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Feathers;
 
 	TWeakObjectPtr<ADuckPlayerController> Viewer;

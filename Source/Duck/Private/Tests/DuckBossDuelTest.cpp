@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/DuckEclipseVeil.h"
 #include "Boss/DuckBossCharacter.h"
+#include "Boss/DuckCrowKing.h"
 #include "Boss/DuckFoxBoss.h"
 #include "Boss/DuckFoxMark.h"
 #include "Boss/DuckFoxMirage.h"
@@ -226,6 +227,16 @@ namespace
 					if (!bWhole && To.Size2D() > 120. &&
 						FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < FMath::Cos(FMath::DegreesToRadians(It->Width + 8.f)))
 					{
+						continue;
+					}
+					if (It->Width < 60.f)
+					{
+						// A narrow fan is left sideways. Two that face each other would otherwise hold the hero in place.
+						const FVector Side(-Ahead.Y, Ahead.X, 0.);
+						const double Off = FVector::DotProduct(To, Side);
+						const double Hand = FMath::Abs(Off) > 25. ? Off : FVector::DotProduct(Side, FVector(.37, .93, 0.));
+						Way += Side * (Hand >= 0. ? 1. : -1.);
+						bHurry |= To.Size2D() * FMath::Tan(FMath::DegreesToRadians(It->Width + 8.f)) - FMath::Abs(Off) > (It->Duration - It->GetAge()) * 560.;
 						continue;
 					}
 					Way += To.GetSafeNormal2D();
@@ -629,6 +640,9 @@ bool FDuckBossDuelTest::RunTest(const FString& Parameters)
 					}
 				}
 			}
+
+			// Malcor and his second self: only the one with the crown can be hurt.
+			if (const ADuckCrowKing* King = Cast<ADuckCrowKing>(Boss); King && King->GetCrowned()) Aim = King->GetCrowned();
 
 			const FVector ArenaCenter = Mode->GetWorldBuilder()->BossArenaCenter;
 			const FVector Eye = Hero->GetActorLocation() + FVector(0., 0., 60.);

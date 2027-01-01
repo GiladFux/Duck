@@ -1,4 +1,5 @@
 #include "Core/DuckEnding.h"
+#include "Boss/DuckCrowKing.h"
 #include "Camera/CameraComponent.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckVfxBurst.h"
@@ -15,7 +16,6 @@
 
 namespace DuckEndingScene
 {
-	constexpr float CrowScale = 1.386f;		// The boss in the fight: its model at 63% on a body at 220%
 	const FVector CrowPlace(900., 0., 0.);
 	const FLinearColor DawnGold(1.f, 0.78f, 0.30f);
 	const FLinearColor CrowViolet(0.46f, 0.16f, 0.92f);
@@ -45,20 +45,10 @@ ADuckEnding::ADuckEnding()
 	Camera->bConstrainAspectRatio = false;
 	Camera->SetFieldOfView(58.f);
 
-	Crow = CreateDefaultSubobject<USceneComponent>(TEXT("Crow"));
+	// The same body as in the fight. This film belongs to one machine, so nothing of it is sent.
+	Crow = CreateDefaultSubobject<UDuckCrowBody>(TEXT("Crow"));
+	Crow->SetIsReplicated(false);
 	Crow->SetupAttachment(RootComponent);
-	Crow->SetRelativeScale3D(FVector(CrowScale));
-	auto Part = [this](const TCHAR* Name, const FVector& Place)
-	{
-		auto* Mesh = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-		Mesh->SetupAttachment(Crow);
-		Mesh->SetRelativeLocation(Place);
-		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		return Mesh;
-	};
-	CrowBody = Part(TEXT("CrowBody"), FVector::ZeroVector);
-	WingL = Part(TEXT("WingL"), FVector(-20., -32., 224.));
-	WingR = Part(TEXT("WingR"), FVector(-20., 32., 224.));
 }
 
 void ADuckEnding::Begin(ADuckPlayerController* InViewer)
@@ -70,9 +60,10 @@ void ADuckEnding::Begin(ADuckPlayerController* InViewer)
 	Court.Z = Land->SampleGroundZ(FVector2D(Court + CrowPlace), Court.Z - 140.f);
 
 	const auto Load = [](const TCHAR* Path) { return LoadObject<UStaticMesh>(nullptr, Path); };
-	CrowBody->SetStaticMesh(Load(TEXT("/Game/Duck/Meshes/SM_BossMalcor.SM_BossMalcor")));
-	WingL->SetStaticMesh(Load(TEXT("/Game/Duck/Meshes/SM_Malcor_WingL.SM_Malcor_WingL")));
-	WingR->SetStaticMesh(Load(TEXT("/Game/Duck/Meshes/SM_Malcor_WingR.SM_Malcor_WingR")));
+	// He falls with a crash at two seconds, and the stolen light leaves him on the way down.
+	Crow->SetStage(1);
+	Crow->SetGilt(1.f);
+	Crow->Strike(uint8(ECrowPose::Death), 2.4f);
 	if (UStaticMesh* Feather = Load(TEXT("/Game/Duck/Meshes/SM_CrowFeather.SM_CrowFeather")))
 	{
 		for (int32 I = 0; I < 26; ++I)
@@ -191,35 +182,28 @@ void ADuckEnding::PoseCrow(float DeltaTime)
 		return;
 	}
 
-	// He staggers with his wings thrown up, topples over backwards and comes apart in feathers.
-	const float Stagger = FMath::Clamp(Time / 1.2f, 0.f, 1.f);
-	const float Topple = FMath::Pow(FMath::Clamp((Time - 1.15f) / 0.85f, 0.f, 1.f), 2.4f);
+	// He staggers with his wings thrown up, sinks to his knees, falls on his beak and comes apart in feathers.
 	const float Fade = FMath::Clamp((Time - 2.25f) / 1.1f, 0.f, 1.f);
 	const FVector Place = Court + CrowPlace;
-	Crow->SetWorldLocation(Place + FVector(0., 0., 26. * Topple - 90. * Fade));
-	Crow->SetWorldRotation(FQuat(FRotator(0.f, 180.f, 0.f)) *
-		FQuat(FRotator(8.f * FMath::Sin(Time * 6.f) * (1.f - Topple) * Stagger + 84.f * Topple, 0.f, 5.f * FMath::Sin(Time * 9.f) * (1.f - Topple))));
-	Crow->SetWorldScale3D(FVector(CrowScale) * FVector(1.f - 0.45f * Fade, 1.f - 0.25f * Fade, 1.f - 0.3f * Fade));
-	const float Spread = 34.f * FMath::Sin(Stagger * UE_HALF_PI) + 9.f * FMath::Sin(Time * 13.f) * (1.f - Topple) - 58.f * Topple;
-	WingL->SetRelativeRotation(FRotator(0.f, 0.f, Spread));
-	WingR->SetRelativeRotation(FRotator(0.f, 0.f, -Spread));
+	Crow->SetWorldLocationAndRotation(Place - FVector(0., 0., 90. * Fade), FRotator(0.f, 180.f + 5.f * FMath::Sin(Time * 7.f) * FMath::Max(0.f, 1.f - Time), 0.f));
+	Crow->SetWorldScale3D(FVector(1.f - 0.45f * Fade, 1.f - 0.25f * Fade, 1.f - 0.3f * Fade));
 	Crow->SetVisibility(Fade < 1.f, true);
 
 	if (Passed(0.12f, DeltaTime) || Passed(0.65f, DeltaTime))
 	{
 		Shake = 0.4f;
-		ADuckVfxBurst::SpawnBurst(GetWorld(), Place + FVector(-60., 0., 330.), CrowViolet, 60.f, 420.f, 0.45f);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), Place + FVector(-60., 0., 300.), CrowViolet, 60.f, 420.f, 0.45f);
 		Sound(TEXT("/Game/Duck/Audio/SFX_CritImpact.SFX_CritImpact"), 0.7f, 0.7f);
 	}
 	if (Passed(2.f, DeltaTime))
 	{
 		Shake = 0.9f;
-		ADuckVfxBurst::SpawnBurst(GetWorld(), Place + FVector(180., 0., 40.), CrowViolet, 120.f, 900.f, 0.7f, EDuckVfxShape::ShockwaveRing);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), Place + FVector(-180., 0., 40.), CrowViolet, 120.f, 900.f, 0.7f, EDuckVfxShape::ShockwaveRing);
 		Sound(TEXT("/Game/Duck/Audio/SFX_StoneSlam.SFX_StoneSlam"), 1.f, 0.75f);
 	}
 	if (Passed(2.3f, DeltaTime))
 	{
-		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_VoidImplosionBurst.NS_VoidImplosionBurst"), Place + FVector(220., 0., 120.), FRotator::ZeroRotator, FVector(3.f));
+		ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_VoidImplosionBurst.NS_VoidImplosionBurst"), Place + FVector(-220., 0., 120.), FRotator::ZeroRotator, FVector(3.f));
 		Sound(TEXT("/Game/Duck/Audio/SFX_ShadowCast.SFX_ShadowCast"), 0.9f, 0.7f);
 	}
 
@@ -232,7 +216,7 @@ void ADuckEnding::PoseCrow(float DeltaTime)
 		if (Air <= 0.f) continue;
 		const float Rise = 1.f - FMath::Exp(-2.2f * Air);
 		const FVector Way = FRotator(0., A * 360., 0.).Vector();
-		Feathers[I]->SetWorldLocation(Place + FVector(330. * (B - 0.2f), 260. * (C - 0.5f), 60.) + Way * (160. + 330. * C) * Rise +
+		Feathers[I]->SetWorldLocation(Place + FVector(-330. * (B - 0.2f), 260. * (C - 0.5f), 60.) + Way * (160. + 330. * C) * Rise +
 			FVector(30. * FMath::Sin(Air * 3.f + A * 9.f), 30. * FMath::Cos(Air * 2.6f + B * 9.f), (260. + 330. * B) * Rise - 70. * Air));
 		Feathers[I]->SetWorldRotation(FRotator(200.f * A + 110.f * Air * (B - 0.5f), 360.f * C + 90.f * Air, 160.f * (A - 0.5f)));
 		Feathers[I]->SetWorldScale3D(FVector(0.75f + 0.8f * C));
@@ -248,8 +232,8 @@ void ADuckEnding::PoseCamera()
 		// Low in front of the king, with his throne behind him
 		const float A = Ease(0.f, CageShot, Time);
 		const float Down = Ease(1.3f, 2.2f, Time);
-		Eye = CrowPlace + FMath::Lerp(FVector(-880., -430., 110.), FVector(-700., -560., 230.), A);
-		Look = CrowPlace + FMath::Lerp(FVector(0., 0., 300.), FVector(200., 0., 110.), Down);
+		Eye = CrowPlace + FMath::Lerp(FVector(-880., -430., 110.), FVector(-900., -660., 290.), A);
+		Look = CrowPlace + FMath::Lerp(FVector(0., 0., 300.), FVector(-170., 0., 90.), Down);
 	}
 	else if (Time < DawnShot)
 	{
