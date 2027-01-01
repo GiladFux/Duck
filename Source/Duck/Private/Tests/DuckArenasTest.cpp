@@ -157,8 +157,8 @@ namespace DuckArenaQA
 		return Out;
 	}
 
-	struct FView { const TCHAR* Name; FVector Eye, At; float Fov; };
-	const FView Views[] = {
+	struct FArenaView { const TCHAR* Name; FVector Eye, At; float Fov; };
+	const FArenaView Views[] = {
 		{TEXT("entry"), {-2850., 0., 430.}, {1200., 0., 420.}, 85.f},
 		{TEXT("above"), {-6200., -4300., 6400.}, {200., 100., 0.}, 62.f},
 		{TEXT("hero"), {-620., -1750., 330.}, {900., 1900., 330.}, 90.f},
@@ -337,7 +337,7 @@ bool FDuckArenasTest::RunTest(const FString& Parameters)
 				*Before = SolidPieces(*Land);
 				Played->Add(*Before);
 			});
-			if (bShots) for (const FView& View : Views)
+			if (bShots) for (const FArenaView& View : Views)
 			{
 				const TSharedRef<TArray<double>> Gpu = MakeShared<TArray<double>>();
 				Step(.05f, [=]()

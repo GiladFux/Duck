@@ -11,7 +11,7 @@ bool FDuckGlacierRookTest::RunTest(const FString& Parameters)
 {
 	using namespace DuckGiantBout;
 	using A = EDuckRookAttack;
-	UWorld* World = ArenaWorld(*this);
+	UWorld* World = GiantArenaWorld(*this);
 	if (!World) return false;
 	Meet(*this, World, 2);
 	auto Try = [this, World](const TCHAR* Name, A Attack, double Distance, TArray<float> Shots, bool bHurts = true)

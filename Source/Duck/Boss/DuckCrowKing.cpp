@@ -752,14 +752,14 @@ bool ADuckCrowKing::IsSupported() const
 float ADuckCrowKing::TakeOff(float At)
 {
 	using namespace DuckCrow;
-	constexpr float Crouch = .35f, Climb = .65f;
+	constexpr float Squat = .35f, Climb = .65f;
 	After(At, [this]()
 	{
 		if (!Aim()) return;
-		Strike(ECrowPose::TakeOff, Crouch);
+		Strike(ECrowPose::TakeOff, Squat);
 		Cry(TEXT("SFX_BossTelegraph"), 1.2f, .8f);
 	});
-	After(At + Crouch, [this]()
+	After(At + Squat, [this]()
 	{
 		ADuckPlayerCharacter* Target = GetFocusTarget();
 		if (!Target) return;
@@ -790,12 +790,12 @@ float ADuckCrowKing::TakeOff(float At)
 		Strike(ECrowPose::Fly);
 		Glide(*this, Best, Climb, ECrowGlide::Air);
 	});
-	After(At + Crouch + Climb, [this]()
+	After(At + Squat + Climb, [this]()
 	{
 		Aim();
 		if (IsSupported()) Strike(ECrowPose::Perch);
 	});
-	return At + Crouch + Climb + .1f;
+	return At + Squat + Climb + .1f;
 }
 
 /** Down along a marked lane, over his prey, and up again or onto the floor in reach of their blades */

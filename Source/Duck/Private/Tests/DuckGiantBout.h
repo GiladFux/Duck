@@ -228,7 +228,7 @@ namespace DuckGiantBout
 		bool bStarted = false, bHint = false, bRested = false;
 	};
 
-	inline UWorld* ArenaWorld(FAutomationTestBase& Test)
+	inline UWorld* GiantArenaWorld(FAutomationTestBase& Test)
 	{
 		UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
 		const auto* State = World ? World->GetGameState<ADuckGameState>() : nullptr;
