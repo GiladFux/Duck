@@ -960,5 +960,5 @@ void ADuckHUD::DrawSpectateBar()
 		? FString::Printf(TEXT("[%s] next, [%s] previous. A teammate can revive you."),
 			*PC->GetBoundKeyLabel(EDuckBindableAction::Primary), *PC->GetBoundKeyLabel(EDuckBindableAction::Secondary))
 		: FString(TEXT("They can revive you at your totem")),
-		W * 0.5f, 53.f, 14.f, W - 150.f, Reed(), EDuckTextAlign::Center);
+		W * 0.5f, 54.f, 16.f, W - 150.f, Reed(), EDuckTextAlign::Center);
 }

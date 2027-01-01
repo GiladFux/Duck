@@ -8,6 +8,7 @@
 #include "World/DuckShop.h"
 #include "Misc/PackageName.h"
 #include "Core/DuckBalance.h"
+#include "Core/DuckCommsComponent.h"
 #include "Core/DuckGameState.h"
 #include "Stage/DuckStageThemeData.h"
 #include "Core/DuckPlayerState.h"
@@ -303,6 +304,9 @@ void ADuckHUD::AddDamageFeedback(const FDuckDamageFeedback& Feedback)
 	Entry.TotalLifetime = Feedback.bIsCritical ? 1.05f : 0.80f;
 	Entry.RemainingTime = Entry.TotalLifetime;
 	Entry.Velocity = FVector(FMath::FRandRange(-34.f, 34.f), FMath::FRandRange(-34.f, 34.f), 115.f);
+	// Quick hits fan out to both sides, so each number can be read.
+	static constexpr float Fan[] = {0.f, 1.f, -1.f, .5f, -.5f};
+	Entry.Shift = Fan[DamageCount++ % UE_ARRAY_COUNT(Fan)];
 	ActiveDamageNumbers.Add(Entry);
 
 	if (!Feedback.bIsHeal)
@@ -1806,7 +1810,7 @@ void ADuckHUD::DrawCooldownSweep(float X, float Y, float Size, float Share)
 	const float From = 1.f - FMath::Min(Share, 1.f);
 	for (int32 I = FMath::FloorToInt(From * Steps); I < Steps; ++I)
 	{
-		DuckHudGeom::PushTri(Item.TriangleList, Proto, Mid, PondShade(.8f), Edge(FMath::Max(From, float(I) / Steps)), PondShade(.8f), Edge(float(I + 1) / Steps), PondShade(.8f));
+		DuckHudGeom::PushTri(Item.TriangleList, Proto, Mid, PondShade(.66f), Edge(FMath::Max(From, float(I) / Steps)), PondShade(.66f), Edge(float(I + 1) / Steps), PondShade(.66f));
 	}
 	Canvas->DrawItem(Item);
 	const FVector2D Hand = Edge(From);
@@ -2509,7 +2513,7 @@ void ADuckHUD::DrawBossBarAndBanner()
 	const TArray<FString> Lines = WrapStyledText(Subtitle, TextW, EDuckTextStyle::MenuText, CaptionPt / CachedUiScale);
 	const float Top = (bBossSeen ? 154.f : 16.f) * S;
 	// Smaller than the advice while a boss is fighting
-	const float Big = bBossSeen ? .6f : 1.f;
+	const float Big = bBossSeen ? .68f : 1.f;
 	const float TitleH = Title.IsEmpty() ? 0.f : 56.f * Big * S;
 	const float H = TitleH + (Lines.Num() * 25.f + 8.f) * S;
 	const float Y = Top - 14.f * S * (1.f - In);
@@ -2886,6 +2890,19 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 	PC->GetPlayerViewPoint(Eye, View);
 	const FCollisionQueryParams Sight(SCENE_QUERY_STAT(DuckHealthBarSight), true);
 
+	// A ping carries the name of what it marks.
+	TArray<const AActor*, TInlineAllocator<4>> Pinged;
+	if (const auto* Run = GetWorld()->GetGameState<ADuckGameState>())
+	{
+		for (const APlayerState* Player : Run->PlayerArray)
+		{
+			const auto* Sender = Cast<ADuckPlayerState>(Player);
+			const auto* Comms = Sender ? Sender->GetComms() : nullptr;
+			const FDuckPing* Ping = Comms && Comms->GetPingAge() < UDuckCommsComponent::PingSeconds ? Comms->GetPing() : nullptr;
+			if (Ping && Ping->Target) Pinged.Add(Ping->Target);
+		}
+	}
+
 	for (TActorIterator<ADuckEnemyCharacter> It(GetWorld()); It; ++It)
 	{
 		ADuckEnemyCharacter* Enemy = *It;
@@ -2920,7 +2937,7 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 
 		DrawBattleBar(GetTypeHash(Enemy), X, Y, W, (bElite ? 10.f : 8.f) * K, Enemy->GetHealthPercent(), BarCol);
 		// The rival's name is on its event marker.
-		if (bElite && !bRival)
+		if (bElite && !bRival && !Pinged.Contains(Enemy))
 		{
 			DrawStyledText(Enemy->DisplayTitle, BarCol, Proj.X, Y - MeasureStyledText(Enemy->DisplayTitle, EDuckTextStyle::BadgeCompact, 16.f).Y - 1.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 16.f);
 		}
@@ -2979,7 +2996,8 @@ void ADuckHUD::DrawFloatingDamageNumbers(float DeltaTime)
 			continue;
 		}
 
-		const FVector Proj = Project(Num.Data.WorldLocation);
+		FVector Proj = Project(Num.Data.WorldLocation);
+		Proj.X += Num.Shift * 44.f * FMath::Max(1.f, Canvas->ClipY / 900.f);
 		if (Proj.Z <= 0.f) continue;
 
 		const float Elapsed = FMath::Max(0.f, Num.TotalLifetime - Num.RemainingTime);

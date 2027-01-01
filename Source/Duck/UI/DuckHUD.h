@@ -52,6 +52,7 @@ struct FDuckActiveDamageNumber
 	float RemainingTime = 0.85f;
 	float TotalLifetime = 0.85f;
 	FVector Velocity = FVector(0.f, 0.f, 75.f);
+	float Shift = 0.f;	// Sideways on the screen, -1 to 1
 };
 
 struct FDuckLootRevealBanner
@@ -358,6 +359,7 @@ protected:
 	float BossShareShown = 0.f, BossShow = 0.f;
 	double BossSince = -100., BossGoneAt = -100.;
 	int32 LevelSeen = 0;
+	uint32 DamageCount = 0;
 	double LevelAt = -100.;
 	bool DockWaiting[5] = {};
 	double DockReadyAt[5] = {-100., -100., -100., -100., -100.};

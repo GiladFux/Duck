@@ -106,7 +106,7 @@ void ADuckHUD::DrawStageEvent()
 	const int32 Lines = FMath::Clamp(WrapStyledText(Objective, TextW * S, EDuckTextStyle::MenuText, FMath::Max(Pt, 13.f / S) * S / CachedUiScale).Num(), 1, 5);
 	const float TextBottom = 42.f + Lines * LineH;
 	const float BarY = FMath::Max(TextBottom, 66.f) + 8.f;
-	const float H = (bClock || bCount ? BarY + 34.f : FMath::Max(TextBottom, 66.f) + 8.f);
+	const float H = (bClock || bCount ? BarY + 38.f : FMath::Max(TextBottom, 66.f) + 8.f);
 
 	const float Age = Nearby ? 1.f : float(Time - EventChangedAt);
 	const float Slide = Nearby ? 0.f : 26.f * FMath::Square(1.f - FMath::Clamp(Age / 0.35f, 0.f, 1.f));
@@ -152,7 +152,7 @@ void ADuckHUD::DrawStageEvent()
 	}
 	// Time when there is a clock, otherwise how far it has come
 	const float Part = bClock ? Left / FMath::Max(1.f, Event.Duration) : float(Event.Count) / FMath::Max(1, Event.Target);
-	DrawProgressBar(U.X + Edge * S, U.Y + (BarY + 21.f) * S, (W - 2.f * Edge) * S, 8.f * S, FMath::Clamp(Part, 0.f, 1.f), bHurry ? Danger() : Tint, Hollow(), TEXT(""), 0);
+	DrawProgressBar(U.X + Edge * S, U.Y + (BarY + 24.f) * S, (W - 2.f * Edge) * S, 8.f * S, FMath::Clamp(Part, 0.f, 1.f), bHurry ? Danger() : Tint, Hollow(), TEXT(""), 0);
 }
 
 void ADuckHUD::DrawEventMarker(const FVector& Point, const FVector& Ground, const FString& Name, FLinearColor Tint)
