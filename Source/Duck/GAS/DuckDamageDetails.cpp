@@ -54,8 +54,14 @@ namespace
 		return FString::Printf(TEXT("Every %d%s left click"), N, N == 2 ? TEXT("nd") : N == 3 ? TEXT("rd") : TEXT("th"));
 	}
 
-	void AddCritLine(const FView& View, TArray<FString>& Out)
+	void AddCritLine(const FView& View, TArray<FString>& Out, float ProcCoefficient = 1.f)
 	{
+		// Same rule as UDuckAbilitySystemComponent::ApplyDamageToTarget.
+		if (ProcCoefficient == 0.f)
+		{
+			Out.Add(TEXT("Cannot crit"));
+			return;
+		}
 		const float Chance = FMath::Clamp(View.Stats->GetCritChance(), 0.f, 1.f);
 		if (Chance > 0.f)
 		{
@@ -148,6 +154,7 @@ TArray<FString> DuckDetails::ForAbility(const UDuckGameplayAbility* Ability, con
 		bCanCrit |= !bAlwaysCrit && Part.BonusCrit >= 0.f;
 		FString Line = Part.Label + TEXT(": ") + View.Hits(Part.Scales, Part.Count, bAlwaysCrit) + Part.Suffix;
 		if (bAlwaysCrit) Line += TEXT(" (always crits)");
+		else if (Part.BonusCrit < 0.f) Line += TEXT(" (cannot crit)");
 		else if (Part.BonusCrit > 0.f) Line += FString::Printf(TEXT(" (+%.0f%% crit chance)"), Part.BonusCrit * 100.f);
 		Out.Add(MoveTemp(Line));
 	}
@@ -169,7 +176,7 @@ TArray<FString> DuckDetails::ForAbility(const UDuckGameplayAbility* Ability, con
 	if (!Parts.IsEmpty())
 	{
 		AddSealLine(View.Relics->GetRelicStacksById(TEXT("ExecutionerSeal")), Out);
-		if (bCanCrit) AddCritLine(View, Out);
+		if (bCanCrit) AddCritLine(View, Out, FMath::Max(Ability->ProcCoefficient, Ability->SecondaryProcCoefficient));
 	}
 	const FString Proc = Ability->GetProcText();
 	if (!Proc.IsEmpty()) Out.Add(DuckProcLine(Proc));
@@ -247,9 +254,9 @@ TArray<FString> DuckDetails::ForRelic(const UDuckRelicData* Relic, const ADuckPl
 	}
 
 	if (Out.IsEmpty()) return Out;
-	AddCritLine(View, Out);
-	if (Syn.WeaponShot > 0.f) Out.Add(DuckProcLine(DuckProcNumber(ArmoryProc(View.Relics->GetWeaponKind()))));
-	else if (Syn.ProcCoefficient >= 0.f) Out.Add(DuckProcLine(DuckProcNumber(Syn.ProcCoefficient)));
+	const float Coefficient = Syn.WeaponShot > 0.f ? ArmoryProc(View.Relics->GetWeaponKind()) : Syn.ProcCoefficient;
+	AddCritLine(View, Out, Coefficient);
+	if (Coefficient >= 0.f) Out.Add(DuckProcLine(DuckProcNumber(Coefficient)));
 	if (Held <= 0) Out.Insert(TEXT("With 1 copy:"), 0);
 	return Out;
 }
@@ -280,7 +287,7 @@ TArray<FString> DuckDetails::ForItem(const UDuckItemData* Item, const ADuckPlaye
 		return Out;
 	}
 	AddSealLine(View.Relics->GetRelicStacksById(TEXT("ExecutionerSeal")), Out);
-	AddCritLine(View, Out);
+	AddCritLine(View, Out, FMath::Max(0.f, Item->ActiveProcCoefficient));
 	if (Item->ActiveProcCoefficient >= 0.f) Out.Add(DuckProcLine(DuckProcNumber(Item->ActiveProcCoefficient)));
 	return Out;
 }

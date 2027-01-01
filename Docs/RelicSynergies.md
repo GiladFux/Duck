@@ -35,7 +35,7 @@ Equipped weapon picks the extra shot for any hero; inherits pierce/split/speed f
 - **Caps & budgets:** fractional counts sum before floor. Caps: **5** primary volley shots, **3** dash waves, **5** prisms, **5** pierces, **+200%** speed, **80%** slow. Bounces, homing, size, and blast radius still work as `Relics.ini` keys (unused). Shared extra-projectile budget: **28/player**.
 
 ## Proc Coefficients
-Each hit has a `0..1` coeff multiplying on-hit/on-crit odds (`1`=full, `0.3`=30%, `0`=never; AoE=0, multi-hit bursts low, slow singles=1). Failed rolls keep CD relics ready. **Fox Mask** always fires; coeff scales its dmg & crescents' coeff.
+Each hit has a `0..1` coeff multiplying on-hit/on-crit odds (`1`=full, `0.3`=30%, `0`=never; AoE=0, multi-hit bursts low, slow singles=1). A hit with `0` also never crits (`ApplyDamageToTarget`). Failed rolls keep CD relics ready. **Fox Mask** always fires; coeff scales its dmg & crescents' coeff.
 - **Affected:** Volt Coil, Glacial Heart, Sunfire Lantern, King's Kite, Fox Mask, Tempest Quiver, Anchor Bell, Early Bird Whistle, Aether Prism crit launch, Briar Mirror. **Unaffected:** kill/dash/landing/hit-taken/chest effects, lifesteal, flat stats.
 - **Alt tooltips:** hold **Alt** (Tab, shops, altar, sandbox; champion select = coeffs only; hold **Tab** before **Alt**) via `DuckDetails` (`Source/Duck/GAS/DuckDamageDetails.cpp`, `GetDamageParts`).
 - **Every Nth attack** (Hourglass Pearl, Echoing Armory): LMB only.

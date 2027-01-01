@@ -2003,7 +2003,7 @@ TArray<FDuckDamagePart> UGA_DuckSupernovaRing::GetDamageParts(float DurationScal
 {
 	return {
 		{.Label = TEXT("Beam"), .Scales = {StarBeamScale}},
-		{.Label = TEXT("Falling stars"), .Scales = {AttackPowerScale}, .Count = GetStarCount(DurationScale)}};
+		{.Label = TEXT("Falling stars"), .Scales = {AttackPowerScale}, .Count = GetStarCount(DurationScale), .BonusCrit = FDuckDamagePart::NoCrit}};
 }
 
 void UGA_DuckSupernovaRing::ActivateAbility(
@@ -2466,7 +2466,7 @@ TArray<FDuckDamagePart> UGA_DuckEclipseBlink::GetDamageParts(float DurationScale
 {
 	return {
 		{.Label = TEXT("Strikes"), .Scales = {AttackPowerScale}, .Count = GetStrikeCount(DurationScale), .BonusCrit = 1.f},
-		{.Label = TEXT("Foes beside it"), .Scales = {AttackPowerScale * OmnislashSideRatio}, .BonusCrit = 1.f}};
+		{.Label = TEXT("Foes beside it"), .Scales = {AttackPowerScale * OmnislashSideRatio}, .BonusCrit = FDuckDamagePart::NoCrit}};
 }
 
 void UGA_DuckEclipseBlink::ActivateAbility(
@@ -2596,7 +2596,7 @@ void UGA_DuckEclipseBlink::ExecuteNextOmnislashStrike()
 	Char->MulticastSpawnNiagara(SlashCenter, FRotator::ZeroRotator, FName(TEXT("/Game/Duck/VFX/NS_SlashSparks.NS_SlashSparks")), 1.10f);
 	Char->MulticastWorldSfx(FName(TEXT("/Game/Duck/Audio/SFX_AttackSwing.SFX_AttackSwing")), SlashCenter, 0.85f, 1.12f + StrikeIndex * 0.06f);
 
-	// Guaranteed-crit strike hitting primary target + close cleave
+	// The strike always crits. The cleave beside it has no proc coefficient, so it never does.
 	FDuckStatBonus GuaranteedCrit;
 	GuaranteedCrit.CritChance = 1.0f;
 	const FActiveGameplayEffectHandle CritHandle = ASC->ApplyStatBonusesEffect(GuaranteedCrit, 1.0f, -1.f);

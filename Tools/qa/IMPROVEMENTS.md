@@ -2,6 +2,19 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-01 Hits with a proc coefficient of 0 cannot crit
+
+Owner's request.
+
+| Area | Before | After |
+|---|---|---|
+| Crits | every hit of a hero rolled its crit chance | hits with a proc coefficient of 0 never crit, in one place for abilities, relics, equipment and splash (`ApplyDamageToTarget`) |
+| Eviscerate Omnislash | foes beside the target always crit | they have a coefficient of 0, so they never crit. The main strikes still always do |
+| Alt details | | "Cannot crit" |
+
+**Checks.** `Duck.Highlands.Opening` (a hit with coefficient 0 at 100% crit chance does not crit, and the Alt details say so) and `Duck.Synergy` pass.
+**Rollback.** GAS/DuckAbilitySystemComponent.cpp, GAS/DuckAbilities.cpp, GAS/DuckDamageDetails.cpp.
+
 ## 2027-01-01 Less regeneration and crit, no more stage effects
 
 Owner's request.

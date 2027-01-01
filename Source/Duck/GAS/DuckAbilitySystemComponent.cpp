@@ -172,6 +172,8 @@ bool UDuckAbilitySystemComponent::ApplyDamageToTarget(
 	{
 		Spec.AddDynamicAssetTag(ElementTag);
 	}
+	// A hit that cannot trigger relics cannot crit either, whatever else raises the crit chance.
+	if (ProcCoefficient <= 0.f) Crit = EDuckCrit::Never;
 	if (Crit != EDuckCrit::Chance) Spec.AddDynamicAssetTag(Crit == EDuckCrit::Always ? DuckTags::Damage_AlwaysCrits : DuckTags::Damage_NeverCrits);
 
 	// Effects of this hit may deal damage of their own, so restore the outer hit afterwards.

@@ -859,17 +859,18 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			auto* Target = World->SpawnActor<ADuckEnemyCharacter>(Hero->GetActorLocation() + FVector(0.f, 0.f, 2500.f), FRotator::ZeroRotator, Params);
 			Target->InitializeEnemy(Registry->GetAllEnemies()[0], 100.f);
 			Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetMaxHealthAttribute(), 1.e5f);
-			auto Dealt = [&](float Scale, float Flat)
+			auto Dealt = [&](float Scale, float Flat, float Coefficient = 0.001f)	// Too small to trigger relics, but it can crit
 			{
 				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetShieldAttribute(), 0.f);
 				Target->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), 1.e5f);
-				ASC->ApplyDamageToTarget(Target, Flat, Scale, DuckTags::Damage_Physical, 0.f);
+				ASC->ApplyDamageToTarget(Target, Flat, Scale, DuckTags::Damage_Physical, Coefficient);
 				return 1.e5f - Target->GetDuckAttributeSet()->GetHealth();
 			};
 			Test.TestEqual(TEXT("Shown damage matches a hit"), DuckDetails::HitDamage(HeroState, 1.95f), Dealt(1.95f, 0.f), 0.05f);
 			Test.TestEqual(TEXT("Shown damage matches a flat hit"), DuckDetails::HitDamage(HeroState, 0.f, 18.f), Dealt(0.f, 18.f), 0.05f);
 			ASC->SetNumericAttributeBase(Chance, 1.f);
 			Test.TestEqual(TEXT("Shown damage matches a crit"), DuckDetails::HitDamage(HeroState, 0.95f, 0.f, true), Dealt(0.95f, 0.f), 0.05f);
+			Test.TestEqual(TEXT("A hit with a proc coefficient of 0 never crits"), Dealt(0.95f, 0.f, 0.f), DuckDetails::HitDamage(HeroState, 0.95f), 0.05f);
 			ASC->SetNumericAttributeBase(Chance, -1.f);
 			Target->Destroy();
 			auto RelicDetails = [&](const TCHAR* Id)
@@ -884,6 +885,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 					FString::Printf(TEXT("2 × %.0f"), DuckDetails::HitDamage(HeroState, Shots[0]->AttackPowerScale, 0.f, false, true))));
 			}
 			ClearProjectiles();
+			Test.TestTrue(TEXT("The whistle says that it cannot crit"), RelicDetails(TEXT("EarlyWhistle")).Contains(TEXT("Cannot crit")));
 			Test.TestTrue(TEXT("A relic the player lacks is shown as one copy"), RelicDetails(TEXT("GaleFan")).StartsWith(TEXT("With 1 copy:")));
 			Test.TestTrue(TEXT("A relic without damage adds nothing"), RelicDetails(TEXT("GoldenIdol")).IsEmpty());
 
@@ -1076,7 +1078,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Test.TestEqual(TEXT("Forced crit chance"), Stats->GetCritChance(), bCrit ? 1.f : 0.f);
 			ASC->SetNumericAttributeBase(HP, 20.f);
 			const float FoeBefore = Victim->GetDuckAttributeSet()->GetHealth();
-			ASC->ApplyDamageToTarget(Victim, 0.f, Scale, DuckTags::Damage_Physical, 0.f);
+			ASC->ApplyDamageToTarget(Victim, 0.f, Scale, DuckTags::Damage_Physical, 0.001f);	// Above 0, so it can crit
 			const float Dealt = FoeBefore - Victim->GetDuckAttributeSet()->GetHealth();
 			Test.TestEqual(TEXT("Killing blow"), Victim->IsDead(), bLethal);
 			Test.TestEqual(Label, Stats->GetHealth() - 20.f, ExpectedHeal, 0.001f);
