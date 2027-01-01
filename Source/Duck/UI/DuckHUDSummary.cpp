@@ -12,7 +12,7 @@
 namespace
 {
 	const FLinearColor LabelInk = Reed();
-	const FLinearColor FallenRed = SRGB(255, 160, 136);
+	const FLinearColor FallenRed = SRGB(246, 132, 114);
 
 	/** bShort for narrow columns */
 	FString Amount(double Value, bool bShort = false)
@@ -190,7 +190,7 @@ void ADuckHUD::DrawSoloSummary(const FMenuSpace& U, const FDuckRunSummaryRow& Ro
 	constexpr float HeroW = 316.f;
 	constexpr float HeroIn = HeroX + 20.f;
 	Card(HeroX, HeroW);
-	U.Portrait(GetPortraitForSkin(Skin), HeroIn, Top + 20.f, HeroW - 40.f, NeckRing(), FLinearColor::White, 4.f);
+	U.Portrait(GetPortraitForSkin(Skin), HeroIn, Top + 20.f, HeroW - 40.f, BrassRule(), FLinearColor::White, 4.f);
 	U.Text(ChampionOf(Row), HeroIn, Top + 332.f, 34.f, HeroW - 40.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	U.Text(FString::Printf(TEXT("Level %d"), Row.Level), HeroIn, Top + 372.f, 20.f, HeroW - 40.f, Feather());
 	U.Text(Stats.Elites > 0 ? FString::Printf(TEXT("%s kills, %s of them elite"), *Amount(Stats.Kills), *Amount(Stats.Elites)) : Amount(Stats.Kills) + TEXT(" kills"),
@@ -239,8 +239,7 @@ void ADuckHUD::DrawSoloSummary(const FMenuSpace& U, const FDuckRunSummaryRow& Ro
 	U.Text(Amount(Row.BestRelicDamage * Count), RelicIn, Top + 358.f, 38.f, RelicRoom, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	const float Share = Stats.DamageDealt > 0.f ? Row.BestRelicDamage / Stats.DamageDealt : 0.f;
 	U.Text(Share >= 0.01f ? FString::Printf(TEXT("damage, %d%% of the total"), FMath::RoundToInt(Share * 100.f)) : FString(TEXT("damage")), RelicIn, Top + 396.f, 16.f, RelicRoom, LabelInk);
-	U.Fill(PondShade(1.f), RelicIn, Top + 424.f, RelicRoom, 12.f);
-	U.Fill(Bill(), RelicIn, Top + 424.f, RelicRoom * FMath::Clamp(Share * Count, 0.f, 1.f), 12.f);
+	DrawProgressBar(U.X + RelicIn * U.S, U.Y + (Top + 424.f) * U.S, RelicRoom * U.S, 12.f * U.S, FMath::Clamp(Share * Count, 0.f, 1.f), Bill(), PondShade(1.f), TEXT(""), 0);
 }
 
 void ADuckHUD::DrawPartySummary(const FMenuSpace& U, const FDuckRunSummary& Run, int32 SelfId, float Count)
@@ -274,10 +273,11 @@ void ADuckHUD::DrawPartySummary(const FMenuSpace& U, const FDuckRunSummary& Run,
 		const float InX = X + Pad;
 		const float InW = W - Pad * 2.f;
 
-		U.Board(bSelf ? BottleLit() : Hollow(0.8f), X, Top, W, H);
+		U.Board(bSelf ? BottleLit() : Hollow(0.84f), X, Top, W, H, bSelf ? 4.f : 0.f);
+		if (bSelf) U.Fill(BrassRule(0.90f), X + 12.f, Top + 2.f, W - 24.f, 2.5f);
 
 		// Who
-		U.Portrait(GetPortraitForSkin(Skin), InX, Top + 14.f, Face, NeckRing(), Row.bLeft ? SRGB(120, 120, 128) : FLinearColor::White);
+		U.Portrait(GetPortraitForSkin(Skin), InX, Top + 14.f, Face, bSelf ? Bill() : BrassRule(0.85f), Row.bLeft ? SRGB(120, 120, 128) : FLinearColor::White);
 		const float NameX = InX + Face + 11.f;
 		const float NameW = InW - Face - 11.f;
 		U.Name(CleanPlayerName(Row.Name), NameX, Top + 27.f, 19.f, NameW, Feather(), EDuckTextStyle::SectionHeader);
@@ -297,8 +297,7 @@ void ADuckHUD::DrawPartySummary(const FMenuSpace& U, const FDuckRunSummary& Run,
 		U.Text(TEXT("Damage"), InX, Top + 139.f, 14.f, InW * 0.6f, LabelInk);
 		U.Text(Damage > 0. && Share < 0.01f ? FString(TEXT("<1%")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Share * 100.f)), InX + InW, Top + 139.f, 15.f, InW * 0.35f, Feather(), EDuckTextAlign::Right);
 		U.Text(Amount(Damage * Count), InX, Top + 168.f, 30.f, InW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		U.Fill(PondShade(1.f), InX, Top + 192.f, InW, 10.f);
-		U.Fill(Bill(), InX, Top + 192.f, InW * Share * Count, 10.f);
+		DrawProgressBar(U.X + InX * U.S, U.Y + (Top + 191.f) * U.S, InW * U.S, 11.f * U.S, FMath::Clamp(Share * Count, 0.f, 1.f), Bill(), PondShade(1.f), TEXT(""), 0);
 
 		// Everything else
 		for (int32 Line = 0; Line < UE_ARRAY_COUNT(PartyLines); ++Line)
@@ -317,7 +316,7 @@ void ADuckHUD::DrawPartySummary(const FMenuSpace& U, const FDuckRunSummary& Run,
 		constexpr float Icon = 50.f;
 		const UDuckRelicData* Relic = Registry && !Row.BestRelic.IsNone() ? Registry->FindRelic(Row.BestRelic) : nullptr;
 		const FLinearColor RelicTint = Relic ? GetRichRarityColor(Relic->Rarity) : Reed();
-		U.Fill(PondShade(0.5f), X + 6.f, RelicY, W - 12.f, 66.f);
+		U.Board(PondShade(0.62f), X + 6.f, RelicY, W - 12.f, 66.f);
 		const float TextX = InX + Icon + 13.f;
 		const float TextW = X + W - 14.f - TextX;
 		if (Relic)

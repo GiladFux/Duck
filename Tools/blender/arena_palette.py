@@ -23,5 +23,10 @@ PALETTE = {
     "BoardPale": ("A3B9C6", .8, 0, 0), "BoardEdge": ("7F9AB0", .8, 0, 0), "BoardGrout": ("2C4A68", .9, 0, 0), "KeepStone": ("7E94B4", .85, 0, 0), "KeepDark": ("4A5F88", .85, 0, 0),
     "Snow": ("DCE9F0", .95, 0, 0), "SnowShade": ("B4CCDE", .95, 0, 0), "IceBlue": ("58B4DC", .25, 0, .12), "IceGlow": ("58E6FF", .4, 0, 4.), "Navy": ("26345F", .6, 0, 0), "NavyEdge": ("3F5490", .55, 0, 0),
     "Ivory": ("C9CEDA", .7, 0, 0), "BannerRed": ("B4283C", .85, 0, 0), "PeakNear": ("6C87A8", .95, 0, 0), "PeakFar": ("93AEC8", .95, 0, 0), "Bill": ("E9A62C", .5, 0, 0), "EyeGlow": ("BFF6FF", .4, 0, 3.),
+    # 4 The lava forge
+    "BasaltDark": ("252228", .88, .05, 0), "BasaltMid": ("3B363F", .85, .05, 0), "BasaltLight": ("524A56", .82, .05, 0), "BasaltGrout": ("1A161C", .95, 0, 0),
+    "ForgeIron": ("31343D", .42, .82, 0), "ForgeIronEdge": ("585D6B", .35, .85, 0), "ForgeBronze": ("8F5A2B", .38, .78, 0),
+    "SlagDark": ("381814", .92, 0, 0), "CraterNear": ("472622", .94, 0, 0), "CraterFar": ("6B3528", .95, 0, 0),
+    "EmberGrout": ("FF5E14", .55, 0, 2.2), "EmberGlow": ("FF8A1E", .4, 0, 5.2), "MoltenHot": ("FFD24C", .35, 0, 7.),
 }
 ROOM = 128

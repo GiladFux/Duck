@@ -69,7 +69,7 @@ bool ADuckHUD::DrawEnding(ADuckPlayerController* PC, ADuckPlayerState* PS)
 
 	const float X = W - 40.f * S, Y = H - 42.f * S;
 	DrawCombatLabel(TEXT("Hold [Space] to skip"), Reed(Film->SkipHold > 0.f ? 1.f : 0.75f), X, Y, 300.f * S, 15.f * S, EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
-	if (Film->SkipHold > 0.f) DrawRect(BillLit(), X - 160.f * S, Y + 14.f * S, 160.f * S * Film->SkipHold, 3.f * S);
+	if (Film->SkipHold > 0.f) DrawProgressBar(X - 160.f * S, Y + 13.f * S, 160.f * S, 5.f * S, Film->SkipHold, BillLit(), Hollow(0.85f), TEXT(""), 0);
 	return true;
 }
 
@@ -150,7 +150,7 @@ void ADuckHUD::DrawWinScreen(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		for (const ADuckPlayerState* Member : Party)
 		{
 			const auto* Class = Member->GetSelectedClass();
-			Panel.Rect(L - 10.f, T, R - L + 20.f, 30.f, Member == PS ? BottleLit() : Hollow(0.6f));
+			Panel.Board(L - 10.f, T, R - L + 20.f, 30.f, Member == PS ? BottleLit() : Hollow(0.72f));
 			Panel.Label(Member->GetPlayerName(), L, T + 15.f, 300.f, 16.f, Feather());
 			if (Class) Panel.Label(Class->DisplayName.ToString(), L + 330.f, T + 15.f, 240.f, 15.f, Reed());
 			Panel.Label(FString::FromInt(Member->GetRunLevel()), R - 170.f, T + 15.f, 100.f, 16.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::HudNumeric);

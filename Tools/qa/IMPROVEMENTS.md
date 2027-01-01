@@ -2,6 +2,43 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-01 Arena 4 Lava Forge, high-FPS boss livelock, Snow/CSM/Co-op Bosses, and Carved Slate GUI
+
+| Area | Before | After |
+|---|---|---|
+| Boss phase transitions (>100 FPS) | `DuckDuelBoss.cpp` clamped `Entrance = FMath::Max(Entrance, .01f)` while `Entrance > 0`, soft-locking Rook/Veil/Caldera/Malcor forever at >100 FPS (failed `Duck.Boss.Veil` `-nullrhi` in `61486d20*`) | Separate `bEnteringPhase` flag in `DuckDuelBoss.h/.cpp`; clean transition exit at any framerate (`9493d199*` PASS at ~455–567 FPS) |
+| Malcor Phase 3 & Rook Spit co-op | Malcor's Shade walked 180° behind the player's back (`TickShade`/`Perch`) and `BeginPhase(3)` set raw `Crowned`; Rook `Spit` used `GetActorRightVector()` | Forward-flank wedge (`±52°`/`±50°..±98°`) relative to `ToKing` when solo/same target, `SetCrowned(this)` sync, Rook `Spit` perpendicular to target; removed ~1,500 lines of dead `EDuckBossMove` code in `DuckBossCharacter.h/.cpp` |
+| Stage 4 Arena (Lava Forge) | Stage 4 still used the generic black disc (`HasOwnArena(4) == false`) | Full Lava Forge (`BuildLavaForge`, 10 Blender meshes in `build_arenas.py`/`import_arenas.py`, `EXACT` floor with 15 m / 42 m `-80 cm` channels, 4 diagonal spokes, 4 cardinal bridges, walkable islands, anvils, iron duck head furnace + pour, catenary chains, `MI_ArenaEmbers`, rising `ForgeLava` `-105` -> `-50` -> `-12 cm` driving `IsArenaDeadly`, verified in `DuckArenasTest.cpp`) |
+| Arena 2 Snow & Stage 1 Water | `import_arenas.py` subtracted `ActorPositionWS` `(0,0,0)` instead of component origin `(78000,0,0)`, offsetting snow +780 m east and breaking water shoreline | Switched `"Eye"`/`"Offset"` to `ObjectPositionWS` (+ `"WorldPos"` for banner `SWAY`); falling snow & Act 2 blizzard clearly visible (`fea354a0*`) |
+| VSM Shadow Queue Overflow | `[VSM] Non-Nanite Marking Job Queue overflow` logged during Stage 3/5 boss runs (`d0ba70df*`, `5e03e894*`) | Switched `Config/DefaultEngine.ini` to CSM (`r.Shadow.Virtual.Enable=0`) and disabled shadow casting on massive non-Nanite floor/backdrop/WPO arena pieces (`DuckWorldBuilder.cpp`, `DuckArenas.cpp`, `DuckMoonDial.cpp`); 0 VSM/Overflow warnings across all 12 rendered runs; Sorrel Masquerade CSM shadows verified (`3c1c512b*`) |
+| Co-op Boss & Guest Verification | No guest-side verification for Stages 2–5 bosses/arenas | Added `--bosses` (`-DuckCoopBosses`) in `Tools/qa/coop.py` + `DuckCoopTest.cpp` verifying Stages 2–5 on Host+Guest (`eec5b61d*`, 56.18 s PASS) |
+| Game GUI (`Source/Duck/UI/**`) | Flat bottle-green jagged rectangular boards (`2007` look clashing with stylized low-poly world) | **Carved Slate & Warm Burnished Brass** overhaul across 11 UI files: 45° chamfered octagons (`DuckHudGeom`), soft drop shadows, top-lit bevels, brass-ruled headers, forged garnet-crimson boss bar, beveled vitals/XP/boss bars (`DrawVitalsBar`/`DrawProgressBar`), dark-slate ability keycaps, left-scrim aligned Main Menu, and overlap/spacing polish (`DuckHUD.cpp`, `DuckHUDCollection.cpp`, `DuckHUDParty.cpp`); fixed pre-worldgen timestamp bug in `DuckDifficultyTest.cpp` |
+
+**Checks (Linux scripted & local co-op, `Saved/DuckQA/<id>`):**
+- **Bosses (`-nullrhi`):** `Duck.Boss.Veil` `9493d199*` (PASS, ~455–567 FPS), `Duck.FoxBoss` `605c8526*`, `Duck.Boss.Rook` `40293570*`, `Duck.Boss.Caldera` `e2cd26e4*`, `Duck.Boss.Crow` `0d64e2de*`, `Duck.BossPressure` `ad265a73*` — all PASS.
+- **Arenas (`-DuckShots`, rendered):** Stage 1 `47c4ee6a*`, Stage 2 `fea354a0*` (snow/blizzard verified), Stage 3 `204fb60f*` (compass rose/arches verified), Stage 4 `d840c7d1*` (Lava Forge 0 -> 2,238 -> 3,294 deadly spots, 10.8–12.3 ms GPU, visually inspected), Stage 5 `fa1b8951*` — all PASS, 0 VSM warnings.
+- **CSM Shadows & Rendered Bosses:** `Duck.Boss.Veil` `68fb3ae8*` (PASS, 0 VSM warnings), `Duck.FoxBoss` `3c1c512b*` (PASS, 0 VSM warnings, Masquerade shadow verified).
+- **Co-op Host+Guest:** `python3 -B Tools/qa/coop.py --bosses` `eec5b61d*` (PASS, 56.18 s, Stages 2–5 guest ok + Rook Spit / Malcor Pincer host target checks).
+- **UI & Workflow Suite (rendered 1280×720, 0 VSM warnings):** `test_workflow.py` (4/4 OK), `Duck.RunSummary` `8d108285*`, `Duck.Polish.Verification` `4dfce34f*`, `Duck.Haven` `bbd0b63c*`, `Duck.Ending` `98a07f74*`, `Duck.Comms` `00469fc7*`, `Duck.Highlands.Opening` `8ba8c0ba*`, and post-polish `Duck.Difficulty` `cfdcc7eb*`, `Duck.CollectionUI` `0389c9aa*`, `Duck.PartyUI` `735b001c*` — all PASS; representative screenshots visually inspected.
+- **Not checked:** Windows, packaged build (`package.py`), multi-PC co-op, live human playtest/audio mix (`-NoSound`).
+
+**Rollback:** Revert per area against `3eaa3dd` (no commits/push): Boss fixes (`Source/Duck/Boss/Duck{DuelBoss,CrowKing,GlacierRook,BossCharacter}.*`); Stage 4 Lava Forge & Snow (`Source/Duck/Stage/Duck{Arena.h,WorldBuilder.*,Arenas.cpp,MoonDial.cpp}`, `Source/Duck/Private/Tests/DuckArenasTest.cpp`, `Tools/blender/{arena_palette,build_arenas}.py`, `Tools/unreal/import_arenas.py`, `AssetsStaging/Meshes/SM_Arena_Forge*`, `/Game/Duck/Meshes/SM_Arena_Forge*`, `/Game/Duck/Materials/Arenas/*`); CSM (`Config/DefaultEngine.ini`); Co-op bosses & Difficulty test (`Source/Duck/Private/Tests/Duck{Coop,Difficulty}Test.cpp`, `Tools/qa/coop.py`); Carved Slate GUI (`Source/Duck/UI/*`). Ask before deleting source or content.
+
+## 2027-01-01 Distinct attacks and moon dial follow-up
+
+Before, several bosses charged straight ahead, Veil repeated her opening and Malcor mirrored his double. See HANDOFF.md for the new attacks and phase layouts. The main Linux DuckEditor build succeeded. Fixed a pre-existing one-iteration shop loop in DuckHavenTest.cpp for standalone compilation.
+
+Isolated QA in Saved/worktrees/dial-aClh/Saved/DuckQA passed Crow, Caldera and Arenas stage 3 (screenshots a46143*). Veil failed new natural phase opener checks in 44e936*. It cleared invulnerability but did not show Orbit or Eclipse marks. The final build restores disabled movement on transition exit and lets Veil cast immediately. This fix and the final compass rose and arch edits are unverified. Next run Duck.Boss.Veil first. If still failing inspect movement mode, attack, focus, Wait and Entrance in DuckDuelBoss.cpp. Then run Duck.FoxBoss, Duck.Boss.Rook, Duck.BossPressure, repeat Caldera, Crow and rendered Arenas stage 3. Check co-op projectile distribution and split targets. No packaged or guest verification.
+
+Rollback only this pass by reversing the distinct attack and arena edits against the earlier pacing changes. Keep RecoveryScale and previous fixes. Exclude the new DuckMoonDial.cpp together with its WorldBuilder declarations and arena hooks. Ask before deleting source. No commits or push.
+
+## 2027-01-01 Boss recovery and Malcor's split
+
+- Before, all bosses used full recovery delays. Malcor could reject his only available attack, queue a second teleport without a feather, or hold the Dawn transition for 3.1 s. Pincer aimed for 6.8 m between bodies and a crown transfer took 1.25 s.
+- After, `RecoveryScale` sets the interval per boss (0.85 Sorrel, 0.70 stages 2–4, 0.65 Malcor). Veil approaches during her teaching casts. Malcor repeats a valid attack if needed and skips an unavailable teleport. Dawn takes 2.05 s. Pincer aims for 8.8 m, the split for 11 m and the crown transfer for 0.95 s. Both bodies still cross during rushes.
+- Linux DuckEditor built. Scripted `Duck.FoxBoss`, `Duck.Boss.Rook`, `Duck.Boss.Veil`, `Duck.Boss.Caldera`, `Duck.Boss.Crow`, `Duck.BossPressure`, `Duck.Ending` and stage 5 `Duck.BossDuel` (hero 0, 54.5 s) passed. Pressure initially timed out at Veil, then passed with her glide. Crow checked split spacing, crown timing, damage routing, dodges and the one-feather trip (1.47–1.48 s). Captures in `Saved/DuckQA/5fbe171fb7cb41b3b3373a2c4607fbfe` show that one body can flank offscreen. VSM queue overflow still logged. No guest, unassisted or packaged run.
+- Rollback by reverting this pass's changes to `Config/Balance/Enemies.ini`, the boss character, duel, fox, Veil and crow files under `Source/Duck/Boss` and `Private/Tests/DuckCrowKingTest.cpp` against `3eaa3dd`. Set the scales to 1 to restore only the original recovery lengths.
+
 ## 2027-01-01 New looks for Sorrel, the fox of stage 1
 
 Owner's request: her graphics were "weird and not really fitting".

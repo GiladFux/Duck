@@ -533,7 +533,7 @@ bool FDuckHavenTest::RunTest(const FString& Parameters)
 	// --- What the next stage sells ---
 	Step(0.2f, [=, this]()
 	{
-		for (TActorIterator<ADuckShop> It(World); It; ++It)
+		if (TActorIterator<ADuckShop> It{World})
 		{
 			const FTransform Pose = It->GetActorTransform();
 			Stand(Pose.TransformPosition(FVector(230., 0., 130.)), Pose.GetLocation());

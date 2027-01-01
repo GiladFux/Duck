@@ -69,7 +69,7 @@ void ADuckFoxBoss::InitBossForStage(int32 StageIndex, float ThreatLevel, const F
 {
 	Super::InitBossForStage(StageIndex, ThreatLevel, InArenaCenter);
 	Body->Light(3);
-	Timer = 1.4f;
+	Timer = 1.4f * RecoveryScale;
 }
 
 FGameplayTag ADuckFoxBoss::GetBossElementTag() const { return DuckTags::Damage_Fire; }
@@ -91,7 +91,7 @@ FString ADuckFoxBoss::GetTell() const
 {
 	switch (Attack)
 	{
-	case EDuckFoxAttack::EmberDash:    return TEXT("EMBER DASH  ·  LEAVE THE LANE");
+	case EDuckFoxAttack::EmberDash:    return TEXT("EMBER BLOOM  ·  SLIP BETWEEN FLOWERS");
 	case EDuckFoxAttack::ClawCombo:    return Beat < 2 ? TEXT("CLAWS  ·  STEP OUT OF REACH") : TEXT("HEAVY CLAW  ·  WAIT, THEN DODGE");
 	case EDuckFoxAttack::Pounce:       return Beat < 2 ? TEXT("POUNCE  ·  LEAVE THE CIRCLE") : TEXT("SHOCKWAVE  ·  JUMP");
 	case EDuckFoxAttack::FoxfireFan:   return TEXT("FOXFIRE  ·  DASH TO SHAKE THE WISPS");
@@ -318,7 +318,7 @@ void ADuckFoxBoss::FinishAttack(float Rest)
 	Body->Strike(EDuckFoxPose::Prowl);
 	// From phase 2 on she often runs two attacks together, and pays for it with a longer pause.
 	const bool bChain = !bChained && BossPhase >= 2 && FMath::FRand() < (BossPhase == 2 ? .45f : .6f);
-	Timer = bChain ? .2f : 1.15f - .2f * BossPhase + (bChained ? .45f : 0.f);
+	Timer = bChain ? .2f : (1.15f - .2f * BossPhase + (bChained ? .45f : 0.f)) * RecoveryScale;
 	bChained = bChain;
 }
 
@@ -332,8 +332,7 @@ bool ADuckFoxBoss::StartAttack(EDuckFoxAttack Next)
 	{
 	case EDuckFoxAttack::EmberDash:
 	{
-		const float Windup = .74f - .06f * BossPhase;
-		if (!StartDashInternal(*this, PredictTargetLocation(Target, DashSpeed, .4f), Windup, 560., DashDamage, true, true)) return false;
+		AimBlossoms(*Target);
 		break;
 	}
 	case EDuckFoxAttack::ClawCombo:
@@ -438,12 +437,27 @@ void ADuckFoxBoss::TickAttack(float DeltaTime)
 	switch (Attack)
 	{
 	case EDuckFoxAttack::EmberDash:
+		if (Timer > 0.f) return;
+		if (!Blossoms.IsEmpty())
+		{
+			Cry(TEXT("SFX_FireBurst"), .95f);
+			for (const FVector& Spot : Blossoms)
+				MulticastSpawnVfx(Spot, GetSpellColor(), 45.f, BloomRadius, .32f, EDuckVfxShape::ImpactWave);
+			for (ADuckPlayerCharacter* Player : LivingPlayers())
+			{
+				const FVector Feet = FeetOf(*Player);
+				if (Blossoms.ContainsByPredicate([Feet](const FVector& Spot)
+					{ return FMath::Abs(Feet.Z - Spot.Z) < 190. && FVector::Dist2D(Feet, Spot) <= BloomRadius; }))
+					Hurt(*Player, .85f, FVector(0., 0., 280.));
+				if (IsDead()) return;
+			}
+			Blossoms.Reset();
+		}
 		if (IsDashing(this)) return;
-		if (++Beat < DashCount(BossPhase))
+		if (++Beat < BloomCount(BossPhase))
 		{
 			AdvanceFocus();
-			Target = GetFocusTarget();
-			if (Target && StartDashInternal(*this, PredictTargetLocation(Target, DashSpeed, .4f), .68f - .04f * BossPhase, 560., DashDamage, true, true)) return;
+			if (const auto* Prey = GetFocusTarget()) { AimBlossoms(*Prey); return; }
 		}
 		FinishAttack();
 		return;
@@ -561,6 +575,27 @@ void ADuckFoxBoss::TickAttack(float DeltaTime)
 	}
 }
 
+// Sorrel springs sideways as three flowers burst in an arc. Only the flowers hurt.
+void ADuckFoxBoss::AimBlossoms(const ADuckPlayerCharacter& Target)
+{
+	const FVector From = FeetOf(*this), Prey = FeetOf(Target);
+	const FVector Ahead = (Prey - From).GetSafeNormal2D(UE_SMALL_NUMBER, GetActorForwardVector());
+	const FVector Side(-Ahead.Y, Ahead.X, 0.);
+	Timer = .9f - .04f * BossPhase;
+	Blossoms.Reset();
+	for (double Offset : {0., -1., 1.})
+	{
+		FVector Spot;
+		if (!IsFloor(Prey + Ahead * (85. - 200. * FMath::Abs(Offset)) + Side * (490. * Offset), Spot)) continue;
+		Blossoms.Add(Spot);
+		ADuckFoxMark::Fan(*this, Spot, Ahead, BloomRadius, 180.f, Timer);
+	}
+	const FVector Bound = Side * (Strafe * (Beat % 2 ? -1050. : 1050.));
+	if (!StartDashInternal(*this, From + Bound, Timer - .24f, 0., 0.f, false, false) &&
+		!StartDashInternal(*this, From - Bound, Timer - .24f, 0., 0.f, false, false))
+		Body->Strike(EDuckFoxPose::TailFan, Timer);
+}
+
 // ---------------------------------------------------------------- Dashes
 
 bool ADuckFoxBoss::IsDashing(const ADuckEnemyCharacter* Runner) const
@@ -628,7 +663,7 @@ bool ADuckFoxBoss::StartDashInternal(ADuckEnemyCharacter& Runner, const FVector&
 	Dash.Windup = Windup;
 	Dash.Damage = Damage;
 	Dash.bTrail = bTrail;
-	Dash.Mark = ADuckFoxMark::Lane(*this, From, Dash.End, DashHalfWidth, Windup);
+	if (Damage > 0.f) Dash.Mark = ADuckFoxMark::Lane(*this, From, Dash.End, DashHalfWidth, Windup);
 	Runner.SetActorRotation(Way.Rotation());
 	Runner.GetCharacterMovement()->StopMovementImmediately();
 	BodyOf(&Runner)->Strike(EDuckFoxPose::Crouch, Windup);
@@ -690,7 +725,7 @@ void ADuckFoxBoss::TickDashes(float DeltaTime)
 		PutOnFloor(*Runner, To);
 		for (ADuckPlayerCharacter* Player : Players)
 		{
-			if (Player->IsDead() || Dash.Passed.Contains(Player)) continue;
+			if (Dash.Damage <= 0.f || Player->IsDead() || Dash.Passed.Contains(Player)) continue;
 			if (!Player->IsBodyTouchedBy(From + FVector(0., 0., 60.), To + FVector(0., 0., 60.), DashHalfWidth - 40.f) &&
 				!Player->IsBodyTouchedBy(From + FVector(0., 0., 190.), To + FVector(0., 0., 190.), DashHalfWidth - 40.f)) continue;
 			// Whoever dodges while she passes has dodged it for good.

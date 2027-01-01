@@ -244,6 +244,8 @@ void ADuckHUD::DrawEmoteWheel(const ADuckPlayerController* PC)
 	const FMenuSpace U(*this, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f - 10.f * S, S);
 	const EDuckEmote Pick = PC->GetWheelEmote();
 	auto At = [](double Turn, double R) { return FVector2D(FMath::Sin(Turn * UE_DOUBLE_TWO_PI) * R, -FMath::Cos(Turn * UE_DOUBLE_TWO_PI) * R); };
+	U.Disc(PondShade(0.45f), 0.f, 4.f, Rim + 6.f, Rim + 6.f, 96);
+	U.Disc(BrassRule(0.82f), 0.f, 0.f, Rim + 2.5f, Rim + 2.5f, 96);
 	U.Disc(Bottle(0.95f), 0.f, 0.f, Rim, Rim, 96);
 	if (Pick != EDuckEmote::MAX)
 	{
@@ -272,7 +274,7 @@ void ADuckHUD::DrawEmoteWheel(const ADuckPlayerController* PC)
 		else U.Text(UDuckCommsComponent::GetEmoteName(Emote), Spot.X, Spot.Y, 15.f, 80.f, ButtonInk(bPick), EDuckTextAlign::Center);
 	}
 
-	U.Disc(NeckRing(), 0.f, 0.f, Hub + 4.f, Hub + 4.f, 64);
+	U.Disc(BrassRule(0.92f), 0.f, 0.f, Hub + 3.5f, Hub + 3.5f, 64);
 	U.Disc(BottleLit(), 0.f, 0.f, Hub, Hub, 64);
 	if (Pick != EDuckEmote::MAX)
 	{

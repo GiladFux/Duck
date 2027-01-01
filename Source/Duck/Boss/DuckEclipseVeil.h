@@ -14,7 +14,7 @@ class UPointLightComponent;
 /** The sun belongs to her right hand and is held high, the moon to her left and is held low: the pose alone tells which comes. */
 enum class EVeilPose : uint8
 {
-	Glide, SunHigh, MoonLow, SunSweep, MoonSweep, SunCall, MoonCall, Whirl, Call, Worn, Death, Count
+	Glide, SunHigh, MoonLow, SunSweep, MoonSweep, SunCall, MoonCall, Whirl, Call, Worn, Death, SunOrbit, MoonOrbit, Count
 };
 
 /** Where hands, neck, cloth, sun and moon are. Hands are in the space of the chest, sun and moon in that of the body. */
@@ -56,6 +56,10 @@ public:
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	FVector GetOrb(bool bSun) const;
+
+	/** The body and the damage marks sample this same path, in world cm relative to her feet. */
+	static constexpr float OrbitWindup = .8f, OrbitLeg = .84f;
+	static FVector OrbitPoint(float Trip, bool bSun);
 
 protected:
 	virtual void Describe(TArray<FDuckJoint>& Out) const override;
@@ -125,7 +129,9 @@ enum class EVeilAttack : int32
 	Great,		// Noon or midnight: everything around burns but one side of the light
 	Sweep,		// Sun or moon on a long arm. The moon comes in low, so it can be jumped.
 	Call,		// Small suns on everybody, or rows of moons toward them
-	Whirl		// Her gown, for whoever hugs her
+	Whirl,		// Her gown, for whoever hugs her
+	Orbit,		// Throws an orb. It curves back on the other side.
+	Eclipse		// The sun burns the middle, then the moon strikes the hearts of all three pools
 };
 
 /**
@@ -180,6 +186,7 @@ private:
 	TOptional<bool> Forced;
 	bool bSun = true;
 	int32 Lessons = 0;
+	EVeilAttack Opening = EVeilAttack::None;
 	float Circle = 1.f;
 	float CircleLeft = 0.f;
 };

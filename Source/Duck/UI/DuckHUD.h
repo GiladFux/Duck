@@ -287,6 +287,19 @@ protected:
 		const FString& RightLabel = TEXT(""),
 		int32 Segments = 0);
 
+	/** Combined beveled health + barrier bar shared by local vitals and party frames */
+	void DrawVitalsBar(
+		float X,
+		float Y,
+		float W,
+		float H,
+		float HP,
+		float MaxHP,
+		float Shield,
+		FLinearColor HealthColor,
+		bool bLowPulse = false,
+		bool bShowTicks = false);
+
 	float GetAbilityDockTopY() const;
 
 	/** Left edge of the ability dock: its [Q] slot */

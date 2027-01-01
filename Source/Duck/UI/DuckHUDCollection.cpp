@@ -104,8 +104,7 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 	const int32 Percent = All > 0 ? AllFound * 100 / All : 0;
 	const float MeterX = Right - 220.f;
 	U.Text(FString::Printf(TEXT("%d%% complete"), Percent), MeterX - 14.f, 33.f, 17.f, 200.f, Feather(), EDuckTextAlign::Right);
-	U.Fill(Hollow(), MeterX, 27.f, 220.f, 12.f);
-	if (All > 0) U.Fill(Bill(), MeterX, 27.f, 220.f * AllFound / All, 12.f);
+	DrawProgressBar(U.X + MeterX * S, U.Y + 26.f * S, 220.f * S, 13.f * S, All > 0 ? float(AllFound) / float(All) : 0.f, Bill(), Hollow(), TEXT(""), 0);
 
 	static const TCHAR* Titles[] = { TEXT("Ducks"), TEXT("Relics"), TEXT("Equipment"), TEXT("Achievements") };
 	static_assert(UE_ARRAY_COUNT(Titles) == DuckCollection::NumTabs);
@@ -410,7 +409,7 @@ void ADuckHUD::DrawSkinPicker(ADuckPlayerController* PC, const UDuckCharacterCla
 		else U.LockedCard(X, Y, Side, bOver || bFocus, true, true);
 		if (Skin.SkinId == Worn)
 		{
-			U.Fill(NeckRing(), X, Y + Side - 18.f, Side, 18.f);
+			U.Fill(Bill(), X, Y + Side - 18.f, Side, 18.f);
 			U.Text(TEXT("Worn"), X + Side * 0.5f, Y + Side - 9.f, 13.f, Side - 4.f, Bark(), EDuckTextAlign::Center);
 		}
 		if (Profile->IsUnseen(Skin.SkinId))
@@ -500,8 +499,8 @@ void ADuckHUD::DrawAchievementToast(ADuckPlayerController* PC)
 	{
 		// Over the screen's title. On the champion screen that is left of the dossier.
 		const float CX = Canvas->ClipX * (PC->ActiveMenuScreen == EDuckMenuScreen::CharacterSelect ? 0.31f : 0.5f)
-			// Between the collection's title and its completion figure
-			- (PC->ActiveMenuScreen == EDuckMenuScreen::Collection ? 24.f * S : 0.f);
+			// Centered cleanly between the collection's title and its completion figure
+			- (PC->ActiveMenuScreen == EDuckMenuScreen::Collection ? 82.f * S : 0.f);
 		At = FVector2D(CX - W * 0.5f * S, FMath::Lerp(9.f, -H - 12.f, Hidden) * S);
 	}
 	else
@@ -514,12 +513,13 @@ void ADuckHUD::DrawAchievementToast(ADuckPlayerController* PC)
 	const FMenuSpace U(*this, At.X, At.Y, S);
 	const FDuckSkinDef* Skin = DuckSkins::Find(Def->SkinId);
 	const FLinearColor Tint = Skin ? GetRichRarityColor(Skin->Rarity) : BillLit();
-	U.Board(NeckRing(), 0.f, 0.f, W, H, 4.f);
-	if (Skin) U.Portrait(GetPortraitForSkin(Skin), 11.f, 8.f, 54.f, Tint);
-	else U.Disc(Bill(), 38.f, 35.f, 22.f, 22.f, 36);
-	constexpr float TX = 78.f;
+	U.Board(BottleLit(0.97f), 0.f, 0.f, W, H, 4.f);
+	U.Fill(BillLit(), 3.f, 8.f, 4.f, H - 20.f);
+	if (Skin) U.Portrait(GetPortraitForSkin(Skin), 14.f, 8.f, 54.f, Tint);
+	else U.Disc(Bill(), 41.f, 35.f, 22.f, 22.f, 36);
+	constexpr float TX = 80.f;
 	constexpr float TW = W - TX - 14.f;
-	U.Text(TEXT("Achievement"), TX, 13.f, 13.f, TW, Bark(0.8f));
-	U.Text(Def->Name, TX, 35.f, 21.f, TW, Bark(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	U.Text(Skin ? FString::Printf(TEXT("New skin: %s for %s"), *Skin->DisplayName, *ChampionName(Skin->ClassId)) : Def->Description, TX, 58.f, 15.f, TW, Bark(0.9f));
+	U.Text(TEXT("Achievement"), TX, 13.f, 13.f, TW, BillLit());
+	U.Text(Def->Name, TX, 35.f, 21.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Text(Skin ? FString::Printf(TEXT("New skin: %s for %s"), *Skin->DisplayName, *ChampionName(Skin->ClassId)) : Def->Description, TX, 58.f, 15.f, TW, Reed());
 }

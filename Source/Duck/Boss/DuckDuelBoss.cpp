@@ -56,9 +56,11 @@ void ADuckDuelBoss::InitBossForStage(int32 StageIndex, float ThreatLevel, const 
 	Super::InitBossForStage(StageIndex, ThreatLevel, InArenaCenter);
 	PendingPhase = 1;
 	bPhaseDue = false;
+	Entrance = 0.f;
+	bEnteringPhase = false;
 	Body->SetStage(1);
 	SetArena(0);
-	Wait = 1.2f;
+	Wait = 1.2f * RecoveryScale;
 }
 
 bool ADuckDuelBoss::IsBurrowed() const { return Body->IsGone() || Super::IsBurrowed(); }
@@ -90,6 +92,8 @@ void ADuckDuelBoss::HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float 
 	if (!HasAuthority()) return;
 	ClearFight();
 	Attack = 0;
+	Entrance = 0.f;
+	bEnteringPhase = false;
 	Super::HandleEnemyDeath(KillerActor, Causer, KillingDamage);
 	Body->Strike(DeathPose(), DeathSeconds());
 	SetLifeSpan(DeathSeconds() + .8f);
@@ -129,6 +133,8 @@ void ADuckDuelBoss::ResetMove(float Delay)
 	ClearFight();
 	Attack = 0;
 	bResting = false;
+	Entrance = 0.f;
+	bEnteringPhase = false;
 	Wait = Delay;
 	Body->SetGone(false);
 	Body->Strike(0);
@@ -144,6 +150,7 @@ bool ADuckDuelBoss::ForceAttack(int32 Next)
 	if (!HasAuthority() || !Target) return false;
 	ResetMove(.1f);
 	Entrance = 0.f;
+	bEnteringPhase = false;
 	Attack = Next;
 	Time = 0.f;
 	if (BeginAttack(Next, *Target)) return true;
@@ -159,7 +166,7 @@ void ADuckDuelBoss::FinishAttack(float Rest)
 	Attack = 0;
 	AdvanceFocus();
 	bResting = Rest > 0.f;
-	Wait = bResting ? Rest : Pause();
+	Wait = (bResting ? Rest : Pause()) * RecoveryScale;
 	if (!bResting) Body->Strike(0);
 }
 
@@ -185,13 +192,16 @@ void ADuckDuelBoss::TickFight(float DeltaTime)
 	if (bPhaseDue)
 	{
 		bPhaseDue = false;
+		Entrance = 0.f;
+		bEnteringPhase = false;
 		ClearFight();
 		Attack = 0;
 		bResting = false;
 		Body->SetGone(false);
 		++BossPhase;
 		Body->SetStage(BossPhase);
-		Entrance = BeginPhase(BossPhase);
+		Entrance = FMath::Max(0.f, BeginPhase(BossPhase));
+		bEnteringPhase = Entrance > 0.f;
 		if (Entrance > 0.f) AbilitySystemComponent->ApplyTimedTagEffect(DuckTags::State_Invulnerable, Entrance, 1.f);
 		Time = 0.f;
 		ForceNetUpdate();
@@ -221,13 +231,17 @@ void ADuckDuelBoss::TickFight(float DeltaTime)
 		if (IsDead()) return;
 	}
 
-	if (Entrance > 0.f)
+	const bool bLeavingEntrance = bEnteringPhase;
+	if (bLeavingEntrance)
 	{
-		Entrance -= DeltaTime;
-		if (Entrance > 0.f || IsMoving() || !Steps.IsEmpty()) { Entrance = FMath::Max(Entrance, .01f); return; }
-		Entrance = 0.f;
+		Entrance = FMath::Max(0.f, Entrance - DeltaTime);
+		if (Entrance > 0.f || IsMoving() || !Steps.IsEmpty()) return;
+		bEnteringPhase = false;
 		Body->Strike(0);
-		Wait = .15f;
+		// An interrupted leap or skate must not leave the next phase with movement disabled.
+		if (GetCharacterMovement()->MovementMode == MOVE_None)
+			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		Wait = Form == EDuckBossForm::Malcor ? .15f : 0.f;
 	}
 	if (Attack)
 	{
@@ -245,7 +259,10 @@ void ADuckDuelBoss::TickFight(float DeltaTime)
 		Body->Strike(0);
 		Wait = .1f;
 	}
-	if (Wait <= 0.f && GetCharacterMovement()->IsMovingOnGround())
+	// Veil's opening spells only need the floor under their marks. Start them on the
+	// transition beat even if her capsule is still settling after a knockback.
+	const bool bCastOnExit = bLeavingEntrance && Form == EDuckBossForm::Eclipse;
+	if (Wait <= 0.f && (bCastOnExit || GetCharacterMovement()->IsMovingOnGround()))
 	{
 		const int32 Next = PickAttack(*Target, FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()));
 		if (Next)

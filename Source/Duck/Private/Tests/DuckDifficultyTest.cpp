@@ -69,7 +69,7 @@ bool FDuckDifficultyStep::Update()
 		State->WaitUntil = Now + 0.5;
 		return false;
 	}
-	auto Next = [&](double Wait) { ++State->Step; State->WaitUntil = Now + Wait; return false; };
+	auto Next = [&](double Wait) { ++State->Step; State->WaitUntil = FPlatformTime::Seconds() + Wait; return false; };
 	auto Shoot = [&](const TCHAR* Name, double Settle = 0.6)
 	{
 		State->Shot = Name;

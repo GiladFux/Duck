@@ -95,6 +95,7 @@ void ADuckHUD::DrawHavenStats(FHavenPanel& Panel, ADuckPlayerState* PS)
 		const float L = 30.f + I * 320.f;
 		const float T = 130.f - Lift;
 		Panel.Board(L, T, CardW, CardH, FMath::Lerp(BottleLit(), SlotPaint(Card.Color), 0.8f * Glow), 5.f);
+		Panel.Rect(L + 12.f, T + 2.f, CardW - 24.f, 3.f, WithAlpha(Card.Color, 0.88f));
 		if (Glow > 0.f)
 		{
 			for (int32 Spark = 0; Spark < 14; ++Spark)
@@ -161,7 +162,7 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 			AltarGiven.Reset();
 			AltarChosen.Reset();
 		}
-		Panel.Rect(L + 12.f, 129.f, 18.f, 18.f, GetRichRarityColor(Tier, bUsed ? 0.3f : 1.f));
+		Panel.Board(L + 12.f, 129.f, 18.f, 18.f, GetRichRarityColor(Tier, bUsed ? 0.3f : 1.f));
 	}
 
 	const UDuckRelicData* Token = Registry->GetSacrifice(AltarTier);
@@ -328,8 +329,8 @@ void ADuckHUD::DrawHavenStatus(ADuckPlayerState* PS)
 		const auto* DuckPC = Cast<ADuckPlayerController>(GetOwningPlayerController());
 		const FString Key = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Interact) : TEXT("E");
 		const float HintY = Top + 134.f * S, HintW = 420.f * S;
-		DrawBoard(Mid - HintW * 0.5f, HintY - 13.f * S, HintW, 26.f * S, Bottle(0.8f));
-		if (Haven->LeaveHold > 0.f) DrawRect(BillLit(0.45f), Mid - HintW * 0.4f, HintY + 9.f * S, HintW * 0.8f * Haven->LeaveHold, 2.f * S);
+		DrawBoard(Mid - HintW * 0.5f, HintY - 13.f * S, HintW, 26.f * S, Bottle(0.86f));
+		if (Haven->LeaveHold > 0.f) DrawProgressBar(Mid - HintW * 0.4f, HintY + 8.f * S, HintW * 0.8f, 4.f * S, Haven->LeaveHold, BillLit(), Hollow(0.85f), TEXT(""), 0);
 		DrawCombatLabel(FString::Printf(TEXT("A fall takes you back to the last gate. Hold [%s] to leave"), *Key), Feather(),
 			Mid, HintY, HintW * 0.95f, 13.f * S, EDuckTextAlign::Center);
 
@@ -342,7 +343,7 @@ void ADuckHUD::DrawHavenStatus(ADuckPlayerState* PS)
 			const bool bLost = Clock > Tiers[I].Seconds;
 			const bool bNow = Current == &Tiers[I];
 			const FLinearColor Tint = bLost ? Faded(0.6f) : bNow ? Bark() : Feather();
-			DrawRect(bNow ? Bill() : bLost ? Hollow(0.6f) : BottleLit(), X - Cell * 0.47f, Top + 74.f * S, Cell * 0.94f, 36.f * S);
+			DrawBoard(X - Cell * 0.47f, Top + 74.f * S, Cell * 0.94f, 36.f * S, bNow ? Bill() : bLost ? Hollow(0.7f) : BottleLit(), bNow ? 2.5f * S : 0.f);
 			DrawCombatLabel(FString::Printf(TEXT("%g s"), Tiers[I].Seconds), Tint, X, Top + 84.f * S, Cell * 0.9f, 13.f * S, EDuckTextAlign::Center);
 			DrawCombatLabel(FString::Printf(TEXT("%d DP"), Tiers[I].DuckPower) + (Tiers[I].Relics ? FString::Printf(TEXT(" +%d"), Tiers[I].Relics) : FString()),
 				Tint, X, Top + 100.f * S, Cell * 0.9f, 13.f * S, EDuckTextAlign::Center);

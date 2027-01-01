@@ -19,35 +19,6 @@ enum class EDuckBossForm : uint8
 	Malcor
 };
 
-UENUM()
-enum class EDuckBossMove : uint8
-{
-	Pursue,
-	PrismRays,
-	Starfall,
-	Moonstep,
-	Vault,
-	Airborne,
-	Quake,
-	Recover,
-	IceFront,
-	Nightfall,
-	Sweep,
-	Rush,
-	RushImpact,
-	GroundSpikes,
-	FrostCrescents,
-	BlizzardZones,
-	EclipseVolley,
-	AstralCollapse,
-	MagmaFissures,
-	MeteorShower,
-	MoltenCleavers,
-	FeatherBarrage,
-	CrowRifts,
-	SovereignGale
-};
-
 /** Server-directed encounters with shared targeting, replicated tells and separate phase patterns. */
 UCLASS()
 class DUCK_API ADuckBossCharacter : public ADuckEnemyCharacter
@@ -58,7 +29,6 @@ public:
 	ADuckBossCharacter();
 
 	virtual void BeginPlay() override;
-	virtual void Landed(const FHitResult& Hit) override;
 
 	static TSubclassOf<ADuckBossCharacter> GetStageBossClass(int32 StageIndex);
 	/** Where the compass of the heroes points during the fight */
@@ -78,45 +48,20 @@ public:
 
 protected:
 	FVector ArenaCenter = FVector::ZeroVector;
-
-	UPROPERTY(Replicated)
-	EDuckBossMove Move = EDuckBossMove::Pursue;
-
-	float MoveTimer = 0.f;
-	int32 AttackIndex = 0;
-	int32 MoveSubStep = 0;
-	int32 MoveSubStepsTotal = 0;
-	float CounterCooldown = 1.2f;
-	float SweepRadius = 0.f;
-	TWeakObjectPtr<ADuckPlayerCharacter> CounterTarget;
+	// Server-side time between attacks. Never scales a live warning or movement.
+	float RecoveryScale = 1.f;
 	// Set only in a party. Solo always resolves to the one living player.
 	TWeakObjectPtr<ADuckPlayerCharacter> FocusTarget;
-	FVector RushEnd = FVector::ZeroVector;
-	FVector RushLastWakeLoc = FVector::ZeroVector;
-	FVector LockedTarget = FVector::ZeroVector;
-	FVector SpellAnchor = FVector::ZeroVector;
-	FVector RayStart = FVector::ZeroVector;
-	TArray<FVector> RayEnds;
-	float FistLift = 0.f;
-	float RegaliaPoseAlpha = 0.f;
-	float RegaliaAltAlpha = 0.f;
-	float HaloRoll = 0.f;
-	float OrbitAngle = 0.f;
-	float BossAnimTime = 0.f;
 	double NextBossFlinch = 0.;
 	float PreHitHealth = 0.f;
 
 	virtual void ApplyEffectiveMoveSpeed(float BaseMoveSpeed) override;
-	virtual void GetAdditionalRigAnimOffset(float DeltaTime, FVector& OutLocOffset, FRotator& OutRotOffset) const override;
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayBossSfx(FName SfxAssetPath, float Volume = 1.0f, float Pitch = 1.0f);
 
 	UFUNCTION()
 	virtual void OnRep_Form();
-
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPrismRays(FVector Origin, const TArray<FVector>& Ends, bool bRelease, float WindupDuration = 0.85f);
 
 	/** One server frame of the fight. */
 	virtual void TickFight(float DeltaTime);
@@ -126,32 +71,7 @@ protected:
 	virtual FString GetTell() const;
 	/** Its place is a secret right now. */
 	virtual bool IsMasked() const { return false; }
-	void AnimateRegalia(float DeltaTime);
-	void StartMove(ADuckPlayerCharacter* Target);
-	void ReleaseMove();
-	void WindupSweep(bool bLanding);
-	bool ResolveSweep();
-	bool BeginRushMove();
-	void TickRushMove(float DeltaTime);
-	void Blink(float PreferredDistance = 960.f);
-	void LockRays();
-	void FireRays();
-	float GetRayWindup() const;
-	void FireGroundSpikeStep(int32 StepIndex);
-	void FireFrostCrescents();
-	void SpawnBlizzardZones();
-	void FireEclipseVolley();
-	void CastAstralCollapse();
-	void CastMagmaFissures();
-	void CastMeteorShower();
-	void FireMoltenCleavers();
-	void FireFeatherBarrage(bool bIncludeOrbs = true);
-	void CastCrowRifts();
-	void FireSovereignGaleBeat(int32 BeatIndex);
-	void DrawSigils();
-	void DrawStorm();
-	void BeginQuake(const FVector& Point);
-	void ApplyQuake();
+
 	ADuckPlayerCharacter* FindNearestLivingPlayer() const;
 	ADuckPlayerCharacter* GetFocusTarget() const;
 	void AdvanceFocus();
@@ -186,8 +106,6 @@ protected:
 		AActor* Homing = nullptr,
 		float HomingRate = 0.f,
 		float HomingMaxDur = 0.f);
-	bool IsHeavyPunisher() const;
-	bool IsFastSkirmisher() const;
 	virtual FGameplayTag GetBossElementTag() const;
 	virtual FLinearColor GetSpellColor() const;
 	void SyncBossStateToGameState();

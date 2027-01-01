@@ -147,7 +147,7 @@ struct ADuckHUD::FMenuSpace
 	void LockedCard(float RX, float RY, float Side, bool bFocus, bool bDuck = false, bool bLabel = false) const
 	{
 		if (bFocus) Focus(RX, RY, Side, Side);
-		Fill(Hollow(), RX, RY, Side, Side);
+		Board(Hollow(0.94f), RX, RY, Side, Side);
 		if (bDuck) Shadow(RX, RY, Side);
 		Padlock(RX + Side * 0.5f, RY + Side * (bLabel ? 0.42f : bDuck ? 0.56f : 0.5f), FMath::Clamp(Side * 0.42f, 20.f, 74.f));
 		if (bLabel) Text(TEXT("???"), RX + Side * 0.5f, RY + Side * 0.81f, FMath::Max(14.f, Side * 0.11f), Side, Reed(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
@@ -155,8 +155,8 @@ struct ADuckHUD::FMenuSpace
 	/** Unseen marker for a card's top right corner */
 	void NewDot(float CX, float CY, float R = 6.f) const
 	{
-		Disc(Bottle(1.f), CX, CY, R + 2.f, R + 2.f, 24);
-		Disc(Bill(), CX, CY, R, R, 24);
+		Disc(OutlineInk(0.95f), CX, CY, R + 2.2f, R + 2.2f, 24);
+		Disc(BillLit(), CX, CY, R, R, 24);
 	}
 	/** Progress towards an achievement with its numbers on the right */
 	void Progress(int32 Value, int32 Target, float RX, float CY, float RW, bool bDone = false) const
@@ -168,9 +168,8 @@ struct ADuckHUD::FMenuSpace
 		const float LabelY = bStacked ? CY - 8.f : CY;
 		if (bStacked) CY += 7.f;
 		const float BarW = bStacked ? RW : RW - LabelW - 10.f;
-		Fill(Hollow(), RX, CY - 5.f, BarW, 10.f);
 		const float Part = bDone ? 1.f : FMath::Clamp(float(Value) / FMath::Max(1, Target), 0.f, 1.f);
-		if (Part > 0.f) Fill(bDone ? Leaf() : Reed(), RX, CY - 5.f, BarW * Part, 10.f);
+		Hud.DrawProgressBar(X + RX * S, Y + (CY - 5.f) * S, BarW * S, 10.f * S, Part, bDone ? Leaf() : BillLit(), Hollow(), TEXT(""), 0);
 		Text(Label, RX + RW, LabelY, 14.f, FMath::Min(LabelW, RW), bDone ? Leaf() : Feather(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 	}
 	/** Wrapped copy from its first line's centre. Returns the centre of the line after it. */

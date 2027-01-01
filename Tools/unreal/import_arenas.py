@@ -27,8 +27,13 @@ PIECES = {
     "Hills": NONE, "SunDisc": NONE, "MoonDisc": NONE, "Lilies": NONE, "Water": NONE, "Bridge": NONE, "SkyLanterns": NONE, "LeafFall": NONE,
     "BoardFloor": FLOOR, "Pawn": EXACT, "PawnBroken": EXACT, "IceKing": NONE, "IceQueen": NONE, "Rampart": NONE, "KeepTower": NONE, "IceTerrace": EXACT, "Peaks": NONE, "Lake": NONE, "IceCracks": NONE,
     "SnowFall": NONE, "Blizzard": NONE, "Aurora": NONE,
+    "ForgeFloor": EXACT, "ForgeLava": NONE, "ForgeIsland": EXACT, "ForgeAnvil": EXACT,
+    "ForgeDuckHead": NONE, "ForgePour": NONE, "ForgePillar": NONE, "ForgeChain": NONE, "ForgeCrater": NONE, "ForgeEmbers": NONE,
 }
-SHELLS = {"StormRing": "MI_ArenaStorm", "Water": "MI_ArenaWater", "SnowFall": "MI_ArenaSnow", "Blizzard": "MI_ArenaBlizzard", "Aurora": "MI_ArenaAurora"}
+SHELLS = {
+    "StormRing": "MI_ArenaStorm", "Water": "MI_ArenaWater", "SnowFall": "MI_ArenaSnow", "Blizzard": "MI_ArenaBlizzard", "Aurora": "MI_ArenaAurora",
+    "ForgeLava": "MI_ArenaLava", "ForgePour": "MI_ArenaLava", "ForgeEmbers": "MI_ArenaEmbers",
+}
 SLOT = {"Paint": "MI_ArenaPaint", "Soft": "MI_ArenaPaint", "Cloth": "MI_ArenaCloth", "Leaves": "MI_ArenaLeaves", "Ice": "MI_ArenaIce"}
 
 
@@ -52,7 +57,7 @@ GLOW = TABLES + "return float4(Palette[Index] * Finish[Index].z * Glow, Finish[I
 SWAY = """
 float Down = saturate(-Local.z / 900);
 float T = TimeSec * (1.1 + 1.3 * Wind);
-float Phase = Offset.x * .0031 + Offset.y * .0043;
+float Phase = WorldPos.x * .0031 + WorldPos.y * .0043;
 float Swing = sin(T + Phase) * .6 + sin(T * 2.3 + Phase * 2 - Local.z * .011) * .4;
 return float4(Down * Wind * (60 * Swing + 85 * (Wind > 1 ? Wind - 1 : 0)), Down * Wind * 16 * sin(T * 1.7 + Local.z * .014), Down * Down * Wind * 22 * abs(Swing), 0);
 """
@@ -131,6 +136,26 @@ Color += Rim.rgb * (Foot * (1.2 + .6 * Cloud));
 float Alpha = saturate((.35 + .75 * smoothstep(.25, .7, Cloud)) * (1 - smoothstep(.16, .55, Up + .3 * (Cloud - .5))) + Foot + Quill * .8 * (1 - Up));
 return float4(Color, Alpha * Fade);
 """
+# Molten lava: cooling volcanic crust split by drifting incandescent magma fissures and glowing downward cascades
+LAVA_BASE = NOISE + """
+float2 P = float2(Offset.x - Offset.y * .25, Offset.y + Offset.z * .85) / 340 + float2(TimeSec * .06, TimeSec * .26);
+float Crust = N.Value(P * .75 + float2(TimeSec * .03, -TimeSec * .02));
+float Fine = N.Value(P * 2.6 - TimeSec * .05);
+float3 Base = lerp(Dark.rgb * .55, Dark.rgb * 1.45, Crust * .65 + Fine * .35);
+return float4(Base, .65 + .18 * (1 - Crust));
+"""
+LAVA_GLOW = NOISE + """
+float2 P = float2(Offset.x - Offset.y * .25, Offset.y + Offset.z * .85) / 340 + float2(TimeSec * .06, TimeSec * .26);
+float Warp = N.Value(P * .55 + float2(TimeSec * .04, -TimeSec * .03));
+float2 Q = P + float2(Warp, N.Value(P * .55 + 4.7 - TimeSec * .03)) * .55;
+float Cracks = 1 - smoothstep(.02, .22, N.Cells(Q * .9, TimeSec * .5));
+float River = smoothstep(.42, .84, N.Value(Q * .55 + float2(TimeSec * .05, TimeSec * .04)));
+float Heat = saturate(Cracks * .95 + River * .55 + smoothstep(.62, .92, Warp) * .25);
+float Pulse = .88 + .12 * sin(TimeSec * 2.2 + Warp * 6.283);
+float3 Magma = lerp(Dark.rgb * .12, Bright.rgb, smoothstep(.18, .60, Heat));
+Magma = lerp(Magma, Rim.rgb, smoothstep(.60, .94, Heat));
+return float4(Magma * Pulse * Glow, 0);
+"""
 
 
 def save(asset):
@@ -167,9 +192,10 @@ class Graph:
             if name in ("Offset", "Eye"):
                 out = self.node("Subtract", -850)
                 self.link(self.node("WorldPosition" if name == "Offset" else "CameraPositionWS"), out, "A")
-                self.link(self.node("ActorPositionWS"), out, "B")
+                self.link(self.node("ObjectPositionWS"), out, "B")
             else:
                 out = {"UV": lambda: self.node("TextureCoordinate"), "TimeSec": lambda: self.node("Time"), "View": lambda: self.node("CameraVectorWS"), "Local": lambda: self.node("PreSkinnedPosition"),
+                       "WorldPos": lambda: self.node("WorldPosition"),
                        "Glow": lambda: self.scalar("Glow", 1.), "Wind": lambda: self.scalar("Wind", .6), "Fade": lambda: self.scalar("Fade", 1.),
                        "Tint": lambda: self.vector("Tint", 1, 1, 1), "Dark": lambda: self.vector("Dark", .03, .015, .09), "Bright": lambda: self.vector("Bright", .30, .16, .75),
                        "Rim": lambda: self.vector("Rim", 1.5, .55, 3.2)}[name]()
@@ -219,7 +245,7 @@ def instance(name, parent, scalars=(), vectors=()):
 
 
 def materials():
-    for name, cloth in (("M_ArenaPaint", None), ("M_ArenaCloth", (SWAY, "Local", "Offset", "TimeSec", "Wind")), ("M_ArenaLeaves", (FALL, "UV", "Local", "TimeSec"))):
+    for name, cloth in (("M_ArenaPaint", None), ("M_ArenaCloth", (SWAY, "Local", "WorldPos", "TimeSec", "Wind")), ("M_ArenaLeaves", (FALL, "UV", "Local", "TimeSec"))):
         g = Graph(name)
         color = g.shader(COLOR, "UV", "Offset", "Tint")
         g.output(color, True, "BASE_COLOR")
@@ -253,14 +279,26 @@ def materials():
     g.mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
     g.mat.set_editor_property("two_sided", True)
     g.made["Gale"] = g.vector("Gale", 60, 25, -110)
-    g.made["Size"] = g.scalar("Size", 4.5)
+    g.made["Size"] = g.scalar("Size", 5.5)
     g.made["Wide"] = g.scalar("Wide", 4200)
-    g.made["Rim"] = g.vector("Rim", .75, .85, .95)
+    g.made["Rim"] = g.vector("Rim", .95, 1.0, 1.1)
     g.output(g.shader("return float4(Rim.rgb, 1);", "Rim"), True, "EMISSIVE_COLOR")
     g.output(g.shader(SNOW, "UV", "Local", "TimeSec", "Eye", "Gale", "Size", "Wide"), True, "WORLD_POSITION_OFFSET")
     g.finish()
-    instance("MI_ArenaSnow", g.mat)
-    instance("MI_ArenaBlizzard", g.mat, {"Size": 7, "Wide": 3600}, {"Gale": (-520, 1500, -420)})
+    instance("MI_ArenaSnow", g.mat, {"Size": 5.5, "Wide": 4200}, {"Gale": (60, 25, -110), "Rim": (.95, 1.0, 1.1)})
+    instance("MI_ArenaBlizzard", g.mat, {"Size": 8.0, "Wide": 3600}, {"Gale": (-520, 1500, -420), "Rim": (.95, 1.0, 1.1)})
+    instance("MI_ArenaEmbers", g.mat, {"Size": 4.5, "Wide": 4600}, {"Gale": (55, 25, 175), "Rim": (2.2, .72, .14)})
+    g = Graph("M_ArenaLava")
+    g.mat.set_editor_property("two_sided", True)
+    for name, color in (("Dark", (.06, .018, .012)), ("Bright", (2.8, .55, .04)), ("Rim", (5.5, 2.4, .35))):
+        g.made[name] = g.vector(name, *color)
+    lava_base = g.shader(LAVA_BASE, "Offset", "TimeSec", "Dark")
+    g.output(lava_base, True, "BASE_COLOR")
+    g.output(lava_base, False, "ROUGHNESS")
+    lava_glow = g.shader(LAVA_GLOW, "Offset", "TimeSec", "Dark", "Bright", "Rim", "Glow")
+    g.output(lava_glow, True, "EMISSIVE_COLOR")
+    g.finish()
+    instance("MI_ArenaLava", g.mat)
     g = Graph("M_ArenaAurora")
     g.mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_ADDITIVE)
     g.mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)

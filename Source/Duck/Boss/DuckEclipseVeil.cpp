@@ -246,8 +246,7 @@ void ADuckEclipseVeil::InitBossForStage(int32 StageIndex, float ThreatLevel, con
 {
 	Super::InitBossForStage(StageIndex, ThreatLevel, InArenaCenter);
 	Lessons = 0;
-	// Light and dark turn slowly, so no place stays right for long.
-	if (ADuckWorldBuilder* Builder = DuckVeilFight::FindBuilder(GetWorld())) Builder->SetDial(0.f, 4.f);
+	Opening = EVeilAttack::None;
 }
 
 TConstArrayView<float> ADuckEclipseVeil::PhaseStarts() const
@@ -283,12 +282,20 @@ bool ADuckEclipseVeil::FindBorder(const FVector& Near, double Within, FVector& O
 
 int32 ADuckEclipseVeil::PickAttack(ADuckPlayerCharacter& Target, double Distance)
 {
+	if (Opening != EVeilAttack::None)
+	{
+		const EVeilAttack First = Opening;
+		Opening = EVeilAttack::None;
+		return int32(First);
+	}
 	FVector Border;
 	const bool bBorder = FindBorder(Target.GetCharacterMovement()->GetActorFeetLocation(), DuckVeilFight::GreatReach, Border);
 	if (Lessons < 2 && bBorder) return int32(EVeilAttack::Great);
 	TArray<TPair<EVeilAttack, float>, TInlineAllocator<8>> Options;
 	auto Offer = [&](EVeilAttack Option, float Weight) { if (Weight > 0.f && int32(Option) != LastAttack) Options.Emplace(Option, Weight); };
-	Offer(EVeilAttack::Great, bBorder ? 3.f : 0.f);
+	Offer(EVeilAttack::Great, bBorder && BossPhase < 3 ? 3.f : 0.f);
+	if (BossPhase >= 2) Offer(EVeilAttack::Orbit, Distance < 2150. ? 5.f : 0.f);
+	if (BossPhase >= 3) Offer(EVeilAttack::Eclipse, FVector::Dist2D(Target.GetActorLocation(), ArenaCenter) < 3200. ? 5.f : 0.f);
 	Offer(EVeilAttack::Sweep, Distance < 1500. ? 4.f : 1.f);
 	Offer(EVeilAttack::Call, Distance > 450. ? 4.f : 1.f);
 	Offer(EVeilAttack::Whirl, Distance < 340. ? 4.f : 0.f);
@@ -337,7 +344,7 @@ void ADuckEclipseVeil::Land(const TWeakObjectPtr<ADuckVeilMark>& Mark, float Hei
 /** Glides to where the target is heading, not to where it is */
 float ADuckEclipseVeil::Approach(float At, double Gap)
 {
-	static constexpr float Seconds = .42f;
+	static constexpr float Seconds = .27f;
 	After(At, [this, Gap]()
 	{
 		ADuckPlayerCharacter* Target = Aim();
@@ -369,7 +376,7 @@ float ADuckEclipseVeil::Swing(float At, float Windup)
 			Land(Mark, bSun ? 190.f : 55.f, .8f, true);
 		});
 	});
-	return At + Windup + .32f;
+	return At + Windup + .2f;
 }
 
 void ADuckEclipseVeil::Drop(float At, const FVector& Spot, float Radius, float Damage)
@@ -409,6 +416,13 @@ bool ADuckEclipseVeil::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		Sing(1.2f);
 		After(Windup * .5f, [this]() { Sing(1.2f); });
 		const TWeakObjectPtr<ADuckVeilMark> Mark = Warn(Middle, FVector::ForwardVector, GreatRadius, 180.f, Windup);
+		// Close during the opening lessons. The floor mark stays where it was announced.
+		if (bLesson)
+		{
+			const FVector To = Foot - Feet();
+			const double Travel = FMath::Min(To.Size2D() - 650., 1800.);
+			if (Travel > 200.) Dash(Feet() + To.GetSafeNormal2D() * Travel, 0.f, 1200.f, 0.f, 0.f);
+		}
 		After(Windup, [=, this]()
 		{
 			++Lessons;
@@ -420,8 +434,25 @@ bool ADuckEclipseVeil::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		return true;
 	}
 	case EVeilAttack::Sweep:
-		End = Swing(Approach(0.f, 260.), .8f);
-		End = Swing(Approach(End, 260.), .65f);
+		End = Swing(Approach(0.f, 260.), .76f);
+		if (BossPhase == 1) End = Swing(Approach(End, 260.), .65f);
+		else
+		{
+			// Fold through her opponent and strike with the other hand. Lock the new fan only after arrival.
+			After(End, [this]()
+			{
+				const auto* Prey = GetFocusTarget();
+				if (!Prey) return;
+				const FVector Before = Feet();
+				const FVector Ahead = Lead(*Prey, .2f);
+				bSun = !bSun;
+				if (!Blink(Ahead + (Ahead - Before).GetSafeNormal2D() * 360.)) return;
+				Cry(TEXT("SFX_PhantomStep"), 1.1f);
+				for (const FVector& Spot : {Before, Feet()})
+					MulticastSpawnVfx(Spot + FVector(0., 0., 115.), bSun ? Gold : Violet, 45.f, 280.f, .28f, EDuckVfxShape::SphereBurst);
+			});
+			End = Swing(End + .1f, .75f);
+		}
 		After(End + .1f, [this]() { Strike(EVeilPose::Worn); FinishAttack(1.f); });
 		return true;
 	case EVeilAttack::Call:
@@ -452,6 +483,66 @@ bool ADuckEclipseVeil::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		After((Beats - 1) * Beat + DropTime + .45f, [this]() { FinishAttack(); });
 		return true;
 	}
+	case EVeilAttack::Orbit:
+	{
+		// Aim the outward arc through the target. The return path bends to the other side.
+		const FVector To = Lead(Target, .55f) - Feet();
+		const double Trip = FMath::Clamp((To.Size2D() - 170.) / 1980., 0., 1.);
+		const double Bend = UDuckVeilBody::OrbitPoint(float(Trip), bSun).Rotation().Yaw;
+		FaceNow(Feet() + To.RotateAngleAxis(-Bend, FVector::UpVector));
+		Strike(bSun ? EVeilPose::SunOrbit : EVeilPose::MoonOrbit, UDuckVeilBody::OrbitWindup);
+		Sing();
+		constexpr int32 StepsPerLeg = 7;
+		for (int32 I = 0; I <= 2 * StepsPerLeg; ++I)
+		{
+			const float Travel = float(I) / StepsPerLeg;
+			const FVector Place = Feet() + GetActorRotation().RotateVector(UDuckVeilBody::OrbitPoint(Travel, bSun) * FVector(1., 1., 0.));
+			Drop(Travel * UDuckVeilBody::OrbitLeg, Place, 185.f, .45f);
+		}
+		After(UDuckVeilBody::OrbitWindup, [this]() { Cry(TEXT("SFX_ScytheThrow"), 1.2f); });
+		After(UDuckVeilBody::OrbitWindup + UDuckVeilBody::OrbitLeg, [this]() { Sing(); });
+		After(UDuckVeilBody::OrbitWindup + 2.f * UDuckVeilBody::OrbitLeg + .28f, [this]() { FinishAttack(); });
+		return true;
+	}
+	case EVeilAttack::Eclipse:
+	{
+		const ADuckWorldBuilder* Builder = FindBuilder(GetWorld());
+		if (!Builder) return false;
+		const TArray<FVector> Pools = Builder->GetLightPools();
+		if (Pools.IsEmpty()) return false;
+		FVector Middle = ArenaCenter;
+		Middle.Z = FloorZ();
+		FaceNow(Foot);
+		bSun = true;
+		Strike(EVeilPose::SunHigh, 2.1f);
+		Sing(1.2f);
+		const TWeakObjectPtr<ADuckVeilMark> Sun = Warn(Middle, FVector::ForwardVector, 3000.f, 180.f, 2.1f);
+		After(2.1f, [this, Sun, Middle]()
+		{
+			Cry(TEXT("SFX_SunBolt"), .7f, 1.2f);
+			MulticastSpawnVfx(Middle, Gold, 160.f, 3000.f, .4f, EDuckVfxShape::ShockwaveRing);
+			Land(Sun, 1000.f, 1.15f, false);
+		});
+		// The outer band of every pool is safe during both beats.
+		After(2.42f, [this, Pools]()
+		{
+			bSun = false;
+			Strike(EVeilPose::MoonLow, 1.48f);
+			Sing(1.2f);
+			for (const FVector& Pool : Pools)
+			{
+				const TWeakObjectPtr<ADuckVeilMark> Moon = Warn(Pool, FVector::ForwardVector, 830.f, 180.f, 1.48f);
+				After(GetAttackTime() + 1.48f, [this, Moon, Pool]()
+				{
+					Cry(TEXT("SFX_MoonBlast"), .8f, .55f);
+					MulticastSpawnVfx(Pool, Violet, 100.f, 830.f, .35f, EDuckVfxShape::ShockwaveRing);
+					Land(Moon, 1000.f, .9f, false);
+				});
+			}
+		});
+		After(4.25f, [this]() { Strike(EVeilPose::Worn); FinishAttack(1.15f); });
+		return true;
+	}
 	case EVeilAttack::Whirl:
 		Strike(EVeilPose::Whirl, .65f);
 		WarnFan(Feet(), GetActorForwardVector(), 390.f, 180.f, .65f);
@@ -471,15 +562,23 @@ bool ADuckEclipseVeil::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 
 float ADuckEclipseVeil::BeginPhase(int32 Phase)
 {
-	Strike(EVeilPose::Call, .9f);
+	Lessons = 2;
+	Opening = Phase == 2 ? EVeilAttack::Orbit : EVeilAttack::Eclipse;
+	Aim();
+	Strike(EVeilPose::Call, .62f);
 	SetArena(Phase - 1);
 	Cry(TEXT("SFX_BellToll"), .6f, 1.3f);
-	After(.9f, [this]()
+	After(.62f, [this]()
 	{
 		Cry(TEXT("SFX_RealmFall"), 1.1f, 1.1f);
-		MulticastSpawnVfx(Feet() + FVector(0., 0., 200.), GetSpellColor(), 150.f, 900.f, .5f, EDuckVfxShape::ShockwaveRing);
+		for (bool bDay : {true, false})
+		{
+			const double Side = bDay ? 1. : -1.;
+			const FVector At = BossPhase == 2 ? Feet() + GetActorRightVector() * (200. * Side) + FVector(0., 0., 350.) : Feet() + FVector(0., 0., 486.);
+			MulticastSpawnVfx(At, bDay ? DuckVeilFight::Gold : DuckVeilFight::Violet, 80.f, bDay ? 550.f : 390.f, .35f, EDuckVfxShape::SphereBurst);
+		}
 	});
-	return 1.7f;
+	return .95f;
 }
 
 /** Keeps a wing's length away and floats around her target */
@@ -513,6 +612,8 @@ void ADuckEclipseVeil::ClearKind()
 
 FString ADuckEclipseVeil::DescribeAttack() const
 {
+	if (EVeilAttack(Attack) == EVeilAttack::Eclipse) return bSun ? TEXT("SUN  ·  Light pools or outer rim") : TEXT("MOON  ·  Leave the pool centers");
+	if (EVeilAttack(Attack) == EVeilAttack::Orbit) return bSun ? TEXT("SUN  ·  Step clear of the returning arc or stay in light") : TEXT("MOON  ·  Step clear of the returning arc or stay in darkness");
 	if (EVeilAttack(Attack) == EVeilAttack::Whirl) return TEXT("SILK  ·  Back off");
 	if (EVeilAttack(Attack) == EVeilAttack::Great && Lessons < 2) return bSun ? TEXT("SUN  ·  Gold spares whoever stands in the light") : TEXT("MOON  ·  Violet spares whoever stands in the dark");
 	if (EVeilAttack(Attack) == EVeilAttack::Sweep && !bSun) return TEXT("MOON  ·  Into the dark, or jump");

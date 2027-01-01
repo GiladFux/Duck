@@ -166,6 +166,13 @@ void UDuckVeilBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
 
 FVector UDuckVeilBody::GetOrb(bool bSun) const { return GetJoint(bSun ? FVeilPart::Sun : FVeilPart::Moon).GetLocation(); }
 
+FVector UDuckVeilBody::OrbitPoint(float Trip, bool bSun)
+{
+	// One loop in two beats. Both paths meet on the far side of the target.
+	const double Side = bSun ? 1. : -1.;
+	return FVector(170. + 1980. * (1. - FMath::Abs(1.f - Trip)), Side * 270. * FMath::Sin(PI * Trip), 112.);
+}
+
 float UDuckVeilBody::BlendInto(uint8 Pose) const
 {
 	switch (EVeilPose(Pose))
@@ -295,6 +302,29 @@ FVeilStance UDuckVeilBody::StanceAt(EVeilPose Pose, float Time, float D) const
 		});
 		return Perform(Time, {{0.f, Calm}, {D * .6f, Up}, {D + 30.f, Up}});
 	}
+	case EVeilPose::SunOrbit:
+	case EVeilPose::MoonOrbit:
+	{
+		const bool bSun = Pose == EVeilPose::SunOrbit;
+		const double Side = bSun ? 1. : -1.;
+		const float Trip = FMath::Clamp((Time - D) / OrbitLeg, 0.f, 2.f);
+		const FS Draw = Altered(Calm, [=](FS& S)
+		{
+			S.Free = 0.f; S.Wing = .6f; S.Chest.Yaw = 44.f * Side; S.Bow = 12.f;
+			(bSun ? S.HandR : S.HandL) = FVector(-36., 100. * Side, 70.);
+			(bSun ? S.Sun : S.Moon) = FVector(-36., 180. * Side, 360.);
+			(bSun ? S.SunSize : S.MoonSize) = 2.2f;
+			(bSun ? S.SunGlow : S.MoonGlow) = 1.4f;
+		});
+		const FS CastOrb = Altered(Draw, [=](FS& S)
+		{
+			S.Wing = 1.f; S.Chest.Yaw = -22.f * Side; S.DialTurn = 180.f * Side * Trip;
+			S.Flare = 26.f; S.Bill = .7f; S.Head.Yaw = 16.f * Side * Wave(PI * Trip);
+			(bSun ? S.HandR : S.HandL) = FVector(92., 34. * Side, -12.);
+			(bSun ? S.Sun : S.Moon) = UDuckVeilBody::OrbitPoint(Trip, bSun) / DuckVeil::Size;
+		});
+		return Perform(Time, {{0.f, Calm}, {D * .72f, Draw}, {D, CastOrb, 2.f}, {D + 2.f * OrbitLeg, CastOrb}, {D + 2.f * OrbitLeg + .32f, Calm}});
+	}
 	case EVeilPose::Whirl:
 	{
 		// Draws herself in, and opens like a flower
@@ -326,7 +356,13 @@ FVeilStance UDuckVeilBody::StanceAt(EVeilPose Pose, float Time, float D) const
 		const FS Open = Altered(Calm, [this](FS& S)
 		{
 			S.HandR = FVector(-4., 110., 124.); S.HandL = FVector(-4., -110., 124.); S.Wing = 1.f; S.Stretch = 1.f; S.Bow = -10.f; S.Head = FRotator(30.f + 2.f * Wave(Clock * 27.f), 0.f, 0.f); S.Bill = 1.f; S.Chest.Pitch = 16.f; S.Flare = 32.f; S.Move.Z = 60.; S.Dial = 1.5f;
-			S.DialTurn = 120.f; S.SunSize = S.MoonSize = 1.9f; S.SunGlow = S.MoonGlow = 1.5f; S.Sun = FVector(-10., 230., 400.); S.Moon = FVector(-10., -230., 400.); S.Free = .3f;
+			S.DialTurn = Stage >= 3 ? -165.f : 165.f; S.SunSize = S.MoonSize = 1.9f; S.SunGlow = S.MoonGlow = 1.5f; S.Sun = FVector(-10., 230., 400.); S.Moon = FVector(-10., -230., 400.); S.Free = .3f;
+			if (Stage >= 3)
+			{
+				// The moon eclipses the sun above her crown.
+				S.Free = 0.f; S.Sun = FVector(0., 0., 552.); S.Moon = FVector(75., 0., 552.);
+				S.SunSize = 2.8f; S.MoonSize = 2.2f; S.MoonGlow = -.45f;
+			}
 		});
 		return Perform(Time, {{0.f, Calm}, {D * .6f, Hide}, {D, Open, 2.f}, {D + 30.f, Open}});
 	}

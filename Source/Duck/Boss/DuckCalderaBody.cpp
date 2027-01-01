@@ -320,7 +320,6 @@ FKingStance UDuckKingBody::StanceAt(EDuckKingPose Pose, float Time, float D) con
 	}
 	case EDuckKingPose::Fly:
 	case EDuckKingPose::Flop:
-	case EDuckKingPose::Slide:
 	{
 		// All four off the ground, belly first
 		const FS Spread = From(FS(), [&](FS& S)
@@ -333,15 +332,6 @@ FKingStance UDuckKingBody::StanceAt(EDuckKingPose Pose, float Time, float D) con
 		const FS Over = From(Spread, [](FS& S) { S.Turn.Pitch = -62.f; });
 		const FS Flat = From(Spread, [](FS& S) { S.Turn.Pitch = -84.f; S.Move = FVector(40., 0., -48.); S.Glow = .3f; });
 		if (Pose == EDuckKingPose::Fly) return PlayBeats(Time, {{0.f, Up}, {D * .25f, Up}, {D, Over}});
-		if (Pose == EDuckKingPose::Slide)
-		{
-			FS S = PlayBeats(Time, {{0.f, Over}, {.12f, Flat, 1.5f}});
-			S.Turn.Roll = Shake(1.5f);
-			S.HandL += FVector(-120., 60., -120.); S.HandR += FVector(-120., -60., -120.);
-			S.FootL.Z += 20.f * Wave(Clock * 19.f); S.FootR.Z -= 20.f * Wave(Clock * 19.f);
-			S.Glow = 1.f;
-			return S;
-		}
 		// A bounce, a groan, and up again on both hands
 		const FS Bounce = From(Flat, [](FS& S) { S.Move.Z += 46.; S.Turn.Pitch = -78.f; });
 		const FS Rise = From(Ready, [](FS& S) { S.Hips.Z = -52.; S.Torso.Pitch = -36.f; S.HandL = FVector(260., -260., 109.); S.HandR = FVector(260., 260., 109.); S.Turn.Pitch = -16.f; S.Head.Roll = 10.f; });
@@ -361,6 +351,22 @@ FKingStance UDuckKingBody::StanceAt(EDuckKingPose Pose, float Time, float D) con
 		Kick.HandL.Z += 50. * Wave(Time * 8.f); Kick.Doors = Ease(D + .1f, D + .4f, Time); Kick.Turn.Pitch += 3.f * Wave(Time * 11.f); Kick.Jaw = .5f + .4f * Wave(Time * 14.f);
 		return PlayBeats(Time, {{0.f, Ready}, {D * .6f, Look}, {D - .1f, Look}, {D, Down, 2.f}, {D + .1f, Kick}, {D + 1.5f, Kick}, {D + 2.f, Ready}});
 	}
+	case EDuckKingPose::Erupt:
+	{
+		// Brace on both fists. The furnace opens as the pressure travels under the floor.
+		const FS Wind = From(Ready, [](FS& S)
+		{
+			S.HandL = FVector(180., -320., 560.); S.HandR = FVector(180., 320., 560.);
+			S.Torso.Pitch = 16.f; S.Head.Pitch = -14.f; S.Glow = 1.f;
+		});
+		const FS Plant = From(Ready, [&](FS& S)
+		{
+			S.HandL = FVector(360., -180., 109.); S.HandR = FVector(360., 180., 109.);
+			S.Hips.Z = -56.; S.Torso = FRotator(-32.f, 0.f, Shake(2.f)); S.Head.Pitch = 24.f;
+			S.Doors = Ease(D, D + .2f, Time); S.Glow = 1.f; S.Jaw = .8f;
+		});
+		return PlayBeats(Time, {{0.f, Ready}, {D * .65f, Wind}, {D - .14f, Wind}, {D, Plant, 2.5f}, {D + .95f, Plant}});
+	}
 	case EDuckKingPose::Roar:
 	{
 		// Drums on his own furnace until it breaks open
@@ -374,7 +380,7 @@ FKingStance UDuckKingBody::StanceAt(EDuckKingPose Pose, float Time, float D) con
 		{
 			S.HandL = FVector(20., -560., 400.); S.HandR = FVector(20., 560., 400.); S.Torso = FRotator(20.f, 0.f, Shake(1.6f)); S.Hips = FVector(-30., 0., 14.); S.Head = FRotator(6.f, 0.f, Shake(4.f)); S.Jaw = 1.f; S.Doors = 1.f; S.Glow = 1.f; S.Crown = -.5f;
 		});
-		return PlayBeats(Time, {{0.f, Ready}, {.16f, Drum}, {D - .1f, Drum}, {D + .05f, Wide, 2.f}, {D + 1.1f, Wide}, {D + 1.5f, Ready}});
+		return PlayBeats(Time, {{0.f, Ready}, {.16f, Drum}, {D - .1f, Drum}, {D + .05f, Wide, 2.f}, {D + .19f, Wide}, {D + .52f, Ready}});
 	}
 	case EDuckKingPose::Heave:
 	{
@@ -417,7 +423,7 @@ FKingStance UDuckKingBody::StanceAt(EDuckKingPose Pose, float Time, float D) con
 		{
 			S.HandR = FVector(40., 400., 660.); S.FistR = Hold(FVector(.1, .35, .95), FVector(1., 0., 0.)); S.HandL = FVector(120., -470., 380.); S.Torso = FRotator(18.f, 16.f, Shake(1.5f)); S.Hips = FVector(-20., 0., 14.); S.Head = FRotator(4.f, 0.f, Shake(4.f)); S.Jaw = 1.f; S.Glow = 1.f; S.Doors = .8f; S.Crown = -.5f;
 		});
-		return PlayBeats(Time, {{0.f, FS()}, {D * .3f, Grip}, {D * .6f, Pull}, {D * .75f, Grip}, {D - .1f, Pull}, {D + .1f, Ripped, 1.5f}, {D + 1.2f, Ripped}});
+		return PlayBeats(Time, {{0.f, FS()}, {D * .3f, Grip}, {D * .6f, Pull}, {D * .75f, Grip}, {D - .1f, Pull}, {D + .1f, Ripped, 1.5f}, {D + .46f, From(Ripped, [](FS& S) { S.Torso.Pitch = 2.f; S.HandR.Z -= 190.; S.HandL.Z -= 110.; S.Head.Pitch = -4.f; })}});
 	}
 	case EDuckKingPose::SweepR:
 	case EDuckKingPose::SweepL:
@@ -519,7 +525,7 @@ void UDuckKingBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float D
 	float Since = -1.f;
 	switch (Pose)
 	{
-	case EDuckKingPose::FistR: case EDuckKingPose::FistL: case EDuckKingPose::Hammer: case EDuckKingPose::Sit: case EDuckKingPose::Club: case EDuckKingPose::Stamp: Since = Time - Duration; break;
+	case EDuckKingPose::FistR: case EDuckKingPose::FistL: case EDuckKingPose::Hammer: case EDuckKingPose::Erupt: case EDuckKingPose::Sit: case EDuckKingPose::Club: case EDuckKingPose::Stamp: Since = Time - Duration; break;
 	case EDuckKingPose::Flop: Since = Time; break;
 	case EDuckKingPose::Death: Since = Time - 1.65f; break;
 	default: break;

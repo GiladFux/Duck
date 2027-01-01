@@ -74,7 +74,7 @@ FString ADuckCalderaKing::DescribeAttack() const
 	case EKing::Boulders: return TEXT("BOULDERS  ·  Leave the circles, keep the rocks");
 	case EKing::Furnace: return TEXT("FURNACE  ·  Hide behind a boulder or behind him");
 	case EKing::Embers: return TEXT("BURNING FISTS  ·  Keep moving");
-	case EKing::Slide: return TEXT("BELLY SLIDE  ·  Step aside");
+	case EKing::Slide: return TEXT("ERUPTION  ·  Leave the glowing circles");
 	case EKing::Sweep: return TEXT("SWEEP  ·  Jump twice");
 	case EKing::Club: return TEXT("OWN ARM  ·  Step aside, jump the wave");
 	case EKing::Bat: return TEXT("BATTING  ·  Three rocks, step aside");
@@ -370,37 +370,36 @@ bool ADuckCalderaKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		return true;
 	}
 	case EKing::Slide:
-		FaceNow(There);
-		Strike(EPose::Crouch, .45f);
-		Cry(TEXT("SFX_ChargerSnort"), .55f, 1.2f);
-		Turning = .4f;
-		After(.45f, [this]()
+	{
+		// He pounds the floor and a chain of eruptions races to the marked crater.
+		FVector Crater;
+		if (!FindFloor(Lead(Target, .25f), Crater) && !FindFloor(There, Crater)) return false;
+		FaceNow(Crater);
+		constexpr float StrikeAt = .72f;
+		Strike(EPose::Erupt, StrikeAt);
+		Cry(TEXT("SFX_BorerDig"), .65f, 1.2f);
+		const FVector Start = Feet() + GetActorForwardVector() * 360.;
+		const double Distance = FVector::Dist2D(Start, Crater);
+		const int32 Vents = FMath::Clamp(FMath::FloorToInt32(Distance / 420.), 0, 5);
+		for (int32 I = 0; I <= Vents; ++I)
 		{
-			constexpr float Windup = .8f;
-			if (!Prey.IsValid()) { FinishAttack(); return; }
-			const FVector Goal = Lead(*Prey, .3f);
-			FVector Way = (Goal - Feet()).GetSafeNormal2D();
-			if (Way.IsNearlyZero()) Way = GetActorForwardVector();
-			const double Length = FMath::Min(3200., FVector::Dist2D(Goal, Feet()) + 900.);
-			const FVector Start = Feet();
-			if (!Dash(Start + Way * Length, Windup, 2500.f, 205.f, 1.35f, [this, Start, Length]()
+			const bool bLast = I == Vents;
+			FVector Place = Crater;
+			if (!bLast && !FindFloor(FMath::Lerp(Start, Crater, double(I) / Vents), Place)) continue;
+			const float Radius = bLast ? 295.f : 155.f;
+			const float At = StrikeAt + .16f * I;
+			WarnFan(Place, FVector::ForwardVector, Radius, 180.f, At);
+			After(At, [this, Place, Radius, bLast]()
 			{
-				Crash(Feet(), 420.f, 9.f, true);
-				// Short of where he wanted to go: something harder than his head
-				if (FVector::Dist2D(Start, Feet()) < Length - 120.)
-				{
-					for (ADuckBossBlock* Rock : ADuckBossBlock::Of(*this, EDuckBossBlock::Boulder)) if (FVector::Dist2D(Rock->GetActorLocation(), Feet()) < 620.) Rock->Shatter();
-					Quake(Feet(), 3000.f, 15.f);
-					Cry(TEXT("SFX_RubbleHit"), .5f, 1.4f);
-					Tire(2.9f);
-					return;
-				}
-				Strike(EPose::Flop);
-				FinishAttack(1.4f);
-			})) { Tire(1.2f); return; }
-			After(GetAttackTime() + Windup, [this]() { Strike(EPose::Slide); Cry(TEXT("SFX_ChargerRush"), .5f, 1.4f); Cry(TEXT("SFX_DuckQuack"), .6f, 1.2f); });
-		});
+				HitFan(Place, FVector::ForwardVector, Radius, 180.f, 330.f, bLast ? 1.25f : .7f, 690.f);
+				if (IsDead()) return;
+				Crash(Place, Radius, bLast ? 10.f : 3.f, true);
+				Cry(TEXT("SFX_MagmaSplash"), bLast ? .55f : .95f, bLast ? 1.4f : .7f);
+			});
+		}
+		After(StrikeAt + .16f * Vents + .25f, [this]() { Tire(1.4f); });
 		return true;
+	}
 	case EKing::Sweep:
 		for (int32 I = 0; I < 2; ++I)
 		{
@@ -578,27 +577,27 @@ float ADuckCalderaKing::BeginPhase(int32 Phase)
 	};
 	if (Phase == 2)
 	{
-		Strike(EPose::Roar, .95f);
-		for (int32 I = 0; I < 5; ++I) After(.16f + .18f * I, [this]() { Quake(Feet(), 2600.f, 4.f); Cry(TEXT("SFX_PunchHit"), .5f, 1.1f); });
-		WarnFan(Feet(), GetActorForwardVector(), 620.f, 180.f, .95f);
-		After(.95f, [this, Burst]()
+		Strike(EPose::Roar, .72f);
+		for (int32 I = 0; I < 4; ++I) After(.12f + .16f * I, [this]() { Quake(Feet(), 2600.f, 4.f); Cry(TEXT("SFX_PunchHit"), .5f, 1.1f); });
+		WarnFan(Feet(), GetActorForwardVector(), 640.f, 180.f, .72f);
+		After(.72f, [this, Burst]()
 		{
 			Burst(20.f);
 			Cry(TEXT("SFX_EmberscaleElder_Cry"), .5f, 1.6f);
 			Cry(TEXT("SFX_DuckQuack"), .4f, 1.6f);
 		});
-		return 2.5f;
+		return 1.24f;
 	}
-	Strike(EPose::Tear, 1.5f);
-	WarnFan(Feet(), GetActorForwardVector(), 620.f, 180.f, 1.5f);
-	for (const float At : {.45f, .9f, 1.2f}) After(At, [this]() { Quake(Feet(), 2600.f, 5.f); Cry(TEXT("SFX_BorerDig"), .6f, 1.2f); });
-	After(1.5f, [this, Burst]()
+	Strike(EPose::Tear, .94f);
+	WarnFan(Feet(), GetActorForwardVector(), 640.f, 180.f, .94f);
+	for (const float At : {.28f, .55f, .8f}) After(At, [this]() { Quake(Feet(), 2600.f, 5.f); Cry(TEXT("SFX_BorerDig"), .6f, 1.2f); });
+	After(.94f, [this, Burst]()
 	{
 		Burst(22.f);
 		Cry(TEXT("SFX_ObsidianShatter"), .5f, 1.6f);
 		Cry(TEXT("SFX_DuckQuack"), .35f, 1.7f);
 	});
-	return 2.8f;
+	return 1.4f;
 }
 
 void ADuckCalderaKing::ClearKind()

@@ -1,9 +1,16 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Boss/DuckBossBlock.h"
 #include "Boss/DuckBossPortal.h"
+#include "Boss/DuckCalderaKing.h"
+#include "Boss/DuckCrowKing.h"
+#include "Boss/DuckEclipseVeil.h"
 #include "Boss/DuckFoxBoss.h"
+#include "Boss/DuckFoxMark.h"
 #include "Boss/DuckFoxMirage.h"
 #include "Boss/DuckFoxBody.h"
+#include "Boss/DuckGlacierRook.h"
 #include "Camera/CameraActor.h"
+#include "Components/StaticMeshComponent.h"
 #include "UI/DuckHUD.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Character/DuckCharacterClassData.h"
@@ -1596,6 +1603,405 @@ namespace DuckCoopQA
 		}
 	};
 
+	// Deterministic co-op verification of Stages 2-5 bosses, arenas, hazards, crown swap and multi-player targeting.
+	struct FBossesScenario : FLateScenario
+	{
+		struct FBossAccess : ADuckBossCharacter
+		{
+			static ADuckPlayerCharacter* Focus(const ADuckBossCharacter& Boss) { return (Boss.*(&FBossAccess::GetFocusTarget))(); }
+		};
+
+		bool bExtended = false;
+		int32 Stage = 2;
+		int32 Beat = 0;
+		double BeatTime = 0.;
+		bool bHostMarked = false, bGuestMarked = false;
+		bool bMalcorHitFocus = false, bShadeHitOther = false;
+		float MinHostMark = 1e9f, MinGuestMark = 1e9f;
+
+		static FString SentinelPath(const TCHAR* Name)
+		{
+			return FPaths::GetPath(FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename())) / Name;
+		}
+		static void Signal(const TCHAR* Name) { FFileHelper::SaveStringToFile(TEXT("ok"), *SentinelPath(Name)); }
+		static bool HasSignal(const TCHAR* Name) { return IFileManager::Get().FileSize(*SentinelPath(Name)) > 0; }
+
+		void SetBeat(int32 Next)
+		{
+			Beat = Next;
+			BeatTime = Now();
+		}
+
+		static void ProtectAndPlace(const ADuckWorldBuilder& Land, ADuckPlayerController* Local, ADuckPlayerController* Guest)
+		{
+			const FVector Floor = Land.BossArenaCenter - FVector(0., 0., 140.);
+			auto Put = [](ADuckPlayerController* PC, const FVector& Spot)
+			{
+				auto* Hero = PC ? Cast<ADuckPlayerCharacter>(PC->GetPawn()) : nullptr;
+				if (!Hero) return;
+				if (auto* ASC = Hero->GetDuckASC())
+				{
+					if (!ASC->HasMatchingGameplayTag(DuckTags::State_Invulnerable)) ASC->AddLooseGameplayTag(DuckTags::State_Invulnerable);
+					ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), ASC->GetNumericAttribute(UDuckAttributeSet::GetMaxHealthAttribute()));
+				}
+				Hero->GetCharacterMovement()->StopMovementImmediately();
+				Hero->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+			};
+			Put(Local, Floor + FVector(-1400., -550., 95.));
+			Put(Guest, Floor + FVector(-1400., 550., 95.));
+		}
+
+		void LaunchStage(UWorld* World, ADuckGameMode* Mode, int32 NextStage)
+		{
+			TArray<ADuckBossCharacter*> Old;
+			for (TActorIterator<ADuckBossCharacter> It(World); It; ++It) Old.Add(*It);
+			for (ADuckBossCharacter* Boss : Old) Boss->Destroy();
+			Stage = NextStage;
+			SetBeat(0);
+			bHostMarked = bGuestMarked = false;
+			bMalcorHitFocus = bShadeHitOther = false;
+			MinHostMark = MinGuestMark = 1e9f;
+			Mode->StartStage(NextStage);
+			if (Mode->ThreatDirector)
+			{
+				Mode->ThreatDirector->SetDirectorPaused(true);
+				Mode->ThreatDirector->ClearAllNonBossEnemies();
+			}
+			Mode->ActivateBossPortal();
+		}
+
+		bool Tick()
+		{
+			if (!bExtended)
+			{
+				bExtended = true;
+				Deadline = Now() + 125.;
+			}
+			if (Now() > Deadline)
+			{
+				UE_LOG(LogTemp, Error, TEXT("DuckCoop bosses timeout on %s stage %d beat %d step %d"),
+					bHost ? TEXT("host") : TEXT("guest"), Stage, Beat, Step);
+				return Finish(false);
+			}
+			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			if (!World || World->GetNetMode() != (bHost ? NM_ListenServer : NM_Client)) return !(bHost && Step > 2);
+			auto* GS = World->GetGameState<ADuckGameState>();
+			auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+			auto* PS = Local ? Local->GetPlayerState<ADuckPlayerState>() : nullptr;
+			if (!GS || !PS) return true;
+			if (Step < 2)
+			{
+				Embark(Local, GS, 1, TEXT("Strider"));
+				return true;
+			}
+			TActorIterator<ADuckWorldBuilder> LandIt(World);
+			ADuckWorldBuilder* Land = LandIt ? *LandIt : nullptr;
+			if (!Land || !Land->StageLayoutSeed || !Land->IsShowing(Land->StageLayoutSeed)) return true;
+
+			if (bHost)
+			{
+				if (Stage == 5 && Beat == 3 && HasSignal(TEXT("guest-s5-done"))) return Finish(true);
+				auto* Mode = World->GetAuthGameMode<ADuckGameMode>();
+				ADuckPlayerController* Guest = nullptr;
+				for (auto It = World->GetPlayerControllerIterator(); It; ++It)
+					if (!It->Get()->IsLocalController()) Guest = Cast<ADuckPlayerController>(It->Get());
+				if (!Mode || !Local->GetPawn() || !Guest || !Guest->GetPawn()) return true;
+
+				if (Step == 2)
+				{
+					ProtectAndPlace(*Land, Local, Guest);
+					LaunchStage(World, Mode, 2);
+					Step = 3;
+					return true;
+				}
+				if (GS->StageIndex != Stage || GS->StagePhase != EDuckStagePhase::BossFight) return true;
+				auto* HostHero = Cast<ADuckPlayerCharacter>(Local->GetPawn());
+				auto* GuestHero = Cast<ADuckPlayerCharacter>(Guest->GetPawn());
+				if (!HostHero || !GuestHero || HostHero->IsDead() || GuestHero->IsDead()) return true;
+
+				if (Stage == 2)
+				{
+					TActorIterator<ADuckGlacierRook> RookIt(World);
+					ADuckGlacierRook* Rook = RookIt ? *RookIt : nullptr;
+					if (!Rook) return true;
+					if (Beat == 0)
+					{
+						ProtectAndPlace(*Land, Local, Guest);
+						FScenario::Check(Rook->ForceAttack(int32(EDuckRookAttack::Spit)), TEXT("Host forces Rook Spit"));
+						SetBeat(1);
+					}
+					else if (Beat == 1)
+					{
+						const FVector HostPos = HostHero->GetActorLocation();
+						const FVector GuestPos = GuestHero->GetActorLocation();
+						for (TActorIterator<ADuckFoxMark> It(World); It; ++It)
+						{
+							if (It->GetOwner() != Rook) continue;
+							const float DHost = float(FVector::Dist2D(It->GetActorLocation(), HostPos));
+							const float DGuest = float(FVector::Dist2D(It->GetActorLocation(), GuestPos));
+							MinHostMark = FMath::Min(MinHostMark, DHost);
+							MinGuestMark = FMath::Min(MinGuestMark, DGuest);
+							bHostMarked |= DHost < 500.f;
+							bGuestMarked |= DGuest < 500.f;
+						}
+						if ((bHostMarked && bGuestMarked) || Now() - BeatTime > 2.4)
+						{
+							UE_LOG(LogTemp, Display, TEXT("DuckCoop boss stage 2 spit min dist host=%.0f guest=%.0f"), MinHostMark, MinGuestMark);
+							FScenario::Check(MinHostMark < 500.f && MinGuestMark < 500.f, TEXT("Rook Spit marks both host and guest"));
+							Rook->ForcePhase(2);
+							SetBeat(2);
+						}
+					}
+					else if (Beat == 2 && Rook->BossPhase == 2)
+					{
+						Rook->ForcePhase(3);
+						SetBeat(3);
+					}
+					else if (Beat == 3 && HasSignal(TEXT("guest-s2-done")))
+					{
+						LaunchStage(World, Mode, 3);
+					}
+				}
+				else if (Stage == 3)
+				{
+					TActorIterator<ADuckEclipseVeil> VeilIt(World);
+					ADuckEclipseVeil* Veil = VeilIt ? *VeilIt : nullptr;
+					if (!Veil) return true;
+					if (Beat == 0)
+					{
+						ProtectAndPlace(*Land, Local, Guest);
+						Veil->ForcePhase(2);
+						SetBeat(1);
+					}
+					else if (Beat == 1 && HasSignal(TEXT("guest-s3-act1")))
+					{
+						Veil->ForcePhase(3);
+						SetBeat(2);
+					}
+					else if (Beat == 2 && HasSignal(TEXT("guest-s3-done")))
+					{
+						LaunchStage(World, Mode, 4);
+					}
+				}
+				else if (Stage == 4)
+				{
+					TActorIterator<ADuckCalderaKing> KingIt(World);
+					ADuckCalderaKing* Caldera = KingIt ? *KingIt : nullptr;
+					if (!Caldera) return true;
+					if (Beat == 0)
+					{
+						ProtectAndPlace(*Land, Local, Guest);
+						FScenario::Check(Caldera->ForceAttack(int32(EDuckKingAttack::Boulders)), TEXT("Host forces Caldera Boulders"));
+						SetBeat(1);
+					}
+					else if (Beat == 1 && (HasSignal(TEXT("guest-s4-boulder")) || Now() - BeatTime > 5.))
+					{
+						FScenario::Check(HasSignal(TEXT("guest-s4-boulder")), TEXT("Guest observed replicated Caldera boulder"));
+						Caldera->ForcePhase(2);
+						SetBeat(2);
+					}
+					else if (Beat == 2 && Caldera->BossPhase == 2)
+					{
+						Caldera->ForcePhase(3);
+						SetBeat(3);
+					}
+					else if (Beat == 3 && HasSignal(TEXT("guest-s4-done")))
+					{
+						LaunchStage(World, Mode, 5);
+					}
+				}
+				else if (Stage == 5)
+				{
+					TActorIterator<ADuckCrowKing> KingIt(World);
+					ADuckCrowKing* Malcor = KingIt ? *KingIt : nullptr;
+					if (!Malcor) return true;
+					if (Beat == 0)
+					{
+						ProtectAndPlace(*Land, Local, Guest);
+						Malcor->ForcePhase(3);
+						SetBeat(1);
+					}
+					else if (Beat == 1 && Malcor->BossPhase == 3 && Malcor->GetShade())
+					{
+						const ADuckPlayerCharacter* Focus = FBossAccess::Focus(*Malcor);
+						const ADuckPlayerCharacter* Other = Focus == HostHero ? GuestHero : HostHero;
+						for (TActorIterator<ADuckFoxMark> It(World); It; ++It)
+						{
+							if (It->GetOwner() != Malcor) continue;
+							if (It->Shape == EDuckFoxMarkShape::Fan && Focus)
+							{
+								const FVector ToFocus = Focus->GetActorLocation() - It->GetActorLocation();
+								if (ToFocus.Size2D() < 900. && FVector::DotProduct(ToFocus.GetSafeNormal2D(), It->GetActorForwardVector()) > .85)
+									bMalcorHitFocus = true;
+							}
+							else if (It->Shape == EDuckFoxMarkShape::Lane && It->Length > 1000.f && Other)
+							{
+								const FVector A = It->GetActorLocation();
+								const FVector B = A + It->GetActorForwardVector() * It->Length;
+								const FVector Near = FMath::ClosestPointOnSegment(
+									FVector(Other->GetActorLocation().X, Other->GetActorLocation().Y, 0.),
+									FVector(A.X, A.Y, 0.), FVector(B.X, B.Y, 0.));
+								if (FVector::Dist2D(Other->GetActorLocation(), Near) < 300.) bShadeHitOther = true;
+							}
+						}
+						if (HasSignal(TEXT("guest-s5-p3")) && ((bMalcorHitFocus && bShadeHitOther) || Now() - BeatTime > 7.5))
+						{
+							UE_LOG(LogTemp, Display, TEXT("DuckCoop boss stage 5 pincer malcor=%d shade=%d"), bMalcorHitFocus, bShadeHitOther);
+							FScenario::Check(bMalcorHitFocus && bShadeHitOther, TEXT("Malcor and Shade target different players during Pincer"));
+							FScenario::Check(Malcor->ForceAttack(int32(ECrowAttack::Swap)), TEXT("Host forces Malcor Swap"));
+							SetBeat(2);
+						}
+					}
+					else if (Beat == 2 && HasSignal(TEXT("guest-s5-swap")))
+					{
+						Malcor->ForcePhase(4);
+						SetBeat(3);
+					}
+					else if (Beat == 3 && HasSignal(TEXT("guest-s5-done")))
+					{
+						return Finish(true);
+					}
+				}
+				return true;
+			}
+
+			// Guest verification
+			if (!Local->GetPawn()) return true;
+			if (Step == 2)
+			{
+				Stage = 2;
+				SetBeat(0);
+				Step = 3;
+				return true;
+			}
+			if (GS->StageIndex != Stage || GS->StagePhase != EDuckStagePhase::BossFight) return true;
+			const FVector Floor = Land->BossArenaCenter - FVector(0., 0., 140.);
+
+			if (Stage == 2)
+			{
+				TActorIterator<ADuckGlacierRook> RookIt(World);
+				ADuckGlacierRook* Rook = RookIt ? *RookIt : nullptr;
+				if (!Rook || Rook->BossPhase != 3 || Land->GetArenaAct() != 2) return true;
+				const UDuckBossBody* Body = Rook->GetBody();
+				const int32 ChestIdx = Body ? Body->FindJoint(TEXT("Chest")) : INDEX_NONE;
+				const UStaticMeshComponent* Chest = Body ? Body->GetPart(ChestIdx) : nullptr;
+				FScenario::Check(Body && !Body->IsGone() && Chest && Chest->GetStaticMesh() && Body->GetPose() <= uint8(EDuckRookPose::Death),
+					TEXT("Stage 2 Rook body mesh and pose valid on guest"));
+				FScenario::Check(FMath::IsNearlyEqual(Rook->GetCapsuleComponent()->GetUnscaledCapsuleRadius(), UDuckRookBody::KnightRadius, 1.f),
+					TEXT("Stage 2 Rook transitioned to Knight capsule on guest"));
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop boss stage 2 guest ok"));
+				Signal(TEXT("guest-s2-done"));
+				Stage = 3;
+				SetBeat(0);
+			}
+			else if (Stage == 3)
+			{
+				TActorIterator<ADuckEclipseVeil> VeilIt(World);
+				ADuckEclipseVeil* Veil = VeilIt ? *VeilIt : nullptr;
+				if (!Veil) return true;
+				if (Beat == 0 && Land->GetArenaAct() == 1)
+				{
+					FScenario::Check(Land->IsInLight(Floor + FVector(700., 700., 0.)), TEXT("Stage 3 Act 1 (+700,+700) lit on guest"));
+					FScenario::Check(!Land->IsInLight(Floor + FVector(700., -700., 0.)), TEXT("Stage 3 Act 1 (+700,-700) dark on guest"));
+					FScenario::Check(Land->IsInLight(Floor + FVector(-700., -700., 0.)), TEXT("Stage 3 Act 1 (-700,-700) lit on guest"));
+					FScenario::Check(!Land->IsInLight(Floor + FVector(-700., 700., 0.)), TEXT("Stage 3 Act 1 (-700,+700) dark on guest"));
+					Signal(TEXT("guest-s3-act1"));
+					SetBeat(1);
+				}
+				else if (Beat == 1 && Veil->BossPhase == 3 && Land->GetArenaAct() == 2)
+				{
+					FScenario::Check(!Land->IsInLight(Floor), TEXT("Stage 3 Act 2 center dark on guest"));
+					const TArray<FVector> Pools = Land->GetLightPools();
+					FScenario::Check(Pools.Num() == 3, TEXT("Stage 3 Act 2 has 3 light pools on guest"));
+					for (const FVector& Pool : Pools)
+						FScenario::Check(Land->IsInLight(Pool), TEXT("Stage 3 Act 2 light pool lit on guest"));
+					UE_LOG(LogTemp, Display, TEXT("DuckCoop boss stage 3 guest ok"));
+					Signal(TEXT("guest-s3-done"));
+					Stage = 4;
+					SetBeat(0);
+				}
+			}
+			else if (Stage == 4)
+			{
+				TActorIterator<ADuckCalderaKing> KingIt(World);
+				ADuckCalderaKing* Caldera = KingIt ? *KingIt : nullptr;
+				if (!Caldera) return true;
+				if (Beat == 0)
+				{
+					for (TActorIterator<ADuckBossBlock> It(World); It; ++It)
+					{
+						if (It->GetKind() != EDuckBossBlock::Boulder) continue;
+						Signal(TEXT("guest-s4-boulder"));
+						SetBeat(1);
+						break;
+					}
+				}
+				else if (Beat == 1 && Caldera->BossPhase == 3 && Land->GetArenaAct() == 2)
+				{
+					SetBeat(2);
+				}
+				else if (Beat == 2)
+				{
+					const FVector ChannelPoint = Floor + FRotator(0., 45., 0.).Vector() * 1500. + FVector(0., 0., -70.);
+					if (!Land->IsArenaDeadly(ChannelPoint) && Now() - BeatTime <= 3.8) return true;
+					FScenario::Check(Caldera->GetBody() && !Caldera->GetBody()->IsGone(), TEXT("Stage 4 Caldera body valid on guest"));
+					FScenario::Check(Land->IsArenaDeadly(ChannelPoint), TEXT("Stage 4 sunken channel deadly on guest"));
+					FScenario::Check(!Land->IsArenaDeadly(Floor), TEXT("Stage 4 floor center safe on guest"));
+					UE_LOG(LogTemp, Display, TEXT("DuckCoop boss stage 4 guest ok"));
+					Signal(TEXT("guest-s4-done"));
+					Stage = 5;
+					SetBeat(0);
+				}
+			}
+			else if (Stage == 5)
+			{
+				TActorIterator<ADuckCrowKing> KingIt(World);
+				ADuckCrowKing* Malcor = KingIt ? *KingIt : nullptr;
+				TActorIterator<ADuckCrowShade> ShadeIt(World);
+				ADuckCrowShade* Shade = ShadeIt ? *ShadeIt : nullptr;
+				const FVector OutsideStorm = Floor + FVector(4500., 0., 0.);
+				if (Beat == 0 && Malcor && Malcor->BossPhase == 3 && Land->GetArenaAct() == 2 && Shade && Malcor->GetCrowned() == Malcor)
+				{
+					SetBeat(1);
+				}
+				else if (Beat == 1)
+				{
+					const bool bStormReady = Land->IsArenaDeadly(OutsideStorm)
+						&& Shade && Shade->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
+					if (!bStormReady && Now() - BeatTime <= 3.8) return true;
+					FScenario::Check(Land->IsArenaDeadly(OutsideStorm), TEXT("Stage 5 outside storm deadly on guest"));
+					FScenario::Check(!Land->IsArenaDeadly(Floor), TEXT("Stage 5 center safe on guest"));
+					FScenario::Check(Shade && Shade->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable),
+						TEXT("Stage 5 uncrowned shade is invulnerable on guest"));
+					Signal(TEXT("guest-s5-p3"));
+					SetBeat(2);
+				}
+				else if (Beat == 2)
+				{
+					const bool bSwapped = Malcor && Shade && Malcor->GetCrowned() == Shade
+						&& Malcor->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable)
+						&& !Shade->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
+					if (!bSwapped && Now() - BeatTime <= 8.) return true;
+					FScenario::Check(Malcor && Shade && Malcor->GetCrowned() == Shade, TEXT("Stage 5 crown swapped to shade on guest"));
+					FScenario::Check(bSwapped, TEXT("Stage 5 invulnerability flipped after Swap on guest"));
+					Signal(TEXT("guest-s5-swap"));
+					SetBeat(3);
+				}
+				else if (Beat == 3)
+				{
+					TActorIterator<ADuckCrowDawn> DawnIt(World);
+					ADuckCrowDawn* Dawn = DawnIt ? *DawnIt : nullptr;
+					if (!Malcor || Malcor->BossPhase != 4 || Land->GetArenaAct() != 3 || !Dawn || Dawn->Lit <= 0) return true;
+					FScenario::Check(!Land->IsArenaDeadly(OutsideStorm), TEXT("Stage 5 Act 3 storm cleared on guest"));
+					UE_LOG(LogTemp, Display, TEXT("DuckCoop boss stage 5 guest ok"));
+					Signal(TEXT("guest-s5-done"));
+					return Finish(true);
+				}
+			}
+			return true;
+		}
+	};
+
 	static FAutoConsoleCommand Start(TEXT("Duck.CoopQA"), TEXT("Local co-op smoke test via Tools/qa/coop.py"),
 		FConsoleCommandDelegate::CreateLambda([]()
 		{
@@ -1630,6 +2036,11 @@ namespace DuckCoopQA
 			{
 				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 					[Scenario = FHavenScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
+			}
+			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopBosses")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+					[Scenario = FBossesScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
 			}
 			else FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 				[Scenario = FScenario{bHost}](float) mutable { return Scenario.Tick(); });

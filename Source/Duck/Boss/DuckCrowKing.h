@@ -252,13 +252,13 @@ enum class ECrowAttack : int32
 	Chain,		// Three cuts, the last one late
 	Plant,		// Throws feathers that stay in the floor
 	Road,		// Bursts into crows and steps out of a feather
-	Lunge,
+	Lunge,		// Legacy test ID for the sidestepping feather volley
 	Clap,		// Both wings, for whoever hugs him
 	Dive,		// Takes off and swoops along two lanes
 	Rows,		// Calls rows of crows from high up, then swoops
-	Pincer,		// Both selves cut from two sides
-	Scissors,	// Both lunge, their lanes cross
-	Carousel,	// Both circle and throw feathers inward
+	Pincer,		// Blade, dart, then the falling scythe
+	Scissors,	// A chop between two volleys
+	Carousel,	// The shade circles as Malcor closes in
 	Swap,		// The crown flies to the other head
 	Sunburst	// Golden feathers to all sides, three times, each time through the gaps of the last
 };
@@ -282,6 +282,7 @@ class DUCK_API ADuckCrowKing : public ADuckDuelBoss
 
 public:
 	ADuckCrowKing();
+	virtual void InitBossForStage(int32 StageIndex, float ThreatLevel, const FVector& InArenaCenter) override;
 	/** Violet to the end. Gold would be lost on the floor of the hall at dawn. */
 	virtual FLinearColor GetMarkColor() const override { return FLinearColor(.72f, .12f, 1.f); }
 
@@ -290,6 +291,9 @@ public:
 	TArray<ADuckCrowRoad*> GetRoads() const;
 	static constexpr int32 MostRoads = 6;
 	ADuckCrowShade* GetShade() const { return Shade.Get(); }
+	/** Whoever the shade currently targets: the nearest other hero in co-op, or the focus target alone. */
+	ADuckPlayerCharacter* ShadeTarget() const;
+	ADuckPlayerCharacter* GetShadeTarget() const { return ShadeTarget(); }
 	/** Whoever can be hurt: he, or in the third phase the self that wears the crown. Nobody while it flies. */
 	ADuckEnemyCharacter* GetCrowned() const { return Crowned; }
 	virtual const AActor* GetCompassPoint() const override { return Crowned ? static_cast<const AActor*>(Crowned.Get()) : this; }
@@ -327,18 +331,14 @@ private:
 	float SideStep(float At);
 	float Cut(float At, bool bRight, float Windup, float Damage);
 	float Chop(float At, float Windup);
-	float Stab(float At, float Windup);
+	float Dart(float At, float Windup, bool bShade);
 	float Throw(float At, int32 Count);
 	float StepOut(float At, bool bRight);
 	float TakeOff(float At);
 	float Swoop(float At, bool bLand);
 	float Row(float At, float Shift);
-	float Flank(float At, double Gap, double Turn, double Apart = 180.);
-	float CutBoth(float At, bool bKingRight, float Windup);
-	float ChopBoth(float At, float Windup);
-	float Cross(float At, float Windup);
-	float Circles(float At);
-	float ThrowCrown(float At);
+	float Perch(float At, double Turn);
+	void ThrowCrown();
 	void EndDuet(float Rest);
 	float Burst(float At, double Turn);
 	float DrinkDawn();
@@ -365,6 +365,7 @@ private:
 	TArray<FGlide> Glides;
 
 	void SetCrowned(ADuckEnemyCharacter* Who);
+	bool FindShadeSpot(FVector Direction, FVector& Floor) const;
 	void TickShade(float DeltaTime);
 	TWeakObjectPtr<ADuckCrowShade> Shade;
 	UPROPERTY(Replicated) TObjectPtr<ADuckEnemyCharacter> Crowned;

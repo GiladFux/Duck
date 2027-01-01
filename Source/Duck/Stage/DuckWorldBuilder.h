@@ -148,8 +148,9 @@ public:
 	bool IsArenaDeadly(const FVector& Feet) const;
 	/** Within this distance from the middle the arena of the current act is safe */
 	float GetArenaRadius() const;
-	/** Stage 3. Server: turns the border between light and dark. Degrees is where the middle of the bright half lies now. */
-	void SetDial(float Degrees, float DegreesPerSecond);
+	/** Fixed during each act so a mark cannot change sides between warning and impact. */
+	static constexpr double LightPoolRadius = 1520.;
+	TArray<FVector> GetLightPools() const;
 	bool IsInLight(const FVector& Point) const;
 	/** Stage 5. Feet of a boss on top of each pier, above the heads of the heroes. */
 	TArray<FVector> GetPerches() const;
@@ -228,10 +229,14 @@ protected:
 	/** What stands in the arena of this stage and how it moves (DuckArenas.cpp). Null while nothing is built. */
 	TSharedPtr<FDuckArena> Arena;
 	/** Stages with an arena of their own instead of the old round court */
-	static bool HasOwnArena(int32 InChapter) { return InChapter == 1 || InChapter == 2 || InChapter == 5; }
+	static bool HasOwnArena(int32 InChapter) { return InChapter >= 1 && InChapter <= 5; }
 	void BuildArena();
 	void BuildShrineGarden();
 	void BuildFrozenKeep();
+	void BuildMoonDial();
+	void ShowMoonDial();
+	TWeakObjectPtr<UProceduralMeshComponent> MoonDial;
+	void BuildLavaForge();
 	void BuildCrowHall();
 	/** A sound for everybody and a shake for the hero of this screen */
 	void ArenaSound(const TCHAR* Sound, float Volume, float Pitch, float Shake = 0.f) const;

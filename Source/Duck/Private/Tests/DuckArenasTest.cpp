@@ -302,28 +302,46 @@ bool FDuckArenasTest::RunTest(const FString& Parameters)
 				TestTrue(Tag + TEXT(" is nowhere too deep"), Lowest > -130.);
 				TestFalse(Tag + TEXT(" spares the middle"), Land->IsArenaDeadly(FloorOf(*Land)));
 				if (Act == 0) TestEqual(Tag + TEXT(" starts harmless"), Deadly, 0);
-				// The ground is deadly from the foot of the storm that one sees, measured on its triangles, and nowhere without one
-				double Foot = 0.;
+				// The ground is deadly from the foot of the storm or below the lava that one sees, measured on its triangles, and nowhere without one
+				double Foot = 0., LavaZ = -1e9;
+				bool bHasLava = false;
 				for (TActorIterator<AActor> It(World); It; ++It)
 				{
 					TInlineComponentArray<UStaticMeshComponent*> Meshes(*It);
 					for (const UStaticMeshComponent* Mesh : Meshes)
 					{
-						if (!Mesh->GetStaticMesh() || Mesh->GetStaticMesh()->GetName() != TEXT("SM_Arena_StormRing") || !Mesh->IsVisible()) continue;
+						if (!Mesh->GetStaticMesh() || !Mesh->IsVisible()) continue;
+						const FString MeshName = Mesh->GetStaticMesh()->GetName();
+						if (MeshName != TEXT("SM_Arena_StormRing") && MeshName != TEXT("SM_Arena_ForgeLava")) continue;
 						const FPositionVertexBuffer& Points = Mesh->GetStaticMesh()->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
 						for (uint32 I = 0; I < Points.GetNumVertices(); ++I)
 						{
 							const FVector At = Mesh->GetComponentTransform().TransformPosition(FVector(Points.VertexPosition(I))) - FloorOf(*Land);
-							if (At.Z < 50.) Foot = FMath::Max(Foot, At.Size2D());
+							if (MeshName == TEXT("SM_Arena_StormRing"))
+							{
+								if (At.Z < 50.) Foot = FMath::Max(Foot, At.Size2D());
+							}
+							else
+							{
+								bHasLava = true;
+								LavaZ = FMath::Max(LavaZ, At.Z);
+							}
 						}
 					}
 				}
-				TestEqual(Tag + TEXT(": deadly ground and a storm come together"), Deadly > 0, Foot > 0.);
+				TestEqual(Tag + TEXT(": deadly ground and a hazard come together"), Deadly > 0, Foot > 0. || bHasLava);
 				for (int32 Side = 0; Side < 16 && Foot > 0.; ++Side)
 				{
 					const FVector Way = FRotator(0., 22.5 * Side, 0.).Vector();
 					TestFalse(Tag + TEXT(": safe in front of the storm"), Land->IsArenaDeadly(FloorOf(*Land) + Way * (Foot - 40.)));
 					TestTrue(Tag + TEXT(": deadly behind the storm"), Land->IsArenaDeadly(FloorOf(*Land) + Way * (Foot + 40.)));
+				}
+				if (bHasLava)
+				{
+					const FVector ChannelXY = FRotator(0., 45., 0.).Vector() * 1500.;
+					TestTrue(Tag + TEXT(": deadly below the lava"), Land->IsArenaDeadly(FloorOf(*Land) + ChannelXY + FVector(0., 0., LavaZ - 12.)));
+					TestFalse(Tag + TEXT(": safe above the lava"), Land->IsArenaDeadly(FloorOf(*Land) + ChannelXY + FVector(0., 0., LavaZ + 12.)));
+					TestFalse(Tag + TEXT(": safe at the center"), Land->IsArenaDeadly(FloorOf(*Land)));
 				}
 
 				if (Stage == 5) for (const FVector& Perch : Land->GetPerches())

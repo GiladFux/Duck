@@ -1238,6 +1238,635 @@ def aurora():
     p.export_raw(made)
 
 
+# ---------------------------------------------------------------------------- 4 The lava forge
+
+FORGE_BEAK_MOUTH_X = -5.6
+FORGE_BEAK_LIP_X = -11.9
+FORGE_BEAK_LIP_Z = 6.75
+FORGE_BEAK_HALF_W = 2.85
+
+
+def _ramp(d, flat, edge):
+    if d <= flat:
+        return 1.
+    if d >= edge:
+        return 0.
+    return (edge - d) / (edge - flat)
+
+
+def _forge_channel(x, y):
+    r = math.hypot(x, y)
+    ring1 = _ramp(abs(r - 15.), 1.2, 2.6)
+    ring2 = _ramp(abs(r - 42.), 1.2, 2.6)
+    d_diag = min(abs(x - y), abs(x + y)) / math.sqrt(2.)
+    spoke = _ramp(d_diag, 1., 2.3) * _ramp(15. - r, 0., 1.2)
+    bridge = max(_ramp(abs(y), 4.6, 6.), _ramp(abs(x), 3.6, 5.))
+    return max(ring1, ring2, spoke), spoke, bridge
+
+
+def _forge_z(x, y):
+    r = math.hypot(x, y)
+    raw_ch, spoke, bridge = _forge_channel(x, y)
+    if r <= 57.5:
+        return -.80 * raw_ch * (1. - bridge)
+    # Outer beveled foundry curb strictly outside R = 57.5 m, with 4 diagonal lava sluice channels open to the moat
+    if spoke > .02:
+        curb = 0. if r <= 59. else -3. * min(1., (r - 59.) / .5)
+        return min(curb, -.80 * spoke)
+    if r <= 58.2:
+        return .14 * (r - 57.5) / .7
+    if r <= 59.0:
+        return .14
+    return .14 - 3.14 * min(1., (r - 59.0) / .5)
+
+
+def forge_floor():
+    """Forged basalt caldera floor with two sunken ring channels, four diagonal spokes, and four level iron-banded bridges."""
+    p = Arena("ForgeFloor", 401)
+    p.spread = .045
+    p.slot = 0
+    offsets = (0., .75, 1.5, 2.3, 3.1, 4.0, 5.0, 6.2, 7.5, 9.0, 10.8, 13.0, 15.5, 17.5, 19.5, 21.5,
+               23.5, 25.5, 27.5, 29.5, 32.0, 34.2, 36.0, 37.5, 38.8, 40.0, 41.0, 41.9, 42.7, 43.5, 44.25)
+    angles = [math.radians(sector * 45. + o) for sector in range(8) for o in offsets]
+    radii = (0., 2.8, 5.4, 6.2, 9.2, 11.4, 12.4, 13.1, 13.8, 14.5, 15.0, 15.5, 16.2, 16.9, 17.6,
+             19.5, 22.5, 25.5, 28.5, 31.5, 34.5, 37.5, 38.6, 39.4, 40.1, 40.8, 41.5, 42.0, 42.5, 43.2, 43.9, 44.6,
+             47.4, 50.4, 53.4, 56.0, 57.0, 57.5, 58.2, 59.0, 59.5)
+    n_a = len(angles)
+    center = p.bm.verts.new((0., 0., _forge_z(0., 0.)))
+    rings = []
+    for r in radii[1:]:
+        rings.append([p.bm.verts.new((cos(a) * r, sin(a) * r, _forge_z(cos(a) * r, sin(a) * r))) for a in angles])
+
+    def pick_mat(cx, cy, cz, ri, ai):
+        r = math.hypot(cx, cy)
+        d_diag = min(abs(cx - cy), abs(cx + cy)) / math.sqrt(2.)
+        if r >= 59.0:
+            return "BasaltDark"
+        if r >= 57.5:
+            return "EmberGrout" if cz <= -.72 and d_diag <= .45 else ("BasaltDark" if cz < -.04 else ("ForgeIronEdge" if ai % 4 == 0 else "BasaltLight"))
+        if r >= 57.0:
+            return "EmberGrout" if cz <= -.72 and d_diag <= .45 else ("BasaltDark" if cz < -.04 else "ForgeIron")
+        if cz <= -.72:
+            if abs(r - 15.) <= .42 or abs(r - 42.) <= .42 or (r >= 14.5 and d_diag <= .42):
+                return "EmberGrout"
+            return "BasaltDark"
+        if cz < -.035:
+            return "ForgeIron" if cz > -.16 else "BasaltDark"
+        # Bridges crossing inner and outer ring zones
+        in_ring_band = (11.6 <= r <= 18.4) or (38.6 <= r <= 45.4)
+        if in_ring_band and (abs(cy) <= 4.65 or abs(cx) <= 3.65):
+            if (abs(cy) <= 4.65 and abs(cy) >= 4.15) or (abs(cx) <= 3.65 and abs(cx) >= 3.15):
+                return "ForgeIron"
+            return "BasaltLight"
+        # Center foundry bronze medallion
+        if 5.4 <= r <= 6.2:
+            return "ForgeBronze"
+        if r < 5.4:
+            return "BasaltLight" if (ri + (ai // 15)) % 2 == 0 else "BasaltMid"
+        # Main walkable faceted basalt flagstones
+        if ai % 15 == 0 and (18.4 < r < 38.6 or r > 45.4):
+            return "BasaltGrout"
+        if (ri + (ai // 8)) % 3 == 0:
+            return "BasaltDark"
+        if (ri + (ai // 10)) % 5 == 0:
+            return "BasaltLight"
+        return "BasaltMid"
+
+    def make_face(verts, ri, ai):
+        f = p.bm.faces.new(verts)
+        c = sum((v.co for v in verts), Vector()) / len(verts)
+        f.material_index = p._slot(pick_mat(c.x, c.y, c.z, ri, ai))
+        f[p.tone] = 1. + p.u(-p.spread, p.spread)
+        f[p.kind] = 0
+        f.normal_update()
+        if f.normal.z < 0:
+            f.normal_flip()
+
+    # Center fan
+    for ai in range(n_a):
+        make_face((center, rings[0][ai], rings[0][(ai + 1) % n_a]), 0, ai)
+    # Concentric watertight rings
+    for ri in range(len(rings) - 1):
+        r_in, r_out = rings[ri], rings[ri + 1]
+        for ai in range(n_a):
+            aj = (ai + 1) % n_a
+            make_face((r_in[ai], r_out[ai], r_out[aj], r_in[aj]), ri + 1, ai)
+
+    # Flush riveted iron & bronze bands along the four level bridges (<= 1.8 cm relief, 45 deg beveled edges)
+    def flush_band(x0, x1, y0, y1, mat="ForgeIronEdge", h=.016):
+        dx = min(.04, abs(x1 - x0) * .25)
+        dy = min(.04, abs(y1 - y0) * .25)
+        bot = [p.bm.verts.new((x, y, .001)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        top = [p.bm.verts.new((x, y, h)) for x, y in ((x0 + dx, y0 + dy), (x1 - dx, y0 + dy), (x1 - dx, y1 - dy), (x0 + dx, y1 - dy))]
+        faces = [p.bm.faces.new(top)]
+        faces += [p.bm.faces.new((bot[i], bot[(i + 1) % 4], top[(i + 1) % 4], top[i])) for i in range(4)]
+        p._finish_solid(faces, p._slot(mat))
+        for f in faces:
+            f.normal_update()
+            if f.normal.z < 0:
+                f.normal_flip()
+
+    for sign in (-1., 1.):
+        for r0, r1 in ((11.8, 18.2), (38.8, 45.2)):
+            # 0 and 180 degree bridges (|Y| <= 4.6)
+            for y_side in (-4.42, 4.42):
+                xa, xb = sorted((sign * r0, sign * r1))
+                flush_band(xa, xb, y_side - .16, y_side + .16, "ForgeIronEdge", .016)
+                for k in range(5):
+                    rx = xa + (xb - xa) * (k + .5) / 5.
+                    flush_band(rx - .12, rx + .12, y_side - .19, y_side + .19, "ForgeBronze", .018)
+            # 90 and 270 degree bridges (|X| <= 3.6)
+            for x_side in (-3.42, 3.42):
+                ya, yb = sorted((sign * r0, sign * r1))
+                flush_band(x_side - .16, x_side + .16, ya, yb, "ForgeIronEdge", .016)
+                for k in range(5):
+                    ry = ya + (yb - ya) * (k + .5) / 5.
+                    flush_band(x_side - .19, x_side + .19, ry - .12, ry + .12, "ForgeBronze", .018)
+
+    p.export()
+
+
+def forge_lava():
+    """Flat circular subdivided molten lava disc, radius 63 m at exact local Z = 0."""
+    p = Arena("ForgeLava", 402)
+    made, sides = [], 64
+    radii = (0., 6., 12., 18., 24., 30., 36., 42., 48., 54., 60., 63.)
+    center = p.bm.verts.new((0., 0., 0.))
+    rings = [[p.bm.verts.new((cos(TAU * k / sides) * r, sin(TAU * k / sides) * r, 0.)) for k in range(sides)] for r in radii[1:]]
+
+    def uv_at(v):
+        return (v.co.x / 126. + .5, v.co.y / 126. + .5)
+
+    def add_up_raw(verts):
+        f = p.bm.faces.new(verts)
+        f.normal_update()
+        # export_raw mirrors Y without reversing faces, so face normal -Z in Blender exports as +Z upward in UE
+        if f.normal.z > 0:
+            f.normal_flip()
+        made.append((f, [uv_at(v) for v in f.verts]))
+
+    for k in range(sides):
+        add_up_raw((center, rings[0][k], rings[0][(k + 1) % sides]))
+    for ri in range(len(rings) - 1):
+        for k in range(sides):
+            kn = (k + 1) % sides
+            add_up_raw((rings[ri][k], rings[ri + 1][k], rings[ri + 1][kn], rings[ri][kn]))
+    p.export_raw(made)
+
+
+def forge_island():
+    """Walkable chunky faceted basalt island / forge dais, 7.2 x 5.4 m, flat top at +0.72 m with gentle ramps on +/-X."""
+    p = Arena("ForgeIsland", 403)
+    p.fade = (-.2, .85, .74)
+    p.slot = 0
+
+    def oct_ring(hx, hy, c, z):
+        return [Vector((x, y, z)) for x, y in (
+            (hx, hy - c), (hx - c, hy), (-hx + c, hy), (-hx, hy - c),
+            (-hx, -hy + c), (-hx + c, -hy), (hx - c, -hy), (hx, -hy + c),
+        )]
+
+    # Watertight solid body: bottom at -0.20 m, gentle 1.5 m ramps on +/-X (slope 25.6 deg, Normal.Z = 0.90), steep beveled cliffs on +/-Y
+    rings = [
+        oct_ring(3.65, 2.75, .55, -.20),
+        oct_ring(3.60, 2.70, .52, 0.),
+        oct_ring(2.85, 2.55, .48, .36),
+        oct_ring(2.10, 2.40, .44, .72),
+    ]
+    faces = p.loft(rings, "M_BasaltDark")
+    for f in faces:
+        f.normal_update()
+        if f.normal.z > .96:
+            f.material_index = p._slot("BasaltLight")
+        elif f.normal.z > .82:
+            f.material_index = p._slot("BasaltMid")
+        elif f.normal.z < -.5:
+            f.material_index = p._slot("BasaltDark")
+
+    # Iron & bronze rune trim embedded cleanly along the +/-Y cliff faces (strictly below +0.72 m deck edge)
+    for sy in (-1., 1.):
+        p.stone((0., sy * 2.50, .54), (3.45, .18, .18), "ForgeIron", bevel=.03, wear=0)
+        p.stone((0., sy * 2.56, .54), (2.85, .10, .09), "ForgeBronze", bevel=.02, wear=0)
+        for sx in (-1.25, 0., 1.25):
+            p.stone((sx, sy * 2.66, .24), (.52, .36, .74), "BasaltDark", bevel=.05, wear=.03, taper=(.85, .82))
+            p.stone((sx, sy * 2.62, .56), (.22, .16, .14), "ForgeIronEdge", bevel=.02, wear=0)
+
+    # Flush hammered bronze & ember forge seal inset on the flat top (+0.72 m, <= 1.2 cm relief)
+    def top_plate(hx, hy, z0, z1, mat):
+        c = min(hx, hy) * .35
+        bot = [p.bm.verts.new(v) for v in oct_ring(hx, hy, c, z0)]
+        top = [p.bm.verts.new(v) for v in oct_ring(hx - .04, hy - .04, c * .92, z1)]
+        fs = [p.bm.faces.new(top)]
+        fs += [p.bm.faces.new((bot[i], bot[(i + 1) % 8], top[(i + 1) % 8], top[i])) for i in range(8)]
+        p._finish_solid(fs, p._slot(mat))
+        for f in fs:
+            f.normal_update()
+            if f.normal.z < 0:
+                f.normal_flip()
+
+    top_plate(1.55, 1.75, .72, .728, "ForgeIron")
+    top_plate(1.30, 1.50, .725, .732, "ForgeBronze")
+    top_plate(.95, 1.12, .728, .735, "BasaltMid")
+    top_plate(.42, .42, .732, .738, "EmberGrout")
+    p.export()
+
+
+def forge_anvil():
+    """Chunky stylized giant iron blacksmith anvil on a dark basalt hearth block (~2.4 x 1.6 m base, ~2.15 m tall)."""
+    p = Arena("ForgeAnvil", 404)
+    p.fade = (0., 2.2, .72)
+    p.slot = 0
+    # Dark basalt plinth block (2.4 x 1.6 m, seated cleanly from -0.04 to +0.78 m)
+    p.stone((0., 0., .37), (2.40, 1.60, .82), "BasaltDark", wear=.04, bevel=.09, taper=(.90, .88), top="BasaltMid")
+    # Heavy iron corner straps and bronze collar plate
+    for sx in (-1., 1.):
+        for sy in (-1., 1.):
+            p.stone((sx * 1.04, sy * .68, .38), (.24, .22, .78), "ForgeIron", bevel=.03, wear=0, taper=(.9, .9))
+    p.stone((0., 0., .82), (2.06, 1.32, .12), "ForgeBronze", bevel=.03, wear=0)
+    # Glowing hot ember hearth slot on both +/-Y faces of the basalt base
+    for sy in (-1., 1.):
+        p.stone((0., sy * .73, .36), (1.16, .20, .42), "ForgeIron", bevel=.03, wear=0)
+        p.stone((0., sy * .76, .36), (.94, .12, .28), "EmberGlow", bevel=.02, wear=0)
+        p.stone((0., sy * .78, .33), (.56, .10, .14), "MoltenHot", bevel=.01, wear=0)
+        for bx in (-.30, 0., .30):
+            p.stone((bx, sy * .81, .36), (.07, .08, .34), "ForgeIronEdge", bevel=.01, wear=0)
+    # Giant forged iron anvil body (foot, sculpted waist, massive top face up to Z = 2.12 m)
+    rings = []
+    for z, x0, x1, y in (
+        (.88, -.92, .92, .56),
+        (1.06, -.86, .86, .52),
+        (1.22, -.56, .56, .34),
+        (1.48, -.54, .56, .33),
+        (1.66, -1.04, .92, .42),
+        (1.76, -1.16, .96, .47),
+        (2.08, -1.16, .96, .47),
+        (2.12, -1.10, .90, .43),
+    ):
+        c = .10
+        rings.append([(x1, y - c, z), (x1 - c, y, z), (x0 + c, y, z), (x0, y - c, z),
+                      (x0, -y + c, z), (x0 + c, -y, z), (x1 - c, -y, z), (x1, -y + c, z)])
+    p.loft(rings, "M_ForgeIron")
+    # Faceted tapered conical horn extending toward +X
+    p.loft([[(x, cos(TAU * k / 8) * r, z + sin(TAU * k / 8) * r * .78) for k in range(8)]
+            for x, r, z in ((.88, .36, 1.88), (1.18, .28, 1.92), (1.44, .16, 1.98), (1.62, .04, 2.04))], "M_ForgeIronEdge")
+    # Heavy squared heel extending toward -X
+    p.stone((-1.26, 0., 1.92), (.44, .68, .34), "ForgeIronEdge", bevel=.04, wear=0)
+    # Waist iron rivet band
+    p.stone((0., 0., 1.35), (1.18, .72, .12), "ForgeIronEdge", bevel=.025, wear=0)
+    # Glowing freshly-forged hot billet bar resting on top of the anvil
+    p.stone((-.12, -.03, 2.15), (1.28, .20, .06), "ForgeIron", rot=(0, 0, .28), bevel=.015, wear=0)
+    p.stone((.28, .08, 2.155), (.56, .21, .065), "EmberGlow", rot=(0, 0, .28), bevel=.015, wear=0)
+    p.stone((.46, .13, 2.16), (.22, .18, .06), "MoltenHot", rot=(0, 0, .28), bevel=.01, wear=0)
+    p.export()
+
+
+def forge_duck_head():
+    """Colossal forged-iron duck head blast furnace (~20 m wide, ~24.5 m tall, facing -X, base at Z = 0)."""
+    p = Arena("ForgeDuckHead", 405)
+    p.fade = (0., 22., .58)
+    p.slot = 0
+
+    # 1. Massive volcanic basalt & armored iron pedestal / furnace neck (Z = 0..10.2 m)
+    sides = 12
+    def oval_ring(cx, z, rx, ry, tilt=0.):
+        out = []
+        for k in range(sides):
+            a = TAU * (k + .5) / sides
+            v = Vector((cos(a) * rx, sin(a) * ry, 0.))
+            v.rotate(Euler((0., tilt, 0.)))
+            out.append(Vector((cx, 0., z)) + v)
+        return out
+
+    p.loft([
+        oval_ring(1.8, 0., 7.6, 10.2),
+        oval_ring(1.6, 2.8, 7.2, 9.5),
+        oval_ring(1.4, 6.2, 6.8, 8.6),
+        oval_ring(1.2, 9.4, 6.6, 8.1),
+    ], "M_BasaltDark")
+    # Armored iron neck collar and heavy vertical exhaust buttress ribs
+    p.loft([oval_ring(1.2, 8.6, 7.1, 8.6), oval_ring(1.1, 10.1, 7.3, 8.9), oval_ring(1.0, 10.6, 6.9, 8.4)], "M_ForgeIron")
+    for k in range(8):
+        a = TAU * (k + .5) / 8
+        if cos(a) < -.55:
+            continue
+        c = Vector((1.4 + cos(a) * 7.2, sin(a) * 9.0, 4.6))
+        p.stone(c, (1.4, 1.8, 9.2), "ForgeIron", rot=(0, 0, a), bevel=.16, wear=0, taper=(.82, .82))
+        p.stone(c + Vector((cos(a) * .5, sin(a) * .6, .2)), (.45, .95, 5.2), "ForgeIronEdge", rot=(0, 0, a), bevel=.08, wear=0)
+    # Glowing lower furnace slag grates flanking the neck base
+    for sy in (-1., 1.):
+        p.stone((-2.6, sy * 7.6, 3.8), (2.4, 1.2, 4.4), "ForgeIron", rot=(0, 0, sy * .42), bevel=.12, wear=0)
+        p.stone((-2.9, sy * 7.9, 3.8), (1.8, .6, 3.4), "EmberGlow", rot=(0, 0, sy * .42), bevel=.06, wear=0)
+        for gz in (2.8, 3.8, 4.8):
+            p.stone((-3.1, sy * 8.1, gz), (2.0, .45, .28), "ForgeIronEdge", rot=(0, 0, sy * .42), bevel=.04, wear=0)
+
+    # 2. Giant faceted armored iron duck skull (Z = 8.4..19.8 m)
+    p.loft([
+        oval_ring(1.0, 8.4, 6.6, 8.0),
+        oval_ring(.8, 11.4, 7.2, 8.6),
+        oval_ring(.6, 14.6, 7.1, 8.4),
+        oval_ring(.9, 17.6, 6.2, 7.3),
+        oval_ring(1.2, 19.6, 4.8, 5.8),
+    ], "M_ForgeIron")
+    # Overlapping faceted cheek armor plates & hammered bronze temple bands
+    for sy in (-1., 1.):
+        p.hull([
+            (-3.2, sy * 6.8, 10.2), (3.8, sy * 7.6, 10.6), (5.2, sy * 7.0, 14.4),
+            (-2.4, sy * 7.8, 14.8), (-4.2, sy * 6.2, 13.0), (1.2, sy * 9.3, 12.6),
+        ], "ForgeIronEdge")
+        p.stone((1.4, sy * 7.9, 16.4), (5.8, 1.1, .95), "ForgeBronze", rot=(0, .14, sy * -.12), bevel=.12, wear=0)
+        p.stone((4.2, sy * 6.2, 13.6), (1.4, 1.2, 4.2), "EmberGlow", rot=(0, 0, sy * -.65), bevel=.08, wear=0)
+
+    # 3. Fierce angled brows & blazing molten eye sockets (facing -X)
+    for sy in (-1., 1.):
+        # Recessed armored iron eye frame
+        p.stone((-5.1, sy * 4.4, 14.9), (2.2, 3.1, 2.4), "BasaltDark", rot=(0, .12, sy * -.52), bevel=.14, wear=0)
+        # Blazing molten eye crystal + white-hot vertical furnace iris
+        p.stone((-5.6, sy * 4.5, 14.9), (1.3, 2.3, 1.55), "EmberGlow", rot=(0, .14, sy * -.52), bevel=.08, wear=0)
+        p.stone((-6.05, sy * 4.55, 14.9), (.65, .95, 1.15), "MoltenHot", rot=(0, .14, sy * -.52), bevel=.05, wear=0)
+        # Fierce scowling angular brow plates overhanging the eye
+        p.hull([
+            (-6.8, sy * 1.6, 15.6), (-7.2, sy * 3.8, 16.6), (-5.4, sy * 7.4, 17.8),
+            (-3.2, sy * 6.8, 18.2), (-3.8, sy * 2.2, 16.8), (-6.2, sy * 5.2, 15.9),
+        ], "ForgeIronEdge")
+        p.stone((-5.9, sy * 4.2, 17.2), (1.1, 4.2, .52), "ForgeBronze", rot=(sy * -.34, .18, sy * -.45), bevel=.08, wear=0)
+    # Central brow keystone
+    p.stone((-6.3, 0., 15.7), (1.9, 2.6, 2.3), "ForgeBronze", rot=(0, .25, 0), bevel=.18, wear=0)
+
+    # 4. Horned & crested foundry crown (Z = 18.6..24.6 m)
+    p.loft([oval_ring(1.2, 18.8, 5.2, 6.2), oval_ring(1.2, 20.1, 5.5, 6.6), oval_ring(1.2, 20.5, 5.0, 6.0)], "M_ForgeBronze")
+    # Five jagged crown spikes round the top crest
+    for k in range(5):
+        a = pi + (k - 2) * .48
+        base = Vector((1.2 + cos(a) * 4.8, sin(a) * 5.8, 20.0))
+        out = Vector((cos(a), sin(a), 0.)).normalized()
+        side = Vector((-out.y, out.x, 0.))
+        tall = 4.6 if k == 2 else (3.6 if k in (1, 3) else 2.8)
+        tip = base + out * 1.6 + Vector((0., 0., tall))
+        p.hull([base - side * 1.4, base + side * 1.4, base + out * 1.1, base - out * .7, tip], "ForgeIronEdge" if k % 2 == 0 else "ForgeBronze")
+    # Two dramatic sweeping foundry anvil-horns on +/-Y
+    for sy in (-1., 1.):
+        horn_spine = [
+            Vector((.8, sy * 5.6, 18.4)),
+            Vector((.6, sy * 8.0, 19.6)),
+            Vector((.2, sy * 9.5, 21.8)),
+            Vector((-.4, sy * 9.1, 24.1)),
+        ]
+        p.tube(horn_spine, [1.55, 1.25, .88, .32], 6, "M_ForgeIronEdge")
+        p.stone((.6, sy * 7.6, 19.4), (2.2, 1.2, 2.2), "ForgeBronze", rot=(sy * .4, 0, 0), bevel=.14, wear=0)
+    # Glowing chimney-crown furnace vent inside the open crown top
+    p.prism((1.2, 0., 19.8), 3.6, 4.3, 1.2, 10, "M_EmberGlow", bevel=.15)
+
+    # 5. Massive open forged-iron duck bill (extending -X toward arena rim, Z = 5.4..12.5 m)
+    # Upper bill vaulted iron roof (X = -4.0..-12.9 m, Z = 9.6..12.5 m)
+    upper_rings = []
+    for x, hw, z_bot, z_top in (
+        (-3.8, 5.4, 9.7, 12.6),
+        (-6.8, 5.2, 9.8, 12.3),
+        (-9.8, 4.9, 9.9, 11.8),
+        (-12.2, 4.5, 9.9, 11.3),
+        (-13.0, 3.6, 10.0, 10.8),
+    ):
+        upper_rings.append([
+            (x, -hw, z_bot), (x, -hw * .82, z_top - .3), (x, 0., z_top + .25),
+            (x, hw * .82, z_top - .3), (x, hw, z_bot), (x, hw * .78, z_bot - .15),
+            (x, 0., z_bot + .15), (x, -hw * .78, z_bot - .15),
+        ])
+    p.loft(upper_rings, "M_ForgeIron")
+    # Bronze central beak ridge, iron bill rim, and blazing furnace nostril vents
+    p.stone((-8.4, 0., 12.1), (8.2, 1.5, .75), "ForgeBronze", rot=(0, -.12, 0), bevel=.14, wear=0)
+    p.stone((-12.4, 0., 10.5), (1.3, 8.6, .85), "ForgeIronEdge", bevel=.16, wear=0)
+    for sy in (-1., 1.):
+        p.stone((-9.4, sy * 2.2, 11.5), (1.9, 1.15, .65), "BasaltDark", rot=(0, -.14, sy * .15), bevel=.08, wear=0)
+        p.stone((-9.5, sy * 2.2, 11.65), (1.3, .72, .42), "EmberGlow", rot=(0, -.14, sy * .15), bevel=.05, wear=0)
+
+    # Lower bill / cast-iron molten pouring trough (X = -3.8..-12.3 m, Z = 5.4..8.4 m)
+    # Bottom floor slab of lower bill
+    lower_floor = []
+    for x, hw, z_bot, z_top in (
+        (-3.8, 5.0, 5.4, 7.05),
+        (-7.4, 4.7, 5.5, 6.95),
+        (-10.8, 4.4, 5.7, 6.75),
+        (FORGE_BEAK_LIP_X - .35, 3.9, 5.9, FORGE_BEAK_LIP_Z - .15),
+    ):
+        lower_floor.append([
+            (x, -hw, z_bot + .3), (x, -hw * .82, z_bot), (x, hw * .82, z_bot), (x, hw, z_bot + .3),
+            (x, hw * .92, z_top), (x, -hw * .92, z_top),
+        ])
+    p.loft(lower_floor, "M_ForgeIron")
+    # Raised cast-iron pouring gutter side rails on +/-Y (leaving center Y in [-2.9, +2.9] open for ForgePour!)
+    for sy in (-1., 1.):
+        rail_rings = []
+        for x, y_in, y_out, z_top in (
+            (-3.8, 3.15, 5.0, 8.6),
+            (-7.4, 3.05, 4.7, 8.3),
+            (-11.4, 2.95, 4.35, 7.9),
+            (FORGE_BEAK_LIP_X - .25, 2.90, 3.95, 7.55),
+        ):
+            rail_rings.append([
+                (x, sy * y_in, 6.6), (x, sy * y_out, 6.5),
+                (x, sy * y_out, z_top), (x, sy * y_in, z_top),
+            ])
+        p.loft(rail_rings, "M_ForgeIronEdge")
+        # Heavy bronze jaw hinge bolts
+        p.stone((-4.2, sy * 5.2, 8.6), (2.0, 1.3, 2.2), "ForgeBronze", bevel=.16, wear=0)
+    # Roaring molten furnace throat core inside the open duck maw
+    p.stone((-4.7, 0., 8.5), (2.6, 6.2, 2.9), "EmberGlow", bevel=.18, wear=0)
+    p.stone((-5.3, 0., 8.4), (1.8, 4.8, 1.9), "MoltenHot", bevel=.12, wear=0)
+    # Radiant heat glow on trough interior floor
+    p.flat([
+        (FORGE_BEAK_MOUTH_X, -FORGE_BEAK_HALF_W, 7.08),
+        (FORGE_BEAK_LIP_X + .1, -FORGE_BEAK_HALF_W, FORGE_BEAK_LIP_Z - .05),
+        (FORGE_BEAK_LIP_X + .1, FORGE_BEAK_HALF_W, FORGE_BEAK_LIP_Z - .05),
+        (FORGE_BEAK_MOUTH_X, FORGE_BEAK_HALF_W, 7.08),
+    ], "EmberGlow")
+    p.export()
+
+
+def forge_pour():
+    """Thick faceted glowing molten lava waterfall pouring out of ForgeDuckHead's open beak down to Z = -4.0 m."""
+    p = Arena("ForgePour", 406)
+    made = []
+    # Path stations (x, z, half_width, thickness) from inside beak trough over lip and cascading down to Z = -4.0 m
+    stations = [
+        (FORGE_BEAK_MOUTH_X - .2, 7.22, FORGE_BEAK_HALF_W, .32),
+        (-8.6, 7.08, FORGE_BEAK_HALF_W - .05, .36),
+        (FORGE_BEAK_LIP_X + .2, 6.88, FORGE_BEAK_HALF_W - .10, .44),
+        (FORGE_BEAK_LIP_X - .55, 6.45, 2.72, .56),
+        (FORGE_BEAK_LIP_X - 1.15, 5.55, 2.65, .72),
+        (FORGE_BEAK_LIP_X - 1.65, 4.25, 2.60, .82),
+        (FORGE_BEAK_LIP_X - 2.05, 2.65, 2.62, .88),
+        (FORGE_BEAK_LIP_X - 2.38, .90, 2.72, .94),
+        (FORGE_BEAK_LIP_X - 2.65, -.85, 2.95, 1.04),
+        (FORGE_BEAK_LIP_X - 2.88, -2.45, 3.30, 1.18),
+        (FORGE_BEAK_LIP_X - 3.05, -4.00, 3.75, 1.35),
+    ]
+    # Build chunky closed 3D ribbon cross-section (14 perimeter points around each station)
+    n_seg = 6
+    rings = []
+    for si, (cx, cz, hw, th) in enumerate(stations):
+        if si < len(stations) - 1:
+            dx = stations[si + 1][0] - cx
+            dz = stations[si + 1][1] - cz
+        else:
+            dx = cx - stations[si - 1][0]
+            dz = cz - stations[si - 1][1]
+        l = max(1e-4, math.hypot(dx, dz))
+        # Outward normal pointing forward/up (-dz, +dx) -> towards -X / +Z
+        nx, nz = -dz / l, dx / l
+        ring = []
+        # Front/top face across width (-hw .. +hw)
+        for i in range(n_seg + 1):
+            u = i / n_seg
+            y = -hw + 2. * hw * u
+            ripple = .14 * sin(u * pi * 3. + si * .7) + .12 * sin(u * pi)
+            ring.append(p.bm.verts.new((cx + nx * (th * .5 + ripple), y, cz + nz * (th * .5 + ripple))))
+        # Back/bottom face across width (+hw .. -hw)
+        for i in range(n_seg, -1, -1):
+            u = i / n_seg
+            y = -hw + 2. * hw * u
+            ripple = .08 * cos(u * pi * 2. - si * .5)
+            ring.append(p.bm.verts.new((cx - nx * (th * .5 + ripple), y, cz - nz * (th * .5 + ripple))))
+        rings.append(ring)
+
+    m = len(rings[0])
+    for si in range(len(rings) - 1):
+        v0, v1 = si / (len(rings) - 1), (si + 1) / (len(rings) - 1)
+        for k in range(m):
+            kn = (k + 1) % m
+            u0, u1 = k / m, (k + 1) / m
+            f = p.bm.faces.new((rings[si][k], rings[si][kn], rings[si + 1][kn], rings[si + 1][k]))
+            made.append((f, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))))
+    p.export_raw(made)
+
+
+def forge_pillar():
+    """Tall riveted iron foundry chimney/smokestack (~3.8 m wide, ~18.2 m tall) with glowing mid-height slag vents."""
+    p = Arena("ForgePillar", 407)
+    p.fade = (-1., 18., .62)
+    p.slot = 0
+    # Heavy octagonal basalt & iron foundation plinth (rooted to -1.5 m for clean rim seating)
+    p.profile_turn((0, 0, 0), ((-1.5, 2.15), (0., 2.05), (2.8, 1.85), (3.4, 1.68)), 8, "M_BasaltDark")
+    for k in range(4):
+        a = TAU * k / 4 + pi / 4
+        p.stone(polar3(a, 1.82, 1.4), (.95, .85, 4.2), "ForgeIron", rot=(0, 0, a), bevel=.08, wear=0, taper=(.75, .75))
+    # Tall tapered octagonal iron smokestack shaft (Z = 3.4..15.8 m)
+    p.profile_turn((0, 0, 0), ((3.3, 1.65), (7.0, 1.52), (11.2, 1.40), (15.6, 1.28)), 8, "M_ForgeIron")
+    # Protruding riveted iron & bronze collar bands
+    for z, r, mat in ((3.5, 1.78, "ForgeBronze"), (6.8, 1.64, "ForgeIronEdge"), (11.1, 1.52, "ForgeIronEdge"), (15.2, 1.44, "ForgeBronze")):
+        p.prism((0, 0, z), r, r, .48, 8, "M_" + mat, bevel=.08)
+    # Four glowing slag furnace vents at mid-height (Z = 7.4..10.5 m)
+    for k in range(4):
+        a = TAU * k / 4
+        p.stone(polar3(a, 1.48, 9.0), (.45, 1.05, 3.15), "ForgeIronEdge", rot=(0, 0, a), bevel=.06, wear=0)
+        p.stone(polar3(a, 1.56, 9.0), (.32, .68, 2.55), "EmberGlow", rot=(0, 0, a), bevel=.03, wear=0)
+        p.stone(polar3(a, 1.62, 9.0), (.20, .34, 1.85), "MoltenHot", rot=(0, 0, a), bevel=.02, wear=0)
+        for lz in (8.1, 9.0, 9.9):
+            p.stone(polar3(a, 1.66, lz), (.24, .82, .16), "ForgeIron", rot=(0, .35, a), bevel=.02, wear=0)
+    # Flared iron foundry chimney crown + glowing exhaust throat (Z = 15.6..18.2 m)
+    p.profile_turn((0, 0, 0), ((15.5, 1.32), (16.6, 1.76), (17.8, 1.72), (18.2, 1.45)), 8, "M_ForgeIron")
+    p.prism((0, 0, 17.8), 1.28, 1.28, .55, 8, "M_EmberGlow", bevel=.08)
+    for k in range(4):
+        a = TAU * k / 4 + pi / 4
+        p.hull([
+            polar3(a, 1.25, 14.8), polar3(a, 1.95, 16.4), polar3(a, 1.88, 18.3),
+            polar3(a, 1.28, 17.9), polar3(a + .14, 1.55, 16.8), polar3(a - .14, 1.55, 16.8),
+        ], "ForgeIronEdge")
+    p.export()
+
+
+def forge_chain():
+    """Chunky forged-iron hanging chain segment spanning 28 m along Y (Y in [-14, +14], sagging to Z = -4.5 m)."""
+    p = Arena("ForgeChain", 408)
+    p.fade = (-5., 1., .76)
+    p.slot = 0
+    span, sag = 28., 4.5
+
+    def curve(t):
+        u = 2. * t - 1.
+        return Vector((0., span * .5 * u, -sag * (1. - u * u)))
+
+    # Heavy shackle anchor cuffs at both ends (0, +/-14, 0)
+    for sy in (-1., 1.):
+        p.stone((0., sy * (span * .5), 0.), (1.05, .90, 1.05), "ForgeBronze", bevel=.12, wear=0)
+    # 19 chunky interlocking alternating oval links following the catenary tangent
+    links = 19
+    for k in range(links):
+        t0, t1 = (k + .5) / links, min(1., (k + .55) / links)
+        c = curve(t0)
+        tang = (curve(min(1., t0 + .02)) - curve(max(0., t0 - .02))).normalized()
+        side_x = Vector((1., 0., 0.))
+        side_z = tang.cross(side_x).normalized()
+        a_axis = side_x if k % 2 == 0 else side_z
+        # Oval ring along tang (+/-1.02 m) and a_axis (+/-0.46 m)
+        pts = [c + tang * (cos(TAU * i / 8) * 1.04) + a_axis * (sin(TAU * i / 8) * .48) for i in range(8)]
+        p.tube(pts, [.22] * 8, 5, "M_ForgeIron" if k % 2 == 0 else "M_ForgeIronEdge", loop=True)
+    p.export()
+
+
+def forge_crater():
+    """Jagged volcanic caldera crater walls & glowing distant lava ridges (R = 62..210 m, peaks +25..+55 m, notch behind +X duck head)."""
+    p = Arena("ForgeCrater", 409)
+    p.fade = (-8., 54., .62)
+    p.slot = 0
+
+    # Inner jagged basalt crater cliffs (R = 88..114 m; pulled back to >= 114 m in +X duck-head cove so every vertex stays R >= 62 m)
+    for k in range(20):
+        a = TAU * (k + .5) / 20 + p.u(-.06, .06)
+        gap = abs(a if a < pi else a - TAU)
+        in_notch = gap < .36
+        reach = p.u(116., 130.) if in_notch else p.u(90., 112.)
+        h = p.u(11., 17.) if in_notch else p.u(24., 36.)
+        s = reach * .18
+        c = polar3(a, reach)
+        out = [(cos(TAU * i / 7) * p.u(.82, 1.18), sin(TAU * i / 7) * p.u(.82, 1.20)) for i in range(7)]
+        lean = Vector((cos(a) * -.10 * s, sin(a) * -.10 * s, 0.))
+        def ring(t, w):
+            return [c + lean * t + Vector((x * s * w, y * s * w, -8. + (h + 8.) * t + (.07 * h * (i % 2) if t > .45 else 0.))) for i, (x, y) in enumerate(out)]
+        p.loft([ring(0., 1.18), ring(.38, .82), ring(.72, .46), ring(1., .10)], "M_CraterNear")
+        # Glowing lava fissure cascades down every third non-notch inner cliff
+        if not in_notch and k % 3 == 0:
+            p.hull([
+                c + polar3(a + pi, s * .68, -3.),
+                c + polar3(a + pi, s * .40, h * .48),
+                c + polar3(a + pi, s * .18, h * .82),
+                c + polar3(a + pi + .16, s * .52, h * .25),
+                c + polar3(a + pi - .16, s * .52, h * .25),
+            ], "EmberGrout")
+
+    # Outer towering caldera ridge & distant glowing lava ridges (R = 152..210 m, peaks +32..+55 m)
+    for k in range(18):
+        a = TAU * (k + .5) / 18 + p.u(-.07, .07)
+        gap = abs(a if a < pi else a - TAU)
+        in_notch = gap < .34
+        reach = p.u(168., 210.) if not in_notch else p.u(188., 210.)
+        h = p.u(18., 24.) if in_notch else p.u(34., 55.)
+        s = reach * .20
+        c = polar3(a, reach)
+        out = [(cos(TAU * i / 7) * p.u(.84, 1.22), sin(TAU * i / 7) * p.u(.84, 1.24)) for i in range(7)]
+        lean = Vector((p.u(-.16, .16) * s, p.u(-.16, .16) * s, 0.))
+        def outer_ring(t, w):
+            return [c + lean * t + Vector((x * s * w, y * s * w, -10. + (h + 10.) * t + (.08 * h * (i % 2) if t > .5 else 0.))) for i, (x, y) in enumerate(out)]
+        p.loft([outer_ring(0., 1.22), outer_ring(.35, .82), outer_ring(.70, .42), outer_ring(1., .06)], "M_CraterFar")
+        if k % 2 == 0 and not in_notch:
+            p.hull([
+                c + polar3(a + pi, s * .55, h * .18),
+                c + polar3(a + pi, s * .25, h * .65),
+                c + polar3(a + pi + .12, s * .38, h * .42),
+                c + polar3(a + pi - .12, s * .38, h * .42),
+            ], "EmberGlow")
+
+    # Volcanic slag crags along the outer moat shoreline (R = 68..78 m, keeping +X duck-head cove completely clear)
+    for k in range(28):
+        a = TAU * k / 28 + p.u(-.06, .06)
+        gap = abs(a if a < pi else a - TAU)
+        if gap < .34:
+            continue
+        r = p.u(68., 78.)
+        s = p.u(2.6, 4.8)
+        p.rock(polar3(a, r, -1.6), (s, s * p.u(.6, 1.0), s * p.u(.55, 1.15)), "SlagDark" if k % 3 else "BasaltDark", count=10)
+    p.export()
+
+
 Arena.export_raw = export_raw
 
 MESHES = {
@@ -1252,6 +1881,9 @@ MESHES = {
     "BoardFloor": board_floor, "Pawn": pawn, "PawnBroken": lambda: pawn(True), "IceKing": lambda: chess_monarch("IceKing", 53, "Navy", "NavyEdge", False), "IceQueen": lambda: chess_monarch("IceQueen", 54, "Ivory", "Snow", True),
     "Rampart": rampart, "KeepTower": keep_tower, "IceTerrace": ice_terrace, "Peaks": frozen_peaks, "Lake": frozen_lake, "IceCracks": ice_cracks,
     "SnowFall": lambda: flakes("SnowFall", 61, 900), "Blizzard": lambda: flakes("Blizzard", 62, 2600), "Aurora": aurora,
+    "ForgeFloor": forge_floor, "ForgeLava": forge_lava, "ForgeIsland": forge_island, "ForgeAnvil": forge_anvil,
+    "ForgeDuckHead": forge_duck_head, "ForgePour": forge_pour, "ForgePillar": forge_pillar, "ForgeChain": forge_chain,
+    "ForgeCrater": forge_crater, "ForgeEmbers": lambda: flakes("ForgeEmbers", 404, 1400),
 }
 
 

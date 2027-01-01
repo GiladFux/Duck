@@ -70,6 +70,8 @@ protected:
 	void After(float Seconds, TFunction<void()> Work);
 	/** Called by the last step, or never: an attack also ends when its steps and its moves are over. Rest above 0 leaves it open to attack. */
 	void FinishAttack(float Rest = 0.f);
+	bool IsEnteringPhase() const { return bEnteringPhase; }
+	float GetEntranceRemaining() const { return Entrance; }
 	float GetAttackTime() const { return Time; }
 
 	// --- Moves, all swept against walls and kept inside the arena ---
@@ -136,6 +138,7 @@ private:
 	float Time = 0.f;
 	float Wait = 1.f;
 	float Entrance = 0.f;		// Left of the start of a phase
+	bool bEnteringPhase = false;
 	bool bPhaseDue = false;
 	int32 PendingPhase = 1;
 	double NextFlinch = 0.;

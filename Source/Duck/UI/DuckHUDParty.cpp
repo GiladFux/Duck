@@ -23,12 +23,12 @@ namespace DuckPartyHud
 	{
 		// Red is left out: it always means a teammate is down.
 		static const FLinearColor Colors[] = {
-			SRGB(240, 182, 92), SRGB(112, 196, 240), SRGB(128, 220, 158), SRGB(202, 158, 248)
+			SRGB(244, 184, 78), SRGB(96, 188, 250), SRGB(92, 214, 134), SRGB(196, 144, 250)
 		};
 		return Colors[FMath::Max(0, Slot) % UE_ARRAY_COUNT(Colors)];
 	}
 
-	static FLinearColor DownedRed() { return SRGB(255, 104, 88); }
+	static FLinearColor DownedRed() { return Danger(); }
 
 	/** Leaves the champion clear on a 720p-unit screen */
 	static float LobbyRosterWidth(float PanelX) { return FMath::Clamp(PanelX * 0.26f, 172.f, 236.f); }
@@ -531,7 +531,7 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 		const float CX = AX + Width * 0.5f;
 		const FLinearColor Ink = ButtonInk(bPrimary, bEnabled);
 		DrawButtonBoard(AX * S, 634.f * S, Width * S, 58.f * S, bPrimary, bHover, bEnabled);
-		U.Text(Label, CX, Note.IsEmpty() ? 660.f : 652.f, bPrimary ? 22.f : 17.f, Width - 20.f, bEnabled ? Ink : Reed(), EDuckTextAlign::Center,
+		U.Text(Label, CX, Note.IsEmpty() ? 660.f : 652.f, bPrimary ? 22.f : 17.f, Width - 20.f, bEnabled ? Ink : Faded(), EDuckTextAlign::Center,
 			bPrimary ? EDuckTextStyle::SectionHeader : EDuckTextStyle::MenuText);
 		if (!Note.IsEmpty()) U.Text(Note, CX, 675.f, 13.f, Width - 12.f, bEnabled ? Ink : Reed(), EDuckTextAlign::Center);
 		return bHover && bClick;
@@ -719,14 +719,10 @@ void ADuckHUD::DrawPartyFrames()
 		const float HP = FMath::Clamp(Stats->GetHealth(), 0.f, MaxHP);
 		const float Shield = FMath::Max(0.f, Stats->GetShield());
 		const bool bLow = HP < MaxHP * 0.3f;
-		const float Unit = BarW / (MaxHP + Shield);
 		const float BarY = Y + 34.f;
-		constexpr float BarH = 11.f;
-		if (bLow) U.Fill(WithAlpha(DownedRed(), 0.55f + 0.45f * Pulse), TX - 1.5f, BarY - 1.5f, BarW + 3.f, BarH + 3.f);
-		U.Fill(Hollow(1.f), TX, BarY, BarW, BarH);
+		constexpr float BarH = 12.f;
 		const FLinearColor Health = bLow ? Danger() : Leaf();
-		if (HP > 0.f) U.Fill(Health, TX, BarY, HP * Unit, BarH);
-		if (Shield > 0.f) U.Fill(Speculum(), TX + HP * Unit, BarY, Shield * Unit, BarH);
+		DrawVitalsBar(U.X + TX * U.S, U.Y + BarY * U.S, BarW * U.S, BarH * U.S, HP, MaxHP, Shield, Health, bLow && HP > 0.f, false);
 	}
 }
 
@@ -893,7 +889,7 @@ void ADuckHUD::DrawTeammateMarkers()
 		if (Pass > 0 || ADuckTotemPole::GetFallen(GetWorld()).IsEmpty()) continue;
 		for (TActorIterator<ADuckTotemPole> It(GetWorld()); It; ++It)
 		{
-			if (!It->IsUsed()) Marker(It->GetActorLocation() + FVector::UpVector * 380.f, It->GetActorLocation(), TEXT("at totem"), SRGB(120, 232, 190), true);
+			if (!It->IsUsed()) Marker(It->GetActorLocation() + FVector::UpVector * 380.f, It->GetActorLocation(), TEXT("at totem"), SRGB(96, 224, 168), true);
 		}
 	}
 }
@@ -930,8 +926,7 @@ void ADuckHUD::DrawRiftCountdown()
 	U.Text(FString::Printf(TEXT("%s opened the rift. Everyone travels."), *Name), 112.f, 50.f, 14.5f, W - 132.f, Feather());
 
 	const float Left = Remaining / FMath::Max(RiftCountdownSpan, 0.1f);
-	U.Fill(PondShade(0.5f), 20.f, H - 14.f, W - 40.f, 5.f);
-	U.Fill(Accent, 20.f, H - 14.f, (W - 40.f) * Left, 5.f);
+	DrawProgressBar(U.X + 20.f * S, U.Y + (H - 16.f) * S, (W - 40.f) * S, 8.f * S, Left, Accent, Hollow(0.9f), TEXT(""), 0);
 }
 
 void ADuckHUD::DrawSpectateBar()

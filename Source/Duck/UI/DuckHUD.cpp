@@ -415,8 +415,8 @@ FSlateFontInfo ADuckHUD::MakeFontInfo(EDuckTextStyle Style, float SizeOverride, 
 	// Hard minimum floor: 13pt so text is always razor-sharp and readable!
 	const float ScaledPt = static_cast<float>(FMath::Max(13, FMath::RoundToInt(RequestedPt * CachedUiScale)));
 
-	// A thin dark edge keeps white lettering readable over the world. Dark lettering on orange or white needs none.
-	FFontOutlineSettings Outline(OutlineAlphaScale > 0.f ? OutlinePx : 0, SRGB(5, 24, 21, 0.8f * FMath::Min(OutlineAlphaScale, 1.f)));
+	// A thin dark charcoal edge keeps light lettering readable over bright 3D scenes. Dark ink on amber or ivory needs none.
+	FFontOutlineSettings Outline(OutlineAlphaScale > 0.f ? OutlinePx : 0, OutlineInk(0.88f * FMath::Min(OutlineAlphaScale, 1.f)));
 	Outline.bApplyOutlineToDropShadows = false;
 
 	return FSlateFontInfo(ChosenFont, ScaledPt, Typeface, Outline);
@@ -476,6 +476,10 @@ void ADuckHUD::DrawStyledText(
 
 	FCanvasTextItem TextItem(FVector2D(FMath::RoundToFloat(DrawX), FMath::RoundToFloat(Y)), FText::FromString(Text), FontInfo, Color);
 	TextItem.Scale = FVector2D(ScaleMultiplier, ScaleMultiplier);
+	if (!bDark)
+	{
+		TextItem.EnableShadow(FLinearColor(0.02f, 0.015f, 0.03f, 0.55f * Color.A), FVector2D(1.5f, 2.f));
+	}
 	Canvas->DrawItem(TextItem);
 }
 
@@ -544,7 +548,32 @@ void ADuckHUD::DrawFittedText(
 
 void ADuckHUD::DrawNeckRing(float X, float Y, float W, float H, float Alpha)
 {
-	DrawRect(NeckRing(Alpha), X, Y, W, H);
+	if (!Canvas || W <= 2.f || H <= 0.5f || Alpha <= 0.004f) return;
+	const float RuleH = FMath::Max(2.f, FMath::RoundToFloat(H * 0.65f));
+	// Sleek burnished brass rule with a subtle sunlit center glint and a dark carved crease beneath it.
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	FCanvasUVTri Tri = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+	auto AddQuad = [&](float QX, float QY, float QW, float QH, const FLinearColor& LeftC, const FLinearColor& RightC)
+	{
+		const FVector2D TL(QX, QY), TR(QX + QW, QY), BR(QX + QW, QY + QH), BL(QX, QY + QH);
+		Tri.V0_Pos = TL; Tri.V0_Color = LeftC;
+		Tri.V1_Pos = TR; Tri.V1_Color = RightC;
+		Tri.V2_Pos = BR; Tri.V2_Color = RightC;
+		Item.TriangleList.Add(Tri);
+		Tri.V0_Pos = TL; Tri.V0_Color = LeftC;
+		Tri.V1_Pos = BR; Tri.V1_Color = RightC;
+		Tri.V2_Pos = BL; Tri.V2_Color = LeftC;
+		Item.TriangleList.Add(Tri);
+	};
+	const FLinearColor EdgeBrass = BrassRule(0.76f * Alpha);
+	const FLinearColor MidBrass = FMath::Lerp(BrassRule(0.95f * Alpha), BillLit(0.95f * Alpha), 0.35f);
+	const float HalfW = W * 0.5f;
+	AddQuad(X, Y, HalfW, RuleH, EdgeBrass, MidBrass);
+	AddQuad(X + HalfW, Y, W - HalfW, RuleH, MidBrass, EdgeBrass);
+	AddQuad(X, Y + RuleH, W, 1.f, OutlineInk(0.60f * Alpha), OutlineInk(0.60f * Alpha));
+	Canvas->DrawItem(Item);
 }
 
 // ============================================================================
@@ -821,68 +850,406 @@ bool ADuckHUD::DrawAbilityEmblem(const UDuckGameplayAbility* AbilityCDO, float X
 }
 
 // ============================================================================
-// PAINTED BOARDS
+// CARVED SLATE & BURNISHED BRASS GEOMETRY PRIMITIVES
 // ============================================================================
+
+namespace DuckHudGeom
+{
+	constexpr float ChamferOffsetFactor = 0.58578644f; // 2 - sqrt(2), exact 45-degree miter offset
+
+	static float ComputeChamfer(const UCanvas* Canvas, float W, float H, float Ratio = 0.16f, float MaxBase = 10.f)
+	{
+		if (W < 10.f || H < 10.f) return 0.f;
+		const float Scale = Canvas ? FMath::Max(1.f, Canvas->ClipY / 900.f) : 1.f;
+		return FMath::Clamp(FMath::Min(W, H) * Ratio, 2.5f, MaxBase * Scale);
+	}
+
+	struct FOctagon
+	{
+		FVector2D V[8];
+		float Y0 = 0.f;
+		float H = 1.f;
+		float CT = 0.f;
+		float CB = 0.f;
+	};
+
+	static FOctagon MakeOctagon(float X, float Y, float W, float H, float TopC, float BotC)
+	{
+		FOctagon O;
+		O.Y0 = Y;
+		O.H = FMath::Max(0.001f, H);
+		const float HalfW = W * 0.5f;
+		float CT = FMath::Clamp(TopC, 0.f, FMath::Min(HalfW, H));
+		float CB = FMath::Clamp(BotC, 0.f, FMath::Min(HalfW, H));
+		if (CT + CB > H)
+		{
+			const float K = H / (CT + CB);
+			CT *= K;
+			CB *= K;
+		}
+		O.CT = CT;
+		O.CB = CB;
+		O.V[0] = FVector2D(X + CT,     Y);
+		O.V[1] = FVector2D(X + W - CT, Y);
+		O.V[2] = FVector2D(X + W,      Y + CT);
+		O.V[3] = FVector2D(X + W,      Y + H - CB);
+		O.V[4] = FVector2D(X + W - CB, Y + H);
+		O.V[5] = FVector2D(X + CB,     Y + H);
+		O.V[6] = FVector2D(X,          Y + H - CB);
+		O.V[7] = FVector2D(X,          Y + CT);
+		return O;
+	}
+
+	static FOctagon OffsetOctagon(float X, float Y, float W, float H, float TopC, float BotC, float Delta)
+	{
+		const float OutW = FMath::Max(0.01f, W + 2.f * Delta);
+		const float OutH = FMath::Max(0.01f, H + 2.f * Delta);
+		const float OutCT = (TopC > 0.f) ? FMath::Max(0.f, TopC + ChamferOffsetFactor * Delta) : 0.f;
+		const float OutCB = (BotC > 0.f) ? FMath::Max(0.f, BotC + ChamferOffsetFactor * Delta) : 0.f;
+		return MakeOctagon(X - Delta, Y - Delta, OutW, OutH, OutCT, OutCB);
+	}
+
+	static void PushTri(TArray<FCanvasUVTri>& List, const FCanvasUVTri& Proto,
+		const FVector2D& P0, const FLinearColor& C0,
+		const FVector2D& P1, const FLinearColor& C1,
+		const FVector2D& P2, const FLinearColor& C2)
+	{
+		FCanvasUVTri Tri = Proto;
+		Tri.V0_Pos = P0; Tri.V0_Color = C0;
+		Tri.V1_Pos = P1; Tri.V1_Color = C1;
+		Tri.V2_Pos = P2; Tri.V2_Color = C2;
+		List.Add(Tri);
+	}
+
+	static void PushQuad(TArray<FCanvasUVTri>& List, const FCanvasUVTri& Proto,
+		const FVector2D& P0, const FLinearColor& C0,
+		const FVector2D& P1, const FLinearColor& C1,
+		const FVector2D& P2, const FLinearColor& C2,
+		const FVector2D& P3, const FLinearColor& C3)
+	{
+		PushTri(List, Proto, P0, C0, P1, C1, P2, C2);
+		PushTri(List, Proto, P0, C0, P2, C2, P3, C3);
+	}
+
+	static void PushOctagonFill(TArray<FCanvasUVTri>& List, const FCanvasUVTri& Proto,
+		const FOctagon& O, const FLinearColor& TopCol, const FLinearColor& BotCol)
+	{
+		auto ColAt = [&](const FVector2D& P)
+		{
+			const float T = FMath::Clamp(static_cast<float>(P.Y - O.Y0) / O.H, 0.f, 1.f);
+			return FMath::Lerp(TopCol, BotCol, T);
+		};
+		if (O.CT > 0.01f)
+		{
+			PushQuad(List, Proto,
+				O.V[7], ColAt(O.V[7]),
+				O.V[0], ColAt(O.V[0]),
+				O.V[1], ColAt(O.V[1]),
+				O.V[2], ColAt(O.V[2]));
+		}
+		if (O.H - O.CT - O.CB > 0.01f)
+		{
+			PushQuad(List, Proto,
+				O.V[7], ColAt(O.V[7]),
+				O.V[2], ColAt(O.V[2]),
+				O.V[3], ColAt(O.V[3]),
+				O.V[6], ColAt(O.V[6]));
+		}
+		if (O.CB > 0.01f)
+		{
+			PushQuad(List, Proto,
+				O.V[6], ColAt(O.V[6]),
+				O.V[3], ColAt(O.V[3]),
+				O.V[4], ColAt(O.V[4]),
+				O.V[5], ColAt(O.V[5]));
+		}
+	}
+
+	static void PushOctagonRingUniform(TArray<FCanvasUVTri>& List, const FCanvasUVTri& Proto,
+		const FOctagon& Inner, const FOctagon& Outer, const FLinearColor& InnerCol, const FLinearColor& OuterCol)
+	{
+		for (int32 I = 0; I < 8; ++I)
+		{
+			const int32 N = (I + 1) & 7;
+			if ((Outer.V[N] - Outer.V[I]).SizeSquared() < 0.0004 && (Inner.V[N] - Inner.V[I]).SizeSquared() < 0.0004) continue;
+			PushQuad(List, Proto,
+				Outer.V[I], OuterCol,
+				Outer.V[N], OuterCol,
+				Inner.V[N], InnerCol,
+				Inner.V[I], InnerCol);
+		}
+	}
+
+	static void PushOctagonBevelRim(TArray<FCanvasUVTri>& List, const FCanvasUVTri& Proto,
+		const FOctagon& Inner, const FOctagon& Outer, const FLinearColor EdgeCols[8], bool bSkipBottom = false)
+	{
+		for (int32 I = 0; I < 8; ++I)
+		{
+			if (bSkipBottom && (I == 3 || I == 4 || I == 5)) continue;
+			const int32 N = (I + 1) & 7;
+			if ((Outer.V[N] - Outer.V[I]).SizeSquared() < 0.0004 && (Inner.V[N] - Inner.V[I]).SizeSquared() < 0.0004) continue;
+			const FLinearColor& C = EdgeCols[I];
+			PushQuad(List, Proto,
+				Outer.V[I], C,
+				Outer.V[N], C,
+				Inner.V[N], C,
+				Inner.V[I], C);
+		}
+	}
+
+	static void PushHorizontalGradient(UCanvas* Canvas, float X, float Y, float W, float H,
+		const FLinearColor& LeftCol, const FLinearColor& RightCol)
+	{
+		if (!Canvas || W <= 0.f || H <= 0.f) return;
+		FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		const FCanvasUVTri Proto = Item.TriangleList[0];
+		Item.TriangleList.Reset();
+		PushQuad(Item.TriangleList, Proto,
+			FVector2D(X, Y), LeftCol,
+			FVector2D(X + W, Y), RightCol,
+			FVector2D(X + W, Y + H), RightCol,
+			FVector2D(X, Y + H), LeftCol);
+		Canvas->DrawItem(Item);
+	}
+
+	static void DrawBeveledFillRect(TArray<FCanvasUVTri>& List, const FCanvasUVTri& Proto,
+		float X, float Y, float W, float H, const FLinearColor& FillColor, float LeftChamfer, float RightChamfer)
+	{
+		if (W <= 0.5f || H <= 0.5f || FillColor.A <= 0.004f) return;
+		const FLinearColor Highlight = FMath::Lerp(FillColor, WithAlpha(FLinearColor::White, FillColor.A), 0.26f);
+		const FLinearColor Shade = ScaleRGB(FillColor, 0.72f, FillColor.A);
+		const float TopBandH = FMath::Clamp(H * 0.32f, 1.f, H);
+		const float MaxC = FMath::Min(W * 0.45f, H * 0.45f);
+		const float CL = FMath::Clamp(LeftChamfer, 0.f, MaxC);
+		const float CR = FMath::Clamp(RightChamfer, 0.f, MaxC);
+
+		auto ColAt = [&](float PY)
+		{
+			const float T = FMath::Clamp((PY - Y) / FMath::Max(0.001f, H), 0.f, 1.f);
+			return FMath::Lerp(FillColor, Shade, T);
+		};
+
+		// 3 vertical strips (left chamfer, center body, right chamfer) with exact vertical shading
+		const FVector2D V0(X + CL,     Y);
+		const FVector2D V1(X + W - CR, Y);
+		const FVector2D V2(X + W,      Y + CR);
+		const FVector2D V3(X + W,      Y + H - CR);
+		const FVector2D V4(X + W - CR, Y + H);
+		const FVector2D V5(X + CL,     Y + H);
+		const FVector2D V6(X,          Y + H - CL);
+		const FVector2D V7(X,          Y + CL);
+
+		if (CL > 0.01f)
+		{
+			PushQuad(List, Proto, V7, ColAt(Y + CL), V0, ColAt(Y), V5, ColAt(Y + H), V6, ColAt(Y + H - CL));
+		}
+		if (W - CL - CR > 0.01f)
+		{
+			PushQuad(List, Proto, V0, ColAt(Y), V1, ColAt(Y), V4, ColAt(Y + H), V5, ColAt(Y + H));
+		}
+		if (CR > 0.01f)
+		{
+			PushQuad(List, Proto, V1, ColAt(Y), V2, ColAt(Y + CR), V3, ColAt(Y + H - CR), V4, ColAt(Y + H));
+		}
+
+		// Specular top highlight strip nested strictly inside the left/right chamfers
+		const float SpecW = W - CL - CR;
+		if (SpecW > 1.f && TopBandH > 0.5f)
+		{
+			const float BotInsetL = FMath::Max(0.f, CL - TopBandH);
+			const float BotInsetR = FMath::Max(0.f, CR - TopBandH);
+			PushQuad(List, Proto,
+				FVector2D(X + CL, Y), Highlight,
+				FVector2D(X + W - CR, Y), Highlight,
+				FVector2D(X + W - BotInsetR, Y + TopBandH), FillColor,
+				FVector2D(X + BotInsetL, Y + TopBandH), FillColor);
+		}
+	}
+
+	static void DrawChamferedBoard(
+		UCanvas* Canvas,
+		float X, float Y, float W, float H,
+		FLinearColor Paint,
+		float Depth,
+		float TopChamfer,
+		float BotChamfer,
+		bool bDrawShadow,
+		bool bHasCustomRim = false,
+		FLinearColor CustomRim = FLinearColor::Transparent,
+		bool bSkipBottomRim = false,
+		float CustomRimThickness = 0.f)
+	{
+		if (!Canvas || W <= 1.f || H <= 1.f || Paint.A <= 0.004f) return;
+
+		const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+		const float EffDepth = (Depth > 0.f && H > Depth + 3.f) ? Depth : 0.f;
+		const float FaceH = H - EffDepth;
+
+		FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		const FCanvasUVTri Proto = Item.TriangleList[0];
+		Item.TriangleList.Reset();
+
+		// 1. Soft grounded drop shadow behind the board silhouette
+		if (bDrawShadow && Paint.A >= 0.45f && W >= 18.f && FaceH >= 14.f)
+		{
+			const float ShadowOffY = (EffDepth > 0.f ? EffDepth + 3.5f * Scale : 4.5f * Scale);
+			const float Spread = 6.f * Scale;
+			const FLinearColor ShadowCol = SRGB(8, 7, 12, 0.42f * Paint.A);
+			const FOctagon ShadInner = MakeOctagon(X, Y + ShadowOffY, W, FaceH, TopChamfer, BotChamfer);
+			const FOctagon ShadOuter = OffsetOctagon(X, Y + ShadowOffY, W, FaceH, TopChamfer, BotChamfer, Spread);
+			PushOctagonFill(Item.TriangleList, Proto, ShadInner, ShadowCol, ShadowCol);
+			PushOctagonRingUniform(Item.TriangleList, Proto, ShadInner, ShadOuter, ShadowCol, WithAlpha(ShadowCol, 0.f));
+		}
+
+		// 2. Chunky 3D bottom thickness lip when raised
+		if (EffDepth > 0.f)
+		{
+			const FLinearColor LipTop = ScaleRGB(Paint, 0.46f, Paint.A);
+			const FLinearColor LipBot = ScaleRGB(Paint, 0.34f, Paint.A);
+			const FOctagon LipFace = MakeOctagon(X, Y + EffDepth, W, FaceH, TopChamfer, BotChamfer);
+			const FOctagon LipAA = OffsetOctagon(X, Y + EffDepth, W, FaceH, TopChamfer, BotChamfer, 1.f);
+			PushOctagonFill(Item.TriangleList, Proto, LipFace, LipTop, LipBot);
+			PushOctagonRingUniform(Item.TriangleList, Proto, LipFace, LipAA, LipBot, WithAlpha(LipBot, 0.f));
+		}
+
+		// 3. Main carved octagon face with natural top-lit (or recessed) vertical shading
+		const bool bRecessed = !bHasCustomRim && Luminance(Paint) < 0.008f;
+		FLinearColor TopTint, BotTint;
+		if (bRecessed)
+		{
+			TopTint = ScaleRGB(Paint, 0.84f, Paint.A);
+			BotTint = FMath::Lerp(Paint, WithAlpha(Seam(), Paint.A), 0.14f);
+		}
+		else if (bHasCustomRim)
+		{
+			// Socket / tile face: subtle top ambient glow tinted toward Paint, deepening toward recessed slate at bottom
+			TopTint = FMath::Lerp(ScaleRGB(Paint, 1.18f, Paint.A), WithAlpha(CustomRim, Paint.A), 0.10f);
+			BotTint = FMath::Lerp(ScaleRGB(Paint, 0.80f, Paint.A), Hollow(Paint.A), 0.40f);
+		}
+		else if (Luminance(Paint) > 0.45f)
+		{
+			TopTint = FMath::Lerp(Paint, WithAlpha(FLinearColor::White, Paint.A), 0.10f);
+			BotTint = ScaleRGB(Paint, 0.88f, Paint.A);
+		}
+		else
+		{
+			TopTint = FMath::Lerp(ScaleRGB(Paint, 1.14f, Paint.A), WithAlpha(FLinearColor::White, Paint.A), 0.03f);
+			BotTint = ScaleRGB(Paint, 0.86f, Paint.A);
+		}
+
+		const FOctagon Face = MakeOctagon(X, Y, W, FaceH, TopChamfer, BotChamfer);
+		PushOctagonFill(Item.TriangleList, Proto, Face, TopTint, BotTint);
+
+		// 4. Crisp beveled inner rim along the 8 chamfered edges
+		const float RimT = CustomRimThickness > 0.f ? CustomRimThickness : FMath::Clamp(1.7f * Scale, 1.5f, 2.2f);
+		if (W > RimT * 2.f + 3.f && FaceH > RimT * 2.f + 3.f)
+		{
+			const FOctagon InnerRim = OffsetOctagon(X, Y, W, FaceH, TopChamfer, BotChamfer, -RimT);
+			FLinearColor EdgeCols[8];
+			if (bHasCustomRim)
+			{
+				const FLinearColor Bright = FMath::Lerp(CustomRim, WithAlpha(FLinearColor::White, CustomRim.A), 0.24f);
+				const FLinearColor Mid = CustomRim;
+				const FLinearColor Low = ScaleRGB(CustomRim, 0.72f, CustomRim.A);
+				EdgeCols[0] = Bright;
+				EdgeCols[1] = FMath::Lerp(Bright, Mid, 0.4f);
+				EdgeCols[7] = FMath::Lerp(Bright, Mid, 0.4f);
+				EdgeCols[2] = Mid;
+				EdgeCols[6] = Mid;
+				EdgeCols[3] = Low;
+				EdgeCols[5] = Low;
+				EdgeCols[4] = ScaleRGB(CustomRim, 0.60f, CustomRim.A);
+			}
+			else if (bRecessed)
+			{
+				const FLinearColor InsetTop = OutlineInk(0.82f * Paint.A);
+				const FLinearColor InsetSide = Seam(0.42f * Paint.A);
+				const FLinearColor InsetBot = Seam(0.72f * Paint.A);
+				EdgeCols[0] = InsetTop;
+				EdgeCols[1] = InsetTop;
+				EdgeCols[7] = InsetTop;
+				EdgeCols[2] = InsetSide;
+				EdgeCols[6] = InsetSide;
+				EdgeCols[3] = InsetBot;
+				EdgeCols[5] = InsetBot;
+				EdgeCols[4] = InsetBot;
+			}
+			else
+			{
+				const FLinearColor CatchTop = FMath::Lerp(ScaleRGB(Paint, 1.48f, Paint.A), WithAlpha(NeckRing(), Paint.A), 0.16f);
+				const FLinearColor CatchDiag = FMath::Lerp(ScaleRGB(Paint, 1.32f, Paint.A), WithAlpha(NeckRing(), Paint.A), 0.10f);
+				const FLinearColor SideBevel = FMath::Lerp(ScaleRGB(Paint, 1.15f, Paint.A), WithAlpha(Seam(), Paint.A), 0.18f);
+				const FLinearColor BotDiag = ScaleRGB(Paint, 0.68f, Paint.A);
+				const FLinearColor BotBevel = ScaleRGB(Paint, 0.56f, Paint.A);
+				EdgeCols[0] = CatchTop;
+				EdgeCols[1] = CatchDiag;
+				EdgeCols[7] = CatchDiag;
+				EdgeCols[2] = SideBevel;
+				EdgeCols[6] = SideBevel;
+				EdgeCols[3] = BotDiag;
+				EdgeCols[5] = BotDiag;
+				EdgeCols[4] = BotBevel;
+			}
+			PushOctagonBevelRim(Item.TriangleList, Proto, InnerRim, Face, EdgeCols, bSkipBottomRim);
+		}
+
+		// 5. Crisp 1px outer anti-aliasing skirt on all 8 edges
+		const FOctagon OuterAA = OffsetOctagon(X, Y, W, FaceH, TopChamfer, BotChamfer, 1.f);
+		const FLinearColor AACol = bHasCustomRim ? WithAlpha(CustomRim, CustomRim.A * 0.7f) : Paint;
+		PushOctagonRingUniform(Item.TriangleList, Proto, Face, OuterAA, AACol, WithAlpha(AACol, 0.f));
+
+		if (!Item.TriangleList.IsEmpty())
+		{
+			Canvas->DrawItem(Item);
+		}
+	}
+}
 
 void ADuckHUD::DrawBoard(float X, float Y, float W, float H, FLinearColor Paint, float Depth)
 {
 	if (!Canvas || W <= 1.f || H <= 1.f || Paint.A <= 0.004f) return;
-	if (Depth > 0.f)
-	{
-		H -= Depth;
-		DrawBoard(X, Y + Depth, W, H, ScaleRGB(Paint, 0.34f, Paint.A));
-	}
-
-	// The size decides how the saw slipped, so a board keeps its shape wherever it is drawn.
-	FRandomStream Saw(HashCombine(GetTypeHash(FMath::RoundToInt(W)), GetTypeHash(FMath::RoundToInt(H))));
-	const float Slip = FMath::Clamp(FMath::Min(W, H) * 0.055f, 0.f, 5.f * FMath::Max(1.f, Canvas->ClipY / 900.f));
-	FVector2D Corners[4];
-	for (int32 I = 0; I < 4; ++I)
-	{
-		const float InX = Saw.FRandRange(0.f, Slip);
-		const float InY = Saw.FRandRange(0.f, Slip);
-		const bool bRight = I == 1 || I == 2;
-		Corners[I] = FVector2D(bRight ? X + W - InX : X + InX, I >= 2 ? Y + H - InY : Y + InY);
-	}
-
-	FCanvasTriangleItem Item(Corners[0], Corners[1], Corners[2], GWhiteTexture);
-	Item.SetColor(Paint);
-	Item.BlendMode = SE_BLEND_Translucent;
-	FCanvasUVTri Face = Item.TriangleList[0];
-	auto Add = [&](const FVector2D& A, const FVector2D& B, const FVector2D& C, float AlphaB, float AlphaC)
-	{
-		Face.V0_Pos = A;
-		Face.V1_Pos = B;
-		Face.V2_Pos = C;
-		Face.V0_Color = Paint;
-		Face.V1_Color = WithAlpha(Paint, Paint.A * AlphaB);
-		Face.V2_Color = WithAlpha(Paint, Paint.A * AlphaC);
-		Item.TriangleList.Add(Face);
-	};
-	Add(Corners[0], Corners[2], Corners[3], 1.f, 1.f);
-	// The canvas has no anti-aliasing: fade one pixel along each cut.
-	for (int32 I = 0; I < 4; ++I)
-	{
-		const FVector2D& A = Corners[I];
-		const FVector2D& B = Corners[(I + 1) % 4];
-		const FVector2D Along = (B - A).GetSafeNormal();
-		const FVector2D Out(Along.Y, -Along.X);
-		Add(A, A + Out, B + Out, 0.f, 0.f);
-		Add(A, B + Out, B, 0.f, 1.f);
-	}
-	Canvas->DrawItem(Item);
+	const float Chamfer = DuckHudGeom::ComputeChamfer(Canvas, W, H, 0.16f, 10.f);
+	const bool bShadow = Luminance(Paint) >= 0.008f || Depth > 0.f;
+	DuckHudGeom::DrawChamferedBoard(Canvas, X, Y, W, H, Paint, Depth, Chamfer, Chamfer, bShadow);
 }
 
 void ADuckHUD::DrawButtonBoard(float X, float Y, float W, float H, bool bLit, bool bFocus, bool bEnabled)
 {
 	if (bFocus && bEnabled) DrawFocusRim(X, Y, W, H);
-	DrawBoard(X, Y, W, H, !bEnabled ? Hollow(0.8f) : bLit ? Bill() : Plank(), bEnabled ? FMath::Clamp(H * 0.09f, 2.f, 6.f) : 0.f);
+	const float Scale = Canvas ? FMath::Max(1.f, Canvas->ClipY / 900.f) : 1.f;
+	const float Depth = bEnabled ? FMath::Clamp(H * 0.10f, 3.f, 5.f * Scale) : 0.f;
+	const FLinearColor Paint = !bEnabled
+		? Hollow(0.85f)
+		: bLit
+			? (bFocus ? FMath::Lerp(Bill(), BillLit(), 0.24f) : Bill())
+			: (bFocus ? ScaleRGB(Plank(), 1.18f, 1.f) : Plank());
+	DrawBoard(X, Y, W, H, Paint, Depth);
 }
 
 void ADuckHUD::DrawFocusRim(float X, float Y, float W, float H)
 {
-	const float Rim = FMath::Max(3.f, Canvas->ClipY / 270.f);
-	DrawBoard(X - Rim, Y - Rim, W + 2.f * Rim, H + 2.f * Rim, NeckRing());
+	if (!Canvas || W <= 2.f || H <= 2.f) return;
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float Chamfer = DuckHudGeom::ComputeChamfer(Canvas, W, H, 0.16f, 10.f);
+	const float RingW = FMath::Max(2.5f, 2.5f * Scale);
+	const float GlowW = 4.5f * Scale;
+
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	const FCanvasUVTri Proto = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+
+	// Crisp hollow chamfered highlight ring + warm outer glow halo
+	const DuckHudGeom::FOctagon Inner = DuckHudGeom::OffsetOctagon(X, Y, W, H, Chamfer, Chamfer, -0.5f);
+	const DuckHudGeom::FOctagon Outer = DuckHudGeom::OffsetOctagon(X, Y, W, H, Chamfer, Chamfer, RingW);
+	const DuckHudGeom::FOctagon Glow = DuckHudGeom::OffsetOctagon(X, Y, W, H, Chamfer, Chamfer, RingW + GlowW);
+
+	const FLinearColor RingCol = FMath::Lerp(NeckRing(), BillLit(), 0.32f);
+	DuckHudGeom::PushOctagonRingUniform(Item.TriangleList, Proto, Inner, Outer, RingCol, RingCol);
+	DuckHudGeom::PushOctagonRingUniform(Item.TriangleList, Proto, Outer, Glow, BillLit(0.38f), BillLit(0.f));
+	Canvas->DrawItem(Item);
 }
 
 FLinearColor ADuckHUD::ButtonInk(bool bLit, bool bEnabled)
@@ -892,13 +1259,21 @@ FLinearColor ADuckHUD::ButtonInk(bool bLit, bool bEnabled)
 
 void ADuckHUD::DrawMallardBoard(float X, float Y, float W, float H, float HeadH, FLinearColor Head, FLinearColor Body, float Alpha)
 {
-	const float Ring = FMath::Max(3.f, FMath::RoundToFloat(Canvas->ClipY / 220.f));
-	DrawBoard(X, Y, W, H, WithAlpha(Body, Body.A * Alpha), Alpha < 1.f ? 0.f : Ring * 1.5f);
-	if (HeadH <= Ring) return;
-	// A little narrower than the body, so its slanted sides always cover the ends
-	const float Tuck = FMath::Clamp(FMath::Min(W, H) * 0.055f, 0.f, 5.f * FMath::Max(1.f, Canvas->ClipY / 900.f));
-	DrawBoard(X + Tuck, Y + Tuck, W - 2.f * Tuck, HeadH - Tuck, WithAlpha(Head, Head.A * Alpha));
-	DrawNeckRing(X + Tuck, Y + HeadH - Ring, W - 2.f * Tuck, Ring, Alpha);
+	if (!Canvas || W <= 2.f || H <= 2.f || Alpha <= 0.004f) return;
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float Chamfer = DuckHudGeom::ComputeChamfer(Canvas, W, H, 0.16f, 10.f);
+	const float Ring = FMath::Max(3.f, FMath::RoundToFloat(3.f * Scale));
+	const float Depth = Alpha < 1.f ? 0.f : FMath::Max(4.f, 5.f * Scale);
+
+	// Full chamfered outer body plaque with grounded depth & shadow
+	DuckHudGeom::DrawChamferedBoard(Canvas, X, Y, W, H, WithAlpha(Body, Body.A * Alpha), Depth, Chamfer, Chamfer, true);
+	if (HeadH <= Ring + 2.f) return;
+
+	// Cleanly aligned top-chamfered header cap flush with the outer top corners, flat along Y + HeadH
+	DuckHudGeom::DrawChamferedBoard(
+		Canvas, X, Y, W, FMath::Min(HeadH - Ring * 0.4f, H - Depth),
+		WithAlpha(Head, Head.A * Alpha), 0.f, Chamfer, 0.f, false, false, FLinearColor::Transparent, /*bSkipBottomRim=*/true);
+	DrawNeckRing(X + 1.5f, Y + HeadH - Ring, W - 3.f, Ring, Alpha);
 }
 
 void ADuckHUD::DrawPointer(const FVector2D& Tip, const FVector2D& Direction, float Size, FLinearColor Paint)
@@ -913,20 +1288,40 @@ void ADuckHUD::DrawPointer(const FVector2D& Tip, const FVector2D& Direction, flo
 
 void ADuckHUD::DrawSlot(float X, float Y, float Size, FLinearColor RarityCol, bool bOccupied, UTexture2D* IconTex, const FString& FallbackTag, float Alpha)
 {
-	if (Size <= 8.f || Alpha <= 0.005f) return;
+	if (!Canvas || Size <= 8.f || Alpha <= 0.005f) return;
 
-	DrawBoard(X, Y, Size, Size, bOccupied ? SlotPaint(RarityCol, Alpha) : Hollow(0.8f * Alpha), bOccupied ? FMath::Max(2.f, Size * 0.06f) : 0.f);
-	if (!bOccupied) return;
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float Chamfer = DuckHudGeom::ComputeChamfer(Canvas, Size, Size, 0.12f, 7.5f);
+	const float Depth = bOccupied ? FMath::Max(2.f, Size * 0.055f) : 0.f;
+	const float RimT = FMath::Clamp(2.f * Scale, 1.8f, 2.4f);
+
+	if (bOccupied)
+	{
+		DuckHudGeom::DrawChamferedBoard(
+			Canvas, X, Y, Size, Size,
+			SlotPaint(RarityCol, Alpha), Depth, Chamfer, Chamfer, true,
+			/*bHasCustomRim=*/true, WithAlpha(RarityCol, 0.92f * Alpha), false, RimT);
+	}
+	else
+	{
+		DuckHudGeom::DrawChamferedBoard(
+			Canvas, X, Y, Size, Size,
+			Hollow(0.84f * Alpha), 0.f, Chamfer, Chamfer, false,
+			/*bHasCustomRim=*/true, Seam(0.55f * Alpha), false, FMath::Clamp(1.5f * Scale, 1.2f, 1.8f));
+		return;
+	}
+
 	if (IconTex)
 	{
-		const float Pad = FMath::Clamp(Size * 0.07f, 2.f, 6.f);
-		DrawTexture(IconTex, X + Pad, Y + Pad * 0.7f, Size - Pad * 2.f, Size - Pad * 2.f,
+		const float Pad = FMath::Max(Chamfer * 0.52f + 1.5f, FMath::Clamp(Size * 0.08f, 3.f, 6.f));
+		const float DrawSz = FMath::Max(4.f, Size - Depth * 0.5f - Pad * 2.f);
+		DrawTexture(IconTex, X + (Size - DrawSz) * 0.5f, Y + (Size - Depth - DrawSz) * 0.5f, DrawSz, DrawSz,
 			0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, Alpha), BLEND_Translucent);
 	}
 	else if (!FallbackTag.IsEmpty())
 	{
 		const FVector2D M = MeasureStyledText(FallbackTag, EDuckTextStyle::SectionHeader, 14.f);
-		DrawStyledText(FallbackTag, Feather(Alpha), X + Size * 0.5f, Y + (Size - M.Y) * 0.5f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Center, 14.f);
+		DrawStyledText(FallbackTag, Feather(Alpha), X + Size * 0.5f, Y + (Size - Depth - M.Y) * 0.5f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Center, 14.f);
 	}
 }
 
@@ -946,33 +1341,75 @@ void ADuckHUD::DrawItemEmblem(const UDuckItemData* Item, float X, float Y, float
 
 void ADuckHUD::DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float X, float Y, float Size, FLinearColor AccentColor, float CooldownFrac)
 {
+	if (!Canvas || Size <= 8.f) return;
 	const bool bWaiting = CooldownFrac > 0.001f;
-	const float Depth = FMath::Max(3.f, Size * 0.06f);
-	DrawBoard(X, Y, Size, Size, bWaiting ? Hollow(0.92f) : SlotPaint(AccentColor), bWaiting ? 0.f : Depth);
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float Chamfer = DuckHudGeom::ComputeChamfer(Canvas, Size, Size, 0.12f, 8.f);
+	const float Depth = bWaiting ? 0.f : FMath::Max(3.f, Size * 0.055f);
+	const float RimT = FMath::Clamp(2.f * Scale, 1.8f, 2.4f);
+
+	if (bWaiting)
+	{
+		DuckHudGeom::DrawChamferedBoard(
+			Canvas, X, Y, Size, Size,
+			Hollow(0.94f), 0.f, Chamfer, Chamfer, true,
+			/*bHasCustomRim=*/true, Seam(0.68f), false, RimT);
+	}
+	else
+	{
+		DuckHudGeom::DrawChamferedBoard(
+			Canvas, X, Y, Size, Size,
+			SlotPaint(AccentColor, 0.96f), Depth, Chamfer, Chamfer, true,
+			/*bHasCustomRim=*/true, WithAlpha(AccentColor, 0.90f), false, RimT);
+	}
 
 	// Leave room for the hotkey at the top and the dash charge badge below.
 	const float Pad = Size * 0.12f;
-	const FLinearColor Tint = bWaiting ? SRGB(112, 138, 128) : FLinearColor::White;
-	if (AbilityCDO && !DrawAbilityEmblem(AbilityCDO, X + Pad, Y + Pad, Size - Pad * 2.f, Tint))
+	const FLinearColor Tint = bWaiting ? SRGB(118, 114, 124) : FLinearColor::White;
+	const float FaceCenterY = Y + (Size - Depth) * 0.5f;
+	const float IconSz = Size - Pad * 2.f;
+	if (AbilityCDO && !DrawAbilityEmblem(AbilityCDO, X + (Size - IconSz) * 0.5f, FaceCenterY - IconSz * 0.5f, IconSz, Tint))
 	{
 		const FString Short = AbilityCDO->AbilityDisplayName.ToString().Left(3);
 		const FVector2D M = MeasureStyledText(Short, EDuckTextStyle::SectionHeader, 14.f);
-		DrawStyledText(Short, Feather(), X + Size * 0.5f, Y + (Size - M.Y) * 0.5f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Center, 14.f);
+		DrawStyledText(Short, Feather(), X + Size * 0.5f, FaceCenterY - M.Y * 0.5f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Center, 14.f);
 	}
 
-	// The wait drains from the board like water.
-	if (CooldownFrac > 0.001f)
+	// Smooth dark cooldown drain overlay with a warm ivory-amber 2px waterline.
+	if (bWaiting)
 	{
-		const float FillH = (Size - 8.f) * FMath::Clamp(CooldownFrac, 0.f, 1.f);
-		DrawRect(PondShade(0.72f), X + 4.f, Y + Size - 4.f - FillH, Size - 8.f, FillH);
-		DrawRect(NeckRing(0.9f), X + 4.f, Y + Size - 4.f - FillH, Size - 8.f, 2.f);
+		const float Inset = FMath::Max(3.5f, RimT + 1.5f);
+		const float InnerW = Size - Inset * 2.f;
+		const float InnerH = Size - Inset * 2.f;
+		const float FillH = InnerH * FMath::Clamp(CooldownFrac, 0.f, 1.f);
+		const float WaterY = Y + Size - Inset - FillH;
+		DrawRect(PondShade(0.74f), X + Inset, WaterY, InnerW, FillH);
+		DrawRect(FMath::Lerp(NeckRing(), BillLit(), 0.45f), X + Inset, WaterY, InnerW, 2.f);
 	}
 }
 
 void ADuckHUD::DrawPillBadge(float X, float Y, float W, float H, const FString& Label, FLinearColor Paint, FLinearColor TextColor, float PointSize)
 {
-	if (W <= 2.f || H <= 2.f) return;
-	DrawBoard(X, Y, W, H, Paint);
+	if (!Canvas || W <= 2.f || H <= 2.f) return;
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float Chamfer = DuckHudGeom::ComputeChamfer(Canvas, W, H, 0.20f, 5.f);
+	const float RimT = FMath::Clamp(1.5f * Scale, 1.3f, 1.8f);
+	const bool bDarkBadge = Luminance(Paint) < 0.08f;
+	if (bDarkBadge)
+	{
+		const FLinearColor TrimCol = Luminance(Paint) < 0.008f
+			? Seam(0.75f * Paint.A)
+			: FMath::Lerp(Seam(Paint.A), BrassRule(Paint.A), 0.42f);
+		DuckHudGeom::DrawChamferedBoard(
+			Canvas, X, Y, W, H, Paint, 0.f, Chamfer, Chamfer, true,
+			/*bHasCustomRim=*/true, TrimCol, false, RimT);
+	}
+	else
+	{
+		DuckHudGeom::DrawChamferedBoard(
+			Canvas, X, Y, W, H, Paint, 0.f, Chamfer, Chamfer, true,
+			false, FLinearColor::Transparent, false, RimT);
+	}
 	const float Pt = FMath::Max(13.f, PointSize);
 	const FVector2D M = MeasureStyledText(Label, EDuckTextStyle::BadgeCompact, Pt);
 	DrawFittedText(Label, TextColor, X + W * 0.5f, Y + (H - M.Y) * 0.5f, W - 8.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, Pt, 13.f);
@@ -989,18 +1426,60 @@ void ADuckHUD::DrawProgressBar(
 	const FString& RightLabel,
 	int32 Segments)
 {
-	if (W <= 4.f || H <= 2.f) return;
+	if (!Canvas || W <= 4.f || H <= 2.f) return;
 	Pct = FMath::Clamp(Pct, 0.f, 1.f);
 
-	DrawRect(BgColor, X, Y, W, H);
-	const float Inset = H <= 10.5f ? 1.f : 2.f;
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float BarChamfer = (H >= 8.f) ? FMath::Clamp(H * 0.22f, 1.5f, 3.8f * Scale) : 0.f;
+	const float Inset = H <= 9.5f ? 1.f : 2.f;
+
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	const FCanvasUVTri Proto = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+
+	// Recessed chamfered track with warm stone outer rim & dark inner top groove shadow
+	const DuckHudGeom::FOctagon Track = DuckHudGeom::MakeOctagon(X, Y, W, H, BarChamfer, BarChamfer);
+	if (H >= 8.f)
+	{
+		const DuckHudGeom::FOctagon RimOut = DuckHudGeom::OffsetOctagon(X, Y, W, H, BarChamfer, BarChamfer, 1.f);
+		DuckHudGeom::PushOctagonRingUniform(Item.TriangleList, Proto, Track, RimOut, Seam(0.65f * BgColor.A), Seam(0.f));
+	}
+	DuckHudGeom::PushOctagonFill(Item.TriangleList, Proto, Track, ScaleRGB(BgColor, 0.78f, BgColor.A), BgColor);
+	if (H >= 7.f)
+	{
+		const float GrooveW = FMath::Max(1.f, W - BarChamfer * 2.f);
+		DuckHudGeom::PushQuad(Item.TriangleList, Proto,
+			FVector2D(X + BarChamfer, Y), OutlineInk(0.62f * BgColor.A),
+			FVector2D(X + BarChamfer + GrooveW, Y), OutlineInk(0.62f * BgColor.A),
+			FVector2D(X + BarChamfer + GrooveW, Y + 1.5f), OutlineInk(0.f),
+			FVector2D(X + BarChamfer, Y + 1.5f), OutlineInk(0.f));
+	}
+
+	// Beveled fill
+	const float InnerX = X + Inset;
+	const float InnerY = Y + Inset;
 	const float InnerW = W - Inset * 2.f;
 	const float InnerH = H - Inset * 2.f;
-	if (Pct > 0.001f && InnerW > 0.f) DrawRect(FillColor, X + Inset, Y + Inset, FMath::Max(2.f, InnerW * Pct), InnerH);
+	if (Pct > 0.001f && InnerW > 0.f && InnerH > 0.f)
+	{
+		const float FillW = FMath::Max(2.f, InnerW * Pct);
+		const float FillC = (BarChamfer > 0.f) ? FMath::Min(BarChamfer * 0.5f, InnerH * 0.25f) : 0.f;
+		DuckHudGeom::DrawBeveledFillRect(Item.TriangleList, Proto, InnerX, InnerY, FillW, InnerH, FillColor, FillC, Pct > 0.985f ? FillC : 0.f);
+	}
+
+	// Crisp dark recessed segment dividers
 	for (int32 I = 1; I < Segments; ++I)
 	{
-		DrawRect(BgColor, X + Inset + InnerW * I / Segments - 1.f, Y + Inset, 2.f, InnerH);
+		const float DivX = InnerX + InnerW * I / Segments - 1.f;
+		DuckHudGeom::PushQuad(Item.TriangleList, Proto,
+			FVector2D(DivX, InnerY), OutlineInk(0.78f),
+			FVector2D(DivX + 2.f, InnerY), OutlineInk(0.78f),
+			FVector2D(DivX + 2.f, InnerY + InnerH), OutlineInk(0.78f),
+			FVector2D(DivX, InnerY + InnerH), OutlineInk(0.78f));
 	}
+
+	Canvas->DrawItem(Item);
 
 	if (!RightLabel.IsEmpty() && H >= 12.f)
 	{
@@ -1009,6 +1488,88 @@ void ADuckHUD::DrawProgressBar(
 		const float TY = Y + (H - M.Y) * 0.5f;
 		DrawStyledText(RightLabel, Feather(1.f), TX, TY, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
 	}
+}
+
+void ADuckHUD::DrawVitalsBar(
+	float X, float Y, float W, float H,
+	float HP, float MaxHP, float Shield,
+	FLinearColor HealthColor, bool bLowPulse, bool bShowTicks)
+{
+	if (!Canvas || W <= 4.f || H <= 2.f) return;
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	const float Pulse = bLowPulse ? (0.5f + 0.5f * FMath::Sin(Time * 6.5f)) : 0.f;
+	const float BarChamfer = (H >= 8.f) ? FMath::Clamp(H * 0.22f, 1.5f, 4.f * Scale) : 0.f;
+	const float Inset = H <= 10.5f ? 1.5f : 2.f;
+
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	const FCanvasUVTri Proto = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+
+	// Recessed chamfered vitals track with danger glow on low HP
+	const DuckHudGeom::FOctagon Track = DuckHudGeom::MakeOctagon(X, Y, W, H, BarChamfer, BarChamfer);
+	const DuckHudGeom::FOctagon RimOut = DuckHudGeom::OffsetOctagon(X, Y, W, H, BarChamfer, BarChamfer, bLowPulse ? 2.5f : 1.2f);
+	const FLinearColor RimCol = bLowPulse ? Danger(0.55f + 0.40f * Pulse) : Seam(0.75f);
+	DuckHudGeom::PushOctagonRingUniform(Item.TriangleList, Proto, Track, RimOut, RimCol, WithAlpha(RimCol, 0.f));
+	DuckHudGeom::PushOctagonFill(Item.TriangleList, Proto, Track, OutlineInk(0.95f), Hollow(1.f));
+
+	const float InnerX = X + Inset;
+	const float InnerY = Y + Inset;
+	const float InnerW = W - Inset * 2.f;
+	const float InnerH = H - Inset * 2.f;
+	const float SafeMax = FMath::Max(1.f, MaxHP);
+	const float SafeHP = FMath::Clamp(HP, 0.f, SafeMax);
+	const float SafeShield = FMath::Max(0.f, Shield);
+	const float TotalUnits = SafeMax + SafeShield;
+	const float UnitsToPx = InnerW / TotalUnits;
+	const float HealthW = SafeHP * UnitsToPx;
+	const float ShieldW = SafeShield * UnitsToPx;
+	const float FillC = (BarChamfer > 0.f) ? FMath::Min(BarChamfer * 0.5f, InnerH * 0.25f) : 0.f;
+
+	// Beveled health fill
+	if (HealthW > 0.5f)
+	{
+		const FLinearColor ActiveHP = bLowPulse ? FMath::Lerp(HealthColor, Crimson(), 0.40f * Pulse) : HealthColor;
+		DuckHudGeom::DrawBeveledFillRect(Item.TriangleList, Proto, InnerX, InnerY, HealthW, InnerH, ActiveHP,
+			FillC, (ShieldW <= 0.5f && SafeHP >= SafeMax * 0.99f) ? FillC : 0.f);
+	}
+
+	// Beveled barrier extension + bright junction line
+	if (ShieldW > 0.5f)
+	{
+		const float ShieldX = InnerX + HealthW;
+		DuckHudGeom::DrawBeveledFillRect(Item.TriangleList, Proto, ShieldX, InnerY, ShieldW, InnerH, Speculum(),
+			HealthW <= 0.5f ? FillC : 0.f, (SafeHP >= SafeMax * 0.99f) ? FillC : 0.f);
+		if (HealthW > 1.f)
+		{
+			const FLinearColor SeamGlow = FMath::Lerp(Speculum(), FLinearColor::White, 0.55f);
+			DuckHudGeom::PushQuad(Item.TriangleList, Proto,
+				FVector2D(ShieldX - 0.75f, InnerY), SeamGlow,
+				FVector2D(ShieldX + 0.75f, InnerY), SeamGlow,
+				FVector2D(ShieldX + 0.75f, InnerY + InnerH), SeamGlow,
+				FVector2D(ShieldX - 0.75f, InnerY + InnerH), SeamGlow);
+		}
+	}
+
+	// Subtle 25% quarter tick notches along the health capacity
+	if (bShowTicks && InnerH >= 10.f)
+	{
+		const float TickH = InnerH * 0.45f;
+		const float TickTop = InnerY + InnerH - TickH;
+		for (int32 Q = 1; Q <= 3; ++Q)
+		{
+			const float TickX = InnerX + SafeMax * (0.25f * Q) * UnitsToPx - 0.75f;
+			if (TickX <= InnerX + 3.f || TickX >= InnerX + InnerW - 3.f) continue;
+			DuckHudGeom::PushQuad(Item.TriangleList, Proto,
+				FVector2D(TickX, TickTop), OutlineInk(0.42f),
+				FVector2D(TickX + 1.5f, TickTop), OutlineInk(0.42f),
+				FVector2D(TickX + 1.5f, InnerY + InnerH), OutlineInk(0.68f),
+				FVector2D(TickX, InnerY + InnerH), OutlineInk(0.68f));
+		}
+	}
+
+	Canvas->DrawItem(Item);
 }
 
 float ADuckHUD::GetAbilityDockTopY() const
@@ -1051,8 +1612,8 @@ void ADuckHUD::DrawCombatLabel(const FString& Text, FLinearColor Tint, float X, 
 FBox2D ADuckHUD::GetStageCardRect() const
 {
 	const float S = GetCombatHudScale();
-	const FVector2D Min(Canvas->ClipX - 328.f * S, 16.f * S);
-	return FBox2D(Min, Min + FVector2D(312.f * S, 140.f * S));
+	const FVector2D Min(Canvas->ClipX - 346.f * S, 16.f * S);
+	return FBox2D(Min, Min + FVector2D(330.f * S, 140.f * S));
 }
 
 // ============================================================================
@@ -1147,10 +1708,10 @@ void ADuckHUD::DrawHUD()
 	DrawWorldSpaceHealthBars();
 	DrawFloatingDamageNumbers(DeltaTime);
 
-	// Holding [Tab] keeps vitals & ability dock up below the ornate Inventory Dashboard
+	// Holding [Tab] keeps vitals & ability dock up below the Inventory Dashboard
 	if (PC && PC->bShowInventoryOverlay)
 	{
-		DrawRect(SRGB(5, 6, 10, 0.52f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+		DrawRect(PondShade(0.58f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 		DrawBottomLeftVitals();
 		DrawBottomCenterAbilities();
 		DrawOverlays();
@@ -1190,7 +1751,7 @@ void ADuckHUD::DrawCrosshair()
 		? (bHitmarkerCrit ? BillLit(1.f) : Danger(1.f))
 		: Feather(0.90f);
 
-	const FLinearColor Bg = SRGB(0, 0, 0, 0.56f);
+	const FLinearColor Bg = OutlineInk(0.62f);
 	DrawRect(Bg, CX - 12.f, CY - 2.f, 8.f, 4.f);
 	DrawRect(Bg, CX + 4.f, CY - 2.f, 8.f, 4.f);
 	DrawRect(Bg, CX - 2.f, CY - 12.f, 4.f, 8.f);
@@ -1230,7 +1791,7 @@ void ADuckHUD::DrawTopRightStageInfo()
 	const float Left = X + 18.f * S;
 	const float Right = X + W - 18.f * S;
 	const float LineW = Right - Left;
-	DrawMallardBoard(X, Y, W, Card.GetSize().Y, 46.f * S, BottleLit(), Bottle(0.92f));
+	DrawMallardBoard(X, Y, W, Card.GetSize().Y, 46.f * S, BottleLit(), Bottle(0.93f));
 
 	// Where you are and for how long
 	const int32 Elapsed = FMath::Max(0, FMath::FloorToInt(GS->RunElapsedSeconds));
@@ -1242,20 +1803,21 @@ void ADuckHUD::DrawTopRightStageInfo()
 
 	const float ThreatFrac = FMath::Clamp(FMath::Log2(GS->GetShownThreat()) / 5.2f, 0.06f, 1.f);
 	const FLinearColor ThreatCol = FMath::Lerp(BillLit(), Danger(), ThreatFrac);
-	const float RowY = Y + 67.f * S;
+	const float RowY = Y + 65.f * S;
 	DrawCombatLabel(FString::Printf(TEXT("Stage %d"), GS->StageIndex), Reed(), Left, RowY, LineW * 0.26f, 14.f * S);
 	DrawCombatLabel(DuckScaling::DifficultyName(GS->Difficulty), DifficultyInk(GS->Difficulty), Left + LineW * 0.28f, RowY, LineW * 0.24f, 14.f * S);
 	DrawCombatLabel(FString::Printf(TEXT("%s  %.1fx"), *GS->GetThreatTierLabel(), GS->GetShownThreat()), Feather(),
 		Right, RowY, LineW * 0.46f, 14.f * S, EDuckTextAlign::Right);
-	DrawProgressBar(Left, Y + 83.f * S, LineW, 10.f * S, ThreatFrac, ThreatCol, Hollow(), TEXT(""), 0);
+	DrawProgressBar(Left, Y + 81.f * S, LineW, 11.f * S, ThreatFrac, ThreatCol, Hollow(), TEXT(""), 0);
+	DrawRect(Seam(0.55f), Left, Y + 101.f * S, LineW, 1.f);
 
 	const ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(GetOwningPlayerController());
 	const FString InvKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Inventory) : TEXT("TAB");
 	const FString ClassKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::ClassMenu) : TEXT("C");
 	const bool bSandbox = DuckPC && DuckPC->IsSandbox();
-	DrawCombatLabel(FString::Printf(TEXT("[%s] Relics"), *InvKey), Reed(), Left, Y + 115.f * S, LineW * 0.5f, 13.f * S);
+	DrawCombatLabel(FString::Printf(TEXT("[%s] Relics"), *InvKey), Reed(), Left, Y + 117.f * S, LineW * 0.5f, 13.f * S);
 	DrawCombatLabel(bSandbox ? FString(TEXT("[B] Sandbox")) : FString::Printf(TEXT("[%s] Class"), *ClassKey), Reed(),
-		Right, Y + 115.f * S, LineW * 0.5f, 13.f * S, EDuckTextAlign::Right);
+		Right, Y + 117.f * S, LineW * 0.5f, 13.f * S, EDuckTextAlign::Right);
 }
 
 // ============================================================================
@@ -1282,13 +1844,17 @@ void ADuckHUD::DrawBottomLeftVitals()
 	const float TrackW = Right - Left;
 	if (TrackW <= 0.f) return;
 
-	DrawBoard(X, Y, W, H, Bottle(0.92f), 5.f * S);
+	DrawBoard(X, Y, W, H, Bottle(0.93f), 5.f * S);
 
 	const float MaxHP = FMath::Max(1.f, AS->GetMaxHealth());
 	const float HP = FMath::Clamp(AS->GetHealth(), 0.f, MaxHP);
 	const float Shield = FMath::Max(0.f, AS->GetShield());
 	const bool bLow = HP < MaxHP * 0.3f;
 	const FLinearColor HealthColor = bLow ? Danger() : Leaf();
+	// Subtle inlaid top status accent along the chamfered stone plaque
+	const float TopChamfer = DuckHudGeom::ComputeChamfer(Canvas, W, H, 0.16f, 10.f);
+	DrawRect(bLow ? Danger(0.92f) : Leaf(0.75f), X + TopChamfer + 2.f, Y + 1.5f, FMath::Max(8.f, W - (TopChamfer + 2.f) * 2.f), 2.5f * S);
+
 	const float HeaderY = Y + 20.f * S;
 	DrawCombatLabel(FString::Printf(TEXT("%.0f / %.0f"), HP, MaxHP), bLow ? SRGB(255, 160, 136) : Feather(),
 		Left, HeaderY, TrackW * 0.54f, 20.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
@@ -1298,26 +1864,20 @@ void ADuckHUD::DrawBottomLeftVitals()
 	}
 
 	// Temporary wards can exceed MaxShield. Count only the granted amount as bonus capacity.
-	const float UnitsToPixels = TrackW / (MaxHP + Shield);
-	const float HealthW = HP * UnitsToPixels;
-	const float ShieldW = Shield * UnitsToPixels;
 	const float BarY = Y + 37.f * S;
-	const float BarH = 18.f * S;
-	DrawRect(Hollow(), Left, BarY, TrackW, BarH);
-	DrawRect(HealthColor, Left, BarY, HealthW, BarH);
-	DrawRect(Speculum(), Left + HealthW, BarY, ShieldW, BarH);
+	const float BarH = 19.f * S;
+	DrawVitalsBar(Left, BarY, TrackW, BarH, HP, MaxHP, Shield, HealthColor, bLow && HP > 0.f, /*bShowTicks=*/true);
 
 	const int32 XP = PS->GetRunXP();
 	const int32 RequiredXP = PS->GetXPToNextLevel();
 	const float Progress = FMath::Clamp(float(XP) / FMath::Max(1, RequiredXP), 0.f, 1.f);
-	const float XPY = Y + 70.f * S;
+	const float XPY = Y + 71.f * S;
 	DrawCombatLabel(FString::Printf(TEXT("Level %d"), PS->GetRunLevel()), Feather(), Left, XPY, TrackW * 0.24f, 14.f * S);
 	DrawCombatLabel(FString::Printf(TEXT("%d / %d XP"), XP, RequiredXP), Reed(),
 		Right, XPY, TrackW * 0.38f, 13.f * S, EDuckTextAlign::Right);
 	const float XPLeft = Left + TrackW * 0.27f;
 	const float XPWidth = TrackW * 0.36f;
-	DrawRect(Hollow(), XPLeft, XPY - 4.f * S, XPWidth, 8.f * S);
-	DrawRect(Reed(), XPLeft, XPY - 4.f * S, XPWidth * Progress, 8.f * S);
+	DrawProgressBar(XPLeft, XPY - 4.5f * S, XPWidth, 9.f * S, Progress, BillLit(), Hollow(), TEXT(""), 0);
 
 	const float InfoY = Y + 94.f * S;
 	const float StatW = TrackW * 0.32f;
@@ -1392,8 +1952,11 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		if (Item && !bReady)
 		{
 			const float Frac = FMath::Clamp(Rem / FMath::Max(1.f, Item->ActiveCooldown), 0.f, 1.f);
+			const float FillH = (ItemSz - 8.f) * Frac;
+			const float WaterY = ItemY + ItemSz - 4.f - FillH;
 			DrawRect(PondShade(0.45f), ItemX + 4.f, ItemY + 4.f, ItemSz - 8.f, ItemSz - 8.f);
-			DrawRect(PondShade(0.60f), ItemX + 4.f, ItemY + ItemSz - 4.f - (ItemSz - 8.f) * Frac, ItemSz - 8.f, (ItemSz - 8.f) * Frac);
+			DrawRect(PondShade(0.68f), ItemX + 4.f, WaterY, ItemSz - 8.f, FillH);
+			DrawRect(FMath::Lerp(NeckRing(), BillLit(), 0.45f), ItemX + 4.f, WaterY, ItemSz - 8.f, 2.f);
 
 			const FString CdStr = FString::Printf(TEXT("%d"), FMath::CeilToInt(Rem));
 			const FVector2D CdM = MeasureStyledText(CdStr, EDuckTextStyle::HudNumeric, 22.f);
@@ -1405,7 +1968,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		const float KeyH = 19.f;
 		DrawPillBadge(
 			ItemX + (ItemSz - KeyW) * 0.5f, ItemY - KeyH * 0.7f, KeyW, KeyH,
-			ActiveKey, bReady ? NeckRing() : Bottle(), bReady ? Bark() : Reed());
+			ActiveKey, bReady ? BottleLit(0.96f) : Hollow(0.92f), bReady ? Feather() : Faded());
 
 		if (Item)
 		{
@@ -1489,8 +2052,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		if (bIsDashSlot && DashCharges > 0 && DashCharges < MaxDashCharges && DashRechDur > 0.f)
 		{
 			const float FillFrac = FMath::Clamp(1.f - (DashRechRem / DashRechDur), 0.f, 1.f);
-			DrawRect(Hollow(), X + 5.f, TileY + TileSize - 12.f, TileSize - 10.f, 4.f);
-			DrawRect(NeckRing(), X + 5.f, TileY + TileSize - 12.f, (TileSize - 10.f) * FillFrac, 4.f);
+			DrawProgressBar(X + 5.f, TileY + TileSize - 13.f, TileSize - 10.f, 5.f, FillFrac, BillLit(), Hollow(0.95f), TEXT(""), 0);
 		}
 
 		// Utility charge count badge in bottom-right corner of the [SHIFT] tile
@@ -1503,7 +2065,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 				TileY + TileSize - BadgeSz - 2.f,
 				BadgeSz,
 				BadgeSz,
-				ChargeStr, Bottle(), DashCharges > 0 ? Feather() : Faded());
+				ChargeStr, BottleLit(0.96f), DashCharges > 0 ? BillLit() : Faded());
 		}
 
 		// Ricochet: quick rounds waiting for the next left click
@@ -1513,16 +2075,14 @@ void ADuckHUD::DrawBottomCenterAbilities()
 			DrawPillBadge(X + TileSize - 34.f, TileY + TileSize - 24.f, 32.f, 22.f, FString::Printf(TEXT("x%d"), RollShots),
 				Bill(), Bark());
 			// How long they are still there
-			DrawRect(Hollow(), X + 5.f, TileY + TileSize - 31.f, TileSize - 10.f, 4.f);
-			DrawRect(BillLit(), X + 5.f, TileY + TileSize - 31.f, (TileSize - 10.f) * PlayerChar->GetRollShotsLeft(), 4.f);
+			DrawProgressBar(X + 5.f, TileY + TileSize - 32.f, TileSize - 10.f, 5.f, PlayerChar->GetRollShotsLeft(), BillLit(), Hollow(0.95f), TEXT(""), 0);
 		}
 
 		// Ironbeak: how hard the punch would be right now
 		if (Slots[i].CdTag == DuckTags::Cooldown_Special && PlayerChar && PlayerChar->IsShownChargingPunch())
 		{
 			const float Power = PlayerChar->GetShownPunchScore();
-			DrawRect(Hollow(), X + 5.f, TileY + TileSize - 13.f, TileSize - 10.f, 7.f);
-			DrawRect(Power >= 1.f ? BillLit() : Bill(), X + 5.f, TileY + TileSize - 13.f, (TileSize - 10.f) * Power, 7.f);
+			DrawProgressBar(X + 5.f, TileY + TileSize - 14.f, TileSize - 10.f, 8.f, Power, Power >= 1.f ? BillLit() : Bill(), Hollow(0.95f), TEXT(""), 0);
 		}
 
 		// The same rounds make Deadeye crit.
@@ -1554,7 +2114,7 @@ void ADuckHUD::DrawBottomCenterAbilities()
 
 		DrawPillBadge(
 			X + (TileSize - KeyW) * 0.5f, TileY - KeyH * 0.5f, KeyW, KeyH,
-			Slots[i].Key, bOnCD ? Bottle() : NeckRing(), bOnCD ? Reed() : Bark());
+			Slots[i].Key, bOnCD ? Hollow(0.92f) : BottleLit(0.96f), bOnCD ? Faded() : Feather());
 
 		// Big 24pt cooldown numeral centered in tile
 		if (bOnCD)
@@ -1662,31 +2222,42 @@ void ADuckHUD::DrawBossBarAndBanner()
 		const float X = CenterX - W * 0.5f;
 		const float Y = 16.f;
 		const bool bTell = !GS->BossGimmickPrompt.IsEmpty();
-		DrawBoard(X - 20.f, Y - 4.f, W + 40.f, bTell ? 88.f : 66.f, Chestnut(0.94f), 5.f);
-		DrawCombatLabel(GS->BossTitle, Feather(), X, Y + 17.f, W - 76.f, 22.f, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		DrawMallardBoard(X - 20.f, Y - 4.f, W + 40.f, bTell ? 94.f : 68.f, 36.f, Chestnut(0.96f), Bottle(0.95f));
+		DrawCombatLabel(GS->BossTitle, Feather(), X, Y + 13.f, W - 76.f, 22.f, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 		DrawCombatLabel(FString::Printf(TEXT("%.0f%%"), FMath::Clamp(GS->BossHealthPercent, 0.f, 1.f) * 100.f),
-			Feather(), X + W, Y + 17.f, 68.f, 18.f, EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
-		const float BarY = Y + 35.f;
-		const float BarH = 16.f;
-		DrawProgressBar(X, BarY, W, BarH, GS->BossHealthPercent, Crimson(), SRGB(48, 22, 14), TEXT(""), 10);
+			BillLit(), X + W, Y + 13.f, 68.f, 18.f, EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+		const float BarY = Y + 40.f;
+		const float BarH = 17.f;
+		DrawProgressBar(X, BarY, W, BarH, GS->BossHealthPercent, Crimson(), Hollow(0.96f), TEXT(""), 10);
 		if (bTell)
 		{
-			// "PHASE 2  —  SWEEP  ·  JUMP OR DASH OUT": the phase at the left, then the move and how to answer it
+			// "PHASE 2  —  SWEEP  ·  JUMP OR DASH OUT": the phase at the left, then the active attack pill and how to answer it
 			FString Phase, Tell, Move, Advice;
 			if (!GS->BossGimmickPrompt.Split(TEXT("—"), &Phase, &Tell)) (GS->BossGimmickPrompt.StartsWith(TEXT("PHASE")) ? Phase : Tell) = GS->BossGimmickPrompt;
 			if (!Tell.Split(TEXT("·"), &Move, &Advice)) Advice = Tell;
 			Move = SentenceCase(Move);
 			Advice = SentenceCase(Advice);
-			const float LineY = BarY + BarH + 15.f;
+			const float LineY = BarY + BarH + 17.f;
 			const float PhaseW = Phase.IsEmpty() ? 0.f : 74.f;
-			if (PhaseW > 0.f) DrawCombatLabel(SentenceCase(Phase), Feather(0.8f), X, LineY, PhaseW, 14.f);
-			const float Pt = 16.f / CachedUiScale;
-			const float MoveW = Move.IsEmpty() ? 0.f : float(MeasureStyledText(Move, EDuckTextStyle::MenuText, Pt).X) + 12.f;
-			const float AdviceW = float(MeasureStyledText(Advice, EDuckTextStyle::MenuText, Pt).X);
-			const float Fit = FMath::Min(1.f, (W - PhaseW) / FMath::Max(1.f, MoveW + AdviceW));
-			const float TellX = FMath::Max(X + PhaseW, CenterX - (MoveW + AdviceW) * Fit * 0.5f);
-			if (MoveW > 0.f) DrawCombatLabel(Move, BillLit(), TellX, LineY, (MoveW - 12.f) * Fit + 1.f, 16.f);
-			DrawCombatLabel(Advice, Feather(), TellX + MoveW * Fit, LineY, AdviceW * Fit + 1.f, 16.f);
+			if (PhaseW > 0.f) DrawCombatLabel(SentenceCase(Phase), Reed(), X, LineY, PhaseW, 14.f);
+			const float Pt = 15.f / CachedUiScale;
+			const float MoveTextW = Move.IsEmpty() ? 0.f : float(MeasureStyledText(Move, EDuckTextStyle::BadgeCompact, 13.f / CachedUiScale).X);
+			const float MoveBadgeW = Move.IsEmpty() ? 0.f : MoveTextW + 18.f;
+			const float Gap = MoveBadgeW > 0.f && !Advice.IsEmpty() ? 10.f : 0.f;
+			const float AdviceW = Advice.IsEmpty() ? 0.f : float(MeasureStyledText(Advice, EDuckTextStyle::MenuText, Pt).X);
+			const float TotalTellW = MoveBadgeW + Gap + AdviceW;
+			const float Fit = FMath::Min(1.f, (W - PhaseW) / FMath::Max(1.f, TotalTellW));
+			const float TellX = FMath::Max(X + PhaseW, CenterX - TotalTellW * Fit * 0.5f);
+			if (MoveBadgeW > 0.f)
+			{
+				const float PillW = MoveBadgeW * Fit;
+				DrawBoard(TellX, LineY - 11.f, PillW, 22.f, Bill());
+				DrawCombatLabel(Move, Bark(), TellX + PillW * 0.5f, LineY, FMath::Max(8.f, PillW - 10.f), 13.f, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+			}
+			if (!Advice.IsEmpty())
+			{
+				DrawCombatLabel(Advice, Feather(), TellX + (MoveBadgeW + Gap) * Fit, LineY, AdviceW * Fit + 1.f, 15.f);
+			}
 		}
 	}
 
@@ -1973,7 +2544,7 @@ void ADuckHUD::DrawInteractPrompt()
 		const float KeyY = PillY + (RowH - KeyH) * 0.5f;
 		DrawPillBadge(
 			KeyX, KeyY, KeyW, KeyH,
-			KeyLabel, NeckRing(), Bark());
+			KeyLabel, Bill(), Bark());
 
 		const float LabelX = KeyX + KeyW + Gap;
 		const float LabelMaxW = FMath::Max(40.f, (PillX + PillW - RightPad) - LabelX);
@@ -2018,13 +2589,16 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 
 	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
 	const bool bBossActive = (GS && GS->bBossActive);
+	const bool bStageBanner = GS && !GS->BannerTitle.IsEmpty() && ((PartyView.bInParty && GS->StagePhase == EDuckStagePhase::TeamWipe) || GS->BannerExpireServerTime > GS->GetServerWorldTimeSeconds());
+	const float HudScale = GetCombatHudScale();
 	float BaseY = bBossActive ? 118.f : 96.f;
+	if (bStageBanner) BaseY = FMath::Max(BaseY, (bBossActive ? 226.f : 154.f) * HudScale);
 	if (const auto* PC = Cast<ADuckPlayerController>(GetOwningPlayerController()))
 	{
 		// Leave the altar's tiles and the race clock readable.
 		const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
 		if (PC->HavenPanel.IsSet()) BaseY = Canvas->ClipY * 0.715f;
-		else if (PS && PS->GetHaven()->IsRacing()) BaseY = Canvas->ClipY * 0.21f;
+		else if (PS && PS->GetHaven()->IsRacing()) BaseY = FMath::Max(BaseY, Canvas->ClipY * 0.21f);
 	}
 
 	const float T = Banner.Elapsed;
@@ -2058,7 +2632,9 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 	const float BandX = (Canvas->ClipX - FullW) * 0.5f;
 	const float BandY = BaseY + DriftY;
 
-	DrawBoard(BandX, BandY, FullW, FullH, Bottle(0.94f * MasterAlpha));
+	DrawBoard(BandX, BandY, FullW, FullH, Bottle(0.95f * MasterAlpha), 4.f);
+	const float BannerC = DuckHudGeom::ComputeChamfer(Canvas, FullW, FullH, 0.16f, 10.f);
+	DrawRect(WithAlpha(Banner.RarityColor, 0.92f * MasterAlpha), BandX + 2.f, BandY + BannerC, 4.f, FMath::Max(8.f, FullH - 4.f - BannerC * 2.f));
 	const float BaseIconSz = 68.f;
 	const float IconCenterX = BandX + 70.f;
 	const float IconCenterY = BandY + FullH * 0.5f;
@@ -2399,7 +2975,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 			const bool bHot = Hover(L, T, 95, 29);
 			if (bHot && bAdd) Filter.Tags ^= Bit;
 			const bool bOn = (Filter.Tags & Bit) != 0;
-			Rect(L, T, 95, 29, bOn ? Bill() : bHot ? Plank() : BottleLit());
+			DrawBoard(X + L * S, Y + T * S, 95.f * S, 29.f * S, bOn ? Bill() : bHot ? Plank() : BottleLit());
 			Label(DuckSandbox::Label(Tag), L + 47.5f, T + 14, 86, 13, ButtonInk(bOn), EDuckTextStyle::BodyReadable, EDuckTextAlign::Center);
 		}
 		if (Button(811, 94, 86, Filter.bMatchAll ? TEXT("All") : TEXT("Any"), true))
@@ -2439,7 +3015,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		const bool bEquipped = Choice.Item && (Inv->EquippedWeapon == Choice.Item || Inv->ActiveItem == Choice.Item);
 		const FLinearColor Tint = GetRichRarityColor(Choice.Relic ? Choice.Relic->Rarity : Choice.Item->Rarity);
 		if (bHover || SandboxSelection == I) DrawFocusRim(X + L * S, Y + T * S, W * S, H * S);
-		if (bHover || SandboxSelection == I || Stacks || bEquipped) Rect(L, T, W, H, Stacks || bEquipped ? Plank() : BottleLit());
+		if (bHover || SandboxSelection == I || Stacks || bEquipped) DrawBoard(X + L * S, Y + T * S, W * S, H * S, Stacks || bEquipped ? Plank() : BottleLit());
 		const float IX = X + (L + 5.f) * S;
 		const float IY = Y + (T + (H - Icon) * 0.5f) * S;
 		if (Choice.Relic) DrawRelicIconOrEmblem(Choice.Relic, IX, IY, Icon * S);
@@ -2632,7 +3208,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	auto Badge = [&](const FString& Words, float Right, float Bottom, FLinearColor Color)
 	{
 		const float W = Words.Len() * 6.6f + 6.f;
-		U.Fill(PondShade(0.9f), Right - W, Bottom - 14.f, W, 14.f);
+		U.Board(PondShade(0.92f), Right - W, Bottom - 14.f, W, 14.f);
 		Text(Words, Right - W * 0.5f, Bottom - 7.f, 11.f, W - 2.f, Color, EDuckTextAlign::Center);
 	};
 	auto Hover = [&](float RX, float RY, float Size, const FString& Title, const FString& Subtitle, const FString& Words, FLinearColor Color) -> FDuckHudHoverTarget&
@@ -2684,7 +3260,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 		const FLinearColor Tint = bParty ? GetPlayerColor(Player) : Class ? Class->PrimaryColor : Bill();
 		const float IconY = RowY + RowPad;
 
-		if (bParty) U.Fill(bSelf ? BottleLit(0.8f) : Hollow(0.6f), Pad, RowY, DesignW - Pad * 2.f, RowH);
+		if (bParty) U.Board(bSelf ? BottleLit(0.85f) : Hollow(0.68f), Pad, RowY, DesignW - Pad * 2.f, RowH);
 
 		if (UTexture2D* Portrait = GetPortraitForPlayer(Player))
 		{
@@ -2786,8 +3362,9 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			if (I % PerLine == 0) SX = Pad;
 			const float CellW = CellSpace * Shares[I % PerLine];
 			const float CY = RowY + 14.f + (I / PerLine) * 23.f;
-			Text(Stats[I].Key, SX, CY, 12.5f, CellW - (I == 1 ? CellW * 0.38f : 42.f), Reed(), EDuckTextAlign::Left);
-			Text(Stats[I].Value, SX + CellW, CY, 13.f, CellW * 0.38f, Feather(), EDuckTextAlign::Right);
+			const float ValueW = CellW * 0.40f;
+			Text(Stats[I].Key, SX, CY, 12.5f, FMath::Max(24.f, CellW - ValueW - 8.f), Reed(), EDuckTextAlign::Left);
+			Text(Stats[I].Value, SX + CellW, CY, 13.f, ValueW, Feather(), EDuckTextAlign::Right);
 			SX += CellW + CellGap;
 		}
 	}
@@ -3068,6 +3645,9 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 	const float High = Canvas->ClipY / Scale;
 	const float Left = FMath::Max(56.f, Canvas->ClipX / Scale * 0.06f);
 
+	// Subtle atmospheric left-edge vignette scrim anchoring the title & menu while keeping the sunlit archway bright.
+	DuckHudGeom::PushHorizontalGradient(Canvas, 0.f, 0.f, Canvas->ClipX * 0.46f, Canvas->ClipY, PondShade(0.62f), PondShade(0.f));
+
 	// The painted wordmark, or carved lettering while its picture is missing
 	constexpr float LogoW = 440.f;
 	const float LogoY = High * 0.075f;
@@ -3082,12 +3662,12 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 		}
 	}
 	else U.Text(TEXT("Duck"), Left, LogoY + LogoH * 0.5f, 120.f, LogoW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::BannerDisplay);
-	U.Text(TEXT("Shattered Realms"), Left + 12.f, LogoY + LogoH + 18.f, 21.f, LogoW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::MenuText);
+	U.Text(TEXT("Shattered Realms"), Left + 12.f, LogoY + LogoH + 18.f, 21.f, LogoW, NeckRing(), EDuckTextAlign::Left, EDuckTextStyle::MenuText);
 
 	static const FString Labels[] = { TEXT("Play"), TEXT("Co-op"), TEXT("Collection"), TEXT("Options"), TEXT("Quit") };
-	static constexpr float Planks[] = { 330.f, 296.f, 318.f, 284.f, 262.f };	// Sawn to different lengths
 	constexpr int32 LabelCount = UE_ARRAY_COUNT(Labels);
-	static_assert(UE_ARRAY_COUNT(Planks) == LabelCount);
+	constexpr float ButtonW = 308.f;
+	constexpr float SelectedW = 322.f;
 	constexpr float RowH = 58.f;
 	constexpr float Pitch = 68.f;
 	const float FirstY = FMath::Max(High * 0.48f, LogoY + LogoH + 84.f);
@@ -3100,7 +3680,8 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 		const bool bMoved = Mouse != LastMainMenuMouse;
 		LastMainMenuMouse = Mouse;
 		const int32 Index = FMath::FloorToInt((U.MY - FirstY) / Pitch);
-		if ((bMoved || bClick) && Index >= 0 && Index < LabelCount && U.Over(Left, FirstY + Index * Pitch, Planks[Index], RowH))
+		const float HitW = (Index == PC->HoveredMainMenuIndex) ? (SelectedW + 14.f) : ButtonW;
+		if ((bMoved || bClick) && Index >= 0 && Index < LabelCount && U.Over(Left, FirstY + Index * Pitch, HitW, RowH))
 		{
 			PC->HoveredMainMenuIndex = Index;
 			if (bClick)
@@ -3123,14 +3704,21 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 	{
 		const float Y = FirstY + Index * Pitch;
 		const bool bSelected = PC->HoveredMainMenuIndex == Index;
-		// The chosen plank is pulled out a little.
 		const float X = bSelected ? Left + 14.f : Left;
-		U.Board(bSelected ? Bill() : BottleLit(), X, Y, Planks[Index], RowH, 5.f);
-		U.Text(Labels[Index], X + 24.f, Y + RowH * 0.46f, 27.f, Planks[Index] - 40.f, ButtonInk(bSelected), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const float W = bSelected ? SelectedW : ButtonW;
+		if (bSelected) U.Focus(X, Y, W, RowH);
+		U.Board(bSelected ? Bill() : BottleLit(0.94f), X, Y, W, RowH, 5.f);
+		if (!bSelected)
+		{
+			// Crisp warm burnished-amber left accent bar inset neatly inside the chamfered slate button
+			const float BtnChamfer = DuckHudGeom::ComputeChamfer(Canvas, W * Scale, RowH * Scale, 0.16f, 10.f) / Scale;
+			U.Fill(Bill(0.92f), X + 3.f, Y + BtnChamfer, 4.f, FMath::Max(12.f, RowH - 5.f - BtnChamfer * 2.f));
+		}
+		U.Text(Labels[Index], X + 24.f, Y + RowH * 0.46f, 27.f, W - 40.f, ButtonInk(bSelected), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		if (Index == 2 && Profile && Profile->HasUnseen())
 		{
-			U.Board(NeckRing(), X + Planks[Index] - 78.f, Y + RowH * 0.46f - 14.f, 58.f, 28.f);
-			U.Text(TEXT("New"), X + Planks[Index] - 49.f, Y + RowH * 0.46f, 16.f, 50.f, Bark(), EDuckTextAlign::Center);
+			U.Board(bSelected ? Bottle(0.96f) : Bill(), X + W - 78.f, Y + RowH * 0.46f - 14.f, 58.f, 28.f);
+			U.Text(TEXT("New"), X + W - 49.f, Y + RowH * 0.46f, 16.f, 50.f, bSelected ? BillLit() : Bark(), EDuckTextAlign::Center);
 		}
 	}
 
@@ -3212,8 +3800,8 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		static_assert(UE_ARRAY_COUNT(KitActions) == UE_ARRAY_COUNT(Kit));
 		const FString BoundKey = PC->GetBoundKeyLabel(KitActions[I]);
 		const float KeyW = FMath::Clamp(U.Width(BoundKey, 14.f) + 14.f, 28.f, 62.f);
-		U.Board(NeckRing(), Right - KeyW, CY - 25.f, KeyW, 24.f);
-		U.Text(BoundKey, Right - KeyW * 0.5f, CY - 13.f, 14.f, KeyW - 8.f, Bark(), EDuckTextAlign::Center);
+		U.Board(Plank(), Right - KeyW, CY - 25.f, KeyW, 24.f, 2.f);
+		U.Text(BoundKey, Right - KeyW * 0.5f, CY - 14.f, 14.f, KeyW - 8.f, Feather(), EDuckTextAlign::Center);
 		if (Ability->BaseCooldown >= 1.f && !bDetails)
 		{
 			U.Text(FString::Printf(TEXT("%.1f s"), Ability->BaseCooldown), Right, CY + 14.f, 14.f, 60.f, Reed(), EDuckTextAlign::Right);
@@ -3305,7 +3893,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		const bool bHover = U.Over(CX - Pitch * 0.5f, CardY - 9.f, Pitch, SideLen + 39.f);
 		const float Y = CardY - (bSelected ? 8.f : bHover ? 3.f : 0.f);
 		U.Portrait(GetEquippedPortrait(Candidate), X, Y, SideLen, bSelected ? Bill() : bHover ? NeckRing() : Hollow(),
-			bSelected || bHover ? FLinearColor::White : SRGB(196, 204, 198), bSelected ? 4.f : 2.5f);
+			bSelected || bHover ? FLinearColor::White : SRGB(202, 198, 194), bSelected ? 4.f : 2.5f);
 		U.Text(FString::Printf(TEXT("%d  %s"), I + 1, *Candidate->DisplayName.ToString()), CX, CardY + SideLen + 14.f, 14.f, Pitch - 12.f,
 			bSelected ? BillLit() : Feather(), EDuckTextAlign::Center);
 		if (bClick && bHover)
@@ -3383,7 +3971,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		auto DrawRow = [&](const TCHAR* Label, float CY, bool bToggle, bool bCanDecrease, bool bCanIncrease)
 		{
 			const bool bHover = bHasMouse && FMath::Abs(MY - CY) < 18.f && MX >= (bToggle ? 44.f : LeftArrow - 22.f) && MX <= RightArrow + 22.f;
-			if (bHover) U.Fill(BottleLit(), 42.f, CY - 17.f, PanelW - 84.f, 34.f);
+			if (bHover) U.Board(BottleLit(0.85f), 42.f, CY - 17.f, PanelW - 84.f, 34.f);
 			Inscription(Label, 58.f, CY, 17.5f, 280.f, Feather(), EDuckTextAlign::Left);
 			for (float Side : { -1.f, 1.f })
 			{
@@ -3400,11 +3988,10 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		{
 			const bool bHover = DrawRow(Label, CY, false, Value > Low, Value < High);
 			Inscription(Readout, 438.f, CY, 16.5f, 96.f, Feather(), EDuckTextAlign::Right);
-			const float Pos = (Value - Low) / (High - Low);
-			const float Pip = FMath::Lerp(TrackL, TrackR, FMath::Clamp(Pos, 0.f, 1.f));
-			U.Fill(Hollow(), TrackL, CY - 4.f, TrackR - TrackL, 8.f);
-			U.Fill(Bill(), TrackL, CY - 4.f, Pip - TrackL, 8.f);
-			U.Board(NeckRing(), Pip - 6.f, CY - 11.f, 12.f, 22.f);
+			const float Pos = FMath::Clamp((Value - Low) / (High - Low), 0.f, 1.f);
+			const float Pip = FMath::Lerp(TrackL, TrackR, Pos);
+			DrawProgressBar(U.X + TrackL * S, U.Y + (CY - 5.f) * S, (TrackR - TrackL) * S, 10.f * S, Pos, Bill(), Hollow(), TEXT(""), 0);
+			U.Board(bHover ? BillLit() : NeckRing(), Pip - 6.f, CY - 11.f, 12.f, 22.f, 2.f);
 			if (!bClick || !bHover) return false;
 
 			const float Previous = Value;
@@ -3517,7 +4104,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 			const bool bBtnHover = bHasMouse && !PC->bAwaitingRebind && MX >= BtnX && MX <= BtnX + BtnW && MY >= BtnY && MY <= BtnY + BtnH;
 			const bool bRowHover = bHasMouse && !PC->bAwaitingRebind && MX >= CX && MX <= CX + ColW && FMath::Abs(MY - CY) < RowStep * 0.5f;
 
-			if (bRowHover || bListening) U.Fill(BottleLit(), CX, CY - 18.f, ColW, 36.f);
+			if (bRowHover || bListening) U.Board(BottleLit(0.85f), CX, CY - 18.f, ColW, 36.f);
 
 			// Action Display Name
 			const FString ActionName = ADuckPlayerController::GetBindableActionDisplayName(Action);
@@ -3533,8 +4120,8 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 			else
 			{
 				if (bBtnHover) U.Focus(BtnX, BtnY, BtnW, BtnH);
-				U.Board(bBtnHover ? Bill() : NeckRing(), BtnX, BtnY, BtnW, BtnH);
-				Inscription(PC->GetBoundKeyLabel(Action), BtnX + BtnW * 0.5f, CY, 14.f, BtnW - 12.f, Bark(), EDuckTextAlign::Center);
+				U.Board(bBtnHover ? Bill() : Plank(), BtnX, BtnY, BtnW, BtnH, 2.5f);
+				Inscription(PC->GetBoundKeyLabel(Action), BtnX + BtnW * 0.5f, CY - 1.f, 14.f, BtnW - 12.f, ButtonInk(bBtnHover), EDuckTextAlign::Center);
 
 				if (bBtnHover && bClick)
 				{

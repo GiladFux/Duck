@@ -1,6 +1,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Stage/DuckArena.h"
+#include "ProceduralMeshComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckVfxBurst.h"
@@ -74,6 +75,7 @@ void ADuckWorldBuilder::ShowArenaAct(bool bAtOnce)
 	{
 		Arena->FromAct = Arena->ShownAct;
 		Arena->ShownAct = ArenaAct;
+		if (Chapter == 3) ShowMoonDial();
 		for (FDuckArena::FCue& Cue : Arena->Cues) Cue.bDone = false;
 	}
 	// Nothing grows back before the eyes of the players
@@ -182,14 +184,12 @@ bool ADuckWorldBuilder::IsArenaDeadly(const FVector& Feet) const
 	if (!Arena || !IsNearBossArena(Feet)) return false;
 	if (const UStaticMeshComponent* Storm = Arena->Storm.Get(); Storm && Storm->GetVisibleFlag() && Arena->ShownAct == 2)
 		return FVector::Dist2D(Feet, BossArenaCenter) > Storm->GetComponentScale().X * StormMesh;
+	if (const UStaticMeshComponent* Lava = Arena->Lava.Get(); Lava && Lava->GetVisibleFlag() && Arena->ShownAct >= 1)
+		return Feet.Z < Lava->GetComponentLocation().Z - 2.f;
 	return false;
 }
 
 float ADuckWorldBuilder::GetArenaRadius() const { return Chapter == 5 && ArenaAct == 2 ? DuckArenas::StormRadius : BossFloorRadius; }
-
-void ADuckWorldBuilder::SetDial(float Degrees, float DegreesPerSecond) {}
-
-bool ADuckWorldBuilder::IsInLight(const FVector& Point) const { return Point.Y > BossArenaCenter.Y; }
 
 TArray<FVector> ADuckWorldBuilder::GetPerches() const
 {
@@ -204,12 +204,14 @@ TArray<FVector> ADuckWorldBuilder::GetPerches() const
 void ADuckWorldBuilder::ClearArena()
 {
 	using namespace DuckArenas;
+	if (MoonDial.IsValid()) MoonDial->DestroyComponent();
+	MoonDial.Reset();
 	Arena.Reset();
 	SetActorTickEnabled(false);
 	UStaticMeshComponent* Floor = ArenaFloor.Get();
 	if (!Floor) return;
 	static constexpr const TCHAR* Floors[] = {TEXT("GardenFloor"), TEXT("BoardFloor"), TEXT("DialFloor"), TEXT("ForgeFloor"), TEXT("HallFloor")};
-	UStaticMesh* Mesh = HasOwnArena(Chapter) ? LoadOptionalMesh(*Path(Floors[Chapter - 1])) : nullptr;
+	UStaticMesh* Mesh = HasOwnArena(Chapter) && Chapter != 3 ? LoadOptionalMesh(*Path(Floors[Chapter - 1])) : nullptr;
 	const float Wide = Mesh ? 1.f : BossFloorRadius / 2200.f;
 	if (!Mesh) Mesh = LoadOptionalMesh(TEXT("/Game/Duck/Meshes/SM_BossTerrain.SM_BossTerrain"));
 	if (!Mesh || Floor->GetStaticMesh() == Mesh) return;
@@ -226,6 +228,8 @@ void ADuckWorldBuilder::BuildArena()
 	{
 	case 1: BuildShrineGarden(); break;
 	case 2: BuildFrozenKeep(); break;
+	case 3: BuildMoonDial(); break;
+	case 4: BuildLavaForge(); break;
 	case 5: BuildCrowHall(); break;
 	default: break;
 	}
@@ -333,17 +337,17 @@ void ADuckWorldBuilder::BuildShrineGarden()
 	{
 		const double Angle = 11.25 + 22.5 * I + 5. * FMath::Sin(I * 2.7);
 		if (FMath::Abs(FRotator::NormalizeAxis(Angle)) < 24. || FMath::Abs(FRotator::NormalizeAxis(Angle)) > 164.) continue;
-		PlaceArenaPiece(I % 3 == 1 ? TEXT("MapleGold") : TEXT("MapleRed"), Polar(Angle, 6060., -40.), 73. * I, FVector(1. + .28 * FMath::Abs(FMath::Sin(I * 1.7))));
+		Far(PlaceArenaPiece(I % 3 == 1 ? TEXT("MapleGold") : TEXT("MapleRed"), Polar(Angle, 6060., -40.), 73. * I, FVector(1. + .28 * FMath::Abs(FMath::Sin(I * 1.7)))));
 	}
 	for (const FVector& Isle : {FVector(-31., 8300., 1.9), FVector(27., 9400., 2.3), FVector(66., 8800., 1.7), FVector(118., 9200., 2.2), FVector(-74., 9500., 2.1), FVector(-128., 8700., 1.8)})
 	{
 		Far(PlaceArenaPiece(TEXT("GardenRocks"), Polar(Isle.X, Isle.Y, -190.), Isle.X * 3., FVector(Isle.Z * 1.5, Isle.Z * 1.5, Isle.Z * .7)));
 		Far(PlaceArenaPiece(Isle.Z > 2. ? TEXT("MapleRed") : TEXT("MapleGold"), Polar(Isle.X, Isle.Y, 60.), Isle.X, FVector(Isle.Z * .75)));
 	}
-	PlaceArenaPiece(TEXT("Torii"), FVector(7100., 0., 0.));
+	Far(PlaceArenaPiece(TEXT("Torii"), FVector(7100., 0., 0.)));
 	PlaceArenaLamp(FVector(5900., 0., 1100.), FLinearColor(1.f, .5f, .2f), 3200.f, {0.f, 8.f, 16.f});
 	Far(PlaceArenaPiece(TEXT("Torii"), FVector(-8300., 0., -60.), 0., FVector(.48)));
-	PlaceArenaPiece(TEXT("Bridge"), FVector(-7020., 0., -60.));
+	Far(PlaceArenaPiece(TEXT("Bridge"), FVector(-7020., 0., -60.)));
 	Far(PlaceArenaPiece(TEXT("Water"), FVector::ZeroVector));
 	Far(PlaceArenaPiece(TEXT("Lilies"), FVector::ZeroVector));
 	Far(PlaceArenaPiece(TEXT("Hills"), FVector::ZeroVector));
@@ -447,9 +451,9 @@ void ADuckWorldBuilder::BuildFrozenKeep()
 	}
 	for (const double Side : {-1., 1.}) PlaceArenaPiece(TEXT("IceTerrace"), FVector(0., Side * 4250., 0.), Side > 0. ? 0. : 180., FVector::OneVector, true);
 
-	for (int32 I = 0; I < 24; ++I) if (I % 12 != 0) PlaceArenaPiece(TEXT("Rampart"), Polar(15. * I, 6030.), 15. * I);
-	PlaceArenaPiece(TEXT("IceKing"), FVector(8100., -2050., -260.), -14.);
-	PlaceArenaPiece(TEXT("IceQueen"), FVector(8100., 2050., -260.), 14.);
+	for (int32 I = 0; I < 24; ++I) if (I % 12 != 0) Far(PlaceArenaPiece(TEXT("Rampart"), Polar(15. * I, 6030.), 15. * I));
+	Far(PlaceArenaPiece(TEXT("IceKing"), FVector(8100., -2050., -260.), -14.));
+	Far(PlaceArenaPiece(TEXT("IceQueen"), FVector(8100., 2050., -260.), 14.));
 	for (const double X : {-32., 30., 74., 146., -70., -140.}) Far(PlaceArenaPiece(TEXT("Pawn"), Polar(X, 9800. + 20. * FMath::Abs(X), -300.), X, FVector(3.6)));
 
 	// Each tower stands on its foot until it topples away from the board
@@ -457,7 +461,7 @@ void ADuckWorldBuilder::BuildFrozenKeep()
 	for (const double Angle : {52., 97., 139., -47., -95., -142.})
 	{
 		const float Start = .1f + .28f * Falls;
-		if (FDuckArenaPart* Tower = PlaceArenaPiece(TEXT("KeepTower"), Polar(Angle, 7350., -120.), Angle))
+		if (FDuckArenaPart* Tower = Far(PlaceArenaPiece(TEXT("KeepTower"), Polar(Angle, 7350., -120.), Angle)))
 		{
 			FTransform Down = Tower->Pose[0].At;
 			Down.SetRotation(FRotator(-84.f, Angle + 9.f * (Falls % 2 ? 1 : -1), 0.f).Quaternion());
@@ -532,6 +536,140 @@ void ADuckWorldBuilder::BuildFrozenKeep()
 }
 
 /**
+ * Stage 4. A volcanic foundry carved into a caldera floor, with an iron duck head furnace pouring magma past the exit.
+ * Act 0: dry basalt channels in smoky amber twilight. Act 1: molten lava fills the sunken rings and spokes.
+ * Act 2: the foundry roars to a caldera inferno as lava surges nearly brim-full.
+ */
+void ADuckWorldBuilder::BuildLavaForge()
+{
+	using namespace DuckArenas;
+	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
+	auto Far = [](FDuckArenaPart* Part) { if (Part) Part->Mesh->SetCastShadow(false); return Part; };
+
+	// Rising lava disc. Dedicated servers keep it too so IsArenaDeadly matches every machine.
+	if (FDuckArenaPart* Lava = Far(PlaceArenaPiece(TEXT("ForgeLava"), FVector(0., 0., -105.), 0.f, FVector::OneVector, false, true)))
+	{
+		Arena->Lava = Lava->Mesh;
+		const FTransform Dry = Lava->Pose[0].At;
+		FTransform Low = Dry;
+		Low.SetTranslation(Floor + FVector(0., 0., -50.));
+		FTransform High = Dry;
+		High.SetTranslation(Floor + FVector(0., 0., -12.));
+		Lava->From(0, Dry, 0.f, 0.f, false);
+		Lava->From(1, Low, .2f, 2.f, true);
+		Lava->From(2, High, .2f, 2.f, true);
+		PaintArenaPiece(Lava, 0, TEXT("Glow"), {.5f, 1.f, 1.65f});
+	}
+
+	// Four walkable basalt islands between the inner (15 m) and outer (42 m) channels, clear of spokes, bridges and helpers.
+	for (const double Angle : {68., 112., 248., 292.})
+		PlaceArenaPiece(TEXT("ForgeIsland"), Polar(Angle, 2850.), float(Angle + 90.), FVector::OneVector, true);
+
+	// Giant iron anvils for cover: four on the mid-band off the spine and helpers, four on the outer band behind the islands.
+	for (const double Angle : {22., 158., 202., 338.})
+		PlaceArenaPiece(TEXT("ForgeAnvil"), Polar(Angle, 2950.), float(Angle + 90.), FVector::OneVector, true);
+	for (const double Angle : {68., 112., 248., 292.})
+		PlaceArenaPiece(TEXT("ForgeAnvil"), Polar(Angle, 4950.), float(Angle + 90.), FVector::OneVector, true);
+
+	// Signature iron duck head furnace and molten lava curtain behind the exit.
+	PaintArenaPiece(Far(PlaceArenaPiece(TEXT("ForgeDuckHead"), FVector(7600., 0., -100.), 0.f)), 0, TEXT("Glow"), {.7f, 1.2f, 1.8f});
+	PaintArenaPiece(Far(PlaceArenaPiece(TEXT("ForgePour"), FVector(7600., 0., -100.), 0.f)), 0, TEXT("Glow"), {.8f, 1.3f, 1.9f});
+	PlaceArenaLamp(FVector(6300., 0., 900.), FLinearColor(1.f, .44f, .10f), 5500.f, {8.f, 14.f, 22.f});
+	PlaceArenaLamp(FVector(5200., 0., 400.), FLinearColor(1.f, .34f, .06f), 4600.f, {8.f, 14.f, 22.f});
+	for (const double Side : {-1., 1.})
+		PlaceArenaLamp(FVector(0., Side * 4600., 650.), FLinearColor(1.f, .38f, .08f), 4200.f, {2.f, 7.f, 13.f});
+
+	// Ten foundry chimney pillars around the perimeter, leaving the 0 and 180 degree sightlines open.
+	for (const double Angle : {26., 62., 98., 134., 162., -26., -62., -98., -134., -162.})
+		PaintArenaPiece(Far(PlaceArenaPiece(TEXT("ForgePillar"), Polar(Angle, 6050.), float(Angle + 180.))), 0, TEXT("Glow"), {.4f, 1.f, 1.7f});
+
+	// Four overhead iron foundry chain arcs slung between outer chimneys.
+	for (const FVector2D& Span : {FVector2D(26., 62.), FVector2D(-62., -26.), FVector2D(134., 162.), FVector2D(-162., -134.)})
+	{
+		const FVector P0 = Polar(Span.X, 6050., 1450.);
+		const FVector P1 = Polar(Span.Y, 6050., 1450.);
+		const FVector Mid = (P0 + P1) * .5;
+		const float Yaw = float((P1 - P0).Rotation().Yaw - 90.);
+		const double Length = FVector::Dist2D(P0, P1);
+		Far(PlaceArenaPiece(TEXT("ForgeChain"), Mid, Yaw, FVector(1., Length / 2800., 1.)));
+	}
+
+	Far(PlaceArenaPiece(TEXT("ForgeCrater"), FVector::ZeroVector));
+	Far(PlaceArenaPiece(TEXT("ForgeEmbers"), FVector::ZeroVector));
+
+	// Lava surge audio, camera shake and molten trough bursts across Acts 1 and 2.
+	const FVector Trough = Floor + FVector(5600., 0., 20.);
+	Arena->Cues.Add({1, .15f, [this, Trough]()
+	{
+		ArenaSound(TEXT("SFX_StoneSlam"), .85f, .5f, 1.1f);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), Trough, FLinearColor(1.f, .42f, .08f), 260.f, 2200.f, 1.f, EDuckVfxShape::ShockwaveRing);
+	}});
+	Arena->Cues.Add({1, .45f, [this]() { ArenaSound(TEXT("SFX_MagmaSplash"), .9f, .65f); }});
+	Arena->Cues.Add({1, 1.1f, [this]() { ArenaSound(TEXT("SFX_EmberCast"), .75f, .7f); }});
+	Arena->Cues.Add({2, .1f, [this, Trough]()
+	{
+		ArenaSound(TEXT("SFX_BorerErupt"), .95f, .55f, 1.6f);
+		ADuckVfxBurst::SpawnBurst(GetWorld(), Trough, FLinearColor(1.f, .28f, .04f), 320.f, 2800.f, 1.1f, EDuckVfxShape::ShockwaveRing);
+	}});
+	Arena->Cues.Add({2, .5f, [this]() { ArenaSound(TEXT("SFX_FireBurst"), .9f, .6f, .9f); }});
+	Arena->Cues.Add({2, 1.2f, [this]() { ArenaSound(TEXT("SFX_MagmaSplash"), .95f, .55f); }});
+
+	// Three distinct volcanic moods that keep basalt and Caldera's cyan attack warnings crisp and readable.
+	FDuckSky Smoldering;
+	Smoldering.SunRot = FRotator(-32.f, 42.f, 0.f);
+	Smoldering.SunIntensity = 4.8f;
+	Smoldering.SunColor = FLinearColor(1.f, .78f, .52f);
+	Smoldering.Rayleigh = FLinearColor(.26f, .14f, .10f);
+	Smoldering.MieScale = .012f;
+	Smoldering.SkyLum = FLinearColor(.92f, .48f, .24f);
+	Smoldering.SkyLightIntensity = 1.65f;
+	Smoldering.SkyLightColor = FLinearColor(.88f, .64f, .46f);
+	Smoldering.FogDensity = .0055f;
+	Smoldering.FogFalloff = .05f;
+	Smoldering.FogStart = 7800.f;
+	Smoldering.FogMaxOpacity = .68f;
+	Smoldering.FogColor = FLinearColor(.36f, .18f, .12f);
+	Smoldering.FogDirColor = FLinearColor(1.f, .54f, .22f);
+	Smoldering.Bloom = .55f;
+	Smoldering.Vignette = .18f;
+	Smoldering.Exposure = .05f;
+	FDuckSky Furnace = Smoldering;
+	Furnace.SunRot = FRotator(-24.f, 22.f, 0.f);
+	Furnace.SunIntensity = 3.8f;
+	Furnace.SunColor = FLinearColor(1.f, .58f, .26f);
+	Furnace.Rayleigh = FLinearColor(.32f, .10f, .06f);
+	Furnace.MieScale = .016f;
+	Furnace.SkyLum = FLinearColor(.78f, .28f, .10f);
+	Furnace.SkyLightIntensity = 1.55f;
+	Furnace.SkyLightColor = FLinearColor(.95f, .52f, .28f);
+	Furnace.FogDensity = .0075f;
+	Furnace.FogStart = 6200.f;
+	Furnace.FogMaxOpacity = .75f;
+	Furnace.FogColor = FLinearColor(.38f, .12f, .06f);
+	Furnace.FogDirColor = FLinearColor(1.f, .42f, .10f);
+	Furnace.Bloom = .68f;
+	Furnace.Vignette = .24f;
+	FDuckSky Inferno = Furnace;
+	Inferno.SunRot = FRotator(-18.f, 8.f, 0.f);
+	Inferno.SunIntensity = 3.4f;
+	Inferno.SunColor = FLinearColor(1.f, .44f, .16f);
+	Inferno.Rayleigh = FLinearColor(.36f, .06f, .04f);
+	Inferno.MieScale = .020f;
+	Inferno.SkyLum = FLinearColor(.68f, .16f, .06f);
+	Inferno.SkyLightIntensity = 1.50f;
+	Inferno.SkyLightColor = FLinearColor(1.f, .44f, .22f);
+	Inferno.FogDensity = .0090f;
+	Inferno.FogStart = 5200.f;
+	Inferno.FogMaxOpacity = .80f;
+	Inferno.FogColor = FLinearColor(.34f, .07f, .04f);
+	Inferno.FogDirColor = FLinearColor(1.f, .34f, .08f);
+	Inferno.Bloom = .75f;
+	Inferno.Vignette = .28f;
+	Inferno.Exposure = .08f;
+	Arena->Skies = {Smoldering, Furnace, Inferno};
+}
+
+/**
  * Stage 5. A crow of stone as high as a tower holds the cage of the Golden Egg in its beak and spreads its wings round the end of
  * the hall. The flagstones run out from under the cage like rays. Act 1: the chandeliers fall, the wind rises. Act 2: a wall of
  * storm closes in. Act 3: walls and wings fall away and the morning stands behind the crow.
@@ -540,6 +678,7 @@ void ADuckWorldBuilder::BuildCrowHall()
 {
 	using namespace DuckArenas;
 	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
+	auto Far = [](FDuckArenaPart* Part) { if (Part) Part->Mesh->SetCastShadow(false); return Part; };
 	// Falls out of the world when the night is over
 	auto Collapse = [](FDuckArenaPart* Part, const FVector& Outward, float Start)
 	{
@@ -550,18 +689,18 @@ void ADuckWorldBuilder::BuildCrowHall()
 		Part->From(3, Gone, Start, 2.1f, false, false, true);
 	};
 
-	PlaceArenaPiece(TEXT("HallSteps"), FVector::ZeroVector, 0.f, FVector::OneVector, true);
-	PlaceArenaPiece(TEXT("Crow"), FVector::ZeroVector);
-	for (const double Side : {1., -1.}) Collapse(PlaceArenaPiece(TEXT("CrowWing"), FVector::ZeroVector, 0.f, FVector(1., Side, 1.)), Polar(Side * 42., 1.), .5f);
+	Far(PlaceArenaPiece(TEXT("HallSteps"), FVector::ZeroVector, 0.f, FVector::OneVector, true));
+	Far(PlaceArenaPiece(TEXT("Crow"), FVector::ZeroVector));
+	for (const double Side : {1., -1.}) Collapse(Far(PlaceArenaPiece(TEXT("CrowWing"), FVector::ZeroVector, 0.f, FVector(1., Side, 1.))), Polar(Side * 42., 1.), .5f);
 
 	// Walls from wing to wing
 	for (int32 I = 0; I < 11; ++I)
 	{
 		const double Angle = 80. + 20. * I;
 		const bool bBroken = I == 1 || I == 4 || I == 7 || I == 9;
-		Collapse(PlaceArenaPiece(bBroken ? TEXT("HallWallBroken") : TEXT("HallWall"), Polar(Angle, 6130.), Angle + 180.), Polar(Angle, 1.), .15f + .11f * FMath::Abs(5 - I));
+		Collapse(Far(PlaceArenaPiece(bBroken ? TEXT("HallWallBroken") : TEXT("HallWall"), Polar(Angle, 6130.), Angle + 180.)), Polar(Angle, 1.), .15f + .11f * FMath::Abs(5 - I));
 		if (I == 10) continue;
-		FDuckArenaPart* Banner = PlaceArenaPiece(TEXT("HallBanner"), Polar(Angle + 10., 5790., 1560. - 260. * (I % 2)), Angle + 190.);
+		FDuckArenaPart* Banner = Far(PlaceArenaPiece(TEXT("HallBanner"), Polar(Angle + 10., 5790., 1560. - 260. * (I % 2)), Angle + 190.));
 		PaintArenaPiece(Banner, 1, TEXT("Wind"), {.5f, 1.5f, 2.1f, .2f});
 		Collapse(Banner, Polar(Angle + 10., 1.), .15f + .11f * FMath::Abs(5 - I));
 	}
@@ -573,7 +712,7 @@ void ADuckWorldBuilder::BuildCrowHall()
 	{
 		const FVector Spot(X, Side * 2100., 0.);
 		const float Falls = .55f + .22f * Number++;
-		Collapse(PlaceArenaPiece(TEXT("HallRib"), FVector(X, Side * 5900., 0.), Side * -90.), FVector(0., Side, 0.), .3f);
+		Collapse(Far(PlaceArenaPiece(TEXT("HallRib"), FVector(X, Side * 5900., 0.), Side * -90.)), FVector(0., Side, 0.), .3f);
 		const float Hung = 1020.f;
 		if (FDuckArenaPart* Lamp = PlaceArenaPiece(TEXT("Chandelier"), Spot + FVector(0., 0., Hung), 20.f * Number))
 		{
@@ -581,7 +720,7 @@ void ADuckWorldBuilder::BuildCrowHall()
 			Down.SetTranslation(Floor + Spot + FVector(0., 0., 60.));
 			Lamp->From(1, Down, Falls, .7f, false, false, true);
 		}
-		if (FDuckArenaPart* Chain = PlaceArenaPiece(TEXT("HallChain"), Spot + FVector(0., 0., Hung + 440.), 0.f, FVector(1., 1., 1.32)))
+		if (FDuckArenaPart* Chain = Far(PlaceArenaPiece(TEXT("HallChain"), Spot + FVector(0., 0., Hung + 440.), 0.f, FVector(1., 1., 1.32))))
 		{
 			FTransform Down = Chain->Pose[0].At;
 			Down.AddToTranslation(FVector(0., 0., -1400.));

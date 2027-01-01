@@ -35,50 +35,51 @@ namespace DuckHudHelpers
 			A);
 	}
 
-	// Painted like a wooden decoy: a mallard's bottle-green head, white neck ring, brown breast and orange bill.
-	// Orange is only for what is chosen, what you can press now, and gold. Flat paint: no gradients, hairlines or ornaments.
-	inline FLinearColor PondShade(float A = 0.96f)       { return SRGB(9, 32, 29, A); }       // Behind windows, over the world
-	inline FLinearColor Bottle(float A = 0.96f)          { return SRGB(22, 66, 57, A); }      // Boards
-	inline FLinearColor BottleLit(float A = 1.f)         { return SRGB(33, 94, 79, A); }      // Heads and raised boards
-	inline FLinearColor Plank(float A = 1.f)             { return SRGB(52, 122, 103, A); }    // Buttons, white text 4.8:1
-	inline FLinearColor Hollow(float A = 1.f)            { return SRGB(12, 43, 37, A); }      // Carved out: slots, tracks, fields
-	inline FLinearColor NeckRing(float A = 1.f)          { return SRGB(244, 246, 238, A); }   // The white ring under a head
-	inline FLinearColor Feather(float A = 1.f)           { return SRGB(246, 248, 242, A); }   // Text
-	inline FLinearColor Reed(float A = 1.f)              { return SRGB(178, 205, 192, A); }   // Second text, 6:1 on Bottle
-	inline FLinearColor Faded(float A = 1.f)             { return SRGB(128, 162, 148, A); }   // Switched off, 3.8:1 on Bottle
-	inline FLinearColor Bill(float A = 1.f)              { return SRGB(240, 156, 34, A); }
-	inline FLinearColor BillLit(float A = 1.f)           { return SRGB(255, 190, 66, A); }
-	inline FLinearColor Bark(float A = 1.f)              { return SRGB(46, 26, 12, A); }      // Text on Bill and NeckRing
-	inline FLinearColor Chestnut(float A = 1.f)          { return SRGB(104, 54, 36, A); }     // Boards of bosses and enemies
-	inline FLinearColor Leaf(float A = 1.f)              { return SRGB(134, 214, 84, A); }    // Health, done, ready
-	inline FLinearColor Danger(float A = 1.f)            { return SRGB(232, 88, 64, A); }
-	inline FLinearColor Speculum(float A = 1.f)          { return SRGB(116, 184, 246, A); }   // The blue wing patch: barrier and party
-	inline FLinearColor Crimson(float A = 1.f)           { return SRGB(214, 62, 48, A); }
-	inline FLinearColor Violet(float A = 1.f)            { return SRGB(186, 134, 240, A); }
-	inline FLinearColor CritYellow(float A = 1.f)        { return SRGB(255, 208, 90, A); }
-	inline FLinearColor Seam(float A = 1.f)              { return SRGB(46, 112, 96, A); }     // Lines between things on Bottle
+	// Carved Slate & Warm Burnished Brass: faceted stone surfaces and warm brass accents that harmonize across all five biomes.
+	inline FLinearColor PondShade(float A = 0.94f)       { return SRGB(14, 13, 18, A); }      // Deep warm slate-night scrim
+	inline FLinearColor Bottle(float A = 0.95f)          { return SRGB(29, 27, 35, A); }      // Primary carved slate-stone surface
+	inline FLinearColor BottleLit(float A = 1.f)         { return SRGB(43, 40, 52, A); }      // Elevated header / raised plaque
+	inline FLinearColor Plank(float A = 1.f)             { return SRGB(54, 50, 64, A); }      // Interactive idle button surface
+	inline FLinearColor Hollow(float A = 1.f)            { return SRGB(16, 15, 21, A); }      // Recessed wells, tracks, sockets
+	inline FLinearColor NeckRing(float A = 1.f)          { return SRGB(244, 236, 218, A); }   // Warm ivory-parchment focus highlight
+	inline FLinearColor Feather(float A = 1.f)           { return SRGB(249, 245, 236, A); }   // Crisp warm parchment primary text
+	inline FLinearColor Reed(float A = 1.f)              { return SRGB(192, 185, 174, A); }   // Warm sandstone secondary text, >7:1 on Bottle
+	inline FLinearColor Faded(float A = 1.f)             { return SRGB(132, 126, 122, A); }   // Muted pewter disabled text
+	inline FLinearColor Bill(float A = 1.f)              { return SRGB(238, 162, 38, A); }    // Burnished duck-bill amber-gold CTA / active
+	inline FLinearColor BillLit(float A = 1.f)           { return SRGB(255, 198, 76, A); }    // Bright honey-gold highlight & XP/gold
+	inline FLinearColor Bark(float A = 1.f)              { return SRGB(34, 20, 10, A); }      // Deep roasted espresso ink on amber/ivory
+	inline FLinearColor Chestnut(float A = 1.f)          { return SRGB(92, 28, 34, A); }      // Forged garnet-crimson boss/defeat header
+	inline FLinearColor Leaf(float A = 1.f)              { return SRGB(78, 206, 118, A); }    // Vibrant emerald-jade health/ready
+	inline FLinearColor Danger(float A = 1.f)            { return SRGB(234, 82, 62, A); }     // Crisp vermilion danger
+	inline FLinearColor Speculum(float A = 1.f)          { return SRGB(88, 182, 248, A); }    // Clear cerulean barrier/party
+	inline FLinearColor Crimson(float A = 1.f)           { return SRGB(214, 56, 54, A); }     // Rich ruby-crimson boss health fill
+	inline FLinearColor Violet(float A = 1.f)            { return SRGB(184, 132, 244, A); }
+	inline FLinearColor CritYellow(float A = 1.f)        { return SRGB(255, 212, 92, A); }
+	inline FLinearColor Seam(float A = 1.f)              { return SRGB(72, 67, 84, A); }      // Crisp warm stone bevel & divider
+	inline FLinearColor BrassRule(float A = 1.f)         { return SRGB(218, 166, 74, A); }    // Burnished brass rule & subtle trim
+	inline FLinearColor OutlineInk(float A = 1.f)        { return SRGB(11, 10, 15, A); }      // Deep warm charcoal text outline & crease
 
 	inline FLinearColor DifficultyInk(EDuckDifficulty Difficulty)
 	{
-		return Difficulty == EDuckDifficulty::Easy ? Leaf() : Difficulty == EDuckDifficulty::Hard ? SRGB(255, 138, 108) : BillLit();
+		return Difficulty == EDuckDifficulty::Easy ? Leaf() : Difficulty == EDuckDifficulty::Hard ? SRGB(248, 122, 98) : BillLit();
 	}
 
 	inline FLinearColor GetRichRarityColor(EDuckRarity Rarity, float A = 1.f)
 	{
 		switch (Rarity)
 		{
-		case EDuckRarity::Common:    return SRGB(206, 218, 212, A);
-		case EDuckRarity::Rare:      return SRGB(116, 186, 250, A);
-		case EDuckRarity::Epic:      return SRGB(200, 146, 250, A);
-		case EDuckRarity::Legendary: return SRGB(255, 190, 66, A);
+		case EDuckRarity::Common:    return SRGB(214, 212, 208, A);
+		case EDuckRarity::Rare:      return SRGB(102, 188, 255, A);
+		case EDuckRarity::Epic:      return SRGB(198, 142, 252, A);
+		case EDuckRarity::Legendary: return BillLit(A);
 		default:                     return Feather(A);
 		}
 	}
 
-	/** A bright rarity or ability colour as flat paint for a slot, dark enough for the icon on it */
+	/** A bright rarity or ability colour mixed into deep carved slate so icons pop cleanly over it */
 	inline FLinearColor SlotPaint(const FLinearColor& C, float A = 1.f)
 	{
-		return FLinearColor(C.R * .30f + .008f, C.G * .30f + .012f, C.B * .30f + .010f, A);
+		return FLinearColor(C.R * .24f + .018f, C.G * .24f + .016f, C.B * .24f + .022f, A);
 	}
 
 	inline float Luminance(const FLinearColor& C) { return C.R * .2126f + C.G * .7152f + C.B * .0722f; }

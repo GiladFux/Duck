@@ -287,6 +287,7 @@ namespace DuckGiantBout
 				if (Shots.IsValidIndex(Run->Shot) && Run->Age >= Shots[Run->Shot]) Shoot(FString::Printf(TEXT("%s-%d"), Name, Run->Shot++));
 			}
 			if (Boss->AbilitySystemComponent->HasMatchingGameplayTag(DuckTags::State_Invulnerable) || Run->Age < .5f) return false;
+			Test.TestTrue(TEXT("The transition releases the boss within 1.65 seconds"), Run->Age < 1.65f);
 			FPeek::Reset(*Boss, 1000.f);
 			return true;
 		}, [&Test, Phase]() { Test.AddError(FString::Printf(TEXT("Phase %d never began"), Phase)); return true; }, 8.f));

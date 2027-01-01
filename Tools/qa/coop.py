@@ -35,6 +35,8 @@ def launch(directory, port, host, scenario="run"):
         args.extend(["-DuckCoopPads", "-PktLag=45", "-PktLagVariance=10"])
     if scenario == "punch":
         args.extend(["-DuckCoopPunch", "-PktLag=45", "-PktLagVariance=10"])
+    if scenario == "bosses":
+        args.append("-DuckCoopBosses")
     if scenario == "soak":
         # As fast as it can, so that a frame that takes longer and longer shows.
         args = [str(arg).replace("t.MaxFPS 60", "t.MaxFPS 0") if host else arg for arg in args]
@@ -98,7 +100,7 @@ def validate(report, scenario):
 def run(scenario):
     directory = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     directory.mkdir(parents=True)
-    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven", "pads": "jump pads", "punch": "Comet Punch", "soak": "long fight", "visuals": "guest portals and fox"}[scenario]
+    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven", "pads": "jump pads", "punch": "Comet Punch", "bosses": "co-op bosses", "soak": "long fight", "visuals": "guest portals and fox"}[scenario]
     print(f"Evidence for {name} in {directory}", flush=True)
     report = {"status": "FAIL", "scenario": name, "exit_codes": {}}
     processes = {}
@@ -139,6 +141,11 @@ def run(scenario):
                 if path.exists():
                     report[role] = inspect(path)
         validate(report, scenario)
+        if scenario == "bosses":
+            client_log = (directory / "client.log").read_text(errors="replace")
+            for stage in (2, 3, 4, 5):
+                if f"DuckCoop boss stage {stage} guest ok" not in client_log:
+                    raise ValueError(f"Guest did not complete boss stage {stage}")
         if scenario == "visuals":
             def gates(role):
                 return re.findall(r"DuckVisual gate (\d+) seed (\d+)", (directory / f"{role}.log").read_text(errors="replace"))
@@ -166,9 +173,11 @@ def main():
         return 0 if run("punch") else 1
     if "--soak" in sys.argv:
         return 0 if run("soak") else 1
+    if "--bosses" in sys.argv:
+        return 0 if run("bosses") else 1
     # Separate ports and evidence folders, so the pairs can run together.
     with ThreadPoolExecutor(3) as pool:
-        return 0 if all(list(pool.map(run, ("run", "late", "menu", "haven", "pads", "punch")))) else 1
+        return 0 if all(list(pool.map(run, ("run", "late", "menu", "haven", "pads", "punch", "bosses")))) else 1
 
 
 if __name__ == "__main__":

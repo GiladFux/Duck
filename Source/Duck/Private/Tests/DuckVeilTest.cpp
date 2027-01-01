@@ -455,7 +455,43 @@ bool FDuckVeilTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Phases come in order"), Veil->BossPhase, Phase);
 			TestEqual(TEXT("Nothing of the last phase is left"), VeilCount<ADuckFoxMark>(World) + VeilCount<ADuckVeilMark>(World), 0);
 		});
-		Step(1.9f, []() {});
+		Step(1.38f, [=, this]()
+		{
+			auto* Veil = FindVeil(World);
+			auto* Land = Mode->GetWorldBuilder();
+			if (!TestNotNull(TEXT("Veil resumes combat"), Veil)) return;
+			TestFalse(TEXT("Phase lock clears within 1.53 seconds"), Veil->GetAbilitySystemComponent()->HasMatchingGameplayTag(DuckTags::State_Invulnerable));
+			TestTrue(FString::Printf(TEXT("Veil resumes in phase %d (move %d, movement %d)"), Phase, Veil->GetAttack(), int32(Veil->GetCharacterMovement()->MovementMode.GetValue())), Veil->GetVeilAttack() == (Phase == 2 ? V::Orbit : V::Eclipse));
+			const FVector Center = Land->BossArenaCenter;
+			if (Phase == 2)
+			{
+				for (double X : {-700., 700.}) for (double Y : {-700., 700.})
+					TestEqual(TEXT("Alternating quadrants"), Veil->IsLit(Center + FVector(X, Y, 0.)), X * Y > 0.);
+				TestTrue(TEXT("Several marks travel with the orb"), VeilCount<ADuckVeilMark>(World) >= 2);
+			}
+			else
+			{
+				const auto Pools = Land->GetLightPools();
+				TestEqual(TEXT("Three refuges"), Pools.Num(), 3);
+				TestFalse(TEXT("The centre is dark"), Veil->IsLit(Center));
+				for (const FVector& Pool : Pools)
+				{
+					const FVector Out = (Pool - Center).GetSafeNormal2D();
+					TestTrue(TEXT("Inner edge in light"), Veil->IsLit(Pool + Out * (ADuckWorldBuilder::LightPoolRadius - 10.)));
+					TestFalse(TEXT("Outer edge in shadow"), Veil->IsLit(Pool + Out * (ADuckWorldBuilder::LightPoolRadius + 10.)));
+				}
+			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots")))
+				FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Dial-%d.png"), Phase), true, false);
+		});
+		Step(.52f, []() {});
+		if (Phase == 3) Step(2.f, [=, this]()
+		{
+			auto* Veil = FindVeil(World);
+			if (!TestNotNull(TEXT("The eclipse continues"), Veil)) return;
+			TestFalse(TEXT("Moon follows the solar pulse"), Veil->IsSunAttack());
+			TestEqual(TEXT("One warning inside each pool"), VeilCount<ADuckVeilMark>(World), 3);
+		});
 	}
 	Step(.2f, [=, this]() { if (ADuckEclipseVeil* Veil = FindVeil(World)) TestTrue(TEXT("Something to clean up"), Veil->ForceSky(V::Call, true)); });
 	Step(.4f, [=, this]()

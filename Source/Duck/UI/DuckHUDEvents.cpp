@@ -150,8 +150,7 @@ void ADuckHUD::DrawStageEvent()
 	}
 	// Time when there is a clock, otherwise how far it has come
 	const float Part = bClock ? Left / FMath::Max(1.f, Event.Duration) : float(Event.Count) / FMath::Max(1, Event.Target);
-	U.Fill(Hollow(), Edge, BarY + 23.f, W - 2.f * Edge, 5.f);
-	U.Fill(bHurry ? SRGB(255, 104, 84) : Tint, Edge, BarY + 23.f, (W - 2.f * Edge) * FMath::Clamp(Part, 0.f, 1.f), 5.f);
+	DrawProgressBar(U.X + Edge * S, U.Y + (BarY + 21.f) * S, (W - 2.f * Edge) * S, 8.f * S, FMath::Clamp(Part, 0.f, 1.f), bHurry ? Danger() : Tint, Hollow(), TEXT(""), 0);
 }
 
 void ADuckHUD::DrawEventMarker(const FVector& Point, const FVector& Ground, const FString& Name, FLinearColor Tint)

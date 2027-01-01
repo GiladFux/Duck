@@ -21,6 +21,7 @@ namespace DuckRook
 	};
 	constexpr float Phases[] = {.66f, .33f};
 	constexpr float SkateSpeed = 2300.f;
+	constexpr float KeepBreak = .42f;
 	const FDuckJointPose Hidden = {FVector::ZeroVector, FRotator::ZeroRotator, FVector(.001)};
 }
 using namespace DuckRook;
@@ -115,6 +116,8 @@ void UDuckRookBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
 void UDuckRookBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float Duration) const
 {
 	const auto Pose = EDuckRookPose(InPose);
+	// The tower breaks at .6 in the authored motion, just as the knight starts to emerge.
+	if (Pose == EDuckRookPose::Burst) Time *= .6f / KeepBreak;
 	if (Stage == 1 || Pose == EDuckRookPose::Burst) ComposeKeep(Key, Pose, Time, Duration);
 	else Key[Keep] = Hidden;
 	if (Stage > 1) ComposeKnight(Key, Pose, Time, Duration);
@@ -524,7 +527,7 @@ FString ADuckGlacierRook::DescribeAttack() const
 	case ERook::Slam: return TEXT("SHIELD DROP  ·  Jump the wave");
 	case ERook::Ramparts: return TEXT("RAMPARTS  ·  Keep a wall between you");
 	case ERook::Charge: return TEXT("CHARGE  ·  Let it run into an ice wall");
-	case ERook::Spit: return TEXT("MERLONS  ·  Leave the circles");
+	case ERook::Spit: return TEXT("MERLONS  ·  Weave between the volleys");
 	case ERook::Whirl: return TEXT("WHIRL  ·  Get away from it");
 	case ERook::Thrusts: return TEXT("THREE THRUSTS  ·  Step aside");
 	case ERook::KnightMoves: return TEXT("KNIGHT'S MOVE  ·  Two ahead, one aside");
@@ -568,7 +571,7 @@ int32 ADuckGlacierRook::PickAttack(ADuckPlayerCharacter& Target, double Distance
 		Offer(ERook::Bash, bClose ? 2.f : 0.f);
 		Offer(ERook::Slam, bClose ? 1.5f : Distance < 900. ? .6f : 0.f);
 		Offer(ERook::Charge, bClose ? .6f : 2.4f);
-		Offer(ERook::Spit, bFar ? 2.f : bClose ? 0.f : .8f);
+		Offer(ERook::Spit, bFar ? 2.8f : bClose ? 0.f : 1.4f);
 	}
 	else if (BossPhase == 2)
 	{
@@ -679,24 +682,46 @@ bool ADuckGlacierRook::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 	case ERook::Spit:
 		for (int32 I = 0; I < 4; ++I)
 		{
-			After(I * .62f, [this]() { Turning = .4f; Strike(EPose::Spit, .45f); });
-			After(I * .62f + .45f, [this]()
+			// Turn to the next living duck before firing. The first volley follows normal aggro.
+			const float At = I * .54f;
+			After(At, [this, I]()
+			{
+				const auto Players = LivingPlayers();
+				if (Players.IsEmpty()) return;
+				const int32 Current = Players.IndexOfByKey(Prey.Get());
+				if (I > 0 || Current == INDEX_NONE) Prey = Players[(Current + 1) % Players.Num()];
+				Turning = .34f;
+				Strike(EPose::Spit, .36f);
+			});
+			After(At + .36f, [this]()
 			{
 				ADuckPlayerCharacter* Player = Prey.Get();
-				FVector Floor;
-				if (!Player || !FindFloor(Lead(*Player, .6f), Floor)) return;
-				WarnFan(Floor, FVector::ForwardVector, 250.f, 180.f, 1.f);
+				if (!Player || Player->IsDead()) return;
+				const FVector Center = Lead(*Player, .25f);
+				const FVector Mouth = Body->GetJoint(Crown).TransformPosition(FVector(210., 0., 20.));
+				// Randomise the flanks before showing the marks. Leave room to dodge between impacts.
+				const FVector Way = (Center - Feet()).GetSafeNormal2D();
+				const FVector Side = Way.IsNearlyZero() ? GetActorRightVector() : FVector(-Way.Y, Way.X, 0.);
+				const FVector Across = Side.RotateAngleAxis(FMath::FRandRange(-28.f, 28.f), FVector::UpVector);
 				Cry(TEXT("SFX_BoulderThrow"), .9f);
-				ADuckBossBlock::Throw(*this, EDuckBossBlock::Merlon, Body->GetJoint(Crown).TransformPosition(FVector(210., 0., 20.)), Floor, 1.f, 300.f, 0.f, [this, Floor]()
+				for (int32 Lane = -1; Lane <= 1; ++Lane)
 				{
-					HitFan(Floor, FVector::ForwardVector, 250.f, 180.f, 220.f, .8f, 480.f);
-					Frost(Floor, 300.f);
-					Quake(Floor, 900.f, 4.f);
-					Cry(TEXT("SFX_FrostShatter"), 1.1f, .9f);
-				});
+					FVector Floor;
+					if (!FindFloor(Center + Across * (Lane * FMath::FRandRange(820.f, 1120.f)), Floor)) continue;
+					const float Radius = Lane ? 175.f : 220.f;
+					WarnFan(Floor, FVector::ForwardVector, Radius, 180.f, .9f);
+					ADuckBossBlock::Throw(*this, EDuckBossBlock::Merlon, Mouth, Floor, .9f, Lane ? 390.f : 270.f, 0.f, [this, Floor, Radius, Lane]()
+					{
+						HitFan(Floor, FVector::ForwardVector, Radius, 180.f, 220.f, Lane ? .55f : .8f, 480.f);
+						Frost(Floor, Radius);
+						if (Lane) return;
+						Quake(Floor, 900.f, 4.f);
+						Cry(TEXT("SFX_FrostShatter"), 1.1f, .9f);
+					});
+				}
 			});
 		}
-		After(3.1f, [this]() { FinishAttack(); });
+		After(2.95f, [this]() { FinishAttack(); });
 		return true;
 	case ERook::Whirl: case ERook::Spin:
 	{
@@ -1101,10 +1126,10 @@ float ADuckGlacierRook::BeginPhase(int32 Phase)
 	SetArena(uint8(Phase - 1));
 	if (Phase == 2)
 	{
-		Strike(EPose::Burst, .6f);
+		Strike(EPose::Burst, KeepBreak);
 		Cry(TEXT("SFX_GlacierTortoise_Special"), .7f, 1.3f);
-		WarnFan(Feet(), GetActorForwardVector(), 520.f, 180.f, .6f);
-		After(.6f, [this]()
+		WarnFan(Feet(), GetActorForwardVector(), 560.f, 180.f, KeepBreak);
+		After(KeepBreak, [this]()
 		{
 			// The stones push everyone back, without a wound.
 			for (ADuckPlayerCharacter* Player : LivingPlayers())
@@ -1117,22 +1142,24 @@ float ADuckGlacierRook::BeginPhase(int32 Phase)
 			Cry(TEXT("SFX_PylonShatter"), .7f, 1.4f);
 			Cry(TEXT("SFX_FrostShatter"), .7f, 1.3f);
 		});
-		After(1.45f, [this]() { Cry(TEXT("SFX_DuckQuack"), .55f, 1.5f); });
-		return 2.15f;
+		After(1.f, [this]() { Cry(TEXT("SFX_DuckQuack"), .55f, 1.5f); });
+		return 1.47f;
 	}
 	// The floor turns to a mirror, and he pushes off.
 	GetCharacterMovement()->GroundFriction = 2.2f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 500.f;
-	Strike(EPose::Call, .8f);
+	Strike(EPose::Call, .56f);
 	Cry(TEXT("SFX_DuckQuack"), .5f, 1.5f);
-	After(.8f, [this]()
+	After(.56f, [this]()
 	{
-		for (int32 I = 1; I <= 3; ++I) Frost(Feet(), 500.f * I);
+		Frost(Feet(), 500.f);
 		Quake(Feet(), 5000.f, 9.f);
 		Cry(TEXT("SFX_FrostBreath"), .7f, 1.4f);
 		Cry(TEXT("SFX_PylonShatter"), 1.1f);
 	});
-	return 1.5f;
+	After(.68f, [this]() { Frost(Feet(), 1000.f); });
+	After(.8f, [this]() { Frost(Feet(), 1500.f); });
+	return .98f;
 }
 
 void ADuckGlacierRook::ClearKind()

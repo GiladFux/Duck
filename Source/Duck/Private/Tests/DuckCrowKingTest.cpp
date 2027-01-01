@@ -330,6 +330,12 @@ namespace
 			if (Case.bAnswer) Test->TestEqual(Name + TEXT(": nothing hits"), Hits.Num(), 0);
 			else Test->TestTrue(Name + TEXT(": it hits"), Hits.Num() > 0);
 			if (Case.Attack == C::Chain && !Case.bAnswer) Test->TestEqual(TEXT("All three cuts hit whoever stands still"), Hits.Num(), 3);
+			if (Case.Attack == C::Road) Test->TestTrue(TEXT("One feather never waits for a missing second trip"), Age < 2.f);
+			if (!Case.bAnswer && (Case.Attack == C::Pincer || Case.Attack == C::Scissors || Case.Attack == C::Carousel))
+			{
+				if (auto* Shade = King->GetShade()) Test->TestTrue(Name + TEXT(" ends with separate targets"), King->GetHorizontalDistanceTo(Shade) >= 800.f);
+				else Test->AddError(TEXT("The second self disappeared during a duet"));
+			}
 			if (Case.Attack == C::Plant) Test->TestTrue(TEXT("Feathers stay in the floor"), Most >= 2);
 			return true;
 		}
@@ -460,7 +466,12 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 			const ADuckCrowKing* King = FindKing(World);
 			return !King || !King->GetAbilitySystemComponent()->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
 		}, [=, this]() { AddError(FString::Printf(TEXT("He stays untouchable in phase %d"), Phase)); return true; }, 6.f));
-		Step(.1f, []() {});
+		Step(.1f, [=, this]()
+		{
+			if (Phase != 3) return;
+			auto* King = FindKing(World);
+			TestTrue(TEXT("The split opens at least nine metres apart"), King && King->GetShade() && King->GetHorizontalDistanceTo(King->GetShade()) >= 900.f);
+		});
 		if (Phase == 3)
 		{
 			// Only blows on the crowned one count, before and after the crown has flown.
@@ -482,7 +493,12 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 			Step(.1f, [=]() { TryBoth(false); });
 			Step(.1f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("He throws the crown"), King->ForceAttack(int32(C::Swap))); });
 			for (int32 I = 0; I < 3; ++I) Step(.3f, [=]() { if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Swap-%d.png"), I), true, false); });
-			Step(.7f, [=]()
+			Step(.2f, [=, this]()
+			{
+				auto* King = FindKing(World);
+				TestTrue(TEXT("The crown reaches the other head within 1.1 seconds"), King && King->GetShade() && King->GetCrowned() == King->GetShade());
+			});
+			Step(.5f, [=]()
 			{
 				TryBoth(true);
 				if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Swap-3.png"), true, false);

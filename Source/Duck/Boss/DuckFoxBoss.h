@@ -28,6 +28,7 @@ namespace DuckFox
 
 	inline constexpr float DashSpeed = 4300.f;
 	inline constexpr float DashHalfWidth = 150.f;
+	inline constexpr float BloomRadius = 206.f;
 	inline constexpr float DashDamage = 1.f;
 	inline constexpr float TrailDamage = .4f;
 
@@ -87,7 +88,7 @@ public:
 	EDuckFoxAttack GetAttack() const { return Attack; }
 	static int32 WispCount(int32 Phase, int32 Players) { return 3 + 2 * Phase + 2 * (Players - 1); }
 	static int32 MirageCount(int32 Phase, int32 Players) { return 2 + Phase + (Players - 1); }
-	static int32 DashCount(int32 Phase) { return Phase == 1 ? 2 : 3; }
+	static int32 BloomCount(int32 Phase) { return Phase == 1 ? 2 : 3; }
 	/** Picks from what fits the distance, and never the same attack three times in a row. */
 	static EDuckFoxAttack PickAttack(int32 Phase, double Distance, bool bPerched, bool bHuntReady, EDuckFoxAttack Last, EDuckFoxAttack BeforeLast);
 
@@ -154,6 +155,8 @@ protected:
 		bool bCollisionSwapped = false;
 	};
 	TArray<FDash> Dashes;
+	TArray<FVector> Blossoms;
+	void AimBlossoms(const ADuckPlayerCharacter& Target);
 	bool StartDash(ADuckEnemyCharacter& Runner, const FVector& Through, float Windup, double Overshoot, float Damage, bool bTrail);
 	bool StartDashInternal(ADuckEnemyCharacter& Runner, const FVector& Through, float Windup, double Overshoot, float Damage, bool bTrail, bool bSteerAround);
 	void EndDash(FDash& Dash);

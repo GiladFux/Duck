@@ -21,7 +21,7 @@ enum class EDuckKingAttack : uint8
 	Boulders,		// Stay as cover and as high ground
 	Furnace,		// Boulders keep it off, and so does his back
 	Embers,			// Three burning fists
-	Slide,			// On his belly across the arena
+	Slide,			// Eruption train. Retains the former slide attack ID.
 	// One arm
 	Sweep,			// There and back, both to be jumped
 	Club,			// Overhead along a lane, and stuck
@@ -33,7 +33,7 @@ enum class EDuckKingAttack : uint8
 enum class EDuckKingPose : uint8
 {
 	Idle, FistR, FistL, Stuck, Hammer, Clap, Dig, Crouch, Fly, Flop, Sit,
-	Roar, Heave, Furnace, Slide, Tear, SweepR, SweepL, Club, ClubStuck, Bat, Stamp, Worn, Death
+	Roar, Heave, Furnace, Erupt, Tear, SweepR, SweepL, Club, ClubStuck, Bat, Stamp, Worn, Death
 };
 
 /** A whole posture. Places are in the space of the body: origin at the feet, +X ahead, +Y right. */

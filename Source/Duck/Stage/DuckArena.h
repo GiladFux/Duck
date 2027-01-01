@@ -68,6 +68,7 @@ struct FDuckArena
 	TArray<FCue> Cues;
 	TArray<FDuckSky> Skies;
 	TWeakObjectPtr<UStaticMeshComponent> Storm;
+	TWeakObjectPtr<UStaticMeshComponent> Lava;
 	int32 Serial = 0;
 	int32 FromAct = 0, ShownAct = 0;
 	float Since = 1000.f;
