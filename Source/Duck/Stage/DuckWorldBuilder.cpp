@@ -798,6 +798,10 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		TEXT("/Game/Duck/Meshes/SM_Arena_GardenRocks.SM_Arena_GardenRocks"),
 		TEXT("/Game/Duck/Meshes/SM_Arena_TeaDeck.SM_Arena_TeaDeck"),
 		TEXT("/Game/Duck/Meshes/SM_Arena_HallFloor.SM_Arena_HallFloor"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_BoardFloor.SM_Arena_BoardFloor"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_Pawn.SM_Arena_Pawn"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_PawnBroken.SM_Arena_PawnBroken"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_IceTerrace.SM_Arena_IceTerrace"),
 		TEXT("/Game/Duck/Meshes/SM_Arena_HallSteps.SM_Arena_HallSteps"),
 		TEXT("/Game/Duck/Meshes/SM_Arena_HallPier.SM_Arena_HallPier"),
 		TEXT("/Game/Duck/Meshes/SM_Arena_ChandelierFallen.SM_Arena_ChandelierFallen") })

@@ -322,6 +322,7 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 		return;
 	}
 
+	if (HasOwnArena(Chapter) && Chapter < 5) return;
 	// Sculpted Boss Arena Skylines beyond the arena lip for Chapters 2-5 (zero BasicShapes!).
 	if (Chapter == 2)
 	{

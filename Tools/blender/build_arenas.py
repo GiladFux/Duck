@@ -15,13 +15,13 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from arena_palette import PALETTE  # noqa: E402
+from arena_palette import PALETTE, ROOM  # noqa: E402
 from build_campaign_biome_assets import OUT_DIR, TAU  # noqa: E402
 from build_place_props import Prop  # noqa: E402
 
 sin, cos, pi = math.sin, math.cos, math.pi
 NAMES = list(PALETTE)
-SLOTS = ("Paint", "Soft", "Cloth", "Leaves")
+SLOTS = ("Paint", "Soft", "Cloth", "Leaves", "Ice", "Dial")
 RADIUS = 57.6
 
 
@@ -97,7 +97,7 @@ class Arena(Prop):
         return faces
 
     def export(self):
-        bm, palette = self.bm, len(NAMES)
+        bm, palette = self.bm, ROOM
         bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
         uv = bm.loops.layers.uv.new("UVMap")
         low, high, feet = self.fade
@@ -961,6 +961,283 @@ def falling_leaves():
     p.export()
 
 
+# ---------------------------------------------------------------------------- 2 The frozen keep
+
+def board_floor():
+    """A chessboard frozen into the lake: squares of stone with snow in the joints, and squares of clear ice"""
+    p = Arena("BoardFloor", 51)
+    p.spread = .05
+    disc(p, 59., -.07, "BoardGrout", 96)
+    side, half = 6., 10
+    for i in range(-half, half):
+        for k in range(-half, half):
+            q = clip([(i * side, k * side), ((i + 1) * side, k * side), ((i + 1) * side, (k + 1) * side), (i * side, (k + 1) * side)], 51.6)
+            if len(q) < 3 or area(q) < 1.2:
+                continue
+            if (i + k) % 2:
+                p.tile(q, "BoardPale", gap=.06, bevel=.14)
+            else:
+                p.slot = 4
+                f = p.tile(q, "IceBlue", gap=.06, bevel=.05)
+                p.slot = 0
+                for g in f[1:]:
+                    g[p.kind] = 0
+    # The frame of the board with a line of gold
+    for k in range(48):
+        a0, a1 = TAU * k / 48, TAU * (k + 1) / 48
+        p.tile([polar3(a0, 51.7), polar3(a1, 51.7), polar3(a1, 55.), polar3(a0, 55.)], "BoardEdge", gap=.05, bevel=.14)
+        p.tile([polar3(a0, 55.5), polar3(a1, 55.5), polar3(a1, 58.9), polar3(a0, 58.9)], "KeepStone", gap=.05, bevel=.14)
+        p.flat([polar3(a0, 55.1, -.01), polar3(a1, 55.1, -.01), polar3(a1, 55.4, -.01), polar3(a0, 55.4, -.01)], "Gold")
+    # A crown in gold round the middle of the board
+    for k in range(48):
+        a0, a1 = TAU * k / 48, TAU * (k + 1) / 48
+        p.flat([polar3(a0, 5.35, .006), polar3(a1, 5.35, .006), polar3(a1, 5.6, .006), polar3(a0, 5.6, .006)], "Gold")
+    for k in range(8):
+        a = TAU * (k + .5) / 8
+        p.flat([polar3(a - .13, 5.8, .006), polar3(a + .13, 5.8, .006), polar3(a, 7.1 if k % 2 else 6.6, .006)], "Gold")
+    ring = [[polar3(TAU * k / 96, r, z) for k in range(96)] for r, z in ((58.9, 0.), (59.3, -.3), (59.6, -3.))]
+    p.loft(ring, "M_KeepDark", cap_start=False, cap_end=False)
+    p.export()
+
+
+def ball(p, c, r, mat, tall=1., sides=10):
+    c = Vector(c)
+    return p.loft([[c + Vector((cos(TAU * k / sides) * r * sin(t), sin(TAU * k / sides) * r * sin(t), -cos(t) * r * tall)) for k in range(sides)] for t in (.35, .8, 1.25, 1.75, 2.25, 2.75)], "M_" + mat)
+
+
+def duck_face(p, c, r, eye="EyeGlow", mat="Bill"):
+    """Bill and stern eyes on a ball of radius r, looking along -X"""
+    c = Vector(c)
+    def at(x, y, z):
+        return c + Vector((x, y, z)) * r
+    for low, high, out in ((-.42, -.12, 1.62), (-.12, .16, 1.85)):
+        p.hull([at(-.7, -.5, low), at(-.7, .5, low), at(-.7, -.42, high + .1), at(-.7, .42, high + .1), at(-out, -.46, low + .1), at(-out, .46, low + .1), at(-out - .12, -.3, (low + high) / 2), at(-out - .12, .3, (low + high) / 2),
+                at(-out + .1, -.34, high - .03), at(-out + .1, .34, high - .03)], mat)
+    for s in (-1, 1):
+        p.stone(at(-.83, s * .47, .33), (.16 * r, .3 * r, .22 * r), eye, rot=(0, 0, s * -.5), bevel=0, wear=0)
+        p.stone(at(-.87, s * .46, .52), (.3 * r, .46 * r, .12 * r), "Navy", rot=(s * -.42, 0, s * -.5), bevel=.02 * r, wear=0)
+
+
+def snow_cap(p, c, r, thick, sides=10):
+    c = Vector(c)
+    p.loft([[c + Vector((cos(TAU * k / sides) * r * w, sin(TAU * k / sides) * r * w, z * thick)) for k in range(sides)] for z, w in ((-.3, 1.03), (.35, 1.05), (.8, .8), (1., .4))], "M_Snow")
+
+
+def pawn(broken=False):
+    """A pawn of the board, as tall as three heroes, with a bill. Broken: lies in the snow"""
+    p = Arena("PawnBroken" if broken else "Pawn", 52)
+    p.fade = (0., 4.2, .66)
+    if not broken:
+        p.prism((0, 0, .22), 1.3, 1.22, .6, 10, "M_KeepDark", bevel=.1)
+        p.prism((0, 0, .66), 1.08, .98, .34, 10, "M_Gold", bevel=.07)
+        p.profile_turn((0, 0, 0), ((.8, .98), (1.15, .78), (1.9, .54), (2.5, .48)), 10, "M_Ivory")
+        p.prism((0, 0, 2.58), .82, .82, .22, 10, "M_Gold", bevel=.07)
+        ball(p, (0, 0, 3.32), .84, "Ivory")
+        duck_face(p, (0, 0, 3.3), .84, "Navy")
+        snow_cap(p, (0, 0, 3.94), .5, .34)
+        for k in range(5):
+            p.rock(polar3(k * 1.31, 1.25, .1), (.5, .45, .28), "Snow", count=10)
+    else:
+        p.fade = (0., 1.6, .68)
+        p.loft([[Vector((x, cos(TAU * k / 10) * r + x * .12, .62 + sin(TAU * k / 10) * r)) for k in range(10)] for x, r in ((-1.9, .55), (-1.2, .62), (-.5, .82), (-.1, 1.02))], "M_Ivory")
+        p.loft([[Vector((x, cos(TAU * k / 10) * r + x * .12, .62 + sin(TAU * k / 10) * r)) for k in range(10)] for x, r in ((-.1, 1.1), (.2, 1.1))], "M_Gold")
+        p.loft([[Vector((x, cos(TAU * k / 10) * r + x * .12, .62 + sin(TAU * k / 10) * r)) for k in range(10)] for x, r in ((.2, 1.22), (.75, 1.3))], "M_KeepDark")
+        ball(p, (-3.3, .7, .66), .84, "Ivory")
+        duck_face(p, (-3.3, .7, .66), .84, "Navy")
+        for k in range(7):
+            p.rock((p.u(-3., 1.), p.u(-1.4, 1.4), -.02), (.8, .6, .3), "Snow", count=10)
+    p.export()
+
+
+def chess_monarch(name, seed, body, edge, queen):
+    """The king and the queen of the board stand in the ice of the lake, 36 m high"""
+    p = Arena(name, seed)
+    p.fade = (-2., 30., .55)
+    k = 1. if not queen else .93
+    p.prism((0, 0, .2), 8.4, 8., 3.6, 14, "M_" + body, bevel=.5)
+    p.prism((0, 0, 2.6), 7.1, 6.6, 1.5, 14, "M_Gold", bevel=.3)
+    waist = ((3.3, 6.5), (5.2, 5.2), (9., 3.7 * k), (14.5, 2.9 * k), (19., 2.8 * k), (21., 3.3 * k))
+    p.profile_turn((0, 0, 0), waist, 14, "M_" + body)
+    # Ribs run up the cloak and catch the light
+    for i in range(7):
+        a = TAU * i / 7
+        p.tube([polar3(a, r * 1.01, z) for z, r in waist], [.5, .42, .34, .28, .26, .3], 5, "M_" + edge)
+    for z, r, mat in ((21.3, 4.4, "Gold"), (22.2, 3.7, edge), (23., 4.1, "Gold")):
+        p.prism((0, 0, z), r, r, .9, 14, "M_" + mat, bevel=.22)
+    ball(p, (0, 0, 26.6), 3.9, body, sides=12)
+    duck_face(p, (0, 0, 26.4), 3.9)
+    # Crown
+    p.profile_turn((0, 0, 0), ((29.1, 3.), (30.3, 3.3), (31., 3.5)), 14, "M_Gold")
+    n = 9 if queen else 5
+    for i in range(n):
+        a = TAU * i / n + (0 if queen else pi)
+        q = polar3(a, 3.2, 31.)
+        out = polar3(a, .9 if queen else .25, 2.3 if queen else 2.9)
+        t = Vector((-sin(a), cos(a), 0)) * (.8 if queen else 1.5)
+        p.hull([q - t, q + t, q + polar3(a, .5) - t, q + polar3(a, .5) + t, q + out], "Gold")
+        p.rock(q + out, (.5, .5, .55), "IceBlue", count=10)
+    if queen:
+        ball(p, (0, 0, 32.3), 1.5, "IceBlue")
+    else:
+        p.stone((0, 0, 34.2), (.9, 1.1, 5.6), "Gold", bevel=.16, wear=0)
+        p.stone((0, 0, 35.), (.9, 3.6, 1.1), "Gold", bevel=.16, wear=0)
+    # Snow on the shoulders and long icicles below the collar
+    snow_cap(p, (0, 0, 29.3), 2.9, .9, 12)
+    for i in range(22):
+        a = TAU * i / 22 + p.u(-.08, .08)
+        r, l = 4.1, p.u(1.2, 3.6)
+        c = polar3(a, r, 21.1)
+        p.hull([c + Vector((.26, 0, 0)), c + Vector((-.13, .22, 0)), c + Vector((-.13, -.22, 0)), c + Vector((0, 0, -l))], "IceBlue")
+    for i in range(14):
+        a, r = TAU * i / 14 + p.u(-.1, .1), p.u(8., 10.)
+        s = p.u(1.6, 3.)
+        p.rock(polar3(a, r, .2), (s * 1.3, s, s * .7), "Snow" if i % 3 else "IceBlue", count=12)
+    p.export()
+
+
+def rampart():
+    """A piece of the wall round the board, 15.6 m along Y. The board lies towards -X."""
+    p = Arena("Rampart", 55)
+    p.fade = (-2., 3.4, .6)
+    p.stone((.6, 0, -.4), (2.2, 15.9, 4.4), "KeepStone", bevel=.14, wear=0)
+    p.stone((-.55, 0, -.9), (.6, 15.9, 1.9), "KeepDark", bevel=.1, wear=0)
+    for i in range(5):
+        y = -6.3 + 3.15 * i
+        p.stone((.1, y, 2.45), (1.1, 1.75, 1.5), "KeepStone", bevel=.12, wear=.02)
+        p.rock((.1, y, 3.2), (.85, 1.15, .32), "Snow", count=13)
+    p.stone((1., 0, 1.86), (1.1, 15.7, .26), "Snow", bevel=.1, wear=0)
+    for i in range(3):
+        y = -5. + 5. * i
+        p.stone((-.58, y, .55), (.14, 1.5, 1.9), "BannerRed" if i == 1 else "KeepDark", bevel=.03, wear=0)
+        if i == 1:
+            p.stone((-.68, y, .8), (.08, .7, .7), "Gold", rot=(pi / 4, 0, 0), bevel=.02, wear=0)
+    p.export()
+
+
+def keep_tower():
+    """A watch tower 24 m high. Its foot is its pivot: it falls over in one piece."""
+    p = Arena("KeepTower", 56)
+    p.fade = (-2., 22., .58)
+    p.profile_turn((0, 0, 0), ((-3., 4.8), (2., 4.2), (4., 3.6), (16., 3.2), (17.4, 4.1), (20., 4.1)), 8, "M_KeepStone")
+    p.prism((0, 0, 17.2), 4.35, 4.35, .7, 8, "M_Gold", bevel=.15)
+    for k in range(8):
+        a = TAU * (k + .5) / 8
+        p.stone(polar3(a, 3.6, 20.7), (1.2, 1.7, 1.9), "KeepStone", rot=(0, 0, a), bevel=.14)
+        p.rock(polar3(a, 3.6, 21.7), (.85, 1.1, .35), "Snow", count=11)
+    for z in (6., 11.):
+        for k in range(4):
+            a = TAU * k / 4 + z
+            p.stone(polar3(a, 3.45 - z * .012, z), (.5, .8, 2.2), "Navy", rot=(0, 0, a), bevel=.05)
+    p.profile_turn((0, 0, 0), ((20., 2.6), (21., 2.7), (26.5, .15)), 8, "M_BannerRed")
+    p.tube([(0, 0, 26.), (0, 0, 29.)], [.14, .08], 5, "M_Gold")
+    for k in range(10):
+        s = p.u(1., 2.)
+        p.rock(polar3(TAU * k / 10, 4.6, -.2), (s * 1.2, s, s * .6), "Snow", count=10)
+    p.export()
+
+
+def ice_terrace():
+    """Two broad steps of ice and snow: room above the waves on the ground"""
+    p = Arena("IceTerrace", 57)
+    p.fade = (0., 1.2, .75)
+    for z, w, d, mat, turn in ((.16, 7.6, 3.9, "KeepStone", 0.), (.5, 5.7, 2.9, "IceBlue", .2)):
+        q = []
+        for k in range(12):
+            a = TAU * k / 12 + turn
+            q.append((cos(a) * w * p.u(.93, 1.05), sin(a) * d * p.u(.93, 1.05)))
+        p.loft([[Vector((x * s, y * s, z + h)) for x, y in q] for h, s in ((-.6, 1.02), (.18, 1.), (.28, .96))], "M_" + mat)
+    p.loft([[Vector((cos(TAU * k / 12) * 5.1 * s, sin(TAU * k / 12) * 2.5 * s, z)) for k in range(12)] for z, s in ((.7, 1.), (.84, .97), (.9, .85))], "M_Snow")
+    p.export()
+
+
+def frozen_peaks():
+    """Sharp mountains round the lake in two ranges"""
+    p = Arena("Peaks", 58)
+    p.fade = (-10., 60., .74)
+    for reach, count, high, mat in ((170., 19, 38., "PeakNear"), (290., 17, 92., "PeakFar")):
+        for k in range(count):
+            a = TAU * (k + .5) / count + p.u(-.07, .07)
+            gap = abs(a if a < pi else a - TAU)
+            h, s = high * p.u(.6, 1.15) * (.5 if gap < .3 else 1.75 if gap > 2.2 and reach > 200 else 1.), reach * .17
+            c = polar3(a, reach * p.u(.95, 1.1))
+            out = [(cos(TAU * i / 7) * p.u(.85, 1.2), sin(TAU * i / 7) * p.u(.85, 1.3)) for i in range(7)]
+            lean = Vector((p.u(-.2, .2) * s, p.u(-.2, .2) * s, 0))
+            def ring(t, w):
+                return [c + lean * t + Vector((x * s * w, y * s * w, h * t + (.06 * h * (i % 2) if t > .5 else 0))) for i, (x, y) in enumerate(out)]
+            p.loft([ring(-.3, 1.2), ring(.3, .78), ring(.6, .42)], "M_" + mat)
+            p.loft([ring(.6, .43), ring(.82, .2), ring(1., .03)], "M_Snow")
+    # Snow on the lake
+    for k in range(40):
+        a, r = p.u(0, TAU), p.u(72., 150.)
+        s = p.u(4., 12.)
+        p.rock(polar3(a, r, -1.3), (s, s * p.u(.5, 1.), .9), "SnowShade" if k % 3 else "Snow", count=12)
+    p.export()
+
+
+def frozen_lake():
+    p = Arena("Lake", 59)
+    p.slot = 4
+    for r0, r1 in ((57., 90.), (90., 340.)):
+        for k in range(48):
+            a0, a1 = TAU * k / 48, TAU * (k + 1) / 48
+            p.flat([polar3(a0, r0, -1.2), polar3(a1, r0, -1.2), polar3(a1, r1, -1.2), polar3(a0, r1, -1.2)], "IceBlue")
+    p.export()
+
+
+def ice_cracks():
+    """Cracks that light up in the ice when the night comes. They spare the middle."""
+    p = Arena("IceCracks", 60)
+    p.spread = .0
+    def crack(a, r, heading, length, width, depth):
+        q = polar3(a, r)
+        while length > 0:
+            step = p.u(1.1, 2.6)
+            heading += p.u(-.55, .55)
+            n = q + polar3(heading, step)
+            if n.length > 51. or n.length < 12.:
+                return
+            side = polar3(heading + pi / 2, 1.)
+            thin = width * max(.25, min(1., length / 8))
+            p.flat([q - side * thin, n - side * thin * .8, n + side * thin * .8, q + side * thin], "IceGlow").normal_update()
+            if depth and p.u(0, 1) < .3:
+                crack(math.atan2(n.y, n.x), n.length, heading + p.rng.choice((-.9, .9)), length * .5, width * .6, depth - 1)
+            q, length = n, length - step
+    for k in range(11):
+        a = TAU * k / 11 + p.u(-.15, .15)
+        crack(a, p.u(13., 20.), a + p.u(-.4, .4), 34., .075, 2)
+    for v in p.bm.verts:
+        v.co.z = .016
+    p.export()
+
+
+def flakes(name, seed, count):
+    """Snow in a block of 104 x 104 x 20 m. Every flake is a tiny quad that its shader blows up and turns to the eye."""
+    p = Arena(name, seed)
+    made = []
+    for _ in range(count):
+        c = Vector([p.rng.randrange(-520, 520) * .1 + .05, p.rng.randrange(-520, 520) * .1 + .05, p.rng.randrange(0, 200) * .1 + .05])
+        corners = ((-1, 0), (0, -1), (1, 0), (0, 1))
+        f = p.bm.faces.new([p.bm.verts.new(c + Vector((x * .02, 0, y * .02))) for x, y in corners])
+        made.append((f, [(x * .5 + .5, y * .5 + .5) for x, y in corners]))
+    p.export_raw(made)
+
+
+def aurora():
+    """Curtains of light over the mountains behind the king and the queen"""
+    p = Arena("Aurora", 63)
+    made = []
+    for band, (r, low, high) in enumerate(((255., 48., 150.), (300., 80., 215.))):
+        steps = 60
+        def at(t):
+            a = (t - .5) * 2.7
+            return polar3(a, r + 22 * sin(a * 7 + band * 2) + 9 * sin(a * 17))
+        for i in range(steps):
+            t0, t1 = i / steps, (i + 1) / steps
+            f = p.bm.faces.new([p.bm.verts.new(at(t) + Vector((0, 0, z))) for t, z in ((t0, low), (t0, high), (t1, high), (t1, low))])
+            made.append((f, ((t0 + band, 0), (t0 + band, 1), (t1 + band, 1), (t1 + band, 0))))
+    p.export_raw(made)
+
+
 Arena.export_raw = export_raw
 
 MESHES = {
@@ -972,6 +1249,9 @@ MESHES = {
     "Lantern": stone_lantern, "GardenRocks": garden_rocks, "TeaDeck": tea_deck, "LanternString": lantern_string, "LanternPole": lambda: lantern_string(True), "Pagoda": pagoda, "Hills": autumn_hills,
     "SunDisc": lambda: sky_disc("SunDisc", "SunDisc", 41), "MoonDisc": lambda: sky_disc("MoonDisc", "MoonDisc", 42), "Lilies": pond, "Water": water, "Bridge": red_bridge,
     "SkyLanterns": sky_lanterns, "LeafFall": falling_leaves,
+    "BoardFloor": board_floor, "Pawn": pawn, "PawnBroken": lambda: pawn(True), "IceKing": lambda: chess_monarch("IceKing", 53, "Navy", "NavyEdge", False), "IceQueen": lambda: chess_monarch("IceQueen", 54, "Ivory", "Snow", True),
+    "Rampart": rampart, "KeepTower": keep_tower, "IceTerrace": ice_terrace, "Peaks": frozen_peaks, "Lake": frozen_lake, "IceCracks": ice_cracks,
+    "SnowFall": lambda: flakes("SnowFall", 61, 900), "Blizzard": lambda: flakes("Blizzard", 62, 2600), "Aurora": aurora,
 }
 
 
