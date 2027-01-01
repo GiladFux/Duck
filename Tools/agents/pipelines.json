@@ -1,0 +1,29 @@
+{
+  "stages": ["Check", "Build", "Test", "Package"],
+  "jobs": [
+    {"id": "workflow", "name": "Workflow tests", "stage": "Check", "minutes": 5,
+     "about": "Agent rules, hooks and build paths. No editor.",
+     "file": "Tools/qa/test_workflow.py", "run": ["{python}", "-B", "Tools/qa/test_workflow.py"]},
+    {"id": "hub", "name": "Agent hub tests", "stage": "Check", "minutes": 5,
+     "about": "This site's own tests, with fake AIs.",
+     "file": "Tools/agents/test_hub.py", "run": ["{python}", "-B", "-W", "ignore", "Tools/agents/test_hub.py"]},
+    {"id": "build", "name": "Build editor", "stage": "Build", "minutes": 60, "engine": true,
+     "about": "Compiles DuckEditor. A new folder compiles everything the first time.",
+     "file": "Duck.uproject", "run": ["{build}", "DuckEditor", "{target}", "Development", "-Project={project}", "-WaitMutex"]},
+    {"id": "highlands", "name": "Highlands", "stage": "Test", "minutes": 35, "engine": true,
+     "about": "Map layouts, roads, chests, shrines and the Belfry.",
+     "file": "Tools/qa/highlands.py", "run": ["{python}", "-B", "Tools/qa/highlands.py"]},
+    {"id": "coop", "name": "Co-op", "stage": "Test", "minutes": 30, "engine": true,
+     "about": "Six host and guest pairs.",
+     "file": "Tools/qa/coop.py", "run": ["{python}", "-B", "Tools/qa/coop.py"]},
+    {"id": "package", "name": "Package game", "stage": "Package", "minutes": 110, "engine": true,
+     "about": "Cooks and packages the game, then runs a smoke test.",
+     "file": "Tools/qa/package.py", "run": ["{python}", "-B", "Tools/qa/package.py"]}
+  ],
+  "presets": [
+    {"id": "quick", "name": "Quick checks", "jobs": ["workflow", "hub"]},
+    {"id": "build", "name": "Checks and build", "jobs": ["workflow", "hub", "build"]},
+    {"id": "test", "name": "Build and game tests", "jobs": ["workflow", "hub", "build", "highlands", "coop"]},
+    {"id": "full", "name": "Everything, with package", "jobs": ["workflow", "hub", "build", "highlands", "coop", "package"]}
+  ]
+}

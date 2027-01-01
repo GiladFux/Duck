@@ -2,6 +2,14 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-01 Agent hub
+
+Before: Claude, Codex and Gemini agents were started and tracked by hand in separate terminals. After: `Tools/agents/hub.py` serves a local page to start, message, stop and review them, edit skills, and spot files changed in more than one worktree. Pipelines (`Tools/agents/pipelines.json`) run the workflow tests, editor build, Highlands, co-op and package jobs on any worktree. A work map draws what each agent or session did as connected cards. Added Anthropic's `frontend-design` skill (anthropics/skills 719bc4d, licence included). No game code or assets changed.
+
+**Checks (Linux):** `Tools/agents/test_hub.py` with fake CLIs; live Claude and Gemini runs, and a live Claude run with automatic quick checks. **Not checked:** Windows, a live Codex run, and the Unreal jobs (build, Highlands, co-op, package) started from the hub.
+
+**Rollback:** delete `Tools/agents/`, `.agents/skills/frontend-design/` and its line in `AGENTS.md`; state is in `Saved/AgentHub`.
+
 ## 2027-01-01 Arena 4 Lava Forge, high-FPS boss livelock, Snow/CSM/Co-op Bosses, and Carved Slate GUI
 
 | Area | Before | After |

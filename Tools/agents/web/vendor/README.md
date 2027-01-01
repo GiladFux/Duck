@@ -1,0 +1,1 @@
+`preact-htm.js` is the unmodified `preact/standalone.umd.js` from npm htm 3.1.1 (checked against the registry's sha512). It holds Preact with hooks (MIT) and htm (Apache-2.0), so the site needs no Node and no build step.
