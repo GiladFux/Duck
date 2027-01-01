@@ -5,7 +5,10 @@
 #include "Boss/DuckDuelBoss.h"
 #include "DuckCrowKing.generated.h"
 
+class ADuckCrowEcho;
+class ADuckCrowGloom;
 class ADuckCrowKing;
+class ADuckCrowScythe;
 class ADuckCrowSpell;
 enum class EDuckCrowSpell : uint8;
 class ADuckCrowSun;
@@ -18,7 +21,7 @@ enum class ECrowPose : uint8
 {
 	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Toss, Catch, Drink, Worn, Tumble, Death, Sit, Rise,
 	Hurl, Snatch, Conduct, Vanish, Claw, Pull, Stuck,	// The blade and the murder
-	Juggle, Cross, Devour,				// The shadow
+	Juggle, Cross, Devour, Seize,		// The shadow
 	Point, Sweep, Ascend,				// The dawn
 	Count
 };
@@ -378,7 +381,7 @@ private:
 	void ThrowCrown();
 	void EndDuet(float Rest);
 	float Burst(float At, double Turn);
-	float DrinkDawn();
+	float DrinkDawn(float At = 0.f);
 	void TickDawn();
 
 	ADuckCrowRoad* FindRoad(const ADuckPlayerCharacter& Target) const;
@@ -450,6 +453,37 @@ private:
 	bool BeginShadow(ECrowAttack Next, ADuckPlayerCharacter& Target);
 	void TickShadow(float DeltaTime);
 	void ClearShadow();
+	ECrowAttack PickShadow();
+	/** Draws the shade back into himself. Returns when it is done. */
+	float Swallow();
+	/** In the last phase an afterimage repeats a blow that he strikes right now, from where he stands, a moment later.
+	 *  Call it at the moment of the blow. It marks, strikes and cleans up by itself, and does nothing in other phases. */
+	void EchoFan(ECrowPose Pose, float Radius, float HalfAngle, float Damage, float Delay = .62f);
+	void EchoLane(ECrowPose Pose, float Length, float HalfWidth, float Damage, float Delay = .62f);
+	struct FEcho { FVector Place, Facing; float Left, Reach, Width, Damage; bool bFan; };
+	TArray<FEcho> Echoes;
+	TArray<TWeakObjectPtr<ADuckCrowEcho>> Ghosts;
+	TArray<TWeakObjectPtr<AActor>> EchoMarks;
+	void BeginEcho(ECrowPose Pose, FEcho Echo);
+
+	void BeginJuggle();
+	void BeginMirror();
+	void BeginDevour();
+	float MirrorCut(float At, float Gather, float Windup, int32 Turn);
+	float BothChop(float At, float Windup, double Side);
+	void StrikeBoth(ECrowPose Pose, float Duration);
+	void PlaceShade(const FVector& Floor, const FVector& LookAt);
+	/** Both walk round this point, face to face */
+	struct FRound { FVector Hub; double Yaw, Rate, Radius; bool bOn = false; } Circuit;
+	void TickRound(float DeltaTime);
+	FVector RoundHub(double& OutRadius) const;
+	FVector MirrorAt = FVector::ZeroVector;
+	double MirrorYaw = 0.;
+	TWeakObjectPtr<ADuckCrowScythe> Juggled;
+	TWeakObjectPtr<ADuckCrowGloom> Gloom;
+	int32 BitesDone = 0;
+	uint32 DuetsShown = 0;
+	FVector ShadeWas = FVector::ZeroVector;		// Where it stood last, for the moment he swallows it
 	// ---- end of shadow
 
 	// ---- The dawn: phase 4 (DuckCrowKingDawn.cpp)

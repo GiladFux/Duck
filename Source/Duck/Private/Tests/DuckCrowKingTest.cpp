@@ -1,6 +1,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Boss/DuckCrowKing.h"
+#include "Boss/DuckCrowShadow.h"
 #include "Boss/DuckCrowSpell.h"
 #include "Boss/DuckCrowSun.h"
 #include "Boss/DuckFoxMark.h"
@@ -160,6 +161,7 @@ bool FDuckCrowLooksTest::RunTest(const FString& Parameters)
 		{TEXT("Thrust"), ECrowPose::Thrust, .6f, {.5f, .66f, -1.f}}, {TEXT("Throw"), ECrowPose::Throw, .6f, {.48f, .66f, -1.f}}, {TEXT("Clap"), ECrowPose::Clap, .6f, {.48f, .64f, -1.f}},
 		{TEXT("Gather"), ECrowPose::Gather, .35f, {.2f, .34f, -1.f}}, {TEXT("Roar"), ECrowPose::Roar, .7f, {.4f, .85f, -1.f}}, {TEXT("Worn"), ECrowPose::Worn, 0.f, {.7f, -1.f, -1.f}},
 		{TEXT("Tumble"), ECrowPose::Tumble, 0.f, {.25f, -1.f, -1.f}}, {TEXT("Dive"), ECrowPose::Dive, .7f, {.6f, .95f, -1.f}}, {TEXT("Perch"), ECrowPose::Perch, 0.f, {.6f, -1.f, -1.f}}, {TEXT("Death"), ECrowPose::Death, 2.1f, {.4f, 1.2f, 1.95f}},
+		{TEXT("Juggle"), ECrowPose::Juggle, .9f, {.45f, .78f, .97f}}, {TEXT("Seize"), ECrowPose::Seize, .7f, {.5f, .8f, -1.f}}, {TEXT("Cross"), ECrowPose::Cross, .6f, {.5f, .63f, .72f}}, {TEXT("Devour"), ECrowPose::Devour, .7f, {.33f, .55f, -1.f}},
 		{TEXT("Hurl"), ECrowPose::Hurl, .85f, {.74f, .87f, 1.6f}}, {TEXT("Snatch"), ECrowPose::Snatch, .8f, {.7f, 1.06f, 1.3f}}, {TEXT("Claw"), ECrowPose::Claw, .55f, {.44f, .6f, -1.f}}, {TEXT("Conduct"), ECrowPose::Conduct, 0.f, {.4f, .7f, 1.1f}},
 		{TEXT("Pull"), ECrowPose::Pull, .7f, {.6f, 1.3f, -1.f}}, {TEXT("Vanish"), ECrowPose::Vanish, .5f, {.42f, .66f, -1.f}}, {TEXT("Stuck"), ECrowPose::Stuck, 0.f, {.5f, .8f, 1.1f}},
 		{TEXT("Point"), ECrowPose::Point, 1.1f, {.4f, 1.2f, -1.f}}, {TEXT("Sweep"), ECrowPose::Sweep, .8f, {.2f, .6f, .82f}}, {TEXT("Ascend"), ECrowPose::Ascend, .4f, {.3f, .9f, -1.f}}
@@ -389,6 +391,67 @@ namespace
 		}
 	};
 
+	/** For duets whose answer is a place, not a way out: looks at the floor as a player does, and walks to the nearest spot that is
+	 *  outside every mark, off the line of the scythe and inside the light. Reacts as late as the other one. */
+	struct FShadowDodger
+	{
+		TMap<TWeakObjectPtr<AActor>, float> Seen;
+		float SinceDash = 9.f;
+		int32 Dashes = 0;
+
+		void Think(ADuckPlayerCharacter& Hero, float DeltaTime)
+		{
+			UWorld* World = Hero.GetWorld();
+			const FVector Me = Hero.GetCharacterMovement()->GetActorFeetLocation();
+			const double Walk = Hero.GetCharacterMovement()->MaxWalkSpeed * .85;
+			SinceDash += DeltaTime;
+			TArray<const ADuckFoxMark*> Marks;
+			double Left = 9.;
+			for (TActorIterator<ADuckFoxMark> It(World); It; ++It) if ((Seen.FindOrAdd(*It) += DeltaTime) > .25f && It->GetAge() < It->Duration + .03f) Marks.Add(*It);		// What has struck only fades.
+			TActorIterator<ADuckCrowScythe> Scythe(World);
+			TActorIterator<ADuckCrowGloom> Gloom(World);
+			const bool bScythe = Scythe && (Seen.FindOrAdd(*Scythe) += DeltaTime) > .25f, bGloom = Gloom && (Seen.FindOrAdd(*Gloom) += DeltaTime) > .25f;
+			bool bLight = bGloom;
+			auto IsFree = [&](const FVector& Spot)
+			{
+				for (const ADuckFoxMark* Mark : Marks)
+				{
+					const FVector To = Spot - Mark->GetActorLocation(), Ahead = Mark->GetActorForwardVector();
+					if (Mark->Shape == EDuckFoxMarkShape::Lane)
+					{
+						const double Along = FVector::DotProduct(To, Ahead), Off = FMath::Abs(FVector::DotProduct(To, FVector(-Ahead.Y, Ahead.X, 0.)));
+						if (Along > -100. && Along < Mark->Length + 100. && Off < Mark->Width + 60.) return false;
+					}
+					else if (Mark->Shape == EDuckFoxMarkShape::Fan && To.Size2D() < Mark->Length + 50.)
+					{
+						const double Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(To.GetSafeNormal2D(), Ahead), -1., 1.)));
+						if (To.Size2D() < 120. || Angle < Mark->Width + 9.) return false;
+					}
+				}
+				FVector A, B;
+				if (bScythe && Scythe->GetLine(A, B) && FMath::PointDistToSegment(FVector(Spot.X, Spot.Y, 0.), FVector(A.X, A.Y, 0.), FVector(B.X, B.Y, 0.)) < ADuckCrowScythe::HalfWidth + 80.) return false;
+				return !bLight || Gloom->IsLit(Spot, -45.f);
+			};
+			if (IsFree(Me)) return;
+			for (const ADuckFoxMark* Mark : Marks) Left = FMath::Min(Left, double(Mark->Duration - Mark->GetAge()));
+			for (double Far = 50.; Far < 1700.; Far += 50.) for (int32 I = 0; I < 24; ++I)
+			{
+				// No clear spot in the light that one can walk to in time: a step out of the feather's way, then back. The bite is slower.
+				if (bLight && !Marks.IsEmpty() && Far > FMath::Max(0., Left) * Walk) { bLight = false; Far = 50.; }
+				const FVector Way = FRotator(0., I * 15., 0.).Vector();
+				if (!IsFree(Me + Way * Far)) continue;
+				Hero.AddMovementInput(Way, 1.f);
+				if (Far < FMath::Max(0., Left) * Walk || Left > 8. || SinceDash < .4f || Hero.GetDashCharges() <= 0) return;
+				SinceDash = 0.f;
+				++Dashes;
+				const auto* PS = Hero.GetPlayerState<ADuckPlayerState>();
+				Hero.GetDuckASC()->TryActivateAbilityByClass(TSubclassOf<UGameplayAbility>(PS->GetSelectedClass()->UtilityAbility.Get()), true);
+				return;
+			}
+		}
+	};
+	bool IsShadow(C Attack) { return Attack == C::Juggle || Attack == C::Mirror || Attack == C::Devour; }
+
 	struct FCrowCase { const TCHAR* Name; C Attack; double Distance; bool bAnswer; };
 
 	/** One attack against a hero who stands still, or against one who answers the marks. */
@@ -420,9 +483,11 @@ namespace
 				const bool bStarted = Case.Attack == C::Road ? King->ForceRoad(Floor + FVector(-Case.Distance, 330., 0.)) : King->ForceAttack(int32(Case.Attack));
 				if (!Test->TestTrue(Name + TEXT(" starts"), bStarted)) return true;
 			}
+			++Frames;
 			Age += FMath::Max(DeltaTime, KINDA_SMALL_NUMBER);
 			Hero->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Stats->GetMaxHealth());
-			if (Case.bAnswer) Dodger.Think(*Hero, DeltaTime);
+			if (Case.bAnswer && IsShadow(Case.Attack)) ShadowDodger.Think(*Hero, DeltaTime);
+			else if (Case.bAnswer) Dodger.Think(*Hero, DeltaTime);
 			bHint |= World->GetGameState<ADuckGameState>()->BossGimmickPrompt.Contains(TEXT("·"));
 			Most = FMath::Max(Most, King->GetRoads().Num());
 			bFlew |= !King->IsArmed();
@@ -432,12 +497,19 @@ namespace
 			if (King->GetCrowAttack() == Case.Attack && Age < 15.f) return false;
 			FString List;
 			for (float Hit : Hits) List += FString::Printf(TEXT(" %.0f"), Hit);
-			UE_LOG(LogTemp, Display, TEXT("CROWCASE %s: %.2f s, hits:%s, dashes %d"), *Name, Age, List.IsEmpty() ? TEXT(" none") : *List, Dodger.Dashes);
+			UE_LOG(LogTemp, Display, TEXT("CROWCASE %s: %.2f s, hits:%s, dashes %d, %.0f frames a second"), *Name, Age, List.IsEmpty() ? TEXT(" none") : *List, Dodger.Dashes + ShadowDodger.Dashes, Frames / FMath::Max(.1f, Age));
 			Test->TestTrue(Name + TEXT(" comes to an end"), Age < 15.f);
 			Test->TestTrue(Name + TEXT(" shows a hint"), bHint);
 			if (Case.bAnswer) Test->TestEqual(Name + TEXT(": nothing hits"), Hits.Num(), 0);
 			else Test->TestTrue(Name + TEXT(": it hits"), Hits.Num() > 0);
-			if (Case.Attack == C::Chain && !Case.bAnswer) Test->TestEqual(TEXT("All three cuts hit whoever stands still"), Hits.Num(), 3);
+			// In the last phase his afterimage repeats them.
+			if (Case.Attack == C::Chain && !Case.bAnswer && King->BossPhase == 4) Test->TestTrue(TEXT("All three cuts and their echo hit whoever stands still"), Hits.Num() > 3);
+			else if (Case.Attack == C::Chain && !Case.bAnswer) Test->TestEqual(TEXT("All three cuts hit whoever stands still"), Hits.Num(), 3);
+			if (IsShadow(Case.Attack))
+			{
+				Test->TestEqual(Name + TEXT(" cleans up"), CountOf<ADuckCrowScythe>(World) + CountOf<ADuckCrowGloom>(World), 0);
+				Test->TestTrue(Name + TEXT(": both stand there again"), King->GetShade() && !King->GetShade()->GetBody()->IsGone() && !King->GetBody()->IsGone());
+			}
 			if (Case.Attack == C::Road) Test->TestTrue(TEXT("One feather never waits for a missing second trip"), Age < 2.f);
 			if (!Case.bAnswer && (Case.Attack == C::Pincer || Case.Attack == C::Scissors || Case.Attack == C::Carousel))
 			{
@@ -460,11 +532,12 @@ namespace
 		FCrowCase Case;
 		FString Output;
 		FCrowDodger Dodger;
+		FShadowDodger ShadowDodger;
 		TArray<float> Hits;
 		TWeakObjectPtr<UDuckAttributeSet> Watched;
 		FDelegateHandle Listener;
 		float Age = 0.f;
-		int32 Shot = 0, Most = 0;
+		int32 Shot = 0, Most = 0, Frames = 0;
 		bool bHint = false, bFlew = false;
 	};
 }
@@ -510,6 +583,9 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 		{TEXT("Nightfall"), C::Nightfall, 800., false}, {TEXT("Nightfall"), C::Nightfall, 800., true}
 	};
 	static const TArray<FCrowCase> ShadowCases = {
+		{TEXT("Juggle"), C::Juggle, 800., false}, {TEXT("Juggle"), C::Juggle, 800., true},
+		{TEXT("Mirror"), C::Mirror, 800., false}, {TEXT("Mirror"), C::Mirror, 800., true},
+		{TEXT("Devour"), C::Devour, 900., false}, {TEXT("Devour"), C::Devour, 900., true}
 	};
 	static const TArray<FCrowCase> DawnCases = {
 		{TEXT("Sundial"), C::Sundial, 700., false}, {TEXT("Sundial"), C::Sundial, 700., true}, {TEXT("Sundial"), C::Sundial, 420., true},
@@ -645,9 +721,15 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 			if (ADuckCrowKing* King = FindKing(World))
 			{
 				TestEqual(TEXT("Phases come in order"), King->BossPhase, Phase);
-				TestEqual(TEXT("Nothing of the last phase is left"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowSpell>(World) + CountOf<ADuckCrowShade>(World), 0);
+				TestEqual(TEXT("Nothing of the last phase is left"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowSpell>(World) + CountOf<ADuckCrowShade>(World) + CountOf<ADuckCrowScythe>(World) + CountOf<ADuckCrowGloom>(World), 0);
 			}
 		});
+		if (Phase == 4 && FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) for (int32 I = 0; I < 2; ++I)
+			Step(.1f, [=]()
+			{
+				if (const ADuckCrowKing* King = FindKing(World)) World->GetFirstPlayerController()->SetControlRotation((King->GetActorLocation() - GetHero()->GetActorLocation()).GetSafeNormal2D().Rotation());
+				FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Swallow-%d.png"), I), true, false);
+			});
 		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.8f, [=]()
 		{
 			ADuckCrowKing* King = FindKing(World);
@@ -804,7 +886,7 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 	});
 	Step(.3f, [=, this]()
 	{
-		TestEqual(TEXT("Nothing is left behind"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowSpell>(World) + CountOf<ADuckCrowShade>(World) + CountOf<ADuckCrowSpark>(World) + CountOf<ADuckCrowDawn>(World) + CountOf<ADuckCrowSun>(World) + CountOf<ADuckHazardZone>(World), 0);
+		TestEqual(TEXT("Nothing is left behind"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowSpell>(World) + CountOf<ADuckCrowShade>(World) + CountOf<ADuckCrowSpark>(World) + CountOf<ADuckCrowDawn>(World) + CountOf<ADuckCrowSun>(World) + CountOf<ADuckCrowEcho>(World) + CountOf<ADuckHazardZone>(World), 0);
 	});
 	Step(3.2f, [=, this]() { TestEqual(TEXT("His body is gone"), CountOf<ADuckCrowKing>(World), 0); });
 	return true;
