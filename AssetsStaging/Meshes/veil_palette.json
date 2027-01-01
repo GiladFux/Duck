@@ -1,0 +1,202 @@
+{
+ "VeilIvory": {
+  "BaseColor": [
+   0.84,
+   0.76,
+   0.62
+  ],
+  "AccentColor": [
+   1.0,
+   0.94,
+   0.82
+  ],
+  "EmissiveColor": [
+   0.84,
+   0.76,
+   0.62
+  ],
+  "EmissiveIntensity": 0.16,
+  "Metallic": 0.05,
+  "Roughness": 0.6
+ },
+ "VeilSand": {
+  "BaseColor": [
+   0.66,
+   0.42,
+   0.18
+  ],
+  "AccentColor": [
+   0.86,
+   0.62,
+   0.3
+  ],
+  "EmissiveColor": [
+   0.66,
+   0.42,
+   0.18
+  ],
+  "EmissiveIntensity": 0.1,
+  "Metallic": 0.05,
+  "Roughness": 0.6
+ },
+ "VeilGold": {
+  "BaseColor": [
+   0.86,
+   0.48,
+   0.07
+  ],
+  "AccentColor": [
+   1.0,
+   0.74,
+   0.22
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0.0,
+  "Metallic": 0.5,
+  "Roughness": 0.3
+ },
+ "VeilSun": {
+  "BaseColor": [
+   1.0,
+   0.5,
+   0.05
+  ],
+  "AccentColor": [
+   1.0,
+   0.72,
+   0.2
+  ],
+  "EmissiveColor": [
+   1.0,
+   0.5,
+   0.05
+  ],
+  "EmissiveIntensity": 2.1,
+  "Metallic": 0.05,
+  "Roughness": 0.2
+ },
+ "VeilDusk": {
+  "BaseColor": [
+   0.25,
+   0.17,
+   0.72
+  ],
+  "AccentColor": [
+   0.44,
+   0.34,
+   0.98
+  ],
+  "EmissiveColor": [
+   0.25,
+   0.17,
+   0.72
+  ],
+  "EmissiveIntensity": 0.2,
+  "Metallic": 0.05,
+  "Roughness": 0.5
+ },
+ "VeilNight": {
+  "BaseColor": [
+   0.1,
+   0.065,
+   0.34
+  ],
+  "AccentColor": [
+   0.22,
+   0.16,
+   0.58
+  ],
+  "EmissiveColor": [
+   0.1,
+   0.065,
+   0.34
+  ],
+  "EmissiveIntensity": 0.16,
+  "Metallic": 0.05,
+  "Roughness": 0.5
+ },
+ "VeilLilac": {
+  "BaseColor": [
+   0.5,
+   0.34,
+   0.98
+  ],
+  "AccentColor": [
+   0.74,
+   0.58,
+   1.0
+  ],
+  "EmissiveColor": [
+   0.5,
+   0.34,
+   0.98
+  ],
+  "EmissiveIntensity": 0.35,
+  "Metallic": 0.05,
+  "Roughness": 0.5
+ },
+ "VeilMoon": {
+  "BaseColor": [
+   0.24,
+   0.09,
+   0.95
+  ],
+  "AccentColor": [
+   0.42,
+   0.22,
+   1.0
+  ],
+  "EmissiveColor": [
+   0.24,
+   0.09,
+   0.95
+  ],
+  "EmissiveIntensity": 1.5,
+  "Metallic": 0.05,
+  "Roughness": 0.2
+ },
+ "VeilBill": {
+  "BaseColor": [
+   0.92,
+   0.27,
+   0.035
+  ],
+  "AccentColor": [
+   1.0,
+   0.46,
+   0.1
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0.0,
+  "Metallic": 0.05,
+  "Roughness": 0.35
+ },
+ "VeilInk": {
+  "BaseColor": [
+   0.014,
+   0.01,
+   0.025
+  ],
+  "AccentColor": [
+   0.04,
+   0.03,
+   0.07
+  ],
+  "EmissiveColor": [
+   0,
+   0,
+   0
+  ],
+  "EmissiveIntensity": 0.0,
+  "Metallic": 0.05,
+  "Roughness": 0.35
+ }
+}
