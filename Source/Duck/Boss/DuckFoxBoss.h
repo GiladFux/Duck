@@ -81,6 +81,7 @@ public:
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void InitBossForStage(int32 StageIndex, float ThreatLevel, const FVector& InArenaCenter) override;
 	virtual bool IsBurrowed() const override;
+	virtual TArray<float> GetPhaseMarks() const override;
 
 	UDuckFoxBody* GetBody() const { return Body; }
 	void HandleMirageBurst(ADuckFoxMirage& Mirage, AActor* Striker);

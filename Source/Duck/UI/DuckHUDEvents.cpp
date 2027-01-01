@@ -98,23 +98,25 @@ void ADuckHUD::DrawStageEvent()
 
 	const float S = GetCombatHudScale();
 	const FBox2D Stage = GetStageCardRect();
-	const float LineH = FMath::Max(18.f, 17.f / S);	// Text never draws smaller than 13 px
-	constexpr float W = 288.f;
+	const float LineH = FMath::Max(20.f, 17.f / S);	// Text never draws smaller than 13 px
+	constexpr float W = 314.f;
 	constexpr float TextX = 76.f;
-	constexpr float Pt = 14.f;
+	constexpr float Pt = 15.f;
 	const float TextW = W - TextX - 14.f;
 	const int32 Lines = FMath::Clamp(WrapStyledText(Objective, TextW * S, EDuckTextStyle::MenuText, FMath::Max(Pt, 13.f / S) * S / CachedUiScale).Num(), 1, 5);
-	const float TextBottom = 38.f + Lines * LineH;
+	const float TextBottom = 42.f + Lines * LineH;
 	const float BarY = FMath::Max(TextBottom, 66.f) + 8.f;
 	const float H = (bClock || bCount ? BarY + 34.f : FMath::Max(TextBottom, 66.f) + 8.f);
 
 	const float Age = Nearby ? 1.f : float(Time - EventChangedAt);
 	const float Slide = Nearby ? 0.f : 26.f * FMath::Square(1.f - FMath::Clamp(Age / 0.35f, 0.f, 1.f));
-	const FMenuSpace U(*this, Stage.Min.X + (24.f + Slide) * S, Stage.Max.Y + 10.f * S, S);
-	EventCardRect = FBox2D(FVector2D(U.X - 24.f * S, U.Y), FVector2D(U.X + W * S, U.Y + H * S));
+	// An achievement comes in under the stage card, so this one makes room.
+	const float Toast = Ease(FCrc::StrCrc32(TEXT("EventBelowToast")), ToastQueue.IsEmpty() ? 0.f : 1.f, .25f);
+	const FMenuSpace U(*this, Stage.Max.X + (Slide - W) * S, Stage.Max.Y + (18.f + 92.f * Toast) * S, S);
+	EventCardRect = FBox2D(FVector2D(U.X - 8.f * S, U.Y), FVector2D(U.X + W * S, U.Y + H * S));
 
 	const float Flash = Nearby ? 0.f : FMath::Clamp(1.f - Age / (bWon || bLost ? 1.1f : 0.6f), 0.f, 1.f);
-	U.Board(FMath::Lerp(Bottle(0.92f), SlotPaint(Tint), 0.8f * Flash), -8.f, 0.f, W + 8.f, H, 4.f);
+	U.Board(FMath::Lerp(Bottle(0.86f), SlotPaint(Tint), 0.8f * Flash), -8.f, 0.f, W + 8.f, H);
 
 	// Icon, or a letter while its texture is missing
 	constexpr float IconX = 12.f, IconY = 12.f, IconW = 52.f;
@@ -129,8 +131,8 @@ void ADuckHUD::DrawStageEvent()
 			IconX + IconW * 0.5f, IconY + IconW * 0.5f, 28.f, 36.f, Feather(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
 	}
 
-	U.Text(Title, TextX, 20.f, 18.f, TextW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	U.Paragraph(Objective, TextX, 42.f, Pt, LineH, TextW, 5, Feather(0.95f));
+	U.Text(Title, TextX, 21.f, 21.f, TextW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Paragraph(Objective, TextX, 46.f, Pt, LineH, TextW, 5, Feather(0.95f));
 
 	if (!bClock && !bCount) return;
 	const float RowY = BarY + 9.f;
@@ -161,7 +163,7 @@ void ADuckHUD::DrawEventMarker(const FVector& Point, const FVector& Ground, cons
 	PC->GetPlayerViewPoint(Eye, View);
 	const APawn* Viewer = PartyView.SpectateTarget.IsValid() ? static_cast<const APawn*>(PartyView.SpectateTarget.Get()) : PC->GetPawn();
 	const float S = GetCombatHudScale();
-	const float Pt = FMath::Max(13.f, 14.f * S);
+	const float Pt = FMath::Max(13.f, 16.f * S);
 	const float PillH = Pt * 1.75f;
 	const float Top = 84.f * S;
 	const float Bottom = Canvas->ClipY - 176.f * S;
@@ -182,8 +184,7 @@ void ADuckHUD::DrawEventMarker(const FVector& Point, const FVector& Ground, cons
 		DrawPointer(Spot, FVector2D(0.f, 1.f), 10.f * S, Tint);
 		const float X = FMath::Clamp(float(Proj.X), PillW * 0.5f + 8.f, Canvas->ClipX - PillW * 0.5f - 8.f);
 		const float Y = PlaceMarker(X, Proj.Y - 12.f * S - PillH * 0.5f, PillW, PillH, Bottom, true);
-		DrawBoard(X - PillW * 0.5f, Y - PillH * 0.5f, PillW, PillH, Bottle(0.86f));
-		DrawCombatLabel(Label, Tint, X, Y, LabelW + 2.f, Pt, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+		DrawMarkerPill(Label, Tint, X, Y, PillW, PillH, Pt);
 		return;
 	}
 
@@ -197,8 +198,7 @@ void ADuckHUD::DrawEventMarker(const FVector& Point, const FVector& Ground, cons
 		FMath::Abs(Dir.Y) > KINDA_SMALL_NUMBER ? (Dir.Y < 0.f ? Center.Y - Top : Bottom - Center.Y) / FMath::Abs(Dir.Y) : 1e6);
 	const float X = Center.X + Dir.X * Reach;
 	const float Y = PlaceMarker(X, Center.Y + Dir.Y * Reach, PillW + 24.f * S, PillH + 8.f * S, Bottom);
-	DrawBoard(X - PillW * 0.5f, Y - PillH * 0.5f, PillW, PillH, Bottle(0.9f));
-	DrawCombatLabel(Label, Tint, X, Y, LabelW + 2.f, Pt, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+	DrawMarkerPill(Label, Tint, X, Y, PillW, PillH, Pt);
 	const FVector2D Aim = FMath::Abs(Dir.X) > 0.7f ? FVector2D(FMath::Sign(Dir.X), 0.) : FVector2D(0., FMath::Sign(Dir.Y));
 	DrawPointer(FVector2D(X, Y) + FVector2D(Aim.X * (PillW * 0.5f + 12.f * S), Aim.Y * (PillH * 0.5f + 12.f * S)), Aim, 10.f * S, Tint);
 }

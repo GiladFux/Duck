@@ -29,6 +29,7 @@ public:
 	/** 0 between attacks. Kinds number their own. */
 	int32 GetAttack() const { return Attack; }
 	int32 GetPhases() const { return PhaseStarts().Num() + 1; }
+	virtual TArray<float> GetPhaseMarks() const override { return TArray<float>(PhaseStarts()); }
 	/** For tests and pictures: drops everything and begins this attack */
 	bool ForceAttack(int32 Next);
 	/** For tests and pictures: goes to the health at which this phase starts */

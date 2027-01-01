@@ -71,14 +71,14 @@ void ADuckHUD::DrawPing(const ADuckPlayerController* PC, const ADuckPlayerState*
 	const FLinearColor Tint = GetPlayerColor(Sender);
 	const FString Distance = FString::Printf(TEXT("%d m"), Meters);
 	const FString Who = bOwn ? Distance : CleanPlayerName(Sender->GetPlayerName()) + TEXT("  ") + Distance;
-	const float Pt = FMath::Max(13.f, 14.f * S);
+	const float Pt = FMath::Max(13.f, 15.f * S);
 	const float LineH = Pt * 1.42f;
-	const float NameW = Ping.Name.IsEmpty() ? 0.f : FMath::Min(230.f * S, float(MeasureStyledText(Ping.Name, EDuckTextStyle::MenuText, Pt * 1.08f / CachedUiScale).X));
+	const float NameW = Ping.Name.IsEmpty() ? 0.f : FMath::Min(280.f * S, float(MeasureStyledText(Ping.Name, EDuckTextStyle::MenuText, Pt * 1.08f / CachedUiScale).X));
 	const float WhoW = MeasureStyledText(Who, EDuckTextStyle::BadgeCompact, Pt / CachedUiScale).X;
 	const float TextW = FMath::Max(NameW, WhoW) + 2.f;
 	const float TextH = LineH * (Ping.Name.IsEmpty() ? 1.f : 2.f);
 
-	const float MarginTop = GetWorld()->GetGameState<ADuckGameState>()->bBossActive ? 128.f : 84.f * S;
+	const float MarginTop = GetWorld()->GetGameState<ADuckGameState>()->bBossActive ? 166.f * S : 84.f * S;
 	const float MaxY = Canvas->ClipY - 176.f * S;
 	const float Pop = EaseOutBack(Age / 0.28f);
 	float Alpha = Fade(Age, UDuckCommsComponent::PingSeconds, 0.45f);

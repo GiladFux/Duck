@@ -116,7 +116,7 @@ void ADuckHUD::RefreshPartyView(ADuckPlayerController* PC)
 	if (const int32 Mates = PartyView.Members.Num() - 1; Mates > 0)
 	{
 		const FVector2D Corner(16.f * S, 16.f * S);
-		PartyFramesRect = FBox2D(Corner, Corner + FVector2D(214.f * S, (Mates * 64.f - 8.f) * S));
+		PartyFramesRect = FBox2D(Corner, Corner + FVector2D(PartyFrameWidth * S, (Mates * 64.f - 8.f) * S));
 	}
 	if (const ADuckGameState* Run = GetWorld()->GetGameState<ADuckGameState>(); Run && Run->RiftDepartServerTime > Run->GetServerWorldTimeSeconds())
 	{
@@ -678,8 +678,10 @@ void ADuckHUD::DrawPartyFrames()
 	const ADuckPlayerState* Self = PC ? PC->GetPlayerState<ADuckPlayerState>() : nullptr;
 	const FMenuSpace U(*this, Rect.Min.X, Rect.Min.Y, GetCombatHudScale());
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.5f);
-	constexpr float W = 214.f;
-	constexpr float H = 56.f;
+	constexpr float W = PartyFrameWidth;
+	constexpr float TX = 66.f;
+	constexpr float BarW = W - TX - 4.f;
+	DrawShade(0.f, 0.f, Rect.Max.X + 130.f * U.S, Rect.Max.Y + 90.f * U.S, .78f, 0.f, 0.f, 0.f);
 
 	int32 Row = 0;
 	for (int32 Slot = 0; Slot < PartyView.Members.Num(); ++Slot)
@@ -691,26 +693,27 @@ void ADuckHUD::DrawPartyFrames()
 		const bool bDowned = Member->IsDowned() && !bChoosing;
 		const FLinearColor Tint = bDowned ? DownedRed() : SlotColor(Slot);
 
-		U.Board(bDowned ? FMath::Lerp(Chestnut(), Crimson(), 0.35f * Pulse) : Bottle(0.9f), 0.f, Y, W, H, 3.f);
-		U.Portrait(GetPortraitForPlayer(Member), 9.f, Y + 5.f, 43.f, Tint,
+		if (bDowned) U.Board(FMath::Lerp(Chestnut(.94f), Crimson(.94f), 0.35f * Pulse), 0.f, Y, W, 56.f);
+		U.Portrait(GetPortraitForPlayer(Member), 6.f, Y + 5.f, 46.f, Tint,
 			bDowned ? SRGB(168, 92, 86) : bChoosing ? SRGB(120, 122, 130) : FLinearColor::White);
-
-		constexpr float TX = 62.f;
-		constexpr float BarW = W - TX - 10.f;
-		U.Name(CleanPlayerName(Member->GetPlayerName()), TX, Y + 17.f, 15.f, BarW - 44.f, Feather());
 		if (!bChoosing)
 		{
-			U.Text(FString::Printf(TEXT("Lv %d"), Member->GetRunLevel()), TX + BarW, Y + 17.f, 13.f, 40.f, Reed(), EDuckTextAlign::Right);
+			// The level sits on the portrait, as on the player's own badge.
+			const FString Level = FString::FromInt(Member->GetRunLevel());
+			const float LevelW = FMath::Max(22.f, U.Width(Level, 14.f, EDuckTextStyle::BadgeCompact) + 10.f);
+			DrawPillBadge(U.X + (58.f - LevelW) * U.S, U.Y + (Y + 38.f) * U.S, LevelW * U.S, 20.f * U.S, Level, BottleLit(), Feather(), 14.f * U.S / CachedUiScale);
 		}
+		U.Name(CleanPlayerName(Member->GetPlayerName()), TX, Y + 17.f, 17.f, BarW, Feather());
+
 		const UDuckAttributeSet* Stats = Member->GetDuckAttributeSet();
 		if (bChoosing || !Stats)
 		{
-			U.Text(TEXT("Choosing a champion"), TX, Y + 39.f, 13.f, BarW, Reed());
+			U.Text(TEXT("Choosing a champion"), TX, Y + 40.f, 15.f, BarW, Reed());
 			continue;
 		}
 		if (bDowned)
 		{
-			U.Text(TEXT("Down, revive them"), TX, Y + 38.f, 14.f, BarW, Feather());
+			U.Text(TEXT("Down, revive them"), TX, Y + 40.f, 15.f, BarW, Feather());
 			continue;
 		}
 
@@ -718,11 +721,9 @@ void ADuckHUD::DrawPartyFrames()
 		const float MaxHP = FMath::Max(1.f, Stats->GetMaxHealth());
 		const float HP = FMath::Clamp(Stats->GetHealth(), 0.f, MaxHP);
 		const float Shield = FMath::Max(0.f, Stats->GetShield());
-		const bool bLow = HP < MaxHP * 0.3f;
-		const float BarY = Y + 34.f;
-		constexpr float BarH = 12.f;
-		const FLinearColor Health = bLow ? Danger() : Leaf();
-		DrawVitalsBar(U.X + TX * U.S, U.Y + BarY * U.S, BarW * U.S, BarH * U.S, HP, MaxHP, Shield, Health, bLow && HP > 0.f, false);
+		const bool bLow = HP > 0.f && HP < MaxHP * 0.3f;
+		DrawBattleBar(HashCombineFast(GetTypeHash(Member), 0x9A17u), U.X + TX * U.S, U.Y + (Y + 32.f) * U.S, BarW * U.S, 15.f * U.S,
+			HP / (MaxHP + Shield), bLow ? Danger() : Leaf(), 1.f, Shield / (MaxHP + Shield), bLow ? Pulse : 0.f);
 	}
 }
 
@@ -748,6 +749,8 @@ float ADuckHUD::PlaceMarker(float X, float Y, float W, float H, float MaxY, bool
 		if (RiftCardRect.bIsValid) MarkerRects.Add(RiftCardRect);
 		MarkerRects.Add(GetStageCardRect().ExpandBy(4.f));
 		if (EventCardRect.bIsValid) MarkerRects.Add(EventCardRect.ExpandBy(4.f));
+		if (TopBlockRect.bIsValid && !(RiftCardRect.bIsValid && RiftCardRect.Intersect(TopBlockRect))) MarkerRects.Add(TopBlockRect);
+		if (LootCardRect.bIsValid) MarkerRects.Add(LootCardRect.ExpandBy(4.f));
 	}
 
 	float Best = Y;
@@ -790,15 +793,15 @@ void ADuckHUD::DrawTeammateMarkers()
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 
 	const float S = GetCombatHudScale();
-	const float Pt = FMath::Max(13.f, 14.f * S);
+	const float Pt = FMath::Max(13.f, 16.f * S);
 	const float PillH = Pt * 1.75f;
-	const float MarginTop = GS && GS->bBossActive ? 128.f : 84.f * S;
+	const float MarginTop = GS && GS->bBossActive ? 166.f * S : 84.f * S;
 	const float MaxY = Canvas->ClipY - 176.f * S;
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.5f);
 
 	auto Marker = [&](const FVector& Point, const FVector& Ground, const FString& FullName, FLinearColor Tint, bool bDowned)
 	{
-		const FString Name = FullName.Len() > 12 ? FullName.Left(11) + TEXT("…") : FullName;
+		const FString& Name = FullName;
 		const int32 Meters = FMath::Max(1, FMath::RoundToInt(FVector::Dist(From, Ground) / 100.f));
 		const FVector To = (Point - CamLoc).GetSafeNormal();
 		const float Facing = FVector::DotProduct(To, Forward);
@@ -821,8 +824,7 @@ void ADuckHUD::DrawTeammateMarkers()
 			const float LabelY = PlaceMarker(PX, WantedY, LabelW + 16.f * S, PillH, MaxY, true);
 			// Pushed far from its arrowhead, a label no longer says whose it is.
 			if (FMath::Abs(LabelY - WantedY) > PillH * 2.5f) return;
-			DrawBoard(PX - LabelW * 0.5f - 9.f * S, LabelY - PillH * 0.5f, LabelW + 18.f * S, PillH, bDowned ? Chestnut(0.92f) : Bottle(0.72f));
-			DrawCombatLabel(Label, Ink, PX, LabelY, LabelW + 2.f, Pt, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+			DrawMarkerPill(Label, Ink, PX, LabelY, LabelW + 18.f * S, PillH, Pt, bDowned);
 			return;
 		}
 
@@ -845,8 +847,7 @@ void ADuckHUD::DrawTeammateMarkers()
 		const float AX = Center.X + Dir.X * Reach;
 		const float AY = PlaceMarker(AX, Center.Y + Dir.Y * Reach, PillW + 24.f * S, PillH + 8.f * S, MaxY);
 
-		DrawBoard(AX - PillW * 0.5f, AY - PillH * 0.5f, PillW, PillH, bDowned ? Chestnut(0.95f) : Bottle(0.9f));
-		DrawCombatLabel(Label, Ink, AX, AY, LabelW + 2.f, Pt, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+		DrawMarkerPill(Label, Ink, AX, AY, PillW, PillH, Pt, bDowned);
 
 		// The arrow sits on the pill's side edge, or above/below it when the way is mostly vertical.
 		const bool bSideways = FMath::Abs(Dir.X) * PillH > FMath::Abs(Dir.Y) * PillW || FMath::Abs(Dir.X) > 0.7f;

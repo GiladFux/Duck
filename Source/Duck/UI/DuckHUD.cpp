@@ -1408,16 +1408,10 @@ void ADuckHUD::DrawAbilityIconTile(const UDuckGameplayAbility* AbilityCDO, float
 		DrawStyledText(Short, Feather(), X + Size * 0.5f, FaceCenterY - M.Y * 0.5f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Center, 14.f);
 	}
 
-	// Smooth dark cooldown drain overlay with a warm ivory-amber 2px waterline.
 	if (bWaiting)
 	{
 		const float Inset = FMath::Max(3.5f, RimT + 1.5f);
-		const float InnerW = Size - Inset * 2.f;
-		const float InnerH = Size - Inset * 2.f;
-		const float FillH = InnerH * FMath::Clamp(CooldownFrac, 0.f, 1.f);
-		const float WaterY = Y + Size - Inset - FillH;
-		DrawRect(PondShade(0.74f), X + Inset, WaterY, InnerW, FillH);
-		DrawRect(FMath::Lerp(NeckRing(), BillLit(), 0.45f), X + Inset, WaterY, InnerW, 2.f);
+		DrawCooldownSweep(X + Inset, Y + Inset, Size - Inset * 2.f, CooldownFrac);
 	}
 }
 
@@ -1605,20 +1599,241 @@ void ADuckHUD::DrawVitalsBar(
 	Canvas->DrawItem(Item);
 }
 
+// ============================================================================
+// BATTLE HUD: SHARED PIECES
+// ============================================================================
+
+void ADuckHUD::TickBattleHud()
+{
+	const double Now = FPlatformTime::Seconds();
+	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
+	if (BarTrails.Num() > 256) for (auto It = BarTrails.CreateIterator(); It; ++It) if (Now - It->Value.Seen > 2.) It.RemoveCurrent();
+	if (!GS) return;
+
+	// Keys and ability names help at the start of a stage, and whenever Alt asks for details.
+	const int32 Stage = GS->StageIndex * 2 + (GS->StagePhase == EDuckStagePhase::Haven ? 1 : 0);
+	const bool bBreak = Now - BattleSeenAt > 20.;
+	BattleSeenAt = Now;
+	if (Stage != HintStage || bBreak)
+	{
+		HintStage = Stage;
+		HintSince = Now;
+	}
+	const auto* PC = Cast<ADuckPlayerController>(GetOwningPlayerController());
+	const bool bHints = Now - HintSince < 12. || WantsDetails() || (PC && PC->bShowInventoryOverlay);
+	HintShow = Ease(FCrc::StrCrc32(TEXT("BattleHints")), bHints ? 1.f : 0.f, .35f);
+
+	// The bar fills as the boss appears, and drains and fades once it is gone.
+	if (GS->bBossActive)
+	{
+		if (!bBossSeen || BossNameShown != GS->BossTitle)
+		{
+			BossSince = Now;
+			BossNameShown = GS->BossTitle;
+			BossMarks.Reset();
+		}
+		bBossSeen = true;
+		BossHintShown = GS->BossGimmickPrompt;
+		BossShareShown = FMath::Clamp(GS->BossHealthPercent, 0.f, 1.f);
+		BossShow = EaseOutCubic(float(Now - BossSince) / .4f);
+		if (BossMarks.IsEmpty())
+		{
+			for (TActorIterator<ADuckBossCharacter> It(GetWorld()); It; ++It) if (!It->IsDead()) BossMarks = It->GetPhaseMarks();
+		}
+	}
+	else if (bBossSeen)
+	{
+		bBossSeen = false;
+		BossGoneAt = Now;
+		BossHintShown.Reset();
+		if (GS->StagePhase != EDuckStagePhase::TeamWipe) BossShareShown = 0.f;
+	}
+	if (!GS->bBossActive) BossShow = 1.f - FMath::Clamp(float(Now - BossGoneAt - .5) / .4f, 0.f, 1.f);
+}
+
+float ADuckHUD::TrailOf(uint32 Key, float Share)
+{
+	const double Now = FPlatformTime::Seconds();
+	FBarTrail* Found = BarTrails.Find(Key);
+	if (!Found || Now - Found->Seen > 1.) Found = &BarTrails.Add(Key, {Share, Share, Now, Now});
+	FBarTrail& Trail = *Found;
+	// What was lost stays visible for a moment, then runs down to what is left.
+	if (Share < Trail.Last - .0005f && Trail.Value - Trail.Last < .004f) Trail.HitAt = Now;
+	Trail.Last = Share;
+	const float Delta = FMath::Min(float(Now - Trail.Seen), .1f);
+	Trail.Seen = Now;
+	if (Share >= Trail.Value) Trail.Value = Share;
+	else if (Now - Trail.HitAt > .3) Trail.Value = FMath::Max(Share, FMath::Lerp(Share, Trail.Value, FMath::Exp(-6.f * Delta)) - .02f * Delta);
+	return Trail.Value;
+}
+
+void ADuckHUD::DrawBattleBar(uint32 Key, float X, float Y, float W, float H, float Share, FLinearColor Color, float Alpha,
+	float Barrier, float Alarm, TConstArrayView<float> Marks)
+{
+	if (!Canvas || W <= 4.f || H <= 2.f || Alpha <= .01f) return;
+	Share = FMath::Clamp(Share, 0.f, 1.f);
+	Barrier = FMath::Clamp(Barrier, 0.f, 1.f - Share);
+	const float Trail = TrailOf(Key, Share + Barrier);
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float C = FMath::Clamp(H * .32f, 1.5f, 9.f * Scale);
+	const float Inset = H < 11.f ? 1.f : 2.f * Scale;
+
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	const FCanvasUVTri Proto = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+	TArray<FCanvasUVTri>& List = Item.TriangleList;
+
+	const DuckHudGeom::FOctagon Track = DuckHudGeom::MakeOctagon(X, Y, W, H, C, C);
+	const FLinearColor Rim = FMath::Lerp(OutlineInk(.9f * Alpha), Danger(Alpha), Alarm);
+	DuckHudGeom::PushOctagonRingUniform(List, Proto, Track, DuckHudGeom::OffsetOctagon(X, Y, W, H, C, C, (1.5f + 2.5f * Alarm) * Scale), Rim, WithAlpha(Rim, 0.f));
+	DuckHudGeom::PushOctagonFill(List, Proto, Track, OutlineInk(.92f * Alpha), Hollow(.92f * Alpha));
+
+	const float IX = X + Inset, IY = Y + Inset, IW = W - 2.f * Inset, IH = H - 2.f * Inset;
+	const float FC = FMath::Max(0.f, C - Inset * .6f);
+	auto Right = [&](float At) { return At > .995f ? FC : 0.f; };
+	if (Trail > Share + Barrier + .001f)
+	{
+		DuckHudGeom::DrawBeveledFillRect(List, Proto, IX, IY, IW * Trail, IH, FMath::Lerp(NeckRing(Alpha), Bill(Alpha), .35f), FC, Right(Trail));
+	}
+	if (Share > 0.f) DuckHudGeom::DrawBeveledFillRect(List, Proto, IX, IY, FMath::Max(2.f, IW * Share), IH, WithAlpha(Color, Alpha), FC, Right(Share));
+	if (Barrier > 0.f)
+	{
+		DuckHudGeom::DrawBeveledFillRect(List, Proto, IX + IW * Share, IY, IW * Barrier, IH, Speculum(Alpha), Share > 0.f ? 0.f : FC, Right(Share + Barrier));
+	}
+	for (const float Mark : Marks)
+	{
+		const float MX = IX + IW * Mark;
+		DuckHudGeom::PushQuad(List, Proto, FVector2D(MX - Scale, IY), OutlineInk(.9f * Alpha), FVector2D(MX + Scale, IY), OutlineInk(.9f * Alpha),
+			FVector2D(MX + Scale, IY + IH), OutlineInk(.9f * Alpha), FVector2D(MX - Scale, IY + IH), OutlineInk(.9f * Alpha));
+	}
+	Canvas->DrawItem(Item);
+}
+
+void ADuckHUD::DrawShade(float X, float Y, float W, float H, float TL, float TR, float BR, float BL, FLinearColor Ink)
+{
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	const FCanvasUVTri Proto = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+	// A single quad would show its diagonal.
+	constexpr int32 N = 8;
+	auto At = [&](int32 I, int32 J)
+	{
+		const float U = float(I) / N, V = float(J) / N;
+		const float A = FMath::Lerp(FMath::Lerp(TL, TR, U), FMath::Lerp(BL, BR, U), V);
+		return WithAlpha(Ink, FMath::Pow(A, .8f));
+	};
+	for (int32 I = 0; I < N; ++I) for (int32 J = 0; J < N; ++J)
+	{
+		const float L = X + W * I / N, R = X + W * (I + 1) / N, T = Y + H * J / N, B = Y + H * (J + 1) / N;
+		DuckHudGeom::PushQuad(Item.TriangleList, Proto, FVector2D(L, T), At(I, J), FVector2D(R, T), At(I + 1, J), FVector2D(R, B), At(I + 1, J + 1), FVector2D(L, B), At(I, J + 1));
+	}
+	Canvas->DrawItem(Item);
+}
+
+void ADuckHUD::DrawSoftBand(float CX, float Y, float W, float H, float Alpha)
+{
+	if (Alpha <= .01f) return;
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	const FCanvasUVTri Proto = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+	constexpr int32 NX = 14, NY = 6;
+	auto Bump = [](float T) { const float E = FMath::Clamp(1.f - FMath::Abs(2.f * T - 1.f), 0.f, 1.f) * 1.7f; const float C = FMath::Min(1.f, E); return C * C * (3.f - 2.f * C); };
+	auto At = [&](int32 I, int32 J) { return PondShade(Alpha * Bump(float(I) / NX) * Bump(float(J) / NY)); };
+	for (int32 I = 0; I < NX; ++I) for (int32 J = 0; J < NY; ++J)
+	{
+		const float L = CX + W * (float(I) / NX - .5f), R = CX + W * (float(I + 1) / NX - .5f), T = Y + H * J / NY, B = Y + H * (J + 1) / NY;
+		DuckHudGeom::PushQuad(Item.TriangleList, Proto, FVector2D(L, T), At(I, J), FVector2D(R, T), At(I + 1, J), FVector2D(R, B), At(I + 1, J + 1), FVector2D(L, B), At(I, J + 1));
+	}
+	Canvas->DrawItem(Item);
+}
+
+void ADuckHUD::DrawGem(float CX, float CY, float R, FLinearColor Paint)
+{
+	auto Diamond = [&](float Size, const FLinearColor& Top, const FLinearColor& Low)
+	{
+		FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		const FCanvasUVTri Proto = Item.TriangleList[0];
+		Item.TriangleList.Reset();
+		const FVector2D L(CX - Size, CY), R2(CX + Size, CY);
+		DuckHudGeom::PushTri(Item.TriangleList, Proto, L, Top, FVector2D(CX, CY - Size), Top, R2, Top);
+		DuckHudGeom::PushTri(Item.TriangleList, Proto, L, Low, R2, Low, FVector2D(CX, CY + Size), Low);
+		Canvas->DrawItem(Item);
+	};
+	const float Edge = FMath::Max(1.5f, R * .28f);
+	Diamond(R + Edge, OutlineInk(.9f * Paint.A), OutlineInk(.9f * Paint.A));
+	Diamond(R, FMath::Lerp(Paint, WithAlpha(FLinearColor::White, Paint.A), .2f), ScaleRGB(Paint, .66f, Paint.A));
+}
+
+float ADuckHUD::KeycapWidth(const FString& Key, float S)
+{
+	return FMath::Max(27.f * S, float(MeasureStyledText(Key, EDuckTextStyle::BadgeCompact, 14.f * S / CachedUiScale).X) + 14.f * S);
+}
+
+float ADuckHUD::DrawKeycap(const FString& Key, float CX, float CY, float S, float Alpha, bool bDim)
+{
+	const float W = KeycapWidth(Key, S), H = 23.f * S;
+	DrawPillBadge(CX - W * .5f, CY - H * .5f, W, H, Key, bDim ? Hollow(.95f * Alpha) : BottleLit(.97f * Alpha), bDim ? Reed(Alpha) : Feather(Alpha), 14.f * S / CachedUiScale);
+	return W;
+}
+
+void ADuckHUD::DrawMarkerPill(const FString& Label, FLinearColor Tint, float CX, float CY, float W, float H, float Pt, bool bAlarm)
+{
+	const float C = DuckHudGeom::ComputeChamfer(Canvas, W, H, .3f, 8.f);
+	DuckHudGeom::DrawChamferedBoard(Canvas, CX - W * .5f, CY - H * .5f, W, H, bAlarm ? Chestnut(.94f) : Bottle(.84f), 0.f, C, C, false, true, WithAlpha(Tint, .6f), false, 1.5f);
+	DrawCombatLabel(Label, Tint, CX, CY, W - 8.f, Pt, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+}
+
+void ADuckHUD::DrawCooldownSweep(float X, float Y, float Size, float Share)
+{
+	if (!Canvas || Share <= .001f) return;
+	const float Half = Size * .5f;
+	const FVector2D Mid(X + Half, Y + Half);
+	auto Edge = [&](float Turn)
+	{
+		const FVector2D Dir(FMath::Sin(Turn * UE_TWO_PI), -FMath::Cos(Turn * UE_TWO_PI));
+		return Mid + Dir * (Half / FMath::Max(FMath::Abs(Dir.X), FMath::Abs(Dir.Y)));
+	};
+	FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	const FCanvasUVTri Proto = Item.TriangleList[0];
+	Item.TriangleList.Reset();
+	// Clears clockwise from the top. Every eighth of a turn is a corner or the middle of a side.
+	constexpr int32 Steps = 48;
+	const float From = 1.f - FMath::Min(Share, 1.f);
+	for (int32 I = FMath::FloorToInt(From * Steps); I < Steps; ++I)
+	{
+		DuckHudGeom::PushTri(Item.TriangleList, Proto, Mid, PondShade(.8f), Edge(FMath::Max(From, float(I) / Steps)), PondShade(.8f), Edge(float(I + 1) / Steps), PondShade(.8f));
+	}
+	Canvas->DrawItem(Item);
+	const FVector2D Hand = Edge(From);
+	DrawLine(Mid.X, Mid.Y, Hand.X, Hand.Y, BillLit(.9f), FMath::Max(1.5f, Size * .025f));
+}
+
+FBox2D ADuckHUD::DockTile(int32 Slot) const
+{
+	// 0 to 3 are the abilities, centred on the screen. -1 is the item, a little smaller and set apart.
+	const float S = GetCombatHudScale();
+	const float Tile = 90.f * S, Gap = 12.f * S;
+	const float Left = Canvas->ClipX * .5f - Tile * 2.f - Gap * 1.5f;
+	const float Bottom = Canvas->ClipY - 20.f * S;
+	const float Side = Slot < 0 ? 74.f * S : Tile;
+	const float X = Slot < 0 ? Left - 24.f * S - Side : Left + Slot * (Tile + Gap);
+	return FBox2D(FVector2D(X, Bottom - Side), FVector2D(X + Side, Bottom));
+}
+
 float ADuckHUD::GetAbilityDockTopY() const
 {
-	if (!Canvas) return 600.f;
-	const float TileSize = 72.f;
-	const float LabelAreaH = 22.f;
-	const float BottomMargin = 18.f;
-	return Canvas->ClipY - BottomMargin - LabelAreaH - TileSize;
+	// The row of names over the tiles counts, also while it is hidden.
+	return Canvas ? float(DockTile(0).Min.Y) - 24.f * GetCombatHudScale() : 600.f;
 }
 
 float ADuckHUD::GetAbilityDockLeftX() const
 {
-	// Four 72px ability tiles are centred on screen; the 60px [Q] slot sits 24px to their left
-	const float AbilitiesW = 4.f * 72.f + 3.f * 14.f;
-	return (Canvas->ClipX - AbilitiesW) * 0.5f - 24.f - 60.f;
+	return DockTile(-1).Min.X;
 }
 
 float ADuckHUD::GetCombatHudScale() const
@@ -1628,7 +1843,7 @@ float ADuckHUD::GetCombatHudScale() const
 
 float ADuckHUD::GetVitalsRightX() const
 {
-	return FMath::Min(376.f * GetCombatHudScale(), GetAbilityDockLeftX() - 10.f);
+	return FMath::Min(446.f * GetCombatHudScale(), GetAbilityDockLeftX() - 18.f * GetCombatHudScale());
 }
 
 void ADuckHUD::DrawCombatLabel(const FString& Text, FLinearColor Tint, float X, float CenterY,
@@ -1645,8 +1860,8 @@ void ADuckHUD::DrawCombatLabel(const FString& Text, FLinearColor Tint, float X, 
 FBox2D ADuckHUD::GetStageCardRect() const
 {
 	const float S = GetCombatHudScale();
-	const FVector2D Min(Canvas->ClipX - 346.f * S, 16.f * S);
-	return FBox2D(Min, Min + FVector2D(330.f * S, 140.f * S));
+	const FVector2D Min(Canvas->ClipX - 340.f * S, 12.f * S);
+	return FBox2D(Min, Min + FVector2D(322.f * S, (106.f + 34.f * HintShow) * S));
 }
 
 // ============================================================================
@@ -1738,6 +1953,7 @@ void ADuckHUD::DrawHUD()
 		return;
 	}
 
+	TickBattleHud();
 	DrawWorldSpaceHealthBars();
 	DrawFloatingDamageNumbers(DeltaTime);
 
@@ -1777,33 +1993,36 @@ void ADuckHUD::DrawHUD()
 
 void ADuckHUD::DrawCrosshair()
 {
-	const float CX = Canvas->ClipX * 0.5f;
-	const float CY = Canvas->ClipY * 0.5f;
+	const float K = FMath::Max(1.f, Canvas->ClipY / 900.f);
+	const float CX = FMath::RoundToFloat(Canvas->ClipX * 0.5f);
+	const float CY = FMath::RoundToFloat(Canvas->ClipY * 0.5f);
 	const bool bHit = (HitmarkerTimer > 0.f);
 	const FLinearColor Col = bHit
 		? (bHitmarkerCrit ? BillLit(1.f) : Danger(1.f))
-		: Feather(0.90f);
+		: Feather(0.92f);
 
-	const FLinearColor Bg = OutlineInk(0.62f);
-	DrawRect(Bg, CX - 12.f, CY - 2.f, 8.f, 4.f);
-	DrawRect(Bg, CX + 4.f, CY - 2.f, 8.f, 4.f);
-	DrawRect(Bg, CX - 2.f, CY - 12.f, 4.f, 8.f);
-	DrawRect(Bg, CX - 2.f, CY + 4.f, 4.f, 8.f);
-
-	DrawRect(Col, CX - 11.f, CY - 1.f, 6.f, 2.f);
-	DrawRect(Col, CX + 5.f, CY - 1.f, 6.f, 2.f);
-	DrawRect(Col, CX - 1.f, CY - 11.f, 2.f, 6.f);
-	DrawRect(Col, CX - 1.f, CY + 5.f, 2.f, 6.f);
-	DrawRect(Col, CX - 1.5f, CY - 1.5f, 3.f, 3.f);
+	// Four ticks around a dot. They open a little on a hit.
+	const float In = (5.f + (bHit ? 3.f : 0.f)) * K, Len = 6.f * K, Thick = 2.f * K;
+	for (const bool bEdge : {true, false})
+	{
+		const float E = bEdge ? K : 0.f;
+		const FLinearColor Ink = bEdge ? OutlineInk(0.62f) : Col;
+		DrawRect(Ink, CX - In - Len - E, CY - Thick * .5f - E, Len + 2.f * E, Thick + 2.f * E);
+		DrawRect(Ink, CX + In - E, CY - Thick * .5f - E, Len + 2.f * E, Thick + 2.f * E);
+		DrawRect(Ink, CX - Thick * .5f - E, CY - In - Len - E, Thick + 2.f * E, Len + 2.f * E);
+		DrawRect(Ink, CX - Thick * .5f - E, CY + In - E, Thick + 2.f * E, Len + 2.f * E);
+		DrawRect(Ink, CX - 1.5f * K - E, CY - 1.5f * K - E, 3.f * K + 2.f * E, 3.f * K + 2.f * E);
+	}
 
 	if (bHit)
 	{
-		const float O = bHitmarkerCrit ? 11.f : 8.f;
-		const float I = 5.f;
-		DrawLine(CX - O, CY - O, CX - I, CY - I, Col, 2.f);
-		DrawLine(CX + I, CY - I, CX + O, CY - O, Col, 2.f);
-		DrawLine(CX - O, CY + O, CX - I, CY + I, Col, 2.f);
-		DrawLine(CX + I, CY + I, CX + O, CY + O, Col, 2.f);
+		const float O = (bHitmarkerCrit ? 15.f : 12.f) * K;
+		const float I = 7.f * K;
+		for (const float SX : {-1.f, 1.f}) for (const float SY : {-1.f, 1.f})
+		{
+			DrawLine(CX + O * SX, CY + O * SY, CX + I * SX, CY + I * SY, OutlineInk(.6f), 4.f * K);
+			DrawLine(CX + O * SX, CY + O * SY, CX + I * SX, CY + I * SY, Col, 2.f * K);
+		}
 	}
 }
 
@@ -1816,41 +2035,44 @@ void ADuckHUD::DrawTopRightStageInfo()
 	ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
 	if (!GS) return;
 
-	const FBox2D Card = GetStageCardRect();
+	// One group of lettering on a soft shade: the clock, where you are, how hard it is.
 	const float S = GetCombatHudScale();
-	const float X = Card.Min.X + 16.f * S;
-	const float Y = Card.Min.Y;
-	const float W = Card.GetSize().X - 16.f * S;
-	const float Left = X + 18.f * S;
-	const float Right = X + W - 18.f * S;
-	const float LineW = Right - Left;
-	DrawMallardBoard(X, Y, W, Card.GetSize().Y, 46.f * S, BottleLit(), Bottle(0.93f));
+	const FBox2D Card = GetStageCardRect();
+	const float Right = Card.Max.X;
+	const float W = Card.GetSize().X;
+	DrawShade(Canvas->ClipX - 560.f * S, 0.f, 560.f * S, 210.f * S, 0.f, .92f, 0.f, 0.f);
 
-	// Where you are and for how long
 	const int32 Elapsed = FMath::Max(0, FMath::FloorToInt(GS->RunElapsedSeconds));
-	const bool bVictory = GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex) && !IsPartyGuest();
-	DrawCombatLabel(bVictory ? FString(TEXT("[Home] Take the egg home")) : GS->ActiveThemeName, Feather(),
-		Left, Y + 22.f * S, LineW * 0.76f, 18.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	DrawCombatLabel(FString::Printf(TEXT("%02d:%02d"), Elapsed / 60, Elapsed % 60), Feather(),
-		Right, Y + 22.f * S, LineW * 0.22f, 18.f * S, EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+		Right, 31.f * S, W * .5f, 30.f * S, EDuckTextAlign::Right, EDuckTextStyle::HeroTitle);
+
+	const bool bVictory = GS->StagePhase == EDuckStagePhase::StageCleared && DuckCampaign::IsFinale(GS->StageIndex) && !IsPartyGuest();
+	DrawCombatLabel(bVictory ? FString(TEXT("[Home] Take the egg home")) : FString::Printf(TEXT("Stage %d  %s"), GS->StageIndex, *GS->ActiveThemeName),
+		bVictory ? BillLit() : Feather(), Right, 64.f * S, W, 18.f * S, EDuckTextAlign::Right);
 
 	const float ThreatFrac = FMath::Clamp(FMath::Log2(GS->GetShownThreat()) / 5.2f, 0.06f, 1.f);
 	const FLinearColor ThreatCol = FMath::Lerp(BillLit(), Danger(), ThreatFrac);
-	const float RowY = Y + 65.f * S;
-	DrawCombatLabel(FString::Printf(TEXT("Stage %d"), GS->StageIndex), Reed(), Left, RowY, LineW * 0.26f, 14.f * S);
-	DrawCombatLabel(DuckScaling::DifficultyName(GS->Difficulty), DifficultyInk(GS->Difficulty), Left + LineW * 0.28f, RowY, LineW * 0.24f, 14.f * S);
-	DrawCombatLabel(FString::Printf(TEXT("%s  %.1fx"), *GS->GetThreatTierLabel(), GS->GetShownThreat()), Feather(),
-		Right, RowY, LineW * 0.46f, 14.f * S, EDuckTextAlign::Right);
-	DrawProgressBar(Left, Y + 81.f * S, LineW, 11.f * S, ThreatFrac, ThreatCol, Hollow(), TEXT(""), 0);
-	DrawRect(Seam(0.55f), Left, Y + 101.f * S, LineW, 1.f);
+	const FString Threat = FString::Printf(TEXT("%s %.1fx"), *GS->GetThreatTierLabel(), GS->GetShownThreat());
+	const float ThreatW = MeasureStyledText(Threat, EDuckTextStyle::MenuText, 15.f * S / CachedUiScale).X;
+	DrawCombatLabel(Threat, ThreatCol, Right, 90.f * S, W * .6f, 15.f * S, EDuckTextAlign::Right);
+	DrawCombatLabel(DuckScaling::DifficultyName(GS->Difficulty), DifficultyInk(GS->Difficulty), Right - ThreatW - 14.f * S, 90.f * S, W * .36f, 15.f * S, EDuckTextAlign::Right);
+	DrawBattleBar(FCrc::StrCrc32(TEXT("Threat")), Right - 176.f * S, 106.f * S, 176.f * S, 7.f * S, ThreatFrac, ThreatCol);
 
+	if (HintShow <= .02f) return;
 	const ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(GetOwningPlayerController());
-	const FString InvKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Inventory) : TEXT("TAB");
-	const FString ClassKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::ClassMenu) : TEXT("C");
 	const bool bSandbox = DuckPC && DuckPC->IsSandbox();
-	DrawCombatLabel(FString::Printf(TEXT("[%s] Relics"), *InvKey), Reed(), Left, Y + 117.f * S, LineW * 0.5f, 13.f * S);
-	DrawCombatLabel(bSandbox ? FString(TEXT("[B] Sandbox")) : FString::Printf(TEXT("[%s] Class"), *ClassKey), Reed(),
-		Right, Y + 117.f * S, LineW * 0.5f, 13.f * S, EDuckTextAlign::Right);
+	const TPair<FString, FString> Hints[] = {
+		{bSandbox ? FString(TEXT("B")) : DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::ClassMenu) : TEXT("C"), bSandbox ? TEXT("Sandbox") : TEXT("Class")},
+		{DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Inventory) : TEXT("TAB"), TEXT("Relics")}};
+	float X = Right;
+	for (const auto& [Key, Label] : Hints)
+	{
+		const float LabelW = MeasureStyledText(Label, EDuckTextStyle::MenuText, 14.f * S / CachedUiScale).X;
+		DrawCombatLabel(Label, Feather(.9f * HintShow), X, 138.f * S, LabelW + 2.f, 14.f * S, EDuckTextAlign::Right);
+		const float KeyW = KeycapWidth(Key, S);
+		DrawKeycap(Key, X - LabelW - 7.f * S - KeyW * .5f, 138.f * S, S, HintShow);
+		X -= LabelW + KeyW + 25.f * S;
+	}
 }
 
 // ============================================================================
@@ -1868,64 +2090,77 @@ void ADuckHUD::DrawBottomLeftVitals()
 	if (!AS) return;
 
 	const float S = GetCombatHudScale();
-	const float X = 16.f * S;
-	const float W = GetVitalsRightX() - X;
-	const float H = 112.f * S;
-	const float Y = Canvas->ClipY - H - 14.f * S;
-	const float Left = X + 14.f * S;
-	const float Right = X + W - 14.f * S;
-	const float TrackW = Right - Left;
-	if (TrackW <= 0.f) return;
-
-	DrawBoard(X, Y, W, H, Bottle(0.93f), 5.f * S);
+	const float Base = Canvas->ClipY - 16.f * S;
+	const float Left = 102.f * S;
+	const float Right = GetVitalsRightX();
+	const float W = Right - Left;
+	if (W <= 20.f) return;
 
 	const float MaxHP = FMath::Max(1.f, AS->GetMaxHealth());
 	const float HP = FMath::Clamp(AS->GetHealth(), 0.f, MaxHP);
 	const float Shield = FMath::Max(0.f, AS->GetShield());
-	const bool bLow = HP < MaxHP * 0.3f;
-	const FLinearColor HealthColor = bLow ? Danger() : Leaf();
-	// Subtle inlaid top status accent along the chamfered stone plaque
-	const float TopChamfer = DuckHudGeom::ComputeChamfer(Canvas, W, H, 0.16f, 10.f);
-	DrawRect(bLow ? Danger(0.92f) : Leaf(0.75f), X + TopChamfer + 2.f, Y + 1.5f, FMath::Max(8.f, W - (TopChamfer + 2.f) * 2.f), 2.5f * S);
+	const float Low = Ease(FCrc::StrCrc32(TEXT("LowHealth")), HP > 0.f && HP < MaxHP * 0.3f ? 1.f : 0.f, .2f);
+	const float Beat = Low * (0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 6.5f));
+	if (Low > .01f)
+	{
+		// The sides of the screen glow while one more hit could be the last.
+		const float Glow = .30f * Low + .14f * Beat, Wide = 130.f * S;
+		DrawShade(0.f, 0.f, Wide, Canvas->ClipY, Glow, 0.f, 0.f, Glow, Crimson());
+		DrawShade(Canvas->ClipX - Wide, 0.f, Wide, Canvas->ClipY, 0.f, Glow, Glow, 0.f, Crimson());
+	}
+	DrawShade(0.f, Canvas->ClipY - 200.f * S, 620.f * S, 200.f * S, 0.f, 0.f, .12f, .95f);
 
-	const float HeaderY = Y + 20.f * S;
-	DrawCombatLabel(FString::Printf(TEXT("%.0f / %.0f"), HP, MaxHP), bLow ? SRGB(255, 160, 136) : Feather(),
-		Left, HeaderY, TrackW * 0.54f, 20.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	// Health: the number, then the bar. A barrier counts on top and lengthens the full bar.
+	const float NumberY = Base - 93.f * S;
+	const FString Health = FString::Printf(TEXT("%.0f"), HP);
+	const float BigPt = 36.f * S;
+	const float HealthW = MeasureStyledText(Health, EDuckTextStyle::HudNumeric, BigPt / CachedUiScale).X;
+	DrawCombatLabel(Health, FMath::Lerp(Feather(), SRGB(255, 132, 108), Low * .6f + .4f * Beat), Left, NumberY, W * .5f, BigPt, EDuckTextAlign::Left, EDuckTextStyle::HudNumeric);
+	DrawCombatLabel(FString::Printf(TEXT("/ %.0f"), MaxHP), Feather(.86f), Left + FMath::Min(HealthW, W * .5f) + 8.f * S, NumberY + 6.f * S, W * .3f, 18.f * S);
 	if (Shield > 0.f)
 	{
-		DrawCombatLabel(FString::Printf(TEXT("+%.0f barrier"), Shield), Speculum(), Right, HeaderY, TrackW * 0.43f, 15.f * S, EDuckTextAlign::Right);
+		DrawCombatLabel(FString::Printf(TEXT("+%.0f"), Shield), Speculum(), Right, NumberY + 3.f * S, W * .25f, 24.f * S, EDuckTextAlign::Right, EDuckTextStyle::HudNumeric);
 	}
+	const float Full = MaxHP + Shield;
+	static constexpr float Quarters[] = {.25f, .5f, .75f};
+	float Ticks[3];
+	for (int32 I = 0; I < 3; ++I) Ticks[I] = Quarters[I] * MaxHP / Full;
+	DrawBattleBar(FCrc::StrCrc32(TEXT("OwnHealth")), Left, Base - 72.f * S, W, 30.f * S, HP / Full, FMath::Lerp(Leaf(), Danger(), Low), 1.f, Shield / Full, Beat, Ticks);
 
-	// Temporary wards can exceed MaxShield. Count only the granted amount as bonus capacity.
-	const float BarY = Y + 37.f * S;
-	const float BarH = 19.f * S;
-	DrawVitalsBar(Left, BarY, TrackW, BarH, HP, MaxHP, Shield, HealthColor, bLow && HP > 0.f, /*bShowTicks=*/true);
+	// Experience runs under it into the level's badge.
+	const float Progress = FMath::Clamp(float(PS->GetRunXP()) / FMath::Max(1, PS->GetXPToNextLevel()), 0.f, 1.f);
+	DrawBattleBar(FCrc::StrCrc32(TEXT("OwnXP")), Left - 6.f * S, Base - 36.f * S, W + 6.f * S, 7.f * S, Ease(FCrc::StrCrc32(TEXT("XPFill")), Progress, .3f), BillLit());
 
-	const int32 XP = PS->GetRunXP();
-	const int32 RequiredXP = PS->GetXPToNextLevel();
-	const float Progress = FMath::Clamp(float(XP) / FMath::Max(1, RequiredXP), 0.f, 1.f);
-	const float XPY = Y + 71.f * S;
-	DrawCombatLabel(FString::Printf(TEXT("Level %d"), PS->GetRunLevel()), Feather(), Left, XPY, TrackW * 0.24f, 14.f * S);
-	DrawCombatLabel(FString::Printf(TEXT("%d / %d XP"), XP, RequiredXP), Reed(),
-		Right, XPY, TrackW * 0.38f, 13.f * S, EDuckTextAlign::Right);
-	const float XPLeft = Left + TrackW * 0.27f;
-	const float XPWidth = TrackW * 0.36f;
-	DrawProgressBar(XPLeft, XPY - 4.5f * S, XPWidth, 9.f * S, Progress, BillLit(), Hollow(), TEXT(""), 0);
+	const int32 Level = PS->GetRunLevel();
+	const double Now = FPlatformTime::Seconds();
+	if (Level != LevelSeen)
+	{
+		if (Level == LevelSeen + 1) LevelAt = Now;
+		LevelSeen = Level;
+	}
+	const float Rise = 1.f - FMath::Clamp(float(Now - LevelAt) / .8f, 0.f, 1.f);
+	const float Side = (70.f + 8.f * Rise * Rise) * S;
+	const float BX = 54.f * S, BY = Base - 52.f * S;
+	DuckHudGeom::DrawChamferedBoard(Canvas, BX - Side * .5f, BY - Side * .5f, Side, Side, FMath::Lerp(BottleLit(), Bill(), Rise), 3.f * S,
+		Side * .29f, Side * .29f, true, true, FMath::Lerp(BrassRule(), BillLit(), Rise), false, 2.5f * S);
+	DrawCombatLabel(TEXT("Level"), Reed(), BX, BY - 18.f * S, Side * .8f, 13.f * S, EDuckTextAlign::Center);
+	DrawCombatLabel(FString::FromInt(Level), Feather(), BX, BY + 7.f * S, Side * .8f, 30.f * S, EDuckTextAlign::Center, EDuckTextStyle::HeroTitle);
 
-	const float InfoY = Y + 94.f * S;
-	const float StatW = TrackW * 0.32f;
-	DrawCombatLabel(FString::Printf(TEXT("%d kills"), PS->GetKills()), Reed(),
-		Right, InfoY, StatW, 14.f * S, EDuckTextAlign::Right);
+	const float RowY = Base - 12.f * S;
+	float X = Left;
 	if (Inv)
 	{
-		DrawCombatLabel(FString::Printf(TEXT("%d gold"), Inv->Gold), BillLit(),
-			Left, InfoY, StatW, 15.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		DrawGem(X + 8.f * S, RowY, 7.f * S, BillLit());
+		const FString Gold = FString::Printf(TEXT("%d gold"), FMath::RoundToInt(Ease(FCrc::StrCrc32(TEXT("GoldCount")), Inv->Gold, .25f)));
+		DrawCombatLabel(Gold, BillLit(), X + 23.f * S, RowY, W * .5f, 21.f * S, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		X += 23.f * S + MeasureStyledText(Gold, EDuckTextStyle::SectionHeader, 21.f * S / CachedUiScale).X + 20.f * S;
 	}
 	if (const int32 Power = PS->GetHaven()->DuckPower; Power > 0)
 	{
-		DrawCombatLabel(FString::Printf(TEXT("%d Duck Power"), Power), Speculum(),
-			(Left + Right) * 0.5f, InfoY, TrackW * 0.34f, 14.f * S, EDuckTextAlign::Center);
+		DrawCombatLabel(FString::Printf(TEXT("%d Duck Power"), Power), Speculum(), X, RowY + S, W * .34f, 15.f * S);
 	}
+	DrawCombatLabel(WantsDetails() ? FString::Printf(TEXT("%d / %d XP"), PS->GetRunXP(), PS->GetXPToNextLevel()) : FString::Printf(TEXT("%d kills"), PS->GetKills()),
+		Feather(.86f), Right, RowY + S, W * .3f, 14.f * S, EDuckTextAlign::Right);
 }
 
 // ============================================================================
@@ -1964,55 +2199,71 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		{ Cls->SpecialAbility,   SpecialKey,   DuckTags::Cooldown_Special }
 	};
 
-	const float TileSize = 72.f;
-	const float Gap = 14.f;
-	const float TotalAbW = Slots.Num() * TileSize + (Slots.Num() - 1) * Gap;
-	const float StartX = (Canvas->ClipX - TotalAbW) * 0.5f;
-	const float TileY = GetAbilityDockTopY();
+	const float S = GetCombatHudScale();
+	const double Now = FPlatformTime::Seconds();
+	const ADuckPlayerCharacter* PlayerChar = PC ? Cast<ADuckPlayerCharacter>(PC->GetPawn()) : nullptr;
 
-	const float ItemSz = 60.f;
-	const float ItemX = GetAbilityDockLeftX();
-	const float ItemY = TileY + (TileSize - ItemSz);
+	// 1 right after a slot became ready again, 0 soon after. Slot 4 is the item.
+	auto ReadyFlash = [&](int32 Slot, bool bWaiting)
+	{
+		if (DockWaiting[Slot] && !bWaiting) DockReadyAt[Slot] = Now;
+		DockWaiting[Slot] = bWaiting;
+		return 1.f - FMath::Clamp(float(Now - DockReadyAt[Slot]) / .45f, 0.f, 1.f);
+	};
+	auto Flash = [&](const FBox2D& Box, float Amount)
+	{
+		if (Amount <= .01f) return;
+		const float Out = 12.f * S * (1.f - Amount);
+		const float Side = Box.GetSize().X + 2.f * Out;
+		const float C = DuckHudGeom::ComputeChamfer(Canvas, Side, Side, .12f, 8.f);
+		DrawBoard(Box.Min.X, Box.Min.Y, Box.GetSize().X, Box.GetSize().Y, NeckRing(.55f * Amount));
+		DuckHudGeom::DrawChamferedBoard(Canvas, Box.Min.X - Out, Box.Min.Y - Out, Side, Side, FLinearColor(0.f, 0.f, 0.f, .006f), 0.f, C, C, false, true, BillLit(Amount), false, 3.f * S);
+	};
+	auto Seconds = [&](const FBox2D& Box, float Rem)
+	{
+		const FString Left = Rem >= 3.f ? FString::FromInt(FMath::CeilToInt(Rem)) : FString::Printf(TEXT("%.1f"), FMath::Max(.1f, Rem));
+		DrawCombatLabel(Left, Feather(), Box.GetCenter().X, Box.GetCenter().Y - 4.f * S, Box.GetSize().X, 34.f * S, EDuckTextAlign::Center, EDuckTextStyle::HudNumeric);
+	};
+	auto Name = [&](const FString& Label, const FBox2D& Box, FLinearColor Ink)
+	{
+		DrawCombatLabel(Label, WithAlpha(Ink, HintShow), Box.GetCenter().X, Box.Min.Y - 12.f * S, Box.GetSize().X + 10.f * S, 15.f * S, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+	};
+	DrawSoftBand(Canvas->ClipX * .5f - 40.f * S, GetAbilityDockTopY() - 30.f * S, 760.f * S, 250.f * S, .5f);
 
-	// --- Single Active Item Slot [Q] ---
+	// --- The item on [Q] ---
 	{
 		const UDuckItemData* Item = Inv ? Inv->ActiveItem.Get() : nullptr;
 		const float Rem = Item ? Inv->GetActiveItemCooldownRemaining() : 0.f;
-		const bool bReady = Item && Rem <= 0.f;
-
-		DrawSlot(ItemX, ItemY, ItemSz, Item ? GetRichRarityColor(Item->Rarity) : Faded(), Item != nullptr, GetIconForItem(Item));
-
-		if (Item && !bReady)
-		{
-			const float Frac = FMath::Clamp(Rem / FMath::Max(1.f, Item->ActiveCooldown), 0.f, 1.f);
-			const float FillH = (ItemSz - 8.f) * Frac;
-			const float WaterY = ItemY + ItemSz - 4.f - FillH;
-			DrawRect(PondShade(0.45f), ItemX + 4.f, ItemY + 4.f, ItemSz - 8.f, ItemSz - 8.f);
-			DrawRect(PondShade(0.68f), ItemX + 4.f, WaterY, ItemSz - 8.f, FillH);
-			DrawRect(FMath::Lerp(NeckRing(), BillLit(), 0.45f), ItemX + 4.f, WaterY, ItemSz - 8.f, 2.f);
-
-			const FString CdStr = FString::Printf(TEXT("%d"), FMath::CeilToInt(Rem));
-			const FVector2D CdM = MeasureStyledText(CdStr, EDuckTextStyle::HudNumeric, 22.f);
-			DrawStyledText(CdStr, Feather(), ItemX + ItemSz * 0.5f, ItemY + (ItemSz - CdM.Y) * 0.5f, EDuckTextStyle::HudNumeric, EDuckTextAlign::Center, 22.f);
-		}
-
-		const FVector2D ActiveKeyM = MeasureStyledText(ActiveKey, EDuckTextStyle::BadgeCompact, 13.f);
-		const float KeyW = FMath::Max(28.f, ActiveKeyM.X + 14.f);
-		const float KeyH = 19.f;
-		DrawPillBadge(
-			ItemX + (ItemSz - KeyW) * 0.5f, ItemY - KeyH * 0.7f, KeyW, KeyH,
-			ActiveKey, bReady ? BottleLit(0.96f) : Hollow(0.92f), bReady ? Feather() : Faded());
-
+		const bool bWaiting = Item && Rem > 0.f;
+		const FBox2D Box = DockTile(-1);
+		const float X = Box.Min.X, Y = Box.Min.Y, Side = Box.GetSize().X;
+		const float Ready = ReadyFlash(4, bWaiting);
 		if (Item)
 		{
-			DrawFittedText(GetConciseConsumableLabel(Item), Feather(), ItemX + ItemSz * 0.5f, TileY + TileSize + 5.f,
-				ItemSz + 8.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
+			DrawSlot(X, Y, Side, GetRichRarityColor(Item->Rarity), true, GetIconForItem(Item));
+			if (bWaiting)
+			{
+				DrawCooldownSweep(X + 4.f * S, Y + 4.f * S, Side - 8.f * S, Rem / FMath::Max(1.f, Item->ActiveCooldown));
+				Seconds(Box, Rem);
+			}
+			Flash(Box, Ready);
+			Name(GetConciseConsumableLabel(Item), Box, Feather());
 		}
+		else
+		{
+			// An empty socket with an inlay where the item will sit
+			const float C = DuckHudGeom::ComputeChamfer(Canvas, Side, Side, .12f, 7.5f);
+			DuckHudGeom::DrawChamferedBoard(Canvas, X, Y, Side, Side, Hollow(.8f), 0.f, C, C, false, true, BrassRule(.5f), false, 1.5f * S);
+			DrawGem(Box.GetCenter().X, Box.GetCenter().Y - 5.f * S, 14.f * S, BrassRule(.34f));
+			DrawGem(Box.GetCenter().X, Box.GetCenter().Y - 5.f * S, 8.f * S, Hollow(.9f));
+			Name(TEXT("No item"), Box, Feather(.86f));
+		}
+		const float KeyW = DrawKeycap(ActiveKey, Box.GetCenter().X, Box.Max.Y, S, 1.f, !Item || bWaiting);
 
 		if (Item)
 		{
 			FDuckHudHoverTarget& Target = AddHoverTarget(
-				ItemX, ItemY, ItemSz,
+				X, Y, Side,
 				Item->DisplayName.ToString(),
 				FString::Printf(TEXT("[%s] Equipment, %.0f s cooldown"), *ActiveKey, Item->ActiveCooldown),
 				BuildItemSummaryLine(Item),
@@ -2022,25 +2273,16 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		}
 	}
 
-	// --- Core 4 Ability Tiles ---
-	const ADuckPlayerCharacter* PlayerChar = PC ? Cast<ADuckPlayerCharacter>(PC->GetPawn()) : nullptr;
-
-	// Subtle SPRINT indicator pill above the dock when sprinting
 	if (PlayerChar && PlayerChar->IsSprinting() && !PlayerChar->IsDead())
 	{
-		const float SprintW = 78.f;
-		const float SprintH = 20.f;
-		DrawPillBadge(
-			Canvas->ClipX * 0.5f - SprintW * 0.5f,
-			TileY - SprintH - 14.f,
-			SprintW,
-			SprintH,
-			TEXT("Sprint"), Bottle(0.9f), Speculum());
+		DrawCombatLabel(TEXT("Sprint"), Speculum(), Canvas->ClipX * .5f, DockTile(0).Min.Y - (14.f + 20.f * HintShow) * S, 120.f * S, 16.f * S, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
 	}
 
+	// --- The four abilities ---
 	for (int32 i = 0; i < Slots.Num(); ++i)
 	{
-		const float X = StartX + i * (TileSize + Gap);
+		const FBox2D Box = DockTile(i);
+		const float X = Box.Min.X, TileY = Box.Min.Y, TileSize = Box.GetSize().X;
 		const UDuckGameplayAbility* CDO = Slots[i].Cls ? Slots[i].Cls->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
 		const FLinearColor Accent = CDO ? CDO->AbilityAccentColor : Bill(1.f);
 
@@ -2053,7 +2295,6 @@ void ADuckHUD::DrawBottomCenterAbilities()
 		float Rem = 0.f, Total = 0.f;
 		// Sub-second cooldowns (primary fire / anti-spam lockouts) would only flicker; Utility slot tracks both its 2-charge pool and any >=1s ASC cooldown
 		bool bOnCD = false;
-		float CdFrac = 0.f;
 		if (bIsDashSlot)
 		{
 			const bool bChargeEmpty = (DashCharges <= 0 && DashRechRem > 0.01f);
@@ -2071,114 +2312,70 @@ void ADuckHUD::DrawBottomCenterAbilities()
 				Rem = AscRem;
 				Total = AscTotal;
 			}
-			CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
 		}
 		else
 		{
 			bOnCD = ASC->GetCooldownRemainingForTag(Slots[i].CdTag, Rem, Total) && Total >= 1.f;
-			CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
 		}
+		const float CdFrac = (bOnCD && Total > 0.f) ? FMath::Clamp(Rem / Total, 0.f, 1.f) : 0.f;
 
 		DrawAbilityIconTile(CDO, X, TileY, TileSize, Accent, CdFrac);
+		if (bOnCD) Seconds(Box, Rem);
+		Flash(Box, ReadyFlash(i, bOnCD));
 
-		// Subtle recharge progress bar along bottom edge when partially recharging (e.g. 1/2 Utility charges)
-		if (bIsDashSlot && DashCharges > 0 && DashCharges < MaxDashCharges && DashRechDur > 0.f)
+		const float LowBarY = TileY + TileSize - 23.f * S;	// Clear of the keycap on the lower edge
+		if (bIsDashSlot && MaxDashCharges > 1)
 		{
-			const float FillFrac = FMath::Clamp(1.f - (DashRechRem / DashRechDur), 0.f, 1.f);
-			DrawProgressBar(X + 5.f, TileY + TileSize - 13.f, TileSize - 10.f, 5.f, FillFrac, BillLit(), Hollow(0.95f), TEXT(""), 0);
+			// One pip for each charge. The next one fills as it comes back.
+			const float PipW = FMath::Min(20.f * S, (TileSize - 16.f * S) / MaxDashCharges - 4.f * S);
+			const float PipX = Box.GetCenter().X - (MaxDashCharges * (PipW + 4.f * S) - 4.f * S) * .5f;
+			for (int32 Pip = 0; Pip < MaxDashCharges; ++Pip)
+			{
+				const float Part = Pip < DashCharges ? 1.f : Pip == DashCharges && DashRechDur > 0.f ? FMath::Clamp(1.f - DashRechRem / DashRechDur, 0.f, 1.f) : 0.f;
+				DrawProgressBar(PipX + Pip * (PipW + 4.f * S), TileY + 7.f * S, PipW, 11.f * S, Part, Pip < DashCharges ? BillLit() : Reed(), OutlineInk(.95f), TEXT(""), 0);
+			}
 		}
 
-		// Utility charge count badge in bottom-right corner of the [SHIFT] tile
-		if (bIsDashSlot)
-		{
-			const float BadgeSz = 22.f;
-			const FString ChargeStr = FString::Printf(TEXT("%d"), DashCharges);
-			DrawPillBadge(
-				X + TileSize - BadgeSz - 2.f,
-				TileY + TileSize - BadgeSz - 2.f,
-				BadgeSz,
-				BadgeSz,
-				ChargeStr, BottleLit(0.96f), DashCharges > 0 ? BillLit() : Faded());
-		}
-
+		const float TagW = 42.f * S, TagH = 24.f * S;
+		const float TagX = X + TileSize - TagW + 5.f * S, TagY = TileY - 5.f * S;
 		// Ricochet: quick rounds waiting for the next left click
 		const int32 RollShots = Slots[i].CdTag == DuckTags::Cooldown_Primary && PlayerChar ? PlayerChar->GetRollShots() : 0;
 		if (RollShots > 0)
 		{
-			DrawPillBadge(X + TileSize - 34.f, TileY + TileSize - 24.f, 32.f, 22.f, FString::Printf(TEXT("x%d"), RollShots),
-				Bill(), Bark());
+			DrawPillBadge(TagX, TagY, TagW, TagH, FString::Printf(TEXT("x%d"), RollShots), Bill(), Bark(), 16.f * S / CachedUiScale);
 			// How long they are still there
-			DrawProgressBar(X + 5.f, TileY + TileSize - 32.f, TileSize - 10.f, 5.f, PlayerChar->GetRollShotsLeft(), BillLit(), Hollow(0.95f), TEXT(""), 0);
+			DrawProgressBar(X + 7.f * S, LowBarY, TileSize - 14.f * S, 7.f * S, PlayerChar->GetRollShotsLeft(), BillLit(), Hollow(0.95f), TEXT(""), 0);
 		}
 
 		// Ironbeak: how hard the punch would be right now
 		if (Slots[i].CdTag == DuckTags::Cooldown_Special && PlayerChar && PlayerChar->IsShownChargingPunch())
 		{
 			const float Power = PlayerChar->GetShownPunchScore();
-			DrawProgressBar(X + 5.f, TileY + TileSize - 14.f, TileSize - 10.f, 8.f, Power, Power >= 1.f ? BillLit() : Bill(), Hollow(0.95f), TEXT(""), 0);
+			DrawProgressBar(X + 7.f * S, LowBarY - 3.f * S, TileSize - 14.f * S, 11.f * S, Power, Power >= 1.f ? BillLit() : Bill(), Hollow(0.95f), TEXT(""), 0);
 		}
 
 		// The same rounds make Deadeye crit.
 		if (Slots[i].CdTag == DuckTags::Cooldown_Special && PlayerChar && PlayerChar->GetRollShots() > 0)
 		{
-			DrawPillBadge(X + TileSize - 42.f, TileY + TileSize - 24.f, 40.f, 22.f, TEXT("Crit"), Bill(), Bark());
+			DrawPillBadge(TagX, TagY, TagW, TagH, TEXT("Crit"), Bill(), Bark(), 14.f * S / CachedUiScale);
 		}
 
-		// Keybind pill centered straddling the TOP border outside the icon art
-		const FVector2D KeyM = MeasureStyledText(Slots[i].Key, EDuckTextStyle::BadgeCompact, 13.f);
-		const float KeyW = FMath::Max(28.f, KeyM.X + 14.f);
-		const float KeyH = 19.f;
+		const float KeyW = DrawKeycap(Slots[i].Key, Box.GetCenter().X, Box.Max.Y, S, 1.f, bOnCD);
+		if (!CDO) continue;
+		Name(GetAbilityDockLabel(CDO), Box, bOnCD ? Reed() : Feather());
 
-		if (CDO)
+		FString Sub = FString::Printf(TEXT("[%s]"), *Slots[i].Key);
+		if (CDO->BaseCooldown >= 1.f)
 		{
-			FString Sub = FString::Printf(TEXT("[%s]"), *Slots[i].Key);
-			if (CDO->BaseCooldown >= 1.f)
-			{
-				Sub += FString::Printf(TEXT(" %.1f s cooldown"), CDO->GetEffectiveCooldown(ASC));
-			}
-			else if (bIsDashSlot && MaxDashCharges > 1)
-			{
-				Sub += FString::Printf(TEXT(" %d charges, %.1f s each"), MaxDashCharges, DashRechDur);
-			}
-			FDuckHudHoverTarget& Target = AddHoverTarget(X, TileY, TileSize, CDO->AbilityDisplayName.ToString(), Sub, CDO->GetFormattedDescription(UDuckRelicComponent::GetDurationScale(PlayerChar)).ToString(), Accent);
-			Target.Ability = CDO;
-			Target.KeyBadgeW = KeyW;
+			Sub += FString::Printf(TEXT(" %.1f s cooldown"), CDO->GetEffectiveCooldown(ASC));
 		}
-
-		DrawPillBadge(
-			X + (TileSize - KeyW) * 0.5f, TileY - KeyH * 0.5f, KeyW, KeyH,
-			Slots[i].Key, bOnCD ? Hollow(0.92f) : BottleLit(0.96f), bOnCD ? Faded() : Feather());
-
-		// Big 24pt cooldown numeral centered in tile
-		if (bOnCD)
+		else if (bIsDashSlot && MaxDashCharges > 1)
 		{
-			const FString CdStr = (Rem >= 1.f)
-				? FString::Printf(TEXT("%.1f"), Rem)
-				: FString::Printf(TEXT(".%d"), FMath::Clamp(FMath::RoundToInt(Rem * 10.f), 1, 9));
-			const FVector2D CdM = MeasureStyledText(CdStr, EDuckTextStyle::HudNumeric, 24.f);
-			DrawStyledText(
-				CdStr,
-				Feather(),
-				X + TileSize * 0.5f,
-				TileY + (TileSize - CdM.Y) * 0.5f,
-				EDuckTextStyle::HudNumeric,
-				EDuckTextAlign::Center,
-				24.f);
+			Sub += FString::Printf(TEXT(" %d charges, %.1f s each"), MaxDashCharges, DashRechDur);
 		}
-
-		// One-word ability label below (13pt)
-		if (CDO)
-		{
-			DrawFittedText(
-				GetAbilityDockLabel(CDO),
-				bOnCD ? Faded() : Feather(),
-				X + TileSize * 0.5f,
-				TileY + TileSize + 5.f,
-				TileSize + 10.f,
-				EDuckTextStyle::BadgeCompact,
-				EDuckTextAlign::Center,
-				13.f);
-		}
+		FDuckHudHoverTarget& Target = AddHoverTarget(X, TileY, TileSize, CDO->AbilityDisplayName.ToString(), Sub, CDO->GetFormattedDescription(UDuckRelicComponent::GetDurationScale(PlayerChar)).ToString(), Accent);
+		Target.Ability = CDO;
+		Target.KeyBadgeW = KeyW;
 	}
 }
 
@@ -2196,18 +2393,20 @@ void ADuckHUD::DrawBottomRightRelics()
 	const int32 TotalEntries = RelicComp->Relics.Entries.Num();
 	if (TotalEntries <= 0) return;
 
-	const float BoxSize = 48.f;
-	const float Gap = 8.f;
-	const float DockRight = Canvas->ClipX - GetAbilityDockLeftX() - 60.f - 24.f; // Mirror without the Q slot and its gap.
-	const float FreeW = Canvas->ClipX - DockRight - 24.f - 12.f;
-	const int32 Limit = Canvas->ClipX >= 1440.f ? 6 : 5;
+	const float S = GetCombatHudScale();
+	const float BoxSize = 54.f * S;
+	const float Gap = 7.f * S;
+	const float Margin = 18.f * S;
+	const float FreeW = Canvas->ClipX - float(DockTile(3).Max.X) - Margin - 26.f * S;
+	constexpr int32 Limit = 8;
 	const bool bHasOverflow = TotalEntries > Limit || TotalEntries * (BoxSize + Gap) - Gap > FreeW;
-	const float OverflowW = bHasOverflow ? 38.f : 0.f;
+	const float OverflowW = bHasOverflow ? 46.f * S : 0.f;
 	const int32 MaxVisible = FMath::Clamp(FMath::FloorToInt((FreeW + (bHasOverflow ? -OverflowW : Gap)) / (BoxSize + Gap)), 0, Limit);
 	const int32 Shown = FMath::Min(TotalEntries, MaxVisible);
 	const float StripW = Shown * BoxSize + (Shown - 1) * Gap + (bHasOverflow ? (Gap + OverflowW) : 0.f);
-	const float StartX = Canvas->ClipX - StripW - 24.f;
-	const float Y = Canvas->ClipY - BoxSize - 22.f;
+	const float StartX = Canvas->ClipX - StripW - Margin;
+	const float Y = Canvas->ClipY - BoxSize - 20.f * S;
+	DrawShade(StartX - 60.f * S, Y - 50.f * S, Canvas->ClipX - StartX + 60.f * S, Canvas->ClipY - Y + 50.f * S, 0.f, 0.f, .6f, 0.f);
 
 	for (int32 i = 0; i < Shown; ++i)
 	{
@@ -2216,22 +2415,15 @@ void ADuckHUD::DrawBottomRightRelics()
 
 		const float BX = StartX + i * (BoxSize + Gap);
 		DrawRelicIconOrEmblem(Entry.Relic, BX, Y, BoxSize);
-
 		if (Entry.StackCount > 1)
 		{
-			const FString StackStr = FString::Printf(TEXT("x%d"), Entry.StackCount);
-			const float StackH = MeasureStyledText(StackStr, EDuckTextStyle::BadgeCompact, 13.f).Y;
-			DrawStyledText(StackStr, Feather(1.f), BX + BoxSize - 5.f, Y + BoxSize - StackH - 2.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right, 13.f);
+			DrawCombatLabel(FString::Printf(TEXT("x%d"), Entry.StackCount), Feather(), BX + BoxSize - 2.f * S, Y + BoxSize - 7.f * S, BoxSize, 16.f * S, EDuckTextAlign::Right, EDuckTextStyle::HudNumeric);
 		}
 	}
 
 	if (bHasOverflow)
 	{
-		const float OX = StartX + Shown * (BoxSize + Gap);
-		DrawPillBadge(
-			OX, Y + (BoxSize - 24.f) * 0.5f, OverflowW, 24.f,
-			FString::Printf(TEXT("+%d"), TotalEntries - MaxVisible),
-			Bottle(0.94f), Feather());
+		DrawCombatLabel(FString::Printf(TEXT("+%d"), TotalEntries - Shown), Feather(), Canvas->ClipX - Margin, Y + BoxSize * .5f, OverflowW, 20.f * S, EDuckTextAlign::Right, EDuckTextStyle::HudNumeric);
 	}
 }
 
@@ -2241,83 +2433,101 @@ void ADuckHUD::DrawBottomRightRelics()
 
 void ADuckHUD::DrawBossBarAndBanner()
 {
+	TopBlockRect = FBox2D(ForceInit);
 	ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
 	if (!GS) return;
 
 	const float S = GetCombatHudScale();
 	const float CenterX = Canvas->ClipX * 0.5f;
-	const float AvailableW = 2.f * (float(GetStageCardRect().Min.X) - CenterX - 8.f);
+	const float AvailableW = 2.f * (float(GetStageCardRect().Min.X) - CenterX - 12.f);
 	if (AvailableW < 160.f) return;
+	auto Claim = [&](float Top, float Bottom, float W) { TopBlockRect += FBox2D(FVector2D(CenterX - W * .5f, Top), FVector2D(CenterX + W * .5f, Bottom)); };
 
-	if (GS->bBossActive)
+	if (BossShow > .01f)
 	{
-		const float W = FMath::Min3(580.f, Canvas->ClipX * 0.44f, AvailableW - 108.f);
+		const float A = BossShow;
+		const double Now = FPlatformTime::Seconds();
+		const float W = FMath::Min(800.f * S, AvailableW - 24.f * S) * (.7f + .3f * (bBossSeen ? A : 1.f));
 		const float X = CenterX - W * 0.5f;
-		const float Y = 16.f;
-		const bool bTell = !GS->BossGimmickPrompt.IsEmpty();
-		DrawMallardBoard(X - 20.f, Y - 4.f, W + 40.f, bTell ? 94.f : 68.f, 36.f, Chestnut(0.96f), Bottle(0.95f));
-		DrawCombatLabel(GS->BossTitle, Feather(), X, Y + 13.f, W - 76.f, 22.f, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
-		DrawCombatLabel(FString::Printf(TEXT("%.0f%%"), FMath::Clamp(GS->BossHealthPercent, 0.f, 1.f) * 100.f),
-			BillLit(), X + W, Y + 13.f, 68.f, 18.f, EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
-		const float BarY = Y + 40.f;
-		const float BarH = 17.f;
-		DrawProgressBar(X, BarY, W, BarH, GS->BossHealthPercent, Crimson(), Hollow(0.96f), TEXT(""), 10);
-		if (bTell)
+		const float BarY = 58.f * S;
+		const float BarH = 14.f * S;
+
+		// "PHASE 2  —  SWEEP  ·  JUMP OR DASH OUT": the phase, the attack and how to answer it
+		FString Phase, Tell, Move, Advice;
+		if (!BossHintShown.Split(TEXT("—"), &Phase, &Tell)) (BossHintShown.StartsWith(TEXT("PHASE")) ? Phase : Tell) = BossHintShown;
+		if (!Tell.Split(TEXT("·"), &Move, &Advice)) Advice = Tell;
+		Move = SentenceCase(Move);
+		Advice = SentenceCase(Advice);
+
+		DrawSoftBand(CenterX, -24.f * S, W * 1.25f, 116.f * S, .62f * A);
+		const FString PhaseText = SentenceCase(Phase);
+		const float SideW = 96.f * S;
+		DrawCombatLabel(BossNameShown, Feather(A), CenterX, 33.f * S, W - 2.f * SideW, 31.f * S, EDuckTextAlign::Center, EDuckTextStyle::HeroTitle);
+		DrawCombatLabel(PhaseText, Feather(.9f * A), X + 8.f * S, 41.f * S, SideW, 16.f * S);
+		DrawCombatLabel(FString::Printf(TEXT("%.0f%%"), BossShareShown * 100.f), Feather(A), X + W - 8.f * S, 41.f * S, SideW, 17.f * S, EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+
+		const float Fill = bBossSeen ? FMath::Min(BossShareShown, EaseOutCubic(float(Now - BossSince - .15) / .9f)) : BossShareShown;
+		DrawBattleBar(FCrc::StrCrc32(TEXT("BossHealth")), X, BarY, W, BarH, Fill, Crimson(), A);
+		for (const float Mark : BossMarks)
 		{
-			// "PHASE 2  —  SWEEP  ·  JUMP OR DASH OUT": the phase at the left, then the active attack pill and how to answer it
-			FString Phase, Tell, Move, Advice;
-			if (!GS->BossGimmickPrompt.Split(TEXT("—"), &Phase, &Tell)) (GS->BossGimmickPrompt.StartsWith(TEXT("PHASE")) ? Phase : Tell) = GS->BossGimmickPrompt;
-			if (!Tell.Split(TEXT("·"), &Move, &Advice)) Advice = Tell;
-			Move = SentenceCase(Move);
-			Advice = SentenceCase(Advice);
-			const float LineY = BarY + BarH + 17.f;
-			const float PhaseW = Phase.IsEmpty() ? 0.f : 74.f;
-			if (PhaseW > 0.f) DrawCombatLabel(SentenceCase(Phase), Reed(), X, LineY, PhaseW, 14.f);
-			const float Pt = 15.f / CachedUiScale;
-			const float MoveTextW = Move.IsEmpty() ? 0.f : float(MeasureStyledText(Move, EDuckTextStyle::BadgeCompact, 13.f / CachedUiScale).X);
-			const float MoveBadgeW = Move.IsEmpty() ? 0.f : MoveTextW + 18.f;
-			const float Gap = MoveBadgeW > 0.f && !Advice.IsEmpty() ? 10.f : 0.f;
-			const float AdviceW = Advice.IsEmpty() ? 0.f : float(MeasureStyledText(Advice, EDuckTextStyle::MenuText, Pt).X);
-			const float TotalTellW = MoveBadgeW + Gap + AdviceW;
-			const float Fit = FMath::Min(1.f, (W - PhaseW) / FMath::Max(1.f, TotalTellW));
-			const float TellX = FMath::Max(X + PhaseW, CenterX - TotalTellW * Fit * 0.5f);
-			if (MoveBadgeW > 0.f)
-			{
-				const float PillW = MoveBadgeW * Fit;
-				DrawBoard(TellX, LineY - 11.f, PillW, 22.f, Bill());
-				DrawCombatLabel(Move, Bark(), TellX + PillW * 0.5f, LineY, FMath::Max(8.f, PillW - 10.f), 13.f, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
-			}
-			if (!Advice.IsEmpty())
-			{
-				DrawCombatLabel(Advice, Feather(), TellX + (MoveBadgeW + Gap) * Fit, LineY, AdviceW * Fit + 1.f, 15.f);
-			}
+			// A bright gem is a phase still to come.
+			DrawGem(X + W * Mark, BarY + BarH * .5f, 7.5f * S, BossShareShown > Mark + .001f ? BillLit(A) : Seam(A));
 		}
+		for (const float End : {X, X + W}) DrawGem(End, BarY + BarH * .5f, 10.f * S, BrassRule(A));
+		Claim(0.f, 82.f * S, W);
+
+		if (!Advice.IsEmpty() || !Move.IsEmpty())
+		{
+			// The advice always sits in the same place, large. Green means: now it is your turn.
+			const bool bOpening = Advice.StartsWith(TEXT("Strike"));
+			const float In = Arrive(HashCombineFast(GetTypeHash(Advice), GetTypeHash(Move)), .16f);
+			const float Pt = 29.f * S;
+			const float MaxW = AvailableW - 30.f * S;
+			const float AdviceW = FMath::Min(MaxW, float(MeasureStyledText(Advice, EDuckTextStyle::HudNumeric, Pt / CachedUiScale).X));
+			const float Drop = -8.f * S * (1.f - In);
+			DrawSoftBand(CenterX, 70.f * S, AdviceW * 1.35f + 180.f * S, 92.f * S, .74f * A * In);
+			DrawCombatLabel(Move, BillLit(A * In), CenterX, 92.f * S + Drop, MaxW, 16.f * S, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+			DrawCombatLabel(Advice, bOpening ? FMath::Lerp(Leaf(A * In), Feather(A * In), .15f) : Feather(A * In), CenterX, (Move.IsEmpty() ? 106.f : 119.f) * S + Drop,
+				MaxW, Pt, EDuckTextAlign::Center, EDuckTextStyle::HudNumeric);
+		}
+		if (bBossSeen) Claim(0.f, 142.f * S, W);
 	}
 
 	// Only the host can restart, so a fallen party's banner stays up and reads by role.
 	const bool bPartyWipe = PartyView.bInParty && GS->StagePhase == EDuckStagePhase::TeamWipe;
 	const FString Subtitle = bPartyWipe ? GetPartyWipePrompt() : GS->BannerSubtitle;
 	const float Remaining = bPartyWipe ? 1.f : GS->BannerExpireServerTime - GS->GetServerWorldTimeSeconds();
-	if (Remaining > 0.f && !GS->BannerTitle.IsEmpty())
+	// A beaten boss leaves before the next message comes.
+	if (Remaining <= 0.f || GS->BannerTitle.IsEmpty() || (!bBossSeen && BossShow > .01f)) return;
+
+	// Its name is on the bar already.
+	const FString Title = bBossSeen && GS->BannerTitle == BossNameShown ? FString() : GS->BannerTitle;
+	const float In = Arrive(GetTypeHash(GS->BannerTitle), .24f);
+	const float Alpha = FMath::Clamp(Remaining / 0.65f, 0.f, 1.f) * In;
+	const float TextW = FMath::Min(760.f * S, AvailableW - 20.f * S);
+	const float CaptionPt = 18.f * S;
+	const TArray<FString> Lines = WrapStyledText(Subtitle, TextW, EDuckTextStyle::MenuText, CaptionPt / CachedUiScale);
+	const float Top = (bBossSeen ? 154.f : 16.f) * S;
+	// Smaller than the advice while a boss is fighting
+	const float Big = bBossSeen ? .6f : 1.f;
+	const float TitleH = Title.IsEmpty() ? 0.f : 56.f * Big * S;
+	const float H = TitleH + (Lines.Num() * 25.f + 8.f) * S;
+	const float Y = Top - 14.f * S * (1.f - In);
+	DrawSoftBand(CenterX, Y - 30.f * S, TextW * 1.3f, H + 62.f * S, .74f * Alpha);
+	if (!Title.IsEmpty())
 	{
-		const float Alpha = FMath::Clamp(Remaining / 0.65f, 0.f, 1.f);
-		const float W = FMath::Min(740.f * S, AvailableW);
-		const float X = CenterX - W * 0.5f;
-		const float Y = GS->bBossActive ? 110.f : 22.f * S;
-		const float Edge = 38.f * S;
-		const float TextW = W - 2.f * Edge;
-		const float CaptionSize = 15.f * S;
-		const TArray<FString> Lines = WrapStyledText(Subtitle, TextW, EDuckTextStyle::MenuText, CaptionSize / CachedUiScale);
-		const float H = (Lines.IsEmpty() ? 48.f : 62.f + 24.f * Lines.Num()) * S;
-		DrawMallardBoard(X, Y, W, H, 48.f * S, BottleLit(), Bottle(0.92f), Alpha);
-		DrawCombatLabel(GS->BannerTitle, Feather(Alpha), CenterX, Y + 23.f * S,
-			TextW, 24.f * S, EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-		for (int32 Row = 0; Row < Lines.Num(); ++Row)
-		{
-			DrawCombatLabel(Lines[Row], Feather(Alpha), CenterX, Y + (66.f + Row * 24.f) * S,
-				TextW, CaptionSize, EDuckTextAlign::Center);
-		}
+		const float Pt = 38.f * Big * S;
+		const float TitleW = FMath::Min(TextW, float(MeasureStyledText(Title, EDuckTextStyle::BannerDisplay, Pt / CachedUiScale).X));
+		DrawCombatLabel(Title, Feather(Alpha), CenterX, Y + 23.f * Big * S, TextW, Pt, EDuckTextAlign::Center, EDuckTextStyle::BannerDisplay);
+		const float RuleW = (TitleW + 40.f * S) * In;
+		DrawNeckRing(CenterX - RuleW * .5f, Y + 49.f * Big * S, RuleW, 3.f * S, Alpha);
+		DrawGem(CenterX, Y + 49.f * Big * S + 1.5f * S, 6.f * S, BillLit(Alpha));
 	}
+	for (int32 Row = 0; Row < Lines.Num(); ++Row)
+	{
+		DrawCombatLabel(Lines[Row], Feather(Alpha), CenterX, Y + TitleH + (16.f + Row * 25.f) * S, TextW, CaptionPt, EDuckTextAlign::Center);
+	}
+	Claim(Top, Top + H, TextW);
 }
 
 // ============================================================================
@@ -2391,15 +2601,16 @@ void ADuckHUD::DrawObjectiveCompass()
 	if (bTagged && ForwardDot > 0.05f && Proj.X >= 0.f && Proj.X <= Canvas->ClipX && Proj.Y >= 0.f && Proj.Y <= Canvas->ClipY) return;
 
 	const float MarginX = 112.f;
-	const float MarginTop = bInBossFight ? 150.f : 64.f;
-	const float MarginBot = 168.f;
+	const float S = GetCombatHudScale();
+	const float MarginTop = (bInBossFight ? 166.f : 84.f) * S;
+	const float MarginBot = 176.f * S;
 	const bool bOnScreen = (ForwardDot > 0.05f && Proj.Z > 0.f &&
 		Proj.X >= MarginX && Proj.X <= (Canvas->ClipX - MarginX) &&
 		Proj.Y >= MarginTop && Proj.Y <= (Canvas->ClipY - MarginBot));
 
-	const FVector2D LabelM = MeasureStyledText(Label, EDuckTextStyle::BadgeCompact, 13.f);
-	const float PillW = LabelM.X + 34.f;
-	const float PillH = 24.f;
+	const float Pt = FMath::Max(13.f, 16.f * S);
+	const float PillW = float(MeasureStyledText(Label, EDuckTextStyle::BadgeCompact, Pt / CachedUiScale).X) + 26.f * S;
+	const float PillH = Pt * 1.75f;
 
 	if (bOnScreen)
 	{
@@ -2407,9 +2618,8 @@ void ADuckHUD::DrawObjectiveCompass()
 		{
 			float TagY = Proj.Y - PillH - 12.f;
 			TagY = PlaceMarker(Proj.X, TagY + PillH * 0.5f, PillW, PillH, Canvas->ClipY - MarginBot, true) - PillH * 0.5f;
-			DrawBoard(Proj.X - PillW * 0.5f, TagY, PillW, PillH, Bottle(0.9f));
-			DrawPointer(FVector2D(Proj.X, Proj.Y), FVector2D(0.f, 1.f), 9.f, Accent);
-			DrawStyledText(Label, Accent, Proj.X, TagY + (PillH - LabelM.Y) * 0.5f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
+			DrawPointer(FVector2D(Proj.X, Proj.Y), FVector2D(0.f, 1.f), 10.f * S, Accent);
+			DrawMarkerPill(Label, Accent, Proj.X, TagY + PillH * 0.5f, PillW, PillH, Pt);
 		}
 		return;
 	}
@@ -2457,9 +2667,8 @@ void ADuckHUD::DrawObjectiveCompass()
 	float AnchorY = FMath::Clamp(CenterY + Dir2D.Y * ScaleT, MarginTop, Canvas->ClipY - MarginBot);
 	AnchorY = PlaceMarker(AnchorX, AnchorY, PillW + 24.f, PillH + 12.f, Canvas->ClipY - MarginBot);
 
-	DrawBoard(AnchorX - PillW * 0.5f, AnchorY - PillH * 0.5f, PillW, PillH, Bottle(0.9f));
-	DrawPointer(FVector2D(AnchorX + Dir2D.X * (PillW * 0.5f + 12.f), AnchorY + Dir2D.Y * (PillH * 0.5f + 12.f)), Dir2D, 10.f, Accent);
-	DrawStyledText(Label, Accent, AnchorX, AnchorY - LabelM.Y * 0.5f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
+	DrawMarkerPill(Label, Accent, AnchorX, AnchorY, PillW, PillH, Pt);
+	DrawPointer(FVector2D(AnchorX + Dir2D.X * (PillW * 0.5f + 12.f * S), AnchorY + Dir2D.Y * (PillH * 0.5f + 12.f * S)), Dir2D, 10.f * S, Accent);
 }
 
 // ============================================================================
@@ -2512,7 +2721,7 @@ void ADuckHUD::DrawInteractPrompt()
 
 		const float S = GetCombatHudScale();
 		const float PillScale = FMath::Clamp(S, 0.90f, 1.25f);
-		const float RowH = FMath::RoundToFloat(40.f * PillScale);
+		const float RowH = FMath::RoundToFloat(44.f * PillScale);
 		const float ExtraPt = 14.f * PillScale / CachedUiScale;
 		if (const auto* Site = Cast<ADuckEventSite>(Focus); Site && !Site->bWaiting)
 		{
@@ -2536,10 +2745,9 @@ void ADuckHUD::DrawInteractPrompt()
 		}
 		const float PillH = Extra.IsEmpty() ? RowH : RowH + (7.f + 20.f * Extra.Num()) * PillScale;
 		const float KeyH = FMath::RoundToFloat(26.f * PillScale);
-		const FVector2D KeyM = MeasureStyledText(KeyLabel, EDuckTextStyle::BadgeCompact, 13.f);
-		const float KeyW = FMath::Max(KeyH, KeyM.X + 14.f);
+		const float KeyW = KeycapWidth(KeyLabel, KeyH / 23.f);
 
-		const float TextPt = 16.f * PillScale;
+		const float TextPt = 18.f * PillScale;
 		const float TextSizeArg = TextPt / CachedUiScale;
 		// "Rift Forge · Upgrade weapon · 130 Gold": what it is, what it does, and the price in orange
 		TArray<FString> Parts;
@@ -2570,14 +2778,12 @@ void ADuckHUD::DrawInteractPrompt()
 		const FBox2D StageCard = GetStageCardRect();
 		const float PillY = FMath::Clamp(Canvas->ClipY * 0.56f, StageCard.Max.Y + 18.f, GetAbilityDockTopY() - PillH - 36.f);
 
-		DrawBoard(PillX, PillY, PillW, PillH, Bottle(0.94f), 4.f * PillScale);
+		DrawBoard(PillX, PillY, PillW, PillH, Bottle(0.9f));
 
 		// Dynamic rebound Interact keycap badge + prompt label
 		const float KeyX = PillX + LeftPad;
 		const float KeyY = PillY + (RowH - KeyH) * 0.5f;
-		DrawPillBadge(
-			KeyX, KeyY, KeyW, KeyH,
-			KeyLabel, Bill(), Bark());
+		DrawKeycap(KeyLabel, KeyX + KeyW * 0.5f, KeyY + KeyH * 0.5f, KeyH / 23.f);
 
 		const float LabelX = KeyX + KeyW + Gap;
 		const float LabelMaxW = FMath::Max(40.f, (PillX + PillW - RightPad) - LabelX);
@@ -2604,6 +2810,7 @@ void ADuckHUD::DrawInteractPrompt()
 
 void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 {
+	LootCardRect = FBox2D(ForceInit);
 	if (LootRevealQueue.Num() == 0)
 	{
 		return;
@@ -2613,105 +2820,53 @@ void ADuckHUD::DrawLootRevealBanner(float DeltaTime)
 	const float QueueAccel = (LootRevealQueue.Num() > 1) ? 1.45f : 1.0f;
 	Banner.Elapsed += DeltaTime * QueueAccel;
 
-	// Phase 4: Finished -> remove & advance queue
+	// Finished: make room for the next one
 	if (Banner.Elapsed >= Banner.Duration)
 	{
 		LootRevealQueue.RemoveAt(0);
 		return;
 	}
 
-	const ADuckGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuckGameState>() : nullptr;
-	const bool bBossActive = (GS && GS->bBossActive);
-	const bool bStageBanner = GS && !GS->BannerTitle.IsEmpty() && ((PartyView.bInParty && GS->StagePhase == EDuckStagePhase::TeamWipe) || GS->BannerExpireServerTime > GS->GetServerWorldTimeSeconds());
-	const float HudScale = GetCombatHudScale();
-	float BaseY = bBossActive ? 118.f : 96.f;
-	if (bStageBanner) BaseY = FMath::Max(BaseY, (bBossActive ? 226.f : 154.f) * HudScale);
-	if (const auto* PC = Cast<ADuckPlayerController>(GetOwningPlayerController()))
-	{
-		// Leave the altar's tiles and the race clock readable.
-		const auto* PS = PC->GetPlayerState<ADuckPlayerState>();
-		if (PC->HavenPanel.IsSet()) BaseY = Canvas->ClipY * 0.715f;
-		else if (PS && PS->GetHaven()->IsRacing()) BaseY = FMath::Max(BaseY, Canvas->ClipY * 0.21f);
-	}
-
 	const float T = Banner.Elapsed;
-	constexpr float Phase1End = 0.32f;
-	constexpr float Phase2End = 2.50f;
-	const float Phase3Len = FMath::Max(0.1f, Banner.Duration - Phase2End);
+	const float In = FMath::Clamp(T / .3f, 0.f, 1.f);
+	const float Out = FMath::Clamp((T - 2.6f) / FMath::Max(.1f, Banner.Duration - 2.6f), 0.f, 1.f);
+	const float Alpha = FMath::Clamp(In / .55f, 0.f, 1.f) * (1.f - Out * Out * Out);
 
-	float IconScale = 1.0f;
-	float MasterAlpha = 1.0f;
-	float DriftY = 0.f;
-
-	if (T < Phase1End)
+	// A place of its own over the health bar, so it never covers the boss, a message or the way ahead.
+	const float S = GetCombatHudScale();
+	constexpr float W = 430.f;
+	constexpr float TextX = 98.f;
+	const float TextW = (W - TextX - 16.f) * S;
+	const float BodyPt = FMath::Max(13.f, 15.f * S);
+	const auto Summary = WrapStyledText(Banner.SummaryLine, TextW, EDuckTextStyle::BodyReadable, BodyPt / CachedUiScale);
+	const float LineH = BodyPt * 1.36f;
+	const float H = FMath::Max(96.f * S, 68.f * S + LineH * Summary.Num() + 12.f * S);
+	float X = 18.f * S, Y = Canvas->ClipY - 152.f * S - H;
+	if (const auto* PC = Cast<ADuckPlayerController>(GetOwningPlayerController()); PC && PC->HavenPanel.IsSet())
 	{
-		const float P1 = FMath::Clamp(T / Phase1End, 0.f, 1.f);
-		DriftY = -14.f * (1.f - EaseOutCubic(P1));
-		IconScale = FMath::Lerp(0.35f, 1.00f, EaseOutBack(P1));
-		MasterAlpha = FMath::Clamp(P1 / 0.55f, 0.f, 1.f);
+		// Under the altar's tiles
+		X = (Canvas->ClipX - W * S) * .5f;
+		Y = Canvas->ClipY * .715f;
 	}
-	else if (T > Phase2End)
-	{
-		const float P3 = FMath::Clamp((T - Phase2End) / Phase3Len, 0.f, 1.f);
-		DriftY = -16.f * (P3 * P3 * (3.f - 2.f * P3));
-		MasterAlpha = 1.f - FMath::Pow(P3, 3.f);
-	}
+	LootCardRect = FBox2D(FVector2D(X, Y), FVector2D(X + W * S, Y + H));
+	X -= 22.f * S * (1.f - EaseOutCubic(In) + Out * Out);
 
-	const float FullW = FMath::Clamp(Canvas->ClipX * 0.47f, 420.f, 640.f);
-	const float TextMaxW = FullW - 148.f;
-	const auto Summary = WrapStyledText(Banner.SummaryLine, TextMaxW, EDuckTextStyle::BodyReadable, 14.f);
-	const float LineHeight = MeasureStyledText(TEXT("Ag"), EDuckTextStyle::BodyReadable, 14.f).Y + 2.f;
-	const float FullH = FMath::Max(92.f, 74.f + LineHeight * Summary.Num());
-	const float BandX = (Canvas->ClipX - FullW) * 0.5f;
-	const float BandY = BaseY + DriftY;
+	const FLinearColor Tint = WithAlpha(Banner.RarityColor, Alpha);
+	const float C = DuckHudGeom::ComputeChamfer(Canvas, W * S, H, .16f, 10.f);
+	DuckHudGeom::DrawChamferedBoard(Canvas, X, Y, W * S, H, Bottle(.93f * Alpha), 0.f, C, C, true, true, WithAlpha(Tint, .55f * Alpha), false, 1.5f * S);
+	const float Icon = 70.f * S * FMath::Lerp(.35f, 1.f, EaseOutBack(In));
+	DrawSlot(X + 50.f * S - Icon * .5f, Y + H * .5f - Icon * .5f, Icon, Banner.RarityColor, true, Banner.IconTex.Get(), Banner.FallbackGlyph, Alpha);
 
-	DrawBoard(BandX, BandY, FullW, FullH, Bottle(0.95f * MasterAlpha), 4.f);
-	const float BannerC = DuckHudGeom::ComputeChamfer(Canvas, FullW, FullH, 0.16f, 10.f);
-	DrawRect(WithAlpha(Banner.RarityColor, 0.92f * MasterAlpha), BandX + 2.f, BandY + BannerC, 4.f, FMath::Max(8.f, FullH - 4.f - BannerC * 2.f));
-	const float BaseIconSz = 68.f;
-	const float IconCenterX = BandX + 70.f;
-	const float IconCenterY = BandY + FullH * 0.5f;
-	const float DrawnIconSz = FMath::Max(16.f, BaseIconSz * IconScale);
-
-	DrawSlot(
-		IconCenterX - DrawnIconSz * 0.5f,
-		IconCenterY - DrawnIconSz * 0.5f,
-		DrawnIconSz,
-		Banner.RarityColor,
-		true,
-		Banner.IconTex.Get(),
-		Banner.FallbackGlyph,
-		MasterAlpha);
-
-	const float TextX = BandX + 120.f;
-	DrawFittedText(
-		Banner.CategoryLabel,
-		WithAlpha(Banner.RarityColor, MasterAlpha),
-		TextX, BandY + 11.f,
-		TextMaxW,
-		EDuckTextStyle::BadgeCompact,
-		EDuckTextAlign::Left,
-		13.f);
-
-	DrawFittedText(
-		Banner.DisplayName,
-		Feather(MasterAlpha),
-		TextX, BandY + 30.f,
-		TextMaxW,
-		EDuckTextStyle::HeroTitle,
-		EDuckTextAlign::Left,
-		24.f);
-
+	const float TX = X + TextX * S;
+	DrawCombatLabel(Banner.CategoryLabel, Tint, TX, Y + 17.f * S, TextW, 15.f * S, EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
+	DrawCombatLabel(Banner.DisplayName, Feather(Alpha), TX, Y + 42.f * S, TextW, 25.f * S, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	for (int32 Line = 0; Line < Summary.Num(); ++Line)
 	{
-		DrawFittedText(
-			Summary[Line],
-			Reed(0.96f * MasterAlpha),
-			TextX, BandY + 65.f + LineHeight * Line,
-			TextMaxW,
-			EDuckTextStyle::BodyReadable,
-			EDuckTextAlign::Left,
-			14.f);
+		DrawCombatLabel(Summary[Line], Feather(.9f * Alpha), TX, Y + 64.f * S + LineH * (Line + .5f), TextW + 4.f, BodyPt, EDuckTextAlign::Left, EDuckTextStyle::BodyReadable);
+	}
+	if (LootRevealQueue.Num() > 1)
+	{
+		DrawCombatLabel(FString::Printf(TEXT("%d more"), LootRevealQueue.Num() - 1), Reed(Alpha), X + (W - 14.f) * S, Y + 17.f * S, 90.f * S, 14.f * S, EDuckTextAlign::Right);
 	}
 }
 
@@ -2751,22 +2906,23 @@ void ADuckHUD::DrawWorldSpaceHealthBars()
 			const float S = GetCombatHudScale();
 			const float Wide = 210.f * S, High = 12.f * S, Left = Proj.X - Wide * .5f;
 			const FLinearColor Tint = bElite ? DuckColors::GetEliteColor(Enemy->EliteAffix) : SRGB(255, 132, 48);
-			DrawProgressBar(Left, Proj.Y, Wide, High, Enemy->GetHealthPercent(), Tint, Hollow(0.96f), TEXT(""), 5);
+			DrawBattleBar(GetTypeHash(Enemy), Left, Proj.Y, Wide, High, Enemy->GetHealthPercent(), Tint);
 			DrawStyledText(Enemy->DisplayTitle, bElite ? Tint : Feather(), Proj.X, Proj.Y - MeasureStyledText(Enemy->DisplayTitle, EDuckTextStyle::SectionHeader, 18.f).Y - 2.f, EDuckTextStyle::SectionHeader, EDuckTextAlign::Center, 18.f);
 			continue;
 		}
-		const float W = bElite ? 104.f : 72.f;
+		const float K = FMath::Max(1.f, Canvas->ClipY / 900.f);
+		const float W = (bElite ? 112.f : 74.f) * K;
 		const float X = Proj.X - W * 0.5f;
 		const float Y = Proj.Y;
 		const FLinearColor BarCol = bRival ? SRGB(255, 142, 74) : bElite
 			? DuckColors::GetEliteColor(Enemy->EliteAffix)
 			: Danger(1.f);
 
-		DrawProgressBar(X, Y, W, 7.f, Enemy->GetHealthPercent(), BarCol, Hollow(0.92f), TEXT(""), 0);
+		DrawBattleBar(GetTypeHash(Enemy), X, Y, W, (bElite ? 10.f : 8.f) * K, Enemy->GetHealthPercent(), BarCol);
 		// The rival's name is on its event marker.
 		if (bElite && !bRival)
 		{
-			DrawStyledText(Enemy->DisplayTitle, BarCol, Proj.X, Y - MeasureStyledText(Enemy->DisplayTitle, EDuckTextStyle::BadgeCompact, 13.f).Y - 1.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 13.f);
+			DrawStyledText(Enemy->DisplayTitle, BarCol, Proj.X, Y - MeasureStyledText(Enemy->DisplayTitle, EDuckTextStyle::BadgeCompact, 16.f).Y - 1.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Center, 16.f);
 		}
 	}
 
@@ -2859,7 +3015,7 @@ void ADuckHUD::DrawFloatingDamageNumbers(float DeltaTime)
 				EDuckTextStyle::DamageNormal,
 				EDuckTextAlign::Center,
 				22.f,
-				1.0f);
+				FMath::Lerp(1.22f, 1.f, EaseOutCubic(Elapsed / 0.12f)));
 		}
 	}
 }

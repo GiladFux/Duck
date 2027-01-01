@@ -75,6 +75,8 @@ void ADuckFoxBoss::InitBossForStage(int32 StageIndex, float ThreatLevel, const F
 FGameplayTag ADuckFoxBoss::GetBossElementTag() const { return DuckTags::Damage_Fire; }
 FLinearColor ADuckFoxBoss::GetSpellColor() const { return FLinearColor(1.f, .55f, .13f); }
 
+TArray<float> ADuckFoxBoss::GetPhaseMarks() const { return TArray<float>(TrickAt, UE_ARRAY_COUNT(TrickAt)); }
+
 bool ADuckFoxBoss::IsBurrowed() const
 {
 	return Body->IsGone() || Super::IsBurrowed();

@@ -12,6 +12,7 @@
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/DuckAttributeSet.h"
+#include "Stage/DuckStageEvents.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "UI/DuckHUD.h"
 #include "UnrealClient.h"
@@ -260,6 +261,41 @@ bool FDuckPartyUIStep::Update()
 		HUD->PartyPreview.Reset();
 		PC->CloseMenusToGameplay();
 		return Shoot(TEXT("16-solo-run"), 1.2);
+	case 16:
+	{
+		// Everything at once: three teammates, a boss with an attack, an event, a message and a new relic.
+		View.bHost = true;
+		HUD->PartyPreview = View;
+		Mode->FindComponentByClass<UDuckStageEventComponent>()->SetComponentTickEnabled(false);
+		GS->Event.Type = EDuckStageEvent::Trial;
+		GS->Event.State = EDuckEventState::Active;
+		GS->Event.Title = TEXT("Trial Bell");
+		GS->Event.Objective = TEXT("Catch the golden feathers before the time is up. Win a relic for each player.");
+		GS->Event.Count = 3;
+		GS->Event.Target = 8;
+		GS->Event.Duration = 34.f;
+		GS->Event.EndServerTime = GS->GetServerWorldTimeSeconds() + 21.f;
+		GS->UpdateBossHudState(true, TEXT("Sorrel, the Nine-Tailed Fox"), TEXT("PHASE 2  —  TAIL SLAM  ·  STAND BETWEEN THE LINES"), 0.62f, false);
+		GS->SetStageBanner(TEXT("A rival duck is here"), TEXT("Stop it before it leaves with your loot"), 6.f);
+		HUD->EnqueueRelicReveal(UDuckContentRegistry::Get(World)->FindRelic(TEXT("GlassCrown")), 1);
+		if (UDuckAttributeSet* Stats = PS->GetDuckAttributeSet()) Stats->SetShield(40.f);
+		return Shoot(TEXT("17-run-full"), 1.4);
+	}
+	case 17:
+	{
+		const TArray<FBox2D>& Rects = HUD->GetMarkerRectsForTest();
+		for (int32 A = 0; A < Rects.Num(); ++A)
+		{
+			for (int32 B = A + 1; B < Rects.Num(); ++B) Test->TestFalse(TEXT("A full battle HUD overlaps"), Rects[A].Intersect(Rects[B]));
+		}
+		if (UDuckAttributeSet* Stats = PS->GetDuckAttributeSet())
+		{
+			Stats->SetShield(0.f);
+			Stats->SetHealth(Stats->GetMaxHealth() * 0.22f);
+		}
+		GS->UpdateBossHudState(true, TEXT("Sorrel, the Nine-Tailed Fox"), TEXT("PHASE 2  —  CATCHING HER BREATH  ·  STRIKE"), 0.48f, false);
+		return Shoot(TEXT("18-run-low"), 0.2);
+	}
 	default:
 		return true;
 	}

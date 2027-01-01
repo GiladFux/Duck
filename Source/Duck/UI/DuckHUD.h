@@ -321,6 +321,47 @@ protected:
 	/** Stage, theme and threat card in the top-right corner */
 	FBox2D GetStageCardRect() const;
 
+	// --- Battle HUD: shared pieces ---
+	/** Once a frame before anything is drawn: key hints, and the boss bar coming and going */
+	void TickBattleHud();
+	/** Where the bar was before the last hits. Runs down to Share after a moment. */
+	float TrailOf(uint32 Key, float Share);
+	/** Bar with a trail behind damage. Barrier continues the fill, Alarm (0 to 1) lights the rim, Marks are notches. Shares of the full width. */
+	void DrawBattleBar(uint32 Key, float X, float Y, float W, float H, float Share, FLinearColor Color, float Alpha = 1.f,
+		float Barrier = 0.f, float Alarm = 0.f, TConstArrayView<float> Marks = {});
+	/** Soft shade with an opacity for each corner, clockwise from the top left */
+	void DrawShade(float X, float Y, float W, float H, float TL, float TR, float BR, float BL, FLinearColor Ink = FLinearColor(.004f, .004f, .006f));
+	/** Shade that fades out on all sides, behind lettering in the middle of the screen */
+	void DrawSoftBand(float CX, float Y, float W, float H, float Alpha);
+	void DrawGem(float CX, float CY, float R, FLinearColor Paint);
+	float KeycapWidth(const FString& Key, float S);
+	/** Returns its width */
+	float DrawKeycap(const FString& Key, float CX, float CY, float S, float Alpha = 1.f, bool bDim = false);
+	/** Name over something in the world, or at the screen's edge */
+	void DrawMarkerPill(const FString& Label, FLinearColor Tint, float CX, float CY, float W, float H, float Pt, bool bAlarm = false);
+	void DrawCooldownSweep(float X, float Y, float Size, float Share);
+	/** Ability tile 0 to 3, or the item at -1 */
+	FBox2D DockTile(int32 Slot) const;
+
+	struct FBarTrail { float Value = 0.f; float Last = 0.f; double HitAt = 0., Seen = 0.; };
+	TMap<uint32, FBarTrail> BarTrails;
+	static constexpr float PartyFrameWidth = 262.f;
+	/** The boss bar and the stage banner, and the card of a new relic. Markers keep clear of them. */
+	FBox2D TopBlockRect = FBox2D(ForceInit);
+	FBox2D LootCardRect = FBox2D(ForceInit);
+	int32 HintStage = -1;
+	double HintSince = -100., BattleSeenAt = -100.;
+	float HintShow = 0.f;
+	bool bBossSeen = false;
+	FString BossNameShown, BossHintShown;
+	TArray<float> BossMarks;
+	float BossShareShown = 0.f, BossShow = 0.f;
+	double BossSince = -100., BossGoneAt = -100.;
+	int32 LevelSeen = 0;
+	double LevelAt = -100.;
+	bool DockWaiting[5] = {};
+	double DockReadyAt[5] = {-100., -100., -100., -100., -100.};
+
 	// --- Main HUD Sections ---
 	void DrawCrosshair();
 	void DrawTopRightStageInfo();

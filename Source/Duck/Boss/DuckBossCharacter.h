@@ -33,6 +33,8 @@ public:
 	static TSubclassOf<ADuckBossCharacter> GetStageBossClass(int32 StageIndex);
 	/** Where the compass of the heroes points during the fight */
 	virtual const AActor* GetCompassPoint() const { return this; }
+	/** Health shares at which its next phases begin, for the boss bar */
+	virtual TArray<float> GetPhaseMarks() const { return {.65f, Form == EDuckBossForm::Malcor ? .35f : .30f}; }
 	static FString GetStageBossTitle(int32 StageIndex);
 	static FString GetStageBossHint(int32 StageIndex);
 
