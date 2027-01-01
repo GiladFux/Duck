@@ -1045,7 +1045,8 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Test.TestEqual(TEXT("New run starts at level one"), PS->GetRunLevel(), 1);
 		Test.TestEqual(TEXT("New run has no XP"), PS->GetRunXP(), 0);
 		Test.TestEqual(TEXT("First level requires 50 XP"), PS->GetXPToNextLevel(), 50);
-		Test.TestEqual(TEXT("Regen heals 1.5% of max HP per second"), PS->GetHealthRegenPerSecond(), InitialMaxHP * 0.015f, 0.001f);
+		Test.TestEqual(TEXT("Regen heals 0.75% of max HP and 1 HP per second"), PS->GetHealthRegenPerSecond(), InitialMaxHP * 0.0075f + 1.f, 0.001f);
+		Test.TestEqual(TEXT("Every champion starts at 1% crit chance"), Class->BaseCritChance, 0.01f);
 		const auto Chance = UDuckAttributeSet::GetCritChanceAttribute();
 		const auto Multiplier = UDuckAttributeSet::GetCritMultiplierAttribute();
 		const auto HP = UDuckAttributeSet::GetHealthAttribute();
@@ -1059,7 +1060,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		for (int32 Copies = 1; Copies <= 2; ++Copies)
 		{
 			Relics->AddRelic(*Fang, 1);
-			Test.TestEqual(TEXT("Fang adds 35% of the base crit damage per copy"), Stats->GetCritMultiplier(), MultiplierBefore + BaseCrit * 0.35f * Copies, 0.001f);
+			Test.TestEqual(TEXT("Fang adds 25% of the base crit damage per copy"), Stats->GetCritMultiplier(), MultiplierBefore + BaseCrit * 0.25f * Copies, 0.001f);
 		}
 		Test.TestEqual(TEXT("Fang gives no crit chance"), Stats->GetCritChance(), CritBefore);
 		Test.TestEqual(TEXT("Fang gives no lifesteal"), Stats->GetLifeSteal(), StealBefore);
@@ -1092,7 +1093,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			Relics->AddRelic(*Fang, 1);
 			Test.TestEqual(TEXT("Fang leaves plain hits alone"), Strike(1.f, false, false, 0.f, TEXT("A plain Fang hit does not heal")), Plain);
 			const float FangCrit = Strike(1.f, true, false, 0.f, TEXT("A Fang crit does not heal"));
-			Test.TestEqual(TEXT("Fang crits deal 35% more"), FangCrit / Crit, 1.f + 0.35f * BaseCrit / MultiplierBefore, 0.005f);
+			Test.TestEqual(TEXT("Fang crits deal 25% more"), FangCrit / Crit, 1.f + 0.25f * BaseCrit / MultiplierBefore, 0.005f);
 			ASC->SetNumericAttributeBase(Power, SavedPower);
 		}
 		Test.TestEqual(TEXT("Nonlethal hits and despawns give no XP"), PS->GetRunXP(), 0);
@@ -1120,7 +1121,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 			{
 				Relics->AddRelic(*Yolk, 2);
 				Strike(1.f, false, true, 25.6f, TEXT("Two Golden Yolks raise a heal by 60%"));
-				Test.TestEqual(TEXT("They raise regeneration too"), PS->GetHealthRegenPerSecond(), InitialMaxHP * 0.015f * 1.6f, 0.001f);
+				Test.TestEqual(TEXT("They raise regeneration too"), PS->GetHealthRegenPerSecond(), (InitialMaxHP * 0.0075f + 1.f) * 1.6f, 0.001f);
 			}
 			Relics->ClearRelics();
 		}
@@ -1141,7 +1142,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		if (auto* Nest = StatRelic(TEXT("DownyNest")))
 		{
 			Relics->AddRelic(Nest, 2);
-			Test.TestEqual(TEXT("Two Downy Nests add 132% regeneration"), PS->GetHealthRegenPerSecond(), InitialMaxHP * 0.015f * 2.32f, 0.001f);
+			Test.TestEqual(TEXT("Two Downy Nests add 132% regeneration"), PS->GetHealthRegenPerSecond(), (InitialMaxHP * 0.0075f + 1.f) * 2.32f, 0.001f);
 			Relics->ClearRelics();
 		}
 		Test.TestEqual(TEXT("An early kill gives 2 XP"), PS->GetRunXP(), 8);
@@ -1154,7 +1155,7 @@ static void CheckDuckEquipment(FAutomationTestBase& Test, ADuckGameMode& Mode)
 		Test.TestEqual(TEXT("Next threshold is 1.55 times as high"), PS->GetXPToNextLevel(), 78);
 		Test.TestTrue(TEXT("Level adds 30% of class HP"), FMath::IsNearlyEqual(Stats->GetMaxHealth(), InitialMaxHP + Class->BaseMaxHealth * 0.30f, 0.01f));
 		Test.TestTrue(TEXT("Level adds 20% of class power, excluding weapon"), FMath::IsNearlyEqual(Stats->GetAttackPower(), InitialPower + Class->BaseAttackPower * 0.2f, 0.01f));
-		Test.TestEqual(TEXT("Regen follows max HP"), PS->GetHealthRegenPerSecond(), Stats->GetMaxHealth() * 0.015f, 0.001f);
+		Test.TestEqual(TEXT("Regen follows max HP"), PS->GetHealthRegenPerSecond(), Stats->GetMaxHealth() * 0.0075f + 1.f, 0.001f);
 		PS->AddRunXP(78 + 120 + 7);
 		Test.TestEqual(TEXT("One XP grant can cross two thresholds"), PS->GetRunLevel(), 4);
 		Test.TestEqual(TEXT("Extra XP carries over"), PS->GetRunXP(), 7);

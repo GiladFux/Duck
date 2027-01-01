@@ -74,7 +74,8 @@ struct FDuckProgression
 	float XPGrowthPerLevel = 1.55f;
 	float MaxHealthPercent = 30.f;
 	float AttackPowerPercent = 20.f;
-	float RegenPercentPerSecond = 1.5f;	// Of maximum health
+	float RegenPercentPerSecond = 0.75f;	// Of maximum health
+	float RegenPerSecond = 1.f;				// On top, in HP
 	FDuckScalingConfig Scaling;
 
 	void Load();

@@ -54,6 +54,9 @@ public:
 	int32 StageLayoutSeed = 0;
 	/** The map with this layout is up on this computer. */
 	bool IsShowing(int32 Seed) const { return StageLayoutSeed == Seed && (HasAuthority() || AppliedSeed == Seed); }
+	static constexpr int32 LandPoints = 256;
+	/** Ground heights all over the map. Every computer builds the land itself, so guests send theirs to be compared. */
+	TArray<float> MeasureLand() const;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Stage")
 	TObjectPtr<ADuckBossPortal> StageBossPortal;

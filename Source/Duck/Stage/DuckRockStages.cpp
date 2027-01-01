@@ -129,7 +129,8 @@ void FDuckRock::Highlands(FRandomStream& Rng)
 		const FVector2D D = (M.At - Mount).GetSafeNormal();
 		const double Gap = FVector2D::Distance(M.At, Mount);
 		const FVector2D At = Mount + D.GetRotated(In(Rng, -14., 14.)) * FMath::Lerp(Wide, Gap, .5);
-		FForm& F = Round(At, In(Rng, 34., 44.) * Snug, -40., In(Rng, 5., 8.), Rng);
+		const double DaleR = In(Rng, 34., 44.) * Snug, DaleZ = In(Rng, 5., 8.);
+		FForm& F = Round(At, DaleR, -40., DaleZ, Rng);
 		F.Lobes = .4;
 		F.Swell = 2.;
 		F.Blend = 6.;
@@ -322,7 +323,11 @@ void FDuckRock::Highlands(FRandomStream& Rng)
 			F.Blend = 3.5;
 			F.Edge = 3.5;
 			// A mushroom, or a slab that leans: its back is a long green slope
-			if (Style < .5f || K > 0) F.Side = Lip(5., In(Rng, 2.5, 5.), In(Rng, 2., 4.5));
+			if (Style < .5f || K > 0)
+			{
+				const double Waist = In(Rng, 2.5, 5.), Over = In(Rng, 2., 4.5);
+				F.Side = Lip(5., Waist, Over);
+			}
 			else
 			{
 				F.Tilt = Best * In(Rng, .28, .42);
@@ -339,7 +344,8 @@ void FDuckRock::Highlands(FRandomStream& Rng)
 			R *= In(Rng, .58, .7);
 		}
 		Tops.Add(FVector(At, Z));
-		FForm& Bite = Hollow(M.At + Best.GetRotated(In(Rng, 60., 110.) * Hand) * (M.R * .75), In(Rng, 9., 13.), M.Z, M.Z + In(Rng, 6., 8.), Rng);
+		const double BiteTurn = In(Rng, 60., 110.), BiteR = In(Rng, 9., 13.), BiteUp = In(Rng, 6., 8.);
+		FForm& Bite = Hollow(M.At + Best.GetRotated(BiteTurn * Hand) * (M.R * .75), BiteR, M.Z, M.Z + BiteUp, Rng);
 		Bite.Blend = 3.;
 	}
 	// Standing giants, leaning
@@ -349,7 +355,8 @@ void FDuckRock::Highlands(FRandomStream& Rng)
 		const FMeadow& M = Meadows[I];
 		const FVector2D D = (M.At - Mount).GetSafeNormal().GetRotated(In(Rng, -70., 70.));
 		const double High = In(Rng, 14., 34.);
-		FForm& F = Round(M.At + D * (M.R * In(Rng, .85, 1.05)), In(Rng, 5., 9.), M.Z - 20., M.Z + High, Rng);
+		const double Out = In(Rng, .85, 1.05), Girth = In(Rng, 5., 9.);
+		FForm& F = Round(M.At + D * (M.R * Out), Girth, M.Z - 20., M.Z + High, Rng);
 		F.Aspect = In(Rng, 1.2, 2.);
 		F.Yaw = In(Rng, 0., 180.);
 		F.Edge = 5.;
@@ -366,7 +373,8 @@ void FDuckRock::Highlands(FRandomStream& Rng)
 		const double Gap = FVector::Dist2D(P, Q);
 		if (Bows < 3 && Gap > 30. && Gap < 125. && FMath::Abs(P.Z - Q.Z) < Gap * .34)
 		{
-			Rib(Bow(P - FVector(0., 0., .6), Q - FVector(0., 0., .6), In(Rng, 4., 9.), In(Rng, -10., 10.)), In(Rng, 4.4, 6.), 4.5, 10.);
+			const double Arch = In(Rng, 4., 9.), Bend = In(Rng, -10., 10.), Broad = In(Rng, 4.4, 6.);
+			Rib(Bow(P - FVector(0., 0., .6), Q - FVector(0., 0., .6), Arch, Bend), Broad, 4.5, 10.);
 			++Bows;
 		}
 		const FVector2D D = (FVector2D(P) - Mount).GetSafeNormal();
@@ -374,7 +382,8 @@ void FDuckRock::Highlands(FRandomStream& Rng)
 		const double Span = FVector::Dist2D(P, Rim);
 		if (Span > 25. && Span < 80. && FMath::Abs(P.Z - Rim.Z) < Span * .4)
 		{
-			Rib(Bow(P - FVector(0., 0., .6), Rim - FVector(0., 0., .3), In(Rng, 2., 6.), In(Rng, -6., 6.)), 4.8, 4.5, 9.);
+			const double Arch = In(Rng, 2., 6.), Bend = In(Rng, -6., 6.);
+			Rib(Bow(P - FVector(0., 0., .6), Rim - FVector(0., 0., .3), Arch, Bend), 4.8, 4.5, 9.);
 		}
 	}
 
@@ -536,7 +545,8 @@ void FDuckRock::Mire(FRandomStream& Rng)
 		F.High = K.Z;
 		F.Wobble = 1.8;
 		F.Swell = 2.6;
-		F.Tilt = Way(In(Rng, 0., 360.)) * In(Rng, .05, .2);
+		const double Lean = In(Rng, 0., 360.), Steep = In(Rng, .05, .2);
+		F.Tilt = Way(Lean) * Steep;
 		F.Blend = 3.;
 		F.Edge = 3.;
 		// The cracks close towards the top
@@ -561,8 +571,10 @@ void FDuckRock::Mire(FRandomStream& Rng)
 		for (int32 K = 0; K < Num; ++K)
 		{
 			const FVector2D D = Way(K * 360. / Num + In(Rng, 0., 70.));
-			FForm& Berg = Round((I ? L1 : L0) + D * ((I ? R1 : R0) * In(Rng, .3, .62)), In(Rng, 9., 14.), F.Low - 6., F.Low + In(Rng, 7., 11.), Rng);
-			Berg.Tilt = Way(In(Rng, 0., 360.)) * In(Rng, .4, .52);
+			const double Out = In(Rng, .3, .62), Girth = In(Rng, 9., 14.), Up = In(Rng, 7., 11.);
+			FForm& Berg = Round((I ? L1 : L0) + D * ((I ? R1 : R0) * Out), Girth, F.Low - 6., F.Low + Up, Rng);
+			const double Lean = In(Rng, 0., 360.), Steep = In(Rng, .4, .52);
+			Berg.Tilt = Way(Lean) * Steep;
 			Berg.Lobes = .4;
 			Berg.Aspect = In(Rng, .7, 1.4);
 			Berg.Edge = 2.;
@@ -604,7 +616,8 @@ void FDuckRock::Mire(FRandomStream& Rng)
 		}
 		// The sky comes in
 		{
-			FForm& Hole = Round(K.At + Way(In(Rng, 0., 360.)) * (R * .3), In(Rng, 7., 11.), Top - 7., K.Z + 10., Rng);
+			const double HoleTurn = In(Rng, 0., 360.), HoleR = In(Rng, 7., 11.);
+			FForm& Hole = Round(K.At + Way(HoleTurn) * (R * .3), HoleR, Top - 7., K.Z + 10., Rng);
 			Hole.bVoid = true;
 			Hole.Blend = 4.;
 			Hole.Side = {FVector2D(0., -1.), FVector2D(1., 4.)};
@@ -613,7 +626,8 @@ void FDuckRock::Mire(FRandomStream& Rng)
 		for (int32 P = 0; P < Pillars; ++P)
 		{
 			const FVector2D O = Way(Off + 40. + P * 360. / Pillars);
-			FForm& Post = Round(K.At + O * (R * In(Rng, .5, .66)), In(Rng, 2.6, 4.2), Z - 3., Top + 4., Rng);
+			const double PostOut = In(Rng, .5, .66), PostR = In(Rng, 2.6, 4.2);
+			FForm& Post = Round(K.At + O * (R * PostOut), PostR, Z - 3., Top + 4., Rng);
 			Post.Side = {FVector2D(0., 5.), FVector2D(.3, .3), FVector2D(.6, 0.), FVector2D(1., 7.)};
 			Post.Blend = 4.;
 		}
@@ -622,7 +636,8 @@ void FDuckRock::Mire(FRandomStream& Rng)
 	for (int32 I = 0; I < Blocks.Num() * 2; ++I)
 	{
 		const FBlock& K = Blocks[I % Blocks.Num()];
-		FForm& F = Round(K.At + Way(In(Rng, 0., 360.)) * (K.R * In(Rng, .75, .95)), In(Rng, 3., 6.), K.Z - 6., K.Z + In(Rng, 6., 15.), Rng);
+		const double Bearing = In(Rng, 0., 360.), Out = In(Rng, .75, .95), Girth = In(Rng, 3., 6.), Up = In(Rng, 6., 15.);
+		FForm& F = Round(K.At + Way(Bearing) * (K.R * Out), Girth, K.Z - 6., K.Z + Up, Rng);
 		F.Side = {FVector2D(0., 3.), FVector2D(.5, 0.), FVector2D(1., -2.)};
 		F.Tilt = Way(In(Rng, 0., 360.)) * .9;
 		F.Edge = 2.;
@@ -762,7 +777,8 @@ void FDuckRock::Cliffs(FRandomStream& Rng)
 			{
 				F.Swell = 2.4;
 				F.Dish = K.Kind == 1 ? 0. : In(Rng, 0., 3.);
-				F.Tilt = Way(In(Rng, 0., 360.)) * In(Rng, .02, .1);
+				const double Lean = In(Rng, 0., 360.), Steep = In(Rng, .02, .1);
+				F.Tilt = Way(Lean) * Steep;
 			}
 			Z -= Thick * .72;
 			At += Way(In(Rng, 0., 360.)) * R * .22;
@@ -771,7 +787,8 @@ void FDuckRock::Cliffs(FRandomStream& Rng)
 		if (K.Kind == 1)
 		{
 			// A hole to look down through
-			FForm& F = Round(K.At + Way(In(Rng, 0., 360.)) * (K.R * .2), K.R * In(Rng, .24, .32), K.Z - 44., K.Z + 9., Rng);
+			const double Bearing = In(Rng, 0., 360.), Girth = In(Rng, .24, .32);
+			FForm& F = Round(K.At + Way(Bearing) * (K.R * .2), K.R * Girth, K.Z - 44., K.Z + 9., Rng);
 			F.bVoid = true;
 			F.Lobes = .4;
 			F.Edge = 1.;
@@ -798,7 +815,8 @@ void FDuckRock::Cliffs(FRandomStream& Rng)
 				const double First_ = In(Rng, 0., 360.);
 				for (int32 P = 0; P < 3; ++P)
 				{
-					FForm& Leg = Round(Up + Way(First_ + P * 120. + In(Rng, -15., 15.)) * (W * In(Rng, .45, .6)), In(Rng, 3., 5.), Low - 4., Top - 1.5, Rng);
+					const double Bearing = In(Rng, -15., 15.), Out = In(Rng, .45, .6), Girth = In(Rng, 3., 5.);
+					FForm& Leg = Round(Up + Way(First_ + P * 120. + Bearing) * (W * Out), Girth, Low - 4., Top - 1.5, Rng);
 					Leg.Side = {FVector2D(0., 4.), FVector2D(.35, 0.), FVector2D(.6, 0.), FVector2D(1., 6.)};
 					Leg.Blend = 4.;
 				}
@@ -821,7 +839,8 @@ void FDuckRock::Cliffs(FRandomStream& Rng)
 	for (int32 I = 0; I < 16; ++I)
 	{
 		const FIsle& K = Isles[I % Num];
-		FForm& F = Round(K.At + Way(In(Rng, 0., 360.)) * (K.R + In(Rng, 8., 18.)), In(Rng, 3.5, 6.5), 0., 0., Rng);
+		const double Bearing = In(Rng, 0., 360.), Out = In(Rng, 8., 18.), Girth = In(Rng, 3.5, 6.5);
+		FForm& F = Round(K.At + Way(Bearing) * (K.R + Out), Girth, 0., 0., Rng);
 		F.High = K.Z + In(Rng, -8., 14.);
 		F.Low = F.High - In(Rng, 6., 11.);
 		F.Edge = 3.;
@@ -1065,7 +1084,8 @@ void FDuckRock::Caldera(FRandomStream& Rng)
 		const FVector2D Doors[] = {Near.GetRotated(In(Rng, -40., 40.)), Near.GetRotated(In(Rng, 110., 200.))};
 		for (const FVector2D& D : Doors)
 		{
-			FForm& Door = Bore({FVector(Cone + D * 20., Hearth), FVector(Cone + D * 66., Hearth - 2.)}, In(Rng, 9., 12.), In(Rng, 13., 17.));
+			const double DoorR = In(Rng, 9., 12.), DoorUp = In(Rng, 13., 17.);
+			FForm& Door = Bore({FVector(Cone + D * 20., Hearth), FVector(Cone + D * 66., Hearth - 2.)}, DoorR, DoorUp);
 			Door.Blend = 5.;
 			Door.Wobble = 1.5;
 		}
@@ -1194,9 +1214,11 @@ void FDuckRock::Spire(FRandomStream& Rng)
 	for (int32 I = 0; I < Courts.Num(); ++I)
 	{
 		const FCourt& C = Courts[I];
-		const FVector2D Turned(Rng.FRand() < .5f ? 1. : -1., Rng.FRand() < .5f ? 1. : -1.);
+		const double TurnX = Rng.FRand() < .5f ? 1. : -1., TurnY = Rng.FRand() < .5f ? 1. : -1.;
+		const FVector2D Turned(TurnX, TurnY);
 		// The terrace fills one corner, away from the stairs
-		const FVector2D Half(C.Half.X * In(Rng, .38, .5), C.Half.Y * In(Rng, .38, .5));
+		const double ShareX = In(Rng, .38, .5), ShareY = In(Rng, .38, .5);
+		const FVector2D Half(C.Half.X * ShareX, C.Half.Y * ShareY);
 		FVector2D At(C.At.X + Turned.X * (C.Half.X - Half.X), C.At.Y + Turned.Y * (C.Half.Y - Half.Y));
 		if (FMath::Abs(C.Open.X) > .5) At.X = C.At.X - C.Open.X * (C.Half.X - Half.X);
 		if (FMath::Abs(C.Open.Y) > .5) At.Y = C.At.Y - C.Open.Y * (C.Half.Y - Half.Y);
@@ -1237,8 +1259,10 @@ void FDuckRock::Spire(FRandomStream& Rng)
 		const int32 Num = Rng.RandRange(1, 2);
 		for (int32 K = 0; K < Num; ++K)
 		{
-			const FVector2D Corner((K ? 1. : -1.) * (Rng.FRand() < .5f ? 1. : -1.), Rng.FRand() < .5f ? 1. : -1.);
-			const FVector2D Half(In(Rng, 7., 10.), In(Rng, 7., 10.));
+			const double CornerX = Rng.FRand() < .5f ? 1. : -1., CornerY = Rng.FRand() < .5f ? 1. : -1.;
+			const FVector2D Corner((K ? 1. : -1.) * CornerX, CornerY);
+			const double HalfX = In(Rng, 7., 10.), HalfY = In(Rng, 7., 10.);
+			const FVector2D Half(HalfX, HalfY);
 			const FVector2D At = C.At + FVector2D(Corner.X * (C.Half.X - Half.X), Corner.Y * (C.Half.Y - Half.Y));
 			const double Tall = In(Rng, 8., 13.);
 			Box(At, Half, C.Z - 2., C.Z + Tall);

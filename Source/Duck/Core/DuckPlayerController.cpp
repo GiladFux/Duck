@@ -1212,10 +1212,43 @@ bool ADuckPlayerController::IsArrivalDue() const
 		ActiveMenuScreen == EDuckMenuScreen::None && !PS->IsChoosingChampion() && !PS->IsDowned() && Cast<ADuckPlayerCharacter>(GetPawn());
 }
 
+void ADuckPlayerController::ServerReportLand_Implementation(int32 Seed, const TArray<float>& Heights)
+{
+	const TActorIterator<ADuckWorldBuilder> Land(GetWorld());
+	if (!Land || Land->StageLayoutSeed != Seed || Heights.Num() != ADuckWorldBuilder::LandPoints) return;
+	const TArray<float> Mine = Land->MeasureLand();
+	int32 Off = 0;
+	float Most = 0.f;
+	for (int32 I = 0; I < Mine.Num(); ++I)
+	{
+		const float Apart = FMath::Abs(Mine[I] - Heights[I]);
+		if (Apart < 5.f) continue;
+		++Off;
+		Most = FMath::Max(Most, Apart);
+	}
+	if (Off > 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Land %d is DIFFERENT for a guest: %d of %d points, up to %.0f cm"), Seed, Off, Mine.Num(), Most);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Display, TEXT("Land %d is the same for a guest"), Seed);
+	}
+}
+
 void ADuckPlayerController::TickArrival()
 {
 	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
 	if (!GS) return;
+	if (!HasAuthority())
+	{
+		const TActorIterator<ADuckWorldBuilder> Built(GetWorld());
+		if (Built && Built->StageLayoutSeed != ReportedLand && Built->IsShowing(Built->StageLayoutSeed))
+		{
+			ReportedLand = Built->StageLayoutSeed;
+			ServerReportLand(ReportedLand, Built->MeasureLand());
+		}
+	}
 	if (GS->Travel.Leave > 0.f && GS->Travel.Leave != SeenLeave && GS->Travel.Leave - GS->GetServerWorldTimeSeconds() < ADuckArrival::LeaveSeconds)
 	{
 		SeenLeave = GS->Travel.Leave;

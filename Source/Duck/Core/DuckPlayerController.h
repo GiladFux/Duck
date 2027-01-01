@@ -429,6 +429,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<ADuckArrival> Arrival;
 	/** The last arrival and departure that were shown, by their server time */
 	float SeenArrival = 0.f;
+	int32 ReportedLand = 0;
+	/** Guest: the land this computer has built, for the host's log */
+	UFUNCTION(Server, Reliable)
+	void ServerReportLand(int32 Seed, const TArray<float>& Heights);
 	float SeenLeave = 0.f;
 	void TickArrival();
 	void DropArrival();

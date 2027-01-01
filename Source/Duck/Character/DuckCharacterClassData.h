@@ -53,7 +53,7 @@ public:
 	float BaseAttackSpeed = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
-	float BaseCritChance = 0.12f;
+	float BaseCritChance = 0.01f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Class|Stats")
 	float BaseMoveSpeed = 640.f;

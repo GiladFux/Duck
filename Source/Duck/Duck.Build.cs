@@ -5,6 +5,8 @@ public class Duck : ModuleRules
 	public Duck(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		// Every player's computer builds the land from a seed. Windows would else calculate faster but differently from Linux.
+		FPSemantics = FPSemanticsMode.Precise;
 		RuntimeDependencies.Add("$(ProjectDir)/Config/Balance/*.ini", StagedFileType.UFS);
 
 		PublicIncludePaths.AddRange(new string[]

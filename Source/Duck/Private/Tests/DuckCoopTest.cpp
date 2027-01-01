@@ -33,6 +33,15 @@
 #include "Engine/Engine.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "Misc/FileHelper.h"
+#include "ActiveSound.h"
+#include "AudioDevice.h"
+#include "AudioThread.h"
+#include "Sound/SoundBase.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
+#include "RenderCore.h"
 #include "Misc/Paths.h"
 #include "InputKeyEventArgs.h"
 #include "UnrealClient.h"
@@ -41,6 +50,7 @@
 #include "EngineUtils.h"
 #include "Stage/DuckStageEvents.h"
 #include "Enemies/DuckMiniboss.h"
+#include "Enemies/DuckEnemyCharacter.h"
 #include "Enemies/DuckEnemyData.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckAttributeSet.h"
@@ -1268,6 +1278,207 @@ namespace DuckCoopQA
 		}
 	};
 
+	// Both players fight without a pause for -DuckSoak=seconds. A frame has to take as long at the end as in the beginning.
+	struct FSoakScenario : FLateScenario
+	{
+		TMap<FName, int32> First;
+		double Since = 0., NextPack = 0.;
+		uint64 SinceFrame = 0;
+		float Early = 0.f;
+		int32 Part = 0;
+		// The host sends both to the boss island and back, the way the rift does, whatever the guest is doing.
+		FVector Home = FVector::ZeroVector, Goal = FVector::ZeroVector;
+		double SentAt = 0.;
+		int32 Trips = 0, Lost = 0;
+		bool bAway = false;
+		TArray<TWeakObjectPtr<UNiagaraComponent>> Bursts;
+		int32 Endless = 0;
+		int32 EarlyEffects = 0, Playing = 0;
+
+		void Travel(UWorld* World)
+		{
+			const TActorIterator<ADuckWorldBuilder> Land(World);
+			if (!Land) return;
+			if (SentAt > 0. && Now() - SentAt > 1.5)
+			{
+				SentAt = 0.;
+				for (TActorIterator<ADuckPlayerCharacter> It(World); It; ++It)
+				{
+					if (It->IsLocallyControlled()) continue;
+					const double Off = FVector::Dist2D(It->GetActorLocation(), Goal);
+					Lost += Off > 6000.;
+					if (Off > 6000.) UE_LOG(LogTemp, Warning, TEXT("DuckCoop soak: the guest was left behind, %.0f m away"), Off / 100.);
+				}
+			}
+			if (SentAt > 0. || Now() - Since < (bAway ? 6. : 3.) || (!bAway && Now() - Since > 5.)) return;
+			bAway = !bAway;
+			Goal = bAway ? Land->GetIslandEntryPoint(Land->BossArenaCenter) : Home;
+			SentAt = Now();
+			++Trips;
+			for (TActorIterator<ADuckPlayerCharacter> It(World); It; ++It)
+			{
+				It->GetCharacterMovement()->StopMovementImmediately();
+				It->SetActorLocation(Goal, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		}
+
+		/** Every effect we have, played once as a burst. None may still run half a minute later. */
+		void TryBursts(UWorld* World, const FVector& Place)
+		{
+			TSet<UNiagaraComponent*> Known;
+			for (TObjectIterator<UNiagaraComponent> It; It; ++It) Known.Add(*It);
+			for (const TCHAR* Name : {TEXT("ArcaneBoltBurst"), TEXT("CritExplosion"), TEXT("DashBurst"), TEXT("EnemyAura_Cinder"), TEXT("EnemyAura_Jade"), TEXT("EnemyAura_Magma"),
+				TEXT("EnemyAura_Void"), TEXT("EnemyAura_Voltaic"), TEXT("FireNovaBurst"), TEXT("FootstepDust"), TEXT("FrostShatterBurst"), TEXT("HitImpact"), TEXT("ItemReceive"),
+				TEXT("LightningStrikeBurst"), TEXT("MeteorImpact"), TEXT("ShockwaveBurst"), TEXT("SlashSparks"), TEXT("VoidImplosionBurst"), TEXT("WorldGoldenMotes")})
+			{
+				const FString Path = FString::Printf(TEXT("/Game/Duck/VFX/NS_%s.NS_%s"), Name, Name);
+				ADuckVfxBurst::SpawnNiagaraEffect(World, *Path, Place + FVector(0., 0., 300.));
+				ADuckVfxBurst::SpawnColoredNiagaraEffect(World, *Path, Place + FVector(0., 0., 300.), FRotator::ZeroRotator, FVector::OneVector, FLinearColor::White);
+			}
+			for (TObjectIterator<UNiagaraComponent> It; It; ++It) if (!Known.Contains(*It) && It->GetWorld() == World) Bursts.Add(*It);
+		}
+
+		void Measure(UWorld* World)
+		{
+			if (Part == 1)
+			{
+				// Pooled ones may have been handed to another burst since, so only the loops count here.
+				for (const auto& Burst : Bursts)
+				{
+					if (!Burst.IsValid() || !Burst->IsActive() || !Burst->GetAsset()) continue;
+					const FString Name = Burst->GetAsset()->GetName();
+					if (FVector::Dist(Burst->GetComponentLocation(), Home + FVector(0., 0., 300.)) > 1.) continue;
+					++Endless;
+					UE_LOG(LogTemp, Warning, TEXT("DuckCoop soak: %s never ends"), *Name);
+				}
+				UE_LOG(LogTemp, Display, TEXT("DuckCoop soak: tried %d bursts, %d never end"), Bursts.Num(), Endless);
+			}
+			Playing = 0;
+			for (TObjectIterator<UNiagaraComponent> It; It; ++It) Playing += It->GetWorld() == World && It->IsRegistered() && It->IsActive();
+			if (Part == 1) EarlyEffects = Playing;
+			const double Ms = (Now() - Since) * 1000. / FMath::Max<uint64>(1, GFrameCounter - SinceFrame);
+			if (Part == 1) Early = Ms;
+			TMap<FName, int32> Count;
+			for (TObjectIterator<UObject> It; It; ++It) ++Count.FindOrAdd(It->GetClass()->GetFName());
+			TArray<TPair<int32, FName>> Grown;
+			for (const auto& Pair : Count) Grown.Emplace(Pair.Value - (Part < 2 ? 0 : First.FindRef(Pair.Key)), Pair.Key);
+			if (Part == 1) First = Count;
+			Grown.Sort([](const auto& A, const auto& B) { return A.Key > B.Key; });
+			FString Text;
+			for (int32 I = 0; I < 9 && I < Grown.Num(); ++I) Text += FString::Printf(TEXT(" %s %+d"), *Grown[I].Value.ToString(), Grown[I].Key);
+			int32 Actors = 0, Effects = 0;
+			for (TActorIterator<AActor> It(World); It; ++It) ++Actors;
+			for (TActorIterator<ADuckPlayerState> It(World); It; ++It) Effects += It->GetDuckASC()->GetActiveEffects(FGameplayEffectQuery()).Num();
+			TMap<FName, int32> ByName;
+			for (TObjectIterator<UNiagaraComponent> It; It; ++It) if (It->GetWorld() == World && It->IsRegistered() && It->GetAsset()) ++ByName.FindOrAdd(It->GetAsset()->GetFName());
+			ByName.ValueSort([](int32 A, int32 B) { return A > B; });
+			FString Vfx;
+			for (const auto& Pair : ByName) if (Vfx.Len() < 200) Vfx += FString::Printf(TEXT(" %s %d"), *Pair.Key.ToString(), Pair.Value);
+			float Damage = 0.f;
+			for (TActorIterator<ADuckPlayerState> It(World); It; ++It) Damage += It->RunStats.DamageDealt;
+			UE_LOG(LogTemp, Display, TEXT("DuckCoop soak %d: %.2f ms, %d effects running (game %.2f, render %.2f, GPU %.2f), %.0f damage, %d actors, %d effects on players, VFX:%s, grown:%s"), Part, Ms, Playing,
+				FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()), Damage, Actors, Effects, *Vfx, *Text);
+			if (FAudioDevice* Audio = World->GetAudioDeviceRaw())
+			{
+				FAudioThread::RunCommandOnAudioThread([Audio, Number = Part]()
+				{
+					TMap<FName, int32> Heard;
+					for (const FActiveSound* Active : Audio->GetActiveSounds()) if (Active && Active->GetSound()) ++Heard.FindOrAdd(Active->GetSound()->GetFName());
+					Heard.ValueSort([](int32 A, int32 B) { return A > B; });
+					FString Names;
+					for (const auto& Pair : Heard) if (Names.Len() < 300) Names += FString::Printf(TEXT(" %s %d"), *Pair.Key.ToString(), Pair.Value);
+					UE_LOG(LogTemp, Display, TEXT("DuckCoop soak %d sounds: %d alive:%s"), Number, Audio->GetActiveSounds().Num(), *Names);
+				});
+			}
+			++Part;
+			Since = Now();
+			SinceFrame = GFrameCounter;
+		}
+
+		bool Tick()
+		{
+			UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			float Length = 300.f;
+			FParse::Value(FCommandLine::Get(), TEXT("DuckSoak="), Length);
+			if (Step < 2 && Now() > Deadline) return Finish(false);
+			if (!World || World->GetNetMode() != (bHost ? NM_ListenServer : NM_Client)) return Step < 2 || Finish(true);
+			auto* GS = World->GetGameState<ADuckGameState>();
+			auto* Local = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+			auto* PS = Local ? Local->GetPlayerState<ADuckPlayerState>() : nullptr;
+			if (!GS || !PS) return true;
+			if (Step < 2)
+			{
+				int32 Mine = 1;
+				int32 Theirs = 2;
+				FParse::Value(FCommandLine::Get(), TEXT("DuckSoakHost="), Mine);
+				FParse::Value(FCommandLine::Get(), TEXT("DuckSoakGuest="), Theirs);
+				const auto* Registry = UDuckContentRegistry::Get(World);
+				if (!Registry) return true;
+				if (bHost && Step == 0 && PS->GetSelectedClass() != Registry->GetClassByIndex(Mine)) Local->ServerSelectClassByIndex(Mine);
+				else Embark(Local, GS, Theirs, Registry->GetClassByIndex(Theirs)->ClassId);
+				return true;
+			}
+			if (Now() - StepTime < 8. || !Local->GetPawn()) return true;
+			if (Since == 0.)
+			{
+				Since = Now();
+				SinceFrame = GFrameCounter;
+				Home = Local->GetPawn()->GetActorLocation();
+				if (bHost) TryBursts(World, Home);
+				// One of everything, as late in a run
+				if (bHost) for (TActorIterator<ADuckPlayerState> It(World); It; ++It)
+				{
+					for (auto* Relic : UDuckContentRegistry::Get(World)->GetAllRelics()) It->GetRelicComponent()->AddRelic(Relic);
+				}
+			}
+			if (Now() - Since > 15.) Measure(World);
+			if (bHost)
+			{
+				auto* Director = World->GetAuthGameMode<ADuckGameMode>()->ThreatDirector.Get();
+				Director->SetDirectorPaused(true);
+				for (TActorIterator<ADuckPlayerState> It(World); It; ++It)
+				{
+					auto* ASC = It->GetDuckASC();
+					ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), ASC->GetNumericAttribute(UDuckAttributeSet::GetMaxHealthAttribute()));
+				}
+				Travel(World);
+				int32 Foes = 0;
+				for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It) ++Foes;
+				if (Now() > NextPack && Foes < 12)
+				{
+					NextPack = Now() + 2.;
+					Director->SetDirectorPaused(false);
+					Director->SpawnAmbushPack(Local->GetPawn()->GetActorLocation(), 1.f);
+					Director->SetDirectorPaused(true);
+				}
+			}
+			// Aim at the nearest foe and keep every button down.
+			const AActor* Nearest = nullptr;
+			for (TActorIterator<ADuckEnemyCharacter> It(World); It; ++It)
+			{
+				if (!Nearest || Local->GetPawn()->GetSquaredDistanceTo(*It) < Local->GetPawn()->GetSquaredDistanceTo(Nearest)) Nearest = *It;
+			}
+			if (Nearest) Local->SetControlRotation((Nearest->GetActorLocation() - Local->PlayerCameraManager->GetCameraLocation()).Rotation());
+			for (const FGameplayTag Tag : {FGameplayTag(DuckTags::Ability_Primary), FGameplayTag(DuckTags::Ability_Secondary), FGameplayTag(DuckTags::Ability_Utility), FGameplayTag(DuckTags::Ability_Special)})
+			{
+				PS->GetDuckASC()->AbilityInputTagPressed(Tag);
+				PS->GetDuckASC()->AbilityInputTagReleased(Tag);
+			}
+			// In circles, with a jump now and then
+			if (auto* Hero = Cast<ADuckPlayerCharacter>(Local->GetPawn()))
+			{
+				Hero->AddMovementInput(FRotator(0., Now() * 60., 0.).Vector(), 1.f);
+				if (FMath::Frac(Now() / 3.) < .02) Hero->DoDuckJump();
+			}
+			if (Now() - StepTime < Length + 8.) return true;
+			Measure(World);
+			if (!bHost) return Finish(true);
+			const bool bSteady = Endless == 0 && Playing <= EarlyEffects * 2 + 20;
+			UE_LOG(LogTemp, Display, TEXT("DuckCoop soak over: %.2f ms per frame at first, %d effects at first and %d now, %d trips, the guest was left behind on %d"), Early, EarlyEffects, Playing, Trips, Lost);
+			return Finish(bSteady && Lost == 0 && Trips > 2);
+		}
+	};
+
 	// The guest walks or jumps onto jump pads as Bramble, with a slow connection, and must land where they lead.
 	struct FPadScenario : FLateScenario
 	{
@@ -1404,6 +1615,11 @@ namespace DuckCoopQA
 			{
 				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
 					[Scenario = FPadScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
+			}
+			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopSoak")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("DuckCoop"), 0.f,
+					[Scenario = FSoakScenario{{bHost}}](float) mutable { return Scenario.Tick(); });
 			}
 			else if (FParse::Param(FCommandLine::Get(), TEXT("DuckCoopPunch")))
 			{

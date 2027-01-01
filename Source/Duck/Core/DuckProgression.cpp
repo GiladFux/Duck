@@ -142,6 +142,7 @@ void FDuckProgression::Load()
 	Growth(TEXT("MaxHealthPercent"), MaxHealthPercent);
 	Growth(TEXT("AttackPowerPercent"), AttackPowerPercent);
 	Growth(TEXT("RegenPercentPerSecond"), RegenPercentPerSecond);
+	Growth(TEXT("RegenPerSecond"), RegenPerSecond);
 
 	LoadScalingFromConfig(Config, Scaling);
 	GCachedScaling = Scaling;

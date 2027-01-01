@@ -114,6 +114,9 @@ public:
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	/** Special moves run in steps of 1/60 s at most, so that a slow computer flies as far as a fast one. */
 	virtual void PerformMovement(float DeltaTime) override;
+	using Super::ServerMoveHandleClientError;
+	virtual void ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation,
+		FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 
@@ -139,6 +142,8 @@ private:
 	float MoveTime = 0.f;
 	float DiveWindow = 0.f;
 	float TrustSeconds = 0.f;
+	float DoubtSeconds = 0.f;	// Server: just teleported, so the owner's position is an old one
+	TOptional<FVector> MovedTo;	// Server: where the last move of a guest ended
 
 	FVector HookPoint = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> HookTarget;

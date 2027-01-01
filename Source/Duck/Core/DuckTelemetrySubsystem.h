@@ -33,4 +33,5 @@ public:
 protected:
 	TArray<FString> PendingRows;
 	double SessionStartSeconds = 0.0;
+	bool bStartedFile = false;
 };

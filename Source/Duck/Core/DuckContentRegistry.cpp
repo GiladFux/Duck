@@ -362,11 +362,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UDuckRelicData* CrimsonFang = NewObject<UDuckRelicData>(this, TEXT("Relic_CrimsonFang"));
 		CrimsonFang->RelicId = TEXT("CrimsonFang");
 		CrimsonFang->DisplayName = FText::FromString(TEXT("Crimson Fang"));
-		CrimsonFang->Description = FText::FromString(TEXT("Crits deal 35% [+35% per stack] more damage."));
+		CrimsonFang->Description = FText::FromString(TEXT("Crits deal 25% [+25% per stack] more damage."));
 		CrimsonFang->ShortGlyph = TEXT("CF");
 		CrimsonFang->Rarity = EDuckRarity::Epic;
 		CrimsonFang->AccentColor = FLinearColor(0.95f, 0.16f, 0.30f, 1.f);
-		CrimsonFang->Synergy.BaseCritDamage = 0.35f;
+		CrimsonFang->Synergy.BaseCritDamage = 0.25f;
 		Relics.Add(CrimsonFang);
 	}
 
@@ -772,7 +772,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Aegis->BaseMaxShield = 80.f;
 		Aegis->BaseAttackPower = 27.0f;
 		Aegis->BaseAttackSpeed = 1.0f;
-		Aegis->BaseCritChance = 0.10f;
+		Aegis->BaseCritChance = 0.01f;
 		Aegis->BaseMoveSpeed = 630.f;
 		Aegis->StartingWeapon = ThunderSword ? ThunderSword : (Items.Num() > 1 ? Items[1].Get() : nullptr);
 		Classes.Add(Aegis);
@@ -793,7 +793,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Strider->BaseMaxShield = 40.f;
 		Strider->BaseAttackPower = 23.4f;
 		Strider->BaseAttackSpeed = 1.12f;
-		Strider->BaseCritChance = 0.20f;
+		Strider->BaseCritChance = 0.01f;
 		Strider->BaseMoveSpeed = 685.f;
 		Strider->StartingWeapon = StarCarbine ? StarCarbine : (Items.Num() > 0 ? Items[0].Get() : nullptr);
 		Classes.Add(Strider);
@@ -814,7 +814,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		PyreSeer->BaseMaxShield = 75.f;
 		PyreSeer->BaseAttackPower = 28.8f;
 		PyreSeer->BaseAttackSpeed = 1.05f;
-		PyreSeer->BaseCritChance = 0.14f;
+		PyreSeer->BaseCritChance = 0.01f;
 		PyreSeer->BaseMoveSpeed = 650.f;
 		PyreSeer->BaseBonusJumps = 1.f;
 		PyreSeer->StartingWeapon = SolarStaff;
@@ -836,7 +836,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		UmbraBlade->BaseMaxShield = 40.f;
 		UmbraBlade->BaseAttackPower = 22.f;
 		UmbraBlade->BaseAttackSpeed = 1.28f;
-		UmbraBlade->BaseCritChance = 0.26f;
+		UmbraBlade->BaseCritChance = 0.01f;
 		UmbraBlade->BaseMoveSpeed = 735.f;
 		UmbraBlade->BaseBonusJumps = 1.f;
 		UmbraBlade->StartingWeapon = Voidfang;
@@ -858,7 +858,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Verdant->BaseMaxShield = 60.f;
 		Verdant->BaseAttackPower = 22.5f;
 		Verdant->BaseAttackSpeed = 1.08f;
-		Verdant->BaseCritChance = 0.12f;
+		Verdant->BaseCritChance = 0.01f;
 		Verdant->BaseMoveSpeed = 645.f;
 		Verdant->StartingWeapon = GroveHalberd;
 		Classes.Add(Verdant);
@@ -1289,8 +1289,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 
 	// Resolve authored themes by ID, independently of asset discovery order.
 	const auto Authored = MoveTemp(StageThemes);
-	auto AddChapter = [&](FName Id, const TCHAR* Title, const TCHAR* Story, EDuckStageThemeMechanic Mechanic,
-		FLinearColor Accent, FLinearColor Sun, FLinearColor Fog, float Interval, float Damage)
+	auto AddChapter = [&](FName Id, const TCHAR* Title, const TCHAR* Story, FLinearColor Accent, FLinearColor Sun, FLinearColor Fog)
 	{
 		for (UDuckStageThemeData* Theme : Authored)
 		{
@@ -1304,30 +1303,26 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Theme->ThemeId = Id;
 		Theme->DisplayName = FText::FromString(Title);
 		Theme->Description = FText::FromString(Story);
-		Theme->Mechanic = Mechanic;
 		Theme->AccentColor = Accent;
 		Theme->SunTintColor = Sun;
 		Theme->FogTintColor = Fog;
-		Theme->EventIntervalSeconds = Interval;
-		Theme->BaseHazardDamage = Damage;
 		StageThemes.Add(Theme);
 	};
-	using EWeather = EDuckStageThemeMechanic;
 	AddChapter(TEXT("GildedHighlands"), TEXT("Gilded Highlands"),
 		TEXT("Malcor stole the Golden Egg of Dawn. Find the hidden rift and outfox his huntress, Sorrel of the nine tails."),
-		EWeather::MeteorStorm, {1.f,.55f,.11f}, {1.f,.80f,.56f}, {.35f,.16f,.08f}, 7.5f, 36.f);
+		{1.f,.55f,.11f}, {1.f,.80f,.56f}, {.35f,.16f,.08f});
 	AddChapter(TEXT("FrostboundMire"), TEXT("Frostbound Mire"),
 		TEXT("The rivers froze when the Egg went dark. Find the hidden rift and break the Glacier Rook’s hold."),
-		EWeather::FrostStorm, {.27f,.89f,1.f}, {.40f,.78f,1.f}, {.47f,.81f,.98f}, 8.f, 32.f);
+		{.27f,.89f,1.f}, {.40f,.78f,1.f}, {.47f,.81f,.98f});
 	AddChapter(TEXT("MoonlitCliffs"), TEXT("Moonlit Cliffs"),
-		TEXT("Search the cliffs under the blood moon for the hidden rift. The Veil of the Eclipse waits behind it."),
-		EWeather::BloodMoon, {.78f,.55f,1.f}, {.52f,.42f,1.f}, {.24f,.17f,.46f}, 8.5f, 36.f);
+		TEXT("Search the cliffs under the moon for the hidden rift. The Veil of the Eclipse waits behind it."),
+		{.78f,.55f,1.f}, {.52f,.42f,1.f}, {.24f,.17f,.46f});
 	AddChapter(TEXT("AshenCaldera"), TEXT("Ashen Caldera"),
 		TEXT("Find the hidden rift through the falling embers and silence the Caldera King’s hammer."),
-		EWeather::MeteorStorm, {1.f,.31f,.08f}, {1.f,.36f,.14f}, {.53f,.12f,.05f}, 6.f, 44.f);
+		{1.f,.31f,.08f}, {1.f,.36f,.14f}, {.53f,.12f,.05f});
 	AddChapter(TEXT("ObsidianSpire"), TEXT("Malcor’s Obsidian Spire"),
 		TEXT("Find the hidden rift to the throne room. Defeat Malcor and free the Golden Egg of Dawn."),
-		EWeather::ArcaneTempest, {.84f,.48f,1.f}, {.48f,.37f,.98f}, {.15f,.08f,.28f}, 6.8f, 40.f);
+		{.84f,.48f,1.f}, {.48f,.37f,.98f}, {.15f,.08f,.28f});
 	check(StageThemes.Num() == DuckCampaign::Length);
 }
 

@@ -2,6 +2,40 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-01 Less regeneration and crit, no more stage effects
+
+Owner's request.
+
+| Area | Before | After |
+|---|---|---|
+| Base regeneration | 1.5% of max HP per second | 0.75% of max HP + 1 HP per second. Relics and difficulty still multiply all of it |
+| Base crit chance | Ironbeak 10%, Ricochet 20%, Solaris 14%, Vex 26%, Bramble 12% | 1% for everyone |
+| Crimson Fang | crits deal 35% [+35%] more | 25% [+25%] |
+| Stage effects | meteors, frost, Blood Moon (20% crit and 12% lifesteal) and lightning every few seconds | gone, with their code. Sky, light, fog and the events on the map stay |
+
+**Checks.** `Duck.Highlands.Opening` (regeneration, crit chance and Fang at the new numbers) and `Duck.Synergy` pass. Not played through a whole run.
+**Rollback.** Config/Balance/{Progression,Characters,Relics}.ini with the same numbers in Core/; Stage/DuckStageThemeComponent.*, Stage/DuckStageThemeData.h, DuckTypes.h.
+
+## 2027-01-01 FPS that sank all evening, guests left behind, other land on Linux
+
+Reported after a run with three players (Windows host, one Linux and one Windows guest).
+
+| Area | Before | After |
+|---|---|---|
+| Effects that never end | gravity wells, spore pools, void seals and sky lightning play an enemy aura about once a second. Auras loop for ever, so each stayed until the game was closed, a new run included. 141 FPS at first, 11 after 58 minutes | `EndLoopingBurst` (Combat/DuckVfxBurst.cpp) stops every aura played as a burst after 1.1 s, motes after 12 s |
+| Combat telemetry | from the 128th row on, every hit wrote the whole file again (18,345 rows at the end of that run) | only new rows are appended, 128 at a time |
+| Teleports | while a guest dashes or leaps the host takes over its position. If the rift opened just then, the guest's old position brought the hero straight back | after a jump of over 10 m the host does not believe the guest until it reports the new place, 1.5 s at most (`DoubtSeconds`, Character/DuckPlayerMovement.*) |
+| Land on Linux | two and more dice in one argument list (DuckRockStages.cpp, DuckWorldBuilder.cpp). Compilers may roll them in any order, so Linux could build other rocks from the same seed. Packaged Windows games also calculated with /fp:fast, Linux never does | one die per statement, or braces, which fix the order. `FPSemantics = Precise` in Duck.Build.cs |
+| Land check | | each guest sends 256 ground heights. The host logs "Land N is the same" or "is DIFFERENT for a guest" |
+
+The same seeds now give slightly different random maps.
+
+**Checks.** New `coop.py --soak`: host with graphics and sound, guest with 90 ms lag, every relic, endless fights, both sent to the boss island and back, every burst effect tried once. As a packaged Development game, Ricochet and Solaris:
+before, 188 endless auras after 2.5 minutes and 6.4 to 8.1 ms per frame, and with only the effects fixed the guest was left behind on 4 of 20 trips. After: no endless aura, 0 of 32 trips lost, 5.8 to 6.7 ms over four minutes without a rise.
+`Duck.RockMap`, `Duck.Highlands.Opening`, `Duck.Synergy` and all six `coop.py` pairs pass, jump pads three more times with the final teleport code.
+**Not checked.** Linux: the order of the dice was found by reading, nobody has compared the land there yet. Three players, and a whole hour of play.
+**Rollback.** The files named above.
+
 ## 2026-12-31 Vex: Reave without crit and healing, a stronger Whirling Scythe
 
 Owner's request.

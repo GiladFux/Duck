@@ -151,15 +151,6 @@ enum class EDuckEliteAffix : uint8
 };
 
 UENUM(BlueprintType)
-enum class EDuckStageThemeMechanic : uint8
-{
-	MeteorStorm		UMETA(DisplayName = "Meteor Storm"),
-	BloodMoon		UMETA(DisplayName = "Blood Moon"),
-	ArcaneTempest	UMETA(DisplayName = "Arcane Tempest"),
-	FrostStorm      UMETA(DisplayName = "Frost Storm")
-};
-
-UENUM(BlueprintType)
 enum class EDuckStagePhase : uint8
 {
 	MainMenu		UMETA(DisplayName = "Main Menu"),

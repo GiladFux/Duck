@@ -18,6 +18,9 @@ from duck_platform import HOST
 from highlands import PROJECT, ROOT, scan_log, unreal_env
 
 
+SOAK_SECONDS = 300
+
+
 def launch(directory, port, host, scenario="run"):
     role = "host" if host else "client"
     editor = HOST.editor
@@ -32,6 +35,15 @@ def launch(directory, port, host, scenario="run"):
         args.extend(["-DuckCoopPads", "-PktLag=45", "-PktLagVariance=10"])
     if scenario == "punch":
         args.extend(["-DuckCoopPunch", "-PktLag=45", "-PktLagVariance=10"])
+    if scenario == "soak":
+        # As fast as it can, so that a frame that takes longer and longer shows.
+        args = [str(arg).replace("t.MaxFPS 60", "t.MaxFPS 0") if host else arg for arg in args]
+        args.extend(["-DuckCoopSoak", f"-DuckSoak={SOAK_SECONDS}", "-PktLag=45", "-PktLagVariance=10"])
+        if host:
+            # With sound, which nobody hears: the game is mute while another window is in front.
+            args.remove("-nosound")
+            args[args.index("-nullrhi")] = "-RenderOffscreen"
+            args.extend(["-windowed", "-ResX=1280", "-ResY=720"])
     if scenario == "visuals":
         args[args.index("-nullrhi")] = "-RenderOffscreen"
         args.extend(["-DuckCoopVisuals", "-windowed", "-ResX=1280", "-ResY=720"])
@@ -86,7 +98,7 @@ def validate(report, scenario):
 def run(scenario):
     directory = ROOT / "Saved/DuckQA" / uuid.uuid4().hex
     directory.mkdir(parents=True)
-    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven", "pads": "jump pads", "punch": "Comet Punch", "visuals": "guest portals and fox"}[scenario]
+    name = {"run": "lobby and run", "late": "late join", "menu": "menus and discovery", "haven": "Duck Haven", "pads": "jump pads", "punch": "Comet Punch", "soak": "long fight", "visuals": "guest portals and fox"}[scenario]
     print(f"Evidence for {name} in {directory}", flush=True)
     report = {"status": "FAIL", "scenario": name, "exit_codes": {}}
     processes = {}
@@ -106,7 +118,7 @@ def run(scenario):
                     raise RuntimeError("Host did not start. Check host.console.log and rebuild DuckEditor")
                 time.sleep(0.3)
             processes["client"] = launch(directory, port, False, scenario)
-            deadline = time.monotonic() + 135
+            deadline = time.monotonic() + 135 + (SOAK_SECONDS if scenario == "soak" else 0)
             while any(process.poll() is None for process in processes.values()):
                 if any(process.poll() for process in processes.values()):
                     break  # One side failed, so the other can only time out
@@ -152,6 +164,8 @@ def main():
         return 0 if run("pads") else 1
     if "--punch" in sys.argv:
         return 0 if run("punch") else 1
+    if "--soak" in sys.argv:
+        return 0 if run("soak") else 1
     # Separate ports and evidence folders, so the pairs can run together.
     with ThreadPoolExecutor(3) as pool:
         return 0 if all(list(pool.map(run, ("run", "late", "menu", "haven", "pads", "punch")))) else 1

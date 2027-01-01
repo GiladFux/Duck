@@ -9,6 +9,7 @@ void UDuckTelemetrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	SessionStartSeconds = FPlatformTime::Seconds();
+	bStartedFile = false;
 	PendingRows.Reset();
 	PendingRows.Add(TEXT("ElapsedSec,EventType,ActorName,Amount,IsCrit,IsHeal"));
 }
@@ -63,7 +64,7 @@ void UDuckTelemetrySubsystem::RecordCombatEvent(
 
 void UDuckTelemetrySubsystem::FlushToCsv()
 {
-	if (PendingRows.Num() <= 1)
+	if (PendingRows.Num() <= (bStartedFile ? 0 : 1))
 	{
 		return;
 	}
@@ -78,5 +79,8 @@ void UDuckTelemetrySubsystem::FlushToCsv()
 		*CsvPath,
 		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(),
-		FILEWRITE_None);
+		bStartedFile ? FILEWRITE_Append : FILEWRITE_None);
+	// Only new rows go out next time. A long run must not rewrite everything on every hit.
+	bStartedFile = true;
+	PendingRows.Reset();
 }

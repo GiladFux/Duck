@@ -7,6 +7,18 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "TimerManager.h"
+
+/** The auras and motes loop for ever. Played as a burst they have to be told to stop, or every one of them stays
+	until the game is closed. Unreal cannot tell which effects loop, so the long fight in DuckCoopTest.cpp tries them all. */
+static void EndLoopingBurst(UNiagaraComponent* Burst)
+{
+	const FString Name = Burst && Burst->GetAsset() ? Burst->GetAsset()->GetName() : FString();
+	if (!Name.Contains(TEXT("Aura")) && !Name.Contains(TEXT("Ambient")) && !Name.Contains(TEXT("Motes"))) return;
+	FTimerHandle Handle;
+	Burst->GetWorld()->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Burst, [Burst]() { Burst->Deactivate(); }),
+		Name.Contains(TEXT("Motes")) ? 12.f : 1.1f, false);
+}
 
 static UMaterialInterface* LoadDuckEmissiveFallback()
 {
@@ -118,7 +130,7 @@ void ADuckVfxBurst::SpawnNiagaraEffect(
 
 	if (UNiagaraSystem* System = LoadObject<UNiagaraSystem>(nullptr, SystemAssetPath))
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		EndLoopingBurst(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 			World,
 			System,
 			Location,
@@ -126,7 +138,7 @@ void ADuckVfxBurst::SpawnNiagaraEffect(
 			Scale,
 			true,
 			true,
-			ENCPoolMethod::AutoRelease);
+			ENCPoolMethod::AutoRelease));
 	}
 }
 
@@ -168,6 +180,7 @@ void ADuckVfxBurst::SpawnColoredNiagaraEffect(
 		Comp->SetVariableLinearColor(FName(TEXT("Color")), Color);
 		Comp->SetVariableLinearColor(FName(TEXT("TrailColor")), Color);
 		Comp->Activate(true);
+		EndLoopingBurst(Comp);
 	}
 }
 

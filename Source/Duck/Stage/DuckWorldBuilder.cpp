@@ -209,6 +209,16 @@ void ADuckWorldBuilder::OnRep_StageLayoutSeed()
 	}
 }
 
+TArray<float> ADuckWorldBuilder::MeasureLand() const
+{
+	TArray<float> Heights;
+	for (int32 I = 0; I < LandPoints; ++I)
+	{
+		Heights.Add(SampleGroundZ(FVector2D(I % 16 - 7.5, I / 16 - 7.5) * 2100., -99999.f));
+	}
+	return Heights;
+}
+
 float ADuckWorldBuilder::SampleGroundZ(const FVector2D& XY, float FallbackZ) const
 {
 	FVector DummyNormal = FVector::UpVector;
@@ -1283,10 +1293,10 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		FVector Normal = FVector::UpVector;
 		const float GZ = SampleGroundZWithNormal(XY, -500.f, Normal);
 		if (GZ < -180.f || Normal.Z < 0.75f) return false;
-		PillarsISM->AddInstance(FTransform(
-			FRotator(OutRng.FRandRange(-2.5f, 2.5f), YawDeg, OutRng.FRandRange(-2.5f, 2.5f)),
+		PillarsISM->AddInstance(FTransform{
+			FRotator{OutRng.FRandRange(-2.5f, 2.5f), YawDeg, OutRng.FRandRange(-2.5f, 2.5f)},
 			FVector(XY.X, XY.Y, GZ - 14.f),
-			FVector(ScaleXY, ScaleXY, ScaleZ)), true);
+			FVector(ScaleXY, ScaleXY, ScaleZ)}, true);
 		PlacedStructures.Add(FVector(XY.X, XY.Y, 220.f * ScaleXY));
 		return true;
 	};
@@ -1311,10 +1321,10 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			const float GZ = SampleGroundZWithNormal(FlowerXY, -500.f, Normal);
 			if (GZ < -175.f || Normal.Z < 0.74f) continue;
 			const float Sc = OutRng.FRandRange(MinScale, MaxScale);
-			FTransform Patch(
-				FRotator(OutRng.FRandRange(-1.f, 1.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-1.f, 1.f)),
+			FTransform Patch{
+				FRotator{OutRng.FRandRange(-1.f, 1.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-1.f, 1.f)},
 				FVector(FlowerXY.X, FlowerXY.Y, GZ - 7.f),
-				FVector(Sc, Sc, Sc * OutRng.FRandRange(0.60f, 0.92f)));
+				FVector(Sc, Sc, Sc * OutRng.FRandRange(0.60f, 0.92f))};
 			Patch.SetRotation(GroundCoverRotation(Normal) * Patch.GetRotation());
 			WildflowersISM->AddInstance(Patch, true);
 		}
@@ -1348,10 +1358,10 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		if (!IsClearOfAllTrees(TreeXY, Scale)) return false;
 		if (!IsClearOfStructures(TreeXY, 260.f * Scale)) return false;
 
-		TargetISM->AddInstance(FTransform(
-			FRotator(OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)),
+		TargetISM->AddInstance(FTransform{
+			FRotator{OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)},
 			FVector(TreeXY.X, TreeXY.Y, GroundZ - 16.f),
-			FVector(Scale, Scale, Scale * OutRng.FRandRange(0.92f, 1.14f))), true);
+			FVector(Scale, Scale, Scale * OutRng.FRandRange(0.92f, 1.14f))}, true);
 		if (TargetISM == GoldenTreesISM && GetNetMode() != NM_DedicatedServer)
 		{
 			FallingLeaves->AddInstance(FTransform(FRotator::ZeroRotator, FVector(TreeXY, GroundZ), FVector(Scale)), true);
@@ -1539,10 +1549,10 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 
 				const float ScaleXY = OutRng.FRandRange(0.64f, 0.96f);
 				const float ScaleZ = OutRng.FRandRange(0.56f, 0.88f);
-				CragsISM->AddInstance(FTransform(
-					FRotator(OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)),
+				CragsISM->AddInstance(FTransform{
+					FRotator{OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)},
 					FVector(CragXY.X, CragXY.Y, GroundZ - 55.f),
-					FVector(ScaleXY, ScaleXY * OutRng.FRandRange(0.88f, 1.14f), ScaleZ)), true);
+					FVector(ScaleXY, ScaleXY * OutRng.FRandRange(0.88f, 1.14f), ScaleZ)}, true);
 				PlacedCrags.Add(CragXY);
 				PlacedStructures.Add(FVector(CragXY.X, CragXY.Y, 740.f * ScaleXY));
 			}
@@ -1587,14 +1597,14 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		}
 
 		const float HeroScale = OutRng.FRandRange(MinHeroScale, MaxHeroScale);
-		const FVector HeroScale3D(
+		const FVector HeroScale3D{
 			HeroScale * OutRng.FRandRange(0.92f, 1.18f),
 			HeroScale * OutRng.FRandRange(0.88f, 1.14f),
-			HeroScale * OutRng.FRandRange(0.90f, 1.24f));
-		RocksISM->AddInstance(FTransform(
-			FRotator(OutRng.FRandRange(-9.f, 9.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-9.f, 9.f)),
+			HeroScale * OutRng.FRandRange(0.90f, 1.24f)};
+		RocksISM->AddInstance(FTransform{
+			FRotator{OutRng.FRandRange(-9.f, 9.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-9.f, 9.f)},
 			FVector(CragXY.X, CragXY.Y, GroundZ - 28.f),
-			HeroScale3D), true);
+			HeroScale3D}, true);
 		PlacedRocks.Add(FVector(CragXY.X, CragXY.Y, HeroScale));
 		OutcropsPlaced++;
 
@@ -1611,10 +1621,10 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 			if (SubZ < -180.f) continue;
 
 			const float SubSc = OutRng.FRandRange(0.58f, 1.05f);
-			RocksISM->AddInstance(FTransform(
-				FRotator(OutRng.FRandRange(-12.f, 12.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-12.f, 12.f)),
+			RocksISM->AddInstance(FTransform{
+				FRotator{OutRng.FRandRange(-12.f, 12.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-12.f, 12.f)},
 				FVector(SubXY.X, SubXY.Y, SubZ - 18.f),
-				FVector(SubSc * OutRng.FRandRange(0.9f, 1.18f), SubSc * OutRng.FRandRange(0.88f, 1.15f), SubSc * OutRng.FRandRange(0.82f, 1.10f))), true);
+				FVector{SubSc * OutRng.FRandRange(0.9f, 1.18f), SubSc * OutRng.FRandRange(0.88f, 1.15f), SubSc * OutRng.FRandRange(0.82f, 1.10f)}}, true);
 		}
 
 		PlaceWildflowerCluster(CragXY, OutRng.RandRange(3, 5), 210.f, 420.f, 0.85f, 1.35f);
@@ -1660,7 +1670,8 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 					if (TryPlaceUnifiedTree(GoldenTreesISM, BankXY, 0.96f, 1.52f, false))
 					{
 						GoldenTreeCount++;
-						const FVector2D Companion = BankXY + Dir * OutRng.FRandRange(-420.f, 420.f) + Across * (Side * OutRng.FRandRange(220.f, 460.f));
+						const float Ahead = OutRng.FRandRange(-420.f, 420.f), Aside = OutRng.FRandRange(220.f, 460.f);
+						const FVector2D Companion = BankXY + Dir * Ahead + Across * (Side * Aside);
 						if (GoldenTreeCount < TargetGoldenTrees && TryPlaceUnifiedTree(GoldenTreesISM, Companion, 0.88f, 1.38f, false))
 						{
 							GoldenTreeCount++;
@@ -1672,7 +1683,8 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 					if (TryPlaceUnifiedTree(TreesISM, BankXY, 0.96f, 1.66f, false))
 					{
 						DarkTreesPlaced++;
-						const FVector2D Companion = BankXY + Dir * OutRng.FRandRange(-440.f, 440.f) + Across * (Side * OutRng.FRandRange(240.f, 480.f));
+						const float Ahead = OutRng.FRandRange(-440.f, 440.f), Aside = OutRng.FRandRange(240.f, 480.f);
+						const FVector2D Companion = BankXY + Dir * Ahead + Across * (Side * Aside);
 						if (DarkTreesPlaced < TargetDarkTrees && TryPlaceUnifiedTree(TreesISM, Companion, 0.90f, 1.54f, false))
 						{
 							DarkTreesPlaced++;
@@ -1683,7 +1695,8 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 				// Mossy highland boulder walls hugging bends along the road verge
 				if ((Step + RoadIdx) % 3 == 1 && OutcropsPlaced < (TargetOutcrops * 55) / 100)
 				{
-					const FVector2D RockXY = Mid + Across * (Side * OutRng.FRandRange(700.f, 1120.f)) + Dir * OutRng.FRandRange(-280.f, 280.f);
+					const float Aside = OutRng.FRandRange(700.f, 1120.f), Ahead = OutRng.FRandRange(-280.f, 280.f);
+					const FVector2D RockXY = Mid + Across * (Side * Aside) + Dir * Ahead;
 					TryPlaceRoadsideBoulder(RockXY, 1.25f, 1.85f);
 				}
 
@@ -1701,8 +1714,8 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 						}
 						if (bClearTrees)
 						{
-							PlacePillar(PillarXY, RoadYaw + (Side > 0.0 ? -90.f : 90.f),
-								OutRng.FRandRange(1.08f, 1.48f), OutRng.FRandRange(1.25f, 2.35f));
+							const float Girth = OutRng.FRandRange(1.08f, 1.48f), Tall = OutRng.FRandRange(1.25f, 2.35f);
+							PlacePillar(PillarXY, RoadYaw + (Side > 0.0 ? -90.f : 90.f), Girth, Tall);
 						}
 					}
 				}
@@ -1854,10 +1867,10 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 				if (Normal.Z < 0.72f) continue;
 
 				const float GrassScale = OutRng.FRandRange(0.90f, 1.65f);
-				FTransform Tuft(
-					FRotator(OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)),
+				FTransform Tuft{
+					FRotator{OutRng.FRandRange(-3.f, 3.f), OutRng.FRandRange(0.f, 360.f), OutRng.FRandRange(-3.f, 3.f)},
 					FVector(GrassXY.X, GrassXY.Y, GroundZ - 5.f),
-					FVector(GrassScale, GrassScale, GrassScale * OutRng.FRandRange(0.62f, 0.95f)));
+					FVector(GrassScale, GrassScale, GrassScale * OutRng.FRandRange(0.62f, 0.95f))};
 				Tuft.SetRotation(GroundCoverRotation(Normal) * Tuft.GetRotation());
 				GrassISM->AddInstance(Tuft, true);
 				PlacedGrass++;
@@ -1896,8 +1909,8 @@ void ADuckWorldBuilder::RebuildFoliageFromSeed(
 		{
 			for (int32 Y = -73; Y <= 73; ++Y)
 			{
-				const FVector2D XY(X * 232. + Meadow.FRandRange(-100.f, 100.f),
-					Y * 232. + Meadow.FRandRange(-100.f, 100.f));
+				const FVector2D XY{X * 232. + Meadow.FRandRange(-100.f, 100.f),
+					Y * 232. + Meadow.FRandRange(-100.f, 100.f)};
 				if (XY.SizeSquared() > FMath::Square(16900.) || IsInsideAnyClearing(XY, 1490.f) || OnRoad(XY, 390.)) continue;
 				FVector Normal;
 				float Z;

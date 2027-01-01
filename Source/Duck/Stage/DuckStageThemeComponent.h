@@ -6,7 +6,7 @@
 
 class UDuckStageThemeData;
 
-/** Executes active Stage Theme mechanics (Meteor Storm, Blood Moon, Arcane Tempest) and tints world atmosphere */
+/** Holds the theme of the stage and gives the sky, the light and the fog its colors */
 UCLASS(ClassGroup=(Duck), meta=(BlueprintSpawnableComponent))
 class DUCK_API UDuckStageThemeComponent : public UActorComponent
 {
@@ -14,8 +14,6 @@ class DUCK_API UDuckStageThemeComponent : public UActorComponent
 
 public:
 	UDuckStageThemeComponent();
-
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	void SetActiveTheme(UDuckStageThemeData* NewTheme);
 	UDuckStageThemeData* GetActiveTheme() const { return ActiveTheme; }
@@ -29,8 +27,4 @@ public:
 protected:
 	UPROPERTY()
 	TObjectPtr<UDuckStageThemeData> ActiveTheme;
-
-	float EventTimer = 0.f;
-
-	void TriggerThemeEvent(float ThreatLevel);
 };

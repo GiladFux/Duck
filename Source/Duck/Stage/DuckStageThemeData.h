@@ -21,9 +21,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Theme", meta = (MultiLine = true))
 	FText Description;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Theme")
-	EDuckStageThemeMechanic Mechanic = EDuckStageThemeMechanic::MeteorStorm;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Theme|Visuals")
 	FLinearColor AccentColor = FLinearColor(1.0f, 0.42f, 0.12f, 1.f);
 
@@ -32,12 +29,6 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Theme|Visuals")
 	FLinearColor FogTintColor = FLinearColor(0.32f, 0.16f, 0.10f, 1.f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Theme|Tuning")
-	float EventIntervalSeconds = 7.0f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Theme|Tuning")
-	float BaseHazardDamage = 36.f;
 
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override
 	{

@@ -445,6 +445,14 @@ void UDuckPlayerMovement::TickComponent(float DeltaTime, ELevelTick TickType, FA
 
 void UDuckPlayerMovement::PerformMovement(float DeltaTime)
 {
+	const bool bGuest = CharacterOwner && CharacterOwner->HasAuthority() && !CharacterOwner->IsLocallyControlled();
+	if (bGuest && UpdatedComponent && MovedTo && FVector::DistSquared(*MovedTo, UpdatedComponent->GetComponentLocation()) > FMath::Square(1000.))
+	{
+		// The rift, a new stage or a rescue put this hero somewhere else. For the time of a round trip the guest still reports
+		// the old place, and must be told instead of believed, or it would take the hero straight back there.
+		DoubtSeconds = 1.5f;
+		TrustSeconds = 0.f;
+	}
 	constexpr float LongestStep = 1.f / 60.f;
 	const bool bSpecial = Move != EDuckMove::None || DiveWindow > 0.f || bChargingPunch;
 	const int32 Steps = bSpecial ? FMath::Clamp(FMath::CeilToInt32(DeltaTime / LongestStep - 0.01f), 1, 30) : 1;
@@ -453,13 +461,23 @@ void UDuckPlayerMovement::PerformMovement(float DeltaTime)
 		Super::PerformMovement(DeltaTime / Steps);
 		if (Move != EDuckMove::None) OnMoveStep.Broadcast();
 	}
+	if (bGuest && UpdatedComponent) MovedTo = UpdatedComponent->GetComponentLocation();
+}
+
+void UDuckPlayerMovement::ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation,
+	FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode)
+{
+	// The guest has arrived as well, so it can be believed again.
+	if (DoubtSeconds > 0.f && UpdatedComponent && FVector::DistSquared(RelativeClientLocation, UpdatedComponent->GetComponentLocation()) < FMath::Square(300.)) DoubtSeconds = 0.f;
+	Super::ServerMoveHandleClientError(ClientTimeStamp, DeltaTime, Accel, RelativeClientLocation, ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode);
 }
 
 void UDuckPlayerMovement::UpdateTrust(float DeltaTime)
 {
 	if (!CharacterOwner || !CharacterOwner->HasAuthority() || CharacterOwner->IsLocallyControlled()) return;
 	TrustSeconds = FMath::Max(0.f, TrustSeconds - DeltaTime);
-	const bool bTrust = Move != EDuckMove::None || TrustSeconds > 0.f;
+	DoubtSeconds = FMath::Max(0.f, DoubtSeconds - DeltaTime);
+	const bool bTrust = DoubtSeconds <= 0.f && (Move != EDuckMove::None || TrustSeconds > 0.f);
 	bIgnoreClientMovementErrorChecksAndCorrection = bTrust;
 	bServerAcceptClientAuthoritativePosition = bTrust;
 }

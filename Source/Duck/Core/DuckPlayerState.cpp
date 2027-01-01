@@ -49,6 +49,7 @@ void ADuckPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(ADuckPlayerState, RunXP);
 	DOREPLIFETIME(ADuckPlayerState, XPToNextLevel);
 	DOREPLIFETIME(ADuckPlayerState, RegenPercentPerSecond);
+	DOREPLIFETIME(ADuckPlayerState, RegenPerSecond);
 	DOREPLIFETIME(ADuckPlayerState, bIsDowned);
 }
 
@@ -65,6 +66,7 @@ void ADuckPlayerState::PostInitializeComponents()
 		Progression.Load();
 		XPToNextLevel = Progression.FirstLevelXP;
 		RegenPercentPerSecond = Progression.RegenPercentPerSecond;
+		RegenPerSecond = Progression.RegenPerSecond;
 	}
 }
 
@@ -230,7 +232,7 @@ static bool IsRunActive(const ADuckGameState* State)
 
 float ADuckPlayerState::GetHealthRegenPerSecond() const
 {
-	return AttributeSet->GetMaxHealth() * RegenPercentPerSecond * 0.01f * RelicComponent->GetRegenScale() * RelicComponent->GetHealingScale() *
+	return (AttributeSet->GetMaxHealth() * RegenPercentPerSecond * 0.01f + RegenPerSecond) * RelicComponent->GetRegenScale() * RelicComponent->GetHealingScale() *
 		DuckScaling::DifficultyRules(GetWorld()).Regen;
 }
 

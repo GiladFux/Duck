@@ -148,7 +148,10 @@ protected:
 	int32 XPToNextLevel = 50;
 
 	UPROPERTY(Replicated)
-	float RegenPercentPerSecond = 1.5f;
+	float RegenPercentPerSecond = 0.75f;
+
+	UPROPERTY(Replicated)
+	float RegenPerSecond = 1.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UDuckAbilitySystemComponent> AbilitySystemComponent;
