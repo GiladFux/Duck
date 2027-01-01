@@ -10,6 +10,7 @@ Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPRO
 - **Malcor:** 9 % bigger, hunched, crown of talons round a stolen light, toothed sickle beak, horns, burning eyes, iron talons on the shoulders, a collar of feathers, a scythe blade, black and violet. New poses Sit and Rise. Reach and damage of his attacks are unchanged.
 - **Hall:** a throne whose blades fan round the cage, eight crow guards, eight fire bowls, a torn red carpet, a crow crest in gold, dark stone, less glare.
 **Checked.** Duck.Boss.Film, Boss.LooksCrow, Boss.Crow, BossPressure, Ending, Sandbox.Boss, BossDuel (stage 5), Arenas (stage 5), co-op bosses. Found on the way: a hidden boss has no collision and fell through the floor, which brought him back into view.
+- **Boss bar:** the line that named each attack and how to answer it is gone for every boss. Name, health and phase stay. The state still carries the text for tests.
 **Not checked.** Sound by ear, a gamepad, two separate PCs, the packaged game.
 **Rollback.** Restore Source/Duck, Content/Duck, AssetsStaging/Meshes and Tools from c302c0e.
 

@@ -2460,12 +2460,9 @@ void ADuckHUD::DrawBossBarAndBanner()
 		const float BarY = 58.f * S;
 		const float BarH = 14.f * S;
 
-		// "PHASE 2  —  SWEEP  ·  JUMP OR DASH OUT": the phase, the attack and how to answer it
-		FString Phase, Tell, Move, Advice;
-		if (!BossHintShown.Split(TEXT("—"), &Phase, &Tell)) (BossHintShown.StartsWith(TEXT("PHASE")) ? Phase : Tell) = BossHintShown;
-		if (!Tell.Split(TEXT("·"), &Move, &Advice)) Advice = Tell;
-		Move = SentenceCase(Move);
-		Advice = SentenceCase(Advice);
+		// The state says "PHASE 2  —  SWEEP  ·  JUMP OR DASH OUT". Only the phase is shown: his moves are read from his body.
+		FString Phase, Tell;
+		if (!BossHintShown.Split(TEXT("—"), &Phase, &Tell) && BossHintShown.StartsWith(TEXT("PHASE"))) Phase = BossHintShown;
 
 		DrawSoftBand(CenterX, -24.f * S, W * 1.25f, 116.f * S, .62f * A);
 		const FString PhaseText = SentenceCase(Phase);
@@ -2483,22 +2480,6 @@ void ADuckHUD::DrawBossBarAndBanner()
 		}
 		for (const float End : {X, X + W}) DrawGem(End, BarY + BarH * .5f, 10.f * S, BrassRule(A));
 		Claim(0.f, 82.f * S, W);
-
-		if (!Advice.IsEmpty() || !Move.IsEmpty())
-		{
-			// The advice always sits in the same place, large. Green means: now it is your turn.
-			const bool bOpening = Advice.StartsWith(TEXT("Strike"));
-			const float In = Arrive(HashCombineFast(GetTypeHash(Advice), GetTypeHash(Move)), .16f);
-			const float Pt = 29.f * S;
-			const float MaxW = AvailableW - 30.f * S;
-			const float AdviceW = FMath::Min(MaxW, float(MeasureStyledText(Advice, EDuckTextStyle::HudNumeric, Pt / CachedUiScale).X));
-			const float Drop = -8.f * S * (1.f - In);
-			DrawSoftBand(CenterX, 70.f * S, AdviceW * 1.35f + 180.f * S, 92.f * S, .74f * A * In);
-			DrawCombatLabel(Move, BillLit(A * In), CenterX, 92.f * S + Drop, MaxW, 16.f * S, EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
-			DrawCombatLabel(Advice, bOpening ? FMath::Lerp(Leaf(A * In), Feather(A * In), .15f) : Feather(A * In), CenterX, (Move.IsEmpty() ? 106.f : 119.f) * S + Drop,
-				MaxW, Pt, EDuckTextAlign::Center, EDuckTextStyle::HudNumeric);
-		}
-		if (bBossSeen) Claim(0.f, 142.f * S, W);
 	}
 
 	// Only the host can restart, so a fallen party's banner stays up and reads by role.
@@ -2515,8 +2496,8 @@ void ADuckHUD::DrawBossBarAndBanner()
 	const float TextW = FMath::Min(760.f * S, AvailableW - 20.f * S);
 	const float CaptionPt = 18.f * S;
 	const TArray<FString> Lines = WrapStyledText(Subtitle, TextW, EDuckTextStyle::MenuText, CaptionPt / CachedUiScale);
-	const float Top = (bBossSeen ? 154.f : 16.f) * S;
-	// Smaller than the advice while a boss is fighting
+	const float Top = (bBossSeen ? 96.f : 16.f) * S;
+	// Smaller while a boss is fighting
 	const float Big = bBossSeen ? .68f : 1.f;
 	const float TitleH = Title.IsEmpty() ? 0.f : 56.f * Big * S;
 	const float H = TitleH + (Lines.Num() * 25.f + 8.f) * S;
