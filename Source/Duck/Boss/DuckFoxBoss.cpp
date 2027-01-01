@@ -1003,6 +1003,7 @@ void ADuckFoxBoss::BeginMasquerade()
 	bTrickDue = false;
 	bFound = false;
 	BossPhase = ++TricksDone + 1;
+	for (TActorIterator<ADuckWorldBuilder> It(GetWorld()); It; ++It) It->SetArenaAct(uint8(FMath::Min(BossPhase - 1, 2)));	// Sunset, then a night of lanterns
 	Attack = Last = EDuckFoxAttack::Masquerade;
 	Beat = 0;
 	Performance = 0;
