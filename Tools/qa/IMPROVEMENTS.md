@@ -2,6 +2,14 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-01 GUI: one clear thing per screen, fewer boxes, movement, sandbox bosses
+
+- **Before:** slate and brass colours, but many small boxes, text that stuck out (sandbox), a relic card over the stage banner, an achievement toast over the Collection title, no movement, no way to practise a boss.
+- **After:** battle HUD (large health, sweeps on abilities, boss bar with real phase marks and a large hint, messages that never share a place); title, co-op, champion select, lobby, options (every setting by keys and gamepad) and class menu redone; inventory page, scrolling sandbox with **Fight boss** (`ADuckGameMode`, also K there; no reward, run or stage change), Collection details, run summary with details page, Haven prices first. Shared: `ADuckHUD::Ease/Arrive` (also while paused), `DuckHUDMenuKit.h`.
+- **Checks (combined, Linux, scripted):** PartyUI (new scenes: full HUD without overlaps, low health, options by keys), CollectionUI, RunSummary, Polish.Verification, Highlands.Opening, Sandbox.Boss (new; stages 1 and 5), Haven 2 of 2.
+- **Open:** Haven's scripted race runner did not finish in 2 of 2 uncapped runs at 90-110 fps on the panels branch, passed at 60-80 fps there, on the old build and combined; unknown whether real jumps depend on the frame rate. Duck.Boss.Crow failed 1 of 3 (-nullrhi: one Carousel hit on the dodger). PartyUI fails at 1024x768 (a line wraps). Damage numbers overlap under very fast hits. No real mouse, gamepad, two-PC or packaged check.
+- **Rollback:** restore `Source/Duck` from a29f474.
+
 ## 2027-01-01 Arena 4 Lava Forge, high-FPS boss livelock, Snow/CSM/Co-op Bosses, and Carved Slate GUI
 
 | Area | Before | After |

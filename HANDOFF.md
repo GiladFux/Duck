@@ -2,6 +2,9 @@
 **2027-01-01** | `main` (base `3eaa3dd`) | UE 5.9.0 | Linux | 5 champions, 5 stages.
 [AGENTS](AGENTS.md) | [QA](Tools/qa/README.md) | [Arch](Docs/ARCHITECTURE_NOTES.md) | [Log](Tools/qa/IMPROVEMENTS.md)
 
+## January 1, late: GUI pass (base a29f474)
+Layout, hierarchy and movement of every screen, sandbox **Fight boss**. Details, checks and open points: first entry of Tools/qa/IMPROVEMENTS.md. New screens: use `Ease`/`Arrive` (DuckHUD.h) and `DuckHUDMenuKit.h`, smallest lettering 13 units, no boxes in boxes. First open point: does the Haven race depend on the frame rate above 90 fps?
+
 ## January 1 follow-up — Arena 4 Lava Forge, boss/shadow/snow fixes, co-op bosses & Carved Slate GUI
 
 All work is uncommitted in the main checkout (base `3eaa3dd`). Do not merge or push `Saved/worktrees` or `/tmp` snapshots. The older `NEXT_AGENT.md` is historical.
