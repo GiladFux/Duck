@@ -139,17 +139,20 @@ void UDuckBossBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
 		if (Parts[I]) Parts[I]->SetRelativeTransform(FTransform(Place.GetRotation(), Place.GetLocation(), Place.GetScale3D() * Joint.Scale));
 	}
 
-	Flash = FMath::Max(0.f, Flash - DeltaTime / .12f);
+	Flash = FMath::Max(0.f, Flash - DeltaTime / .1f);
+	FlashRest -= DeltaTime;
 	for (UMaterialInstanceDynamic* Skin : Skins)
 	{
-		// A hint of light on a hit. A boss takes hits all the time and must keep its looks.
-		Skin->SetScalarParameterValue(TEXT("HitFlash"), Flash * .16f);
+		Skin->SetScalarParameterValue(TEXT("HitFlash"), Flash * .07f);
 		Skin->SetScalarParameterValue(TEXT("Glow"), Current.Glow);
 	}
 }
 
 void UDuckBossBody::FlashHit(const FLinearColor& Color)
 {
+	// A boss takes hits all the time and must keep its colours: a short blink now and then, never a steady tint.
+	if (FlashRest > 0.f) return;
+	FlashRest = .32f;
 	Flash = 1.f;
 	if (FlashColor == Color) return;
 	FlashColor = Color;

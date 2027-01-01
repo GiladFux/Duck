@@ -5,7 +5,7 @@
 
 void ADuckWorldBuilder::BuildCampaignCourt()
 {
-	const bool bAbbey = Chapter <= 1;
+	const bool bAbbey = Chapter <= 1 && !HasOwnArena(Chapter);
 	for (const TWeakObjectPtr<UStaticMeshComponent>& Ref : OriginalCourt)
 	{
 		if (UStaticMeshComponent* Prop = Ref.Get())
@@ -14,7 +14,8 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 			Prop->SetCollisionEnabled(bAbbey ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 		}
 	}
-	if (bAbbey) return;
+	BuildArena();
+	if (bAbbey || HasOwnArena(Chapter)) return;
 
 	// Local coordinates use the floor as zero. Keep the east-west combat spine
 	// (Y in [-900, 900]), player arrival (-1950, 0), boss spawn
@@ -245,56 +246,6 @@ void ADuckWorldBuilder::BuildCampaignCourt()
 		// Eastern Caldera exit gate framing NextStagePortal
 		PlaceSolid(CalderaGate, FallbackGate, FVector(4520.0, 0.0, -12.0),
 			FVector(1.26f), 180.0, BasaltTint, true);
-		break;
-	}
-
-	case 5:
-	{
-		// Malcor's Obsidian Spire Court: raised SM_SanctumPier obsidian nave galleries,
-		// SM_SpireButtress gothic buttresses, and SM_SpireGate side/west portals keeping
-		// the east-west nave sightline straight to Malcor -> Golden Egg -> SM_CrowThrone open.
-		constexpr const TCHAR* SpireButtress = TEXT("/Game/Duck/Meshes/SM_SpireButtress.SM_SpireButtress");
-		constexpr const TCHAR* SpireGate = TEXT("/Game/Duck/Meshes/SM_SpireGate.SM_SpireGate");
-		constexpr const TCHAR* SpireFlagstoneMat = TEXT("/Game/Duck/Materials/Campaign/MI_SpireFlagstone.MI_SpireFlagstone");
-		const FLinearColor SpireTint(0.08f, 0.06f, 0.14f);
-
-		for (double Side : { -1.0, 1.0 })
-		{
-			// 3 stepped obsidian nave gallery tiers (88 cm rises)
-			for (int32 Tier = 0; Tier < 3; ++Tier)
-			{
-				const double Height = 88.0 * (Tier + 1);
-				const double Y = Side * (2840.0 + Tier * 560.0);
-				const int32 HalfSpan = 3 - (Tier == 2 ? 1 : 0);
-				for (int32 I = -HalfSpan; I <= HalfSpan; ++I)
-				{
-					PlaceSolid(FallbackPier, FallbackPier, FVector(I * 680.0, Y, -12.0),
-						FVector(1.66f, 1.38f, static_cast<float>((Height + 12.0) / 101.0)),
-						0.0, SpireTint, false, SpireFlagstoneMat);
-				}
-			}
-
-			// Interior gothic buttresses flanking the nave (clear of the spine)
-			for (double X : { -2650.0, -1120.0, 1120.0, 2650.0 })
-			{
-				const float ZScale = FMath::Abs(X) < 1500.0 ? 0.92f : 1.12f;
-				PlaceSolid(SpireButtress, FallbackColossus, FVector(X, Side * 1820.0, -16.0),
-					FVector(0.95f, 0.95f, ZScale), Side > 0.0 ? -90.0 : 90.0, SpireTint, true);
-			}
-
-			// Outer towering buttress piers & cathedral flank gate
-			for (double X : { -2550.0, 2550.0 })
-			{
-				PlaceSolid(SpireButtress, FallbackColossus, FVector(X, Side * 4420.0, -24.0),
-					FVector(1.32f, 1.32f, 1.38f), Side > 0.0 ? -90.0 : 90.0, SpireTint, true);
-			}
-			PlaceSolid(SpireGate, FallbackGate, FVector(0.0, Side * 4480.0, -12.0),
-				FVector(1.22f), Side > 0.0 ? -90.0 : 90.0, SpireTint, true);
-		}
-
-		// Grand Western Arrival Gate behind the party spawn (-1950, 0)
-		PlaceSolid(SpireGate, FallbackGate, FVector(-4560.0, 0.0, -12.0),
-			FVector(1.26f), 0.0, SpireTint, true);
 		break;
 	}
 

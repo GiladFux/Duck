@@ -120,6 +120,7 @@ private:
 	FDuckBossKey Current, Before;
 	float PoseTime = 0.f;
 	float Flash = 0.f;
+	float FlashRest = 0.f;
 	FLinearColor FlashColor = FLinearColor::White;
 	FVector LastPlace = FVector::ZeroVector;
 	float LastYaw = 0.f;

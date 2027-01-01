@@ -2,6 +2,7 @@
 #include "Core/DuckCampaign.h"
 #include "Boss/DuckCrowKing.h"
 #include "Boss/DuckFoxBoss.h"
+#include "Boss/DuckGlacierRook.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Enemies/DuckEnemyAIController.h"
 #include "Combat/DuckProjectile.h"
@@ -118,8 +119,13 @@ namespace DuckBoss
 
 TSubclassOf<ADuckBossCharacter> ADuckBossCharacter::GetStageBossClass(int32 StageIndex)
 {
-	if (DuckBoss::FormForStage(StageIndex) == EDuckBossForm::Malcor) return ADuckCrowKing::StaticClass();
-	return DuckBoss::FormForStage(StageIndex) == EDuckBossForm::NineTailedFox ? ADuckFoxBoss::StaticClass() : StaticClass();
+	switch (DuckBoss::FormForStage(StageIndex))
+	{
+	case EDuckBossForm::NineTailedFox: return ADuckFoxBoss::StaticClass();
+	case EDuckBossForm::GlacierRook: return ADuckGlacierRook::StaticClass();
+	case EDuckBossForm::Malcor: return ADuckCrowKing::StaticClass();
+	default: return StaticClass();
+	}
 }
 
 FString ADuckBossCharacter::GetStageBossTitle(int32 StageIndex)
@@ -141,7 +147,7 @@ FString ADuckBossCharacter::GetStageBossHint(int32 StageIndex)
 	const TCHAR* DefaultHint;
 	switch (DuckBoss::FormForStage(StageIndex))
 	{
-	case EDuckBossForm::GlacierRook: DefaultHint = TEXT("Dodge through the gap in the freezing front"); break;
+	case EDuckBossForm::GlacierRook: DefaultHint = TEXT("Lure its charge into a wall of ice to crack its armour"); break;
 	case EDuckBossForm::Malcor: DefaultHint = TEXT("His feathers are his roads. Break the one that glows"); break;
 	case EDuckBossForm::Eclipse: DefaultHint = TEXT("Follow the blink and escape the star seals"); break;
 	case EDuckBossForm::Caldera: DefaultHint = TEXT("Jump the quake or climb to high ground"); break;
@@ -431,7 +437,7 @@ void ADuckBossCharacter::InitBossForStage(int32 StageIndex, float ThreatLevel, c
 	float DefaultSpeed = 700.f;
 	switch (Form)
 	{
-	case EDuckBossForm::GlacierRook: DefaultHP = 8200.f; DefaultAP = 41.6f; DefaultSpeed = 635.f; break;
+	case EDuckBossForm::GlacierRook: DefaultHP = 12600.f; DefaultAP = 41.6f; DefaultSpeed = 635.f; break;
 	case EDuckBossForm::Eclipse:     DefaultHP = 7200.f; DefaultAP = 40.f; DefaultSpeed = 890.f; break;
 	case EDuckBossForm::Caldera:     DefaultHP = 11800.f; DefaultAP = 43.2f; DefaultSpeed = 615.f; break;
 	case EDuckBossForm::Malcor:      DefaultHP = 12500.f; DefaultAP = 44.f; DefaultSpeed = 950.f; break;

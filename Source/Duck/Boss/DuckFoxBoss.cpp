@@ -20,7 +20,7 @@ using namespace DuckFox;
 
 namespace
 {
-	const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+	const FCollisionObjectQueryParams FoxWalls(ECC_WorldStatic);
 	constexpr double ArenaReach = ADuckWorldBuilder::BossFloorRadius - 560.;
 
 	bool IsDodging(const ADuckPlayerCharacter& Player)
@@ -187,7 +187,7 @@ double ADuckFoxBoss::ClearPath(const FVector& From, const FVector& Direction, do
 	// Sweep Sorrel's real body capsule above shallow floor rune grooves while catching plinths, bowls, pillars and piers.
 	const FVector Lift(0., 0., UDuckFoxBody::HalfHeight + 18.);
 	FHitResult Wall;
-	if (GetWorld()->SweepSingleByObjectType(Wall, From + Lift, From + Lift + Direction * Wanted, FQuat::Identity, Walls,
+	if (GetWorld()->SweepSingleByObjectType(Wall, From + Lift, From + Lift + Direction * Wanted, FQuat::Identity, FoxWalls,
 		FCollisionShape::MakeCapsule(UDuckFoxBody::Radius + 4.f, UDuckFoxBody::HalfHeight - 15.f)))
 	{
 		Wanted = Wall.bStartPenetrating ? 0. : FMath::Max(0., Wall.Distance - 40.);
@@ -207,7 +207,7 @@ double ADuckFoxBoss::ClearPath(const FVector& From, const FVector& Direction, do
 	}
 	const FCollisionShape Stand = FCollisionShape::MakeCapsule(UDuckFoxBody::Radius, UDuckFoxBody::HalfHeight - 12.f);
 	const FVector StandLift(0., 0., UDuckFoxBody::HalfHeight + 14.);
-	while (Run > 0. && GetWorld()->OverlapAnyTestByObjectType(EndFloor + StandLift, FQuat::Identity, Walls, Stand))
+	while (Run > 0. && GetWorld()->OverlapAnyTestByObjectType(EndFloor + StandLift, FQuat::Identity, FoxWalls, Stand))
 	{
 		Run = FMath::Max(0., Run - 40.);
 		if (Run <= 0.) break;
@@ -219,7 +219,7 @@ double ADuckFoxBoss::ClearPath(const FVector& From, const FVector& Direction, do
 
 bool ADuckFoxBoss::HasSight(const FVector& From, const ADuckPlayerCharacter& Player) const
 {
-	return !GetWorld()->LineTraceTestByObjectType(From, Player.GetActorLocation(), Walls);
+	return !GetWorld()->LineTraceTestByObjectType(From, Player.GetActorLocation(), FoxWalls);
 }
 
 void ADuckFoxBoss::PutOnFloor(ADuckEnemyCharacter& Fox, const FVector& Floor) const
@@ -776,7 +776,7 @@ bool ADuckFoxBoss::AimPounce()
 	{
 		const FVector Spot = Aim + (From - Aim).GetSafeNormal2D() * 170. * Try;
 		if (!IsFloor(Spot, PounceSpot)) continue;
-		if (GetWorld()->OverlapAnyTestByObjectType(PounceSpot + FVector(0., 0., UDuckFoxBody::HalfHeight + 15.), FQuat::Identity, Walls,
+		if (GetWorld()->OverlapAnyTestByObjectType(PounceSpot + FVector(0., 0., UDuckFoxBody::HalfHeight + 15.), FQuat::Identity, FoxWalls,
 			FCollisionShape::MakeCapsule(UDuckFoxBody::Radius, UDuckFoxBody::HalfHeight - 15.f))) continue;
 		bFits = true;
 		FVector Previous = From + FVector(0., 0., 190.);
@@ -784,7 +784,7 @@ bool ADuckFoxBoss::AimPounce()
 		{
 			// Height of the arc at 7 g
 			const FVector Next = FMath::Lerp(From, PounceSpot, Part) + FVector(0., 0., 190. + 4. * 440. * Part * (1. - Part));
-			bFits &= !GetWorld()->SweepTestByObjectType(Previous, Next, FQuat::Identity, Walls, FCollisionShape::MakeSphere(110.f));
+			bFits &= !GetWorld()->SweepTestByObjectType(Previous, Next, FQuat::Identity, FoxWalls, FCollisionShape::MakeSphere(110.f));
 			Previous = Next;
 		}
 	}
@@ -918,7 +918,7 @@ void ADuckFoxBoss::AimSlam(float Offset, float Windup)
 		const FVector Way = FRotator(0.f, Offset + 360.f * I / SlamLines, 0.f).Vector();
 		FHitResult Wall;
 		const FVector Lift(0., 0., 90.);
-		const double Length = GetWorld()->LineTraceSingleByObjectType(Wall, From + Lift, From + Lift + Way * SlamLength, Walls) ? Wall.Distance : SlamLength;
+		const double Length = GetWorld()->LineTraceSingleByObjectType(Wall, From + Lift, From + Lift + Way * SlamLength, FoxWalls) ? Wall.Distance : SlamLength;
 		SlamEnds.Add(From + Way * FMath::Max(60., Length));
 		ADuckFoxMark::Lane(*this, From + Way * 50., SlamEnds.Last(), SlamHalfWidth, Windup);
 	}
@@ -1035,7 +1035,7 @@ void ADuckFoxBoss::TakeTheStage()
 				const FVector Out = FRotator(0., Turn + 360. * I / Wanted + Try.X, 0.).Vector();
 				FVector Floor;
 				if (!IsFloor(Center + Out * Try.Y, Floor)) continue;
-				if (GetWorld()->OverlapAnyTestByObjectType(Floor + FVector(0., 0., UDuckFoxBody::HalfHeight + 12.), FQuat::Identity, Walls,
+				if (GetWorld()->OverlapAnyTestByObjectType(Floor + FVector(0., 0., UDuckFoxBody::HalfHeight + 12.), FQuat::Identity, FoxWalls,
 					FCollisionShape::MakeCapsule(UDuckFoxBody::Radius, UDuckFoxBody::HalfHeight - 12.f))) continue;
 				if (ClearPath(Floor, -Out, Try.Y) < Try.Y - 200.) continue;
 				if (Spots.ContainsByPredicate([&](const FVector& Spot) { return FVector::Dist2D(Spot, Floor) < 380.; })) continue;
