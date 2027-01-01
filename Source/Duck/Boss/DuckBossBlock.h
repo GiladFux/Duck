@@ -13,7 +13,8 @@ enum class EDuckBossBlock : uint8
 {
 	IceWall,	// 440 wide and 320 high, rises out of the ground
 	Merlon,		// Thrown, bursts where it lands
-	Boulder		// Thrown, stays as cover that a hero can jump onto
+	Boulder,	// Thrown, stays as cover that a hero can jump onto
+	Spouts		// Lava out of a crack, 2700 along its front. Only to look at, and it sinks back.
 };
 
 UENUM()
@@ -39,8 +40,11 @@ public:
 	// Server only
 	/** Comes up at the end of Delay. Warn first. Lasts is how long it stands. */
 	static ADuckBossBlock* Raise(ADuckDuelBoss& Boss, const FVector& Floor, float Yaw, float Delay, float Lasts);
+	static ADuckBossBlock* Spout(ADuckDuelBoss& Boss, const FVector& Floor, float Yaw);
 	/** Flies an arc and calls Landed. A boulder stays there for Lasts seconds, a merlon bursts. */
 	static ADuckBossBlock* Throw(ADuckDuelBoss& Boss, EDuckBossBlock Kind, const FVector& From, const FVector& Floor, float Seconds, float Height, float Lasts, TFunction<void()> Landed);
+	/** Replaces what Throw was given, for work that needs the block itself */
+	void OnLanded(TFunction<void()> Work) { Landed = MoveTemp(Work); }
 	void Shatter();
 
 	EDuckBossBlock GetKind() const { return Kind; }
@@ -51,6 +55,7 @@ public:
 	static TArray<ADuckBossBlock*> Of(const ADuckDuelBoss& Boss, EDuckBossBlock Kind);
 
 	static constexpr float RiseSeconds = .26f;
+	static constexpr float SpoutRise = .1f;
 
 protected:
 	static ADuckBossBlock* Begin(ADuckDuelBoss& Boss, EDuckBossBlock Kind, const FVector& Place, float Yaw);
