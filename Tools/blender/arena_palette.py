@@ -1,6 +1,7 @@
 """Colours of the boss arenas, shared by Tools/blender/build_arenas.py and Tools/unreal/import_arenas.py.
 
-name: (sRGB hex, roughness, metal, glow). The meshes store the index in UV.x and the brightness in UV.y. Only add at the end.
+name: (sRGB hex, roughness, metal, glow). The meshes store the index in UV.x and the brightness in UV.y. Only add at the end: the index is
+divided by ROOM, so that new colours leave finished meshes as they are.
 """
 PALETTE = {
     # 5 The hall of the crow king
@@ -18,4 +19,9 @@ PALETTE = {
     "RoofTeal": ("2F5A5C", .6, 0, 0), "RoofEdge": ("4F8580", .6, 0, 0), "Plaster": ("EADFC6", .9, 0, 0), "Grass": ("93923F", .95, 0, 0), "HillFar": ("B5664A", .95, 0, 0),
     "HillFarther": ("C98F72", .95, 0, 0), "Lily": ("5C8C4A", .8, 0, 0), "LotusPink": ("F0A0B0", .7, 0, 0),
     "SunDisc": ("FF7A38", .9, 0, 2.2), "MoonDisc": ("FFF1CC", .9, 0, 2.4), "GravelLow": ("A89875", .95, 0, 0), "Trunk": ("5A3B33", .85, 0, 0), "Koi": ("F2703A", .5, 0, 0),
+    # 2 The frozen keep
+    "BoardPale": ("A3B9C6", .8, 0, 0), "BoardEdge": ("7F9AB0", .8, 0, 0), "BoardGrout": ("2C4A68", .9, 0, 0), "KeepStone": ("7E94B4", .85, 0, 0), "KeepDark": ("4A5F88", .85, 0, 0),
+    "Snow": ("DCE9F0", .95, 0, 0), "SnowShade": ("B4CCDE", .95, 0, 0), "IceBlue": ("58B4DC", .25, 0, .12), "IceGlow": ("58E6FF", .4, 0, 4.), "Navy": ("26345F", .6, 0, 0), "NavyEdge": ("3F5490", .55, 0, 0),
+    "Ivory": ("C9CEDA", .7, 0, 0), "BannerRed": ("B4283C", .85, 0, 0), "PeakNear": ("6C87A8", .95, 0, 0), "PeakFar": ("93AEC8", .95, 0, 0), "Bill": ("E9A62C", .5, 0, 0), "EyeGlow": ("BFF6FF", .4, 0, 3.),
 }
+ROOM = 128

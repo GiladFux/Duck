@@ -228,9 +228,10 @@ protected:
 	/** What stands in the arena of this stage and how it moves (DuckArenas.cpp). Null while nothing is built. */
 	TSharedPtr<FDuckArena> Arena;
 	/** Stages with an arena of their own instead of the old round court */
-	static bool HasOwnArena(int32 InChapter) { return InChapter == 1 || InChapter == 5; }
+	static bool HasOwnArena(int32 InChapter) { return InChapter == 1 || InChapter == 2 || InChapter == 5; }
 	void BuildArena();
 	void BuildShrineGarden();
+	void BuildFrozenKeep();
 	void BuildCrowHall();
 	/** A sound for everybody and a shake for the hero of this screen */
 	void ArenaSound(const TCHAR* Sound, float Volume, float Pitch, float Shake = 0.f) const;

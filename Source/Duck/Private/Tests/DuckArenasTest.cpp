@@ -1,4 +1,8 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "CoreMinimal.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Boss/DuckFoxMark.h"
 #include "Camera/CameraActor.h"

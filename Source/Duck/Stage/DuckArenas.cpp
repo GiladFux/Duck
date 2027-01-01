@@ -1,3 +1,5 @@
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 #include "Stage/DuckArena.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -29,8 +31,6 @@ namespace DuckArenas
 	static FVector Polar(double Degrees, double Radius, double Z = 0.) { return FRotator(0., Degrees, 0.).Vector() * Radius + FVector(0., 0., Z); }
 	static float Smooth(float X) { return X * X * (3.f - 2.f * X); }
 }
-
-using namespace DuckArenas;
 
 FDuckSky FDuckSky::Mix(const FDuckSky& A, const FDuckSky& B, float Alpha)
 {
@@ -93,6 +93,7 @@ void ADuckWorldBuilder::Tick(float DeltaTime)
 
 void ADuckWorldBuilder::PoseArena(float Since)
 {
+	using namespace DuckArenas;
 	// A clock that is a little behind must not play anything backwards
 	Since = FMath::Max(Since, 0.f);
 	Arena->Since = Since;
@@ -142,6 +143,7 @@ void ADuckWorldBuilder::PoseArena(float Since)
 
 bool ADuckWorldBuilder::GetArenaSky(FDuckSky& Out) const
 {
+	using namespace DuckArenas;
 	if (!Arena || Arena->Skies.IsEmpty()) return false;
 	auto Of = [this](int32 Act) -> const FDuckSky& { return Arena->Skies[FMath::Min(Act, Arena->Skies.Num() - 1)]; };
 	Out = FDuckSky::Mix(Of(Arena->FromAct), Of(Arena->ShownAct), Smooth(FMath::Clamp(Arena->Since / 2.6f, 0.f, 1.f)));
@@ -150,6 +152,7 @@ bool ADuckWorldBuilder::GetArenaSky(FDuckSky& Out) const
 
 void ADuckWorldBuilder::FreeFromPiece(const UStaticMeshComponent& Piece)
 {
+	using namespace DuckArenas;
 	const FVector Middle = Piece.Bounds.Origin;
 	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
 	{
@@ -175,13 +178,14 @@ void ADuckWorldBuilder::FreeFromPiece(const UStaticMeshComponent& Piece)
 
 bool ADuckWorldBuilder::IsArenaDeadly(const FVector& Feet) const
 {
+	using namespace DuckArenas;
 	if (!Arena || !IsNearBossArena(Feet)) return false;
 	if (const UStaticMeshComponent* Storm = Arena->Storm.Get(); Storm && Storm->GetVisibleFlag() && Arena->ShownAct == 2)
 		return FVector::Dist2D(Feet, BossArenaCenter) > Storm->GetComponentScale().X * StormMesh;
 	return false;
 }
 
-float ADuckWorldBuilder::GetArenaRadius() const { return Chapter == 5 && ArenaAct == 2 ? StormRadius : BossFloorRadius; }
+float ADuckWorldBuilder::GetArenaRadius() const { return Chapter == 5 && ArenaAct == 2 ? DuckArenas::StormRadius : BossFloorRadius; }
 
 void ADuckWorldBuilder::SetDial(float Degrees, float DegreesPerSecond) {}
 
@@ -189,6 +193,7 @@ bool ADuckWorldBuilder::IsInLight(const FVector& Point) const { return Point.Y >
 
 TArray<FVector> ADuckWorldBuilder::GetPerches() const
 {
+	using namespace DuckArenas;
 	TArray<FVector> Perches;
 	for (double Yaw : {45., 135., 225., 315.}) Perches.Add(BossArenaCenter + Polar(Yaw, PierRadius, 560.));
 	return Perches;
@@ -198,12 +203,13 @@ TArray<FVector> ADuckWorldBuilder::GetPerches() const
 
 void ADuckWorldBuilder::ClearArena()
 {
+	using namespace DuckArenas;
 	Arena.Reset();
 	SetActorTickEnabled(false);
 	UStaticMeshComponent* Floor = ArenaFloor.Get();
 	if (!Floor) return;
-	const TCHAR* Own = Chapter == 1 ? TEXT("GardenFloor") : TEXT("HallFloor");
-	UStaticMesh* Mesh = HasOwnArena(Chapter) ? LoadOptionalMesh(*Path(Own)) : nullptr;
+	static constexpr const TCHAR* Floors[] = {TEXT("GardenFloor"), TEXT("BoardFloor"), TEXT("DialFloor"), TEXT("ForgeFloor"), TEXT("HallFloor")};
+	UStaticMesh* Mesh = HasOwnArena(Chapter) ? LoadOptionalMesh(*Path(Floors[Chapter - 1])) : nullptr;
 	const float Wide = Mesh ? 1.f : BossFloorRadius / 2200.f;
 	if (!Mesh) Mesh = LoadOptionalMesh(TEXT("/Game/Duck/Meshes/SM_BossTerrain.SM_BossTerrain"));
 	if (!Mesh || Floor->GetStaticMesh() == Mesh) return;
@@ -219,6 +225,7 @@ void ADuckWorldBuilder::BuildArena()
 	switch (Chapter)
 	{
 	case 1: BuildShrineGarden(); break;
+	case 2: BuildFrozenKeep(); break;
 	case 5: BuildCrowHall(); break;
 	default: break;
 	}
@@ -227,6 +234,7 @@ void ADuckWorldBuilder::BuildArena()
 
 FDuckArenaPart* ADuckWorldBuilder::PlaceArenaPiece(const TCHAR* Mesh, const FVector& Offset, float Yaw, const FVector& Scale, bool bSolid, bool bEverSolid)
 {
+	using namespace DuckArenas;
 	bEverSolid |= bSolid;
 	// Names count every piece, also the ones that a server without a screen leaves out
 	const int32 Number = Arena->Serial++;
@@ -292,6 +300,7 @@ void ADuckWorldBuilder::PaintArenaPiece(FDuckArenaPart* Part, int32 Slot, const 
  */
 void ADuckWorldBuilder::BuildShrineGarden()
 {
+	using namespace DuckArenas;
 	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
 	auto Far = [](FDuckArenaPart* Part) { if (Part) Part->Mesh->SetCastShadow(false); return Part; };
 
@@ -412,12 +421,124 @@ void ADuckWorldBuilder::BuildShrineGarden()
 }
 
 /**
+ * Stage 2. A chessboard frozen into a lake. The king and the queen of the game, ducks both, stand in the ice beyond the exit.
+ * Act 1: the watch towers fall outwards onto the lake, the light goes. Act 2: a blizzard below an aurora, light in the cracks of the ice.
+ */
+void ADuckWorldBuilder::BuildFrozenKeep()
+{
+	using namespace DuckArenas;
+	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
+	auto Far = [](FDuckArenaPart* Part) { if (Part) Part->Mesh->SetCastShadow(false); return Part; };
+	auto Hide = [](FDuckArenaPart* Part, int32 Act)
+	{
+		// Not there before this act
+		if (!Part) return;
+		const FTransform At = Part->Pose[0].At;
+		Part->From(0, At, 0.f, 0.f, false);
+		Part->From(Act, At, .3f, .2f);
+	};
+
+	// Pawns on guard at the edge of the board. The middle stays open for the charge of the rook.
+	for (int32 I = 0; I < 8; ++I)
+	{
+		const double Angle = 24. + 45. * I - 3. * (I % 2);
+		if (I == 2 || I == 5) PlaceArenaPiece(TEXT("PawnBroken"), Polar(Angle, 4550.), Angle + 70., FVector::OneVector, true);
+		else PlaceArenaPiece(TEXT("Pawn"), Polar(Angle, 4700.), Angle, FVector::OneVector, true);
+	}
+	for (const double Side : {-1., 1.}) PlaceArenaPiece(TEXT("IceTerrace"), FVector(0., Side * 4250., 0.), Side > 0. ? 0. : 180., FVector::OneVector, true);
+
+	for (int32 I = 0; I < 24; ++I) if (I % 12 != 0) PlaceArenaPiece(TEXT("Rampart"), Polar(15. * I, 6030.), 15. * I);
+	PlaceArenaPiece(TEXT("IceKing"), FVector(8100., -2050., -260.), -14.);
+	PlaceArenaPiece(TEXT("IceQueen"), FVector(8100., 2050., -260.), 14.);
+	for (const double X : {-32., 30., 74., 146., -70., -140.}) Far(PlaceArenaPiece(TEXT("Pawn"), Polar(X, 9800. + 20. * FMath::Abs(X), -300.), X, FVector(3.6)));
+
+	// Each tower stands on its foot until it topples away from the board
+	int32 Falls = 0;
+	for (const double Angle : {52., 97., 139., -47., -95., -142.})
+	{
+		const float Start = .1f + .28f * Falls;
+		if (FDuckArenaPart* Tower = PlaceArenaPiece(TEXT("KeepTower"), Polar(Angle, 7350., -120.), Angle))
+		{
+			FTransform Down = Tower->Pose[0].At;
+			Down.SetRotation(FRotator(-84.f, Angle + 9.f * (Falls % 2 ? 1 : -1), 0.f).Quaternion());
+			Down.AddToTranslation(FVector(0., 0., 130.));
+			Tower->From(1, Down, Start, 1.5f, true, false, true);
+		}
+		const FVector Hit = Floor + Polar(Angle, 9000., -60.);
+		Arena->Cues.Add({1, Start + 1.45f, [this, Hit, Falls]()
+		{
+			ArenaSound(Falls % 2 ? TEXT("SFX_StoneSlam") : TEXT("SFX_FrostShatter"), .75f, .6f + .05f * Falls, .5f);
+			ADuckVfxBurst::SpawnBurst(GetWorld(), Hit, FLinearColor(.7f, .9f, 1.f), 300.f, 2600.f, 1.1f, EDuckVfxShape::ShockwaveRing);
+		}});
+		++Falls;
+	}
+
+	Far(PlaceArenaPiece(TEXT("Lake"), FVector::ZeroVector));
+	Far(PlaceArenaPiece(TEXT("Peaks"), FVector::ZeroVector));
+	Far(PlaceArenaPiece(TEXT("SnowFall"), FVector::ZeroVector));
+	Hide(Far(PlaceArenaPiece(TEXT("Blizzard"), FVector::ZeroVector)), 2);
+	FDuckArenaPart* Cracks = Far(PlaceArenaPiece(TEXT("IceCracks"), FVector::ZeroVector));
+	PaintArenaPiece(Cracks, 0, TEXT("Glow"), {0.f, .1f, 1.f});
+	Hide(Cracks, 1);
+	FDuckArenaPart* Aurora = Far(PlaceArenaPiece(TEXT("Aurora"), FVector::ZeroVector));
+	PaintArenaPiece(Aurora, 0, TEXT("Fade"), {0.f, .25f, 1.f});
+	Hide(Aurora, 1);
+	for (const double Side : {-1., 1.}) PlaceArenaLamp(FVector(6300., Side * 1900., 1900.), FLinearColor(.35f, .85f, 1.f), 4200.f, {0.f, 3.f, 11.f});
+	Arena->Cues.Add({2, .1f, [this]() { ArenaSound(TEXT("SFX_GaleCast"), 1.f, .6f, .7f); }});
+	Arena->Cues.Add({2, .8f, [this]() { ArenaSound(TEXT("SFX_FrostBreath"), .9f, .6f); }});
+
+	FDuckSky Day;
+	Day.SunRot = FRotator(-28.f, 52.f, 0.f);
+	Day.SunIntensity = 5.6f;
+	Day.SunColor = FLinearColor(1.f, .86f, .72f);
+	Day.Rayleigh = FLinearColor(.08f, .26f, .62f);
+	Day.MieScale = .004f;
+	Day.SkyLum = FLinearColor(1.25f, 1.4f, 1.6f);
+	Day.SkyLightIntensity = 1.5f;
+	Day.SkyLightColor = FLinearColor(.66f, .82f, 1.f);
+	Day.FogDensity = .005f;
+	Day.FogFalloff = .05f;
+	Day.FogStart = 8000.f;
+	Day.FogMaxOpacity = .6f;
+	Day.FogColor = FLinearColor(.50f, .68f, .84f);
+	Day.FogDirColor = FLinearColor(1.f, .82f, .66f);
+	Day.Bloom = .5f;
+	Day.Vignette = .15f;
+	FDuckSky Dusk = Day;
+	Dusk.SunRot = FRotator(-20.f, 78.f, 0.f);
+	Dusk.SunIntensity = 3.2f;
+	Dusk.SunColor = FLinearColor(1.f, .62f, .62f);
+	Dusk.Rayleigh = FLinearColor(.16f, .14f, .46f);
+	Dusk.SkyLum = FLinearColor(.72f, .62f, .95f);
+	Dusk.SkyLightIntensity = 1.35f;
+	Dusk.SkyLightColor = FLinearColor(.62f, .64f, 1.f);
+	Dusk.FogDensity = .007f;
+	Dusk.FogColor = FLinearColor(.36f, .32f, .58f);
+	Dusk.FogDirColor = FLinearColor(1.f, .55f, .55f);
+	FDuckSky Night = Dusk;
+	Night.SunRot = FRotator(-44.f, -150.f, 0.f);
+	Night.SunIntensity = 2.3f;
+	Night.SunColor = FLinearColor(.55f, .85f, 1.f);
+	Night.Rayleigh = FLinearColor(.03f, .10f, .30f);
+	Night.SkyLum = FLinearColor(.12f, .24f, .42f);
+	Night.SkyLightColor = FLinearColor(.38f, .74f, 1.f);
+	Night.FogDensity = .010f;
+	Night.FogStart = 5500.f;
+	Night.FogColor = FLinearColor(.06f, .16f, .28f);
+	Night.FogDirColor = FLinearColor(.3f, .6f, .6f);
+	Night.Bloom = .65f;
+	Night.Vignette = .25f;
+	Arena->Skies = {Day, Dusk, Night};
+}
+
+/**
  * Stage 5. A crow of stone as high as a tower holds the cage of the Golden Egg in its beak and spreads its wings round the end of
  * the hall. The flagstones run out from under the cage like rays. Act 1: the chandeliers fall, the wind rises. Act 2: a wall of
  * storm closes in. Act 3: walls and wings fall away and the morning stands behind the crow.
  */
 void ADuckWorldBuilder::BuildCrowHall()
 {
+	using namespace DuckArenas;
 	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
 	// Falls out of the world when the night is over
 	auto Collapse = [](FDuckArenaPart* Part, const FVector& Outward, float Start)

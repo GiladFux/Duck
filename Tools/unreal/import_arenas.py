@@ -10,7 +10,7 @@ import unreal as ue
 PROJECT = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(PROJECT / "Tools" / "unreal"), str(PROJECT / "Tools" / "blender")]
-from arena_palette import PALETTE  # noqa: E402
+from arena_palette import PALETTE, ROOM  # noqa: E402
 from build_haven_materials import NOISE  # noqa: E402
 from import_campaign_assets import import_glb  # noqa: E402
 
@@ -25,9 +25,11 @@ PIECES = {
     "Chandelier": NONE, "ChandelierFallen": EXACT, "HallChain": NONE, "HallRib": NONE, "HallBanner": NONE, "HallSpires": NONE, "StormRing": NONE, "CloudSea": NONE,
     "GardenFloor": FLOOR, "Torii": NONE, "MapleRed": NONE, "MapleGold": NONE, "Lantern": EXACT, "GardenRocks": EXACT, "TeaDeck": EXACT, "LanternString": NONE, "LanternPole": NONE, "Pagoda": NONE,
     "Hills": NONE, "SunDisc": NONE, "MoonDisc": NONE, "Lilies": NONE, "Water": NONE, "Bridge": NONE, "SkyLanterns": NONE, "LeafFall": NONE,
+    "BoardFloor": FLOOR, "Pawn": EXACT, "PawnBroken": EXACT, "IceKing": NONE, "IceQueen": NONE, "Rampart": NONE, "KeepTower": NONE, "IceTerrace": EXACT, "Peaks": NONE, "Lake": NONE, "IceCracks": NONE,
+    "SnowFall": NONE, "Blizzard": NONE, "Aurora": NONE,
 }
-SHELLS = {"StormRing": "MI_ArenaStorm", "Water": "MI_ArenaWater"}
-SLOT = {"Paint": "MI_ArenaPaint", "Soft": "MI_ArenaPaint", "Cloth": "MI_ArenaCloth", "Leaves": "MI_ArenaLeaves"}
+SHELLS = {"StormRing": "MI_ArenaStorm", "Water": "MI_ArenaWater", "SnowFall": "MI_ArenaSnow", "Blizzard": "MI_ArenaBlizzard", "Aurora": "MI_ArenaAurora"}
+SLOT = {"Paint": "MI_ArenaPaint", "Soft": "MI_ArenaPaint", "Cloth": "MI_ArenaCloth", "Leaves": "MI_ArenaLeaves", "Ice": "MI_ArenaIce"}
 
 
 def linear(code):
@@ -39,7 +41,7 @@ static const float3 Palette[%d] = { %s };
 static const float3 Finish[%d] = { %s };
 int Index = clamp((int)(UV.x * %d), 0, %d);
 """ % (len(PALETTE), ", ".join("float3(%.4f, %.4f, %.4f)" % tuple(linear(c[0])) for c in PALETTE.values()),
-       len(PALETTE), ", ".join("float3(%.3f, %.3f, %.3f)" % c[1:] for c in PALETTE.values()), len(PALETTE), len(PALETTE) - 1)
+       len(PALETTE), ", ".join("float3(%.3f, %.3f, %.3f)" % c[1:] for c in PALETTE.values()), ROOM, len(PALETTE) - 1)
 COLOR = NOISE + TABLES + """
 float2 P = Offset.xy + Offset.z * float2(.6, .8);
 float Brush = N.Value(P / 210) * .6 + N.Value(P / 47) * .4;
@@ -69,6 +71,48 @@ float Wide = N.Value(P * .35 + TimeSec * .02);
 float Near = exp(-max(0, length(Offset.xy) - 5900) / 420);
 float3 Color = lerp(Dark.rgb, Bright.rgb, Wide * .5 + Near * .5);
 return float4(Color + Rim.rgb * Lines * (.25 + .5 * Wide), .12 + .3 * Lines);
+"""
+# Clear ice: cracks and bubbles lie at several depths and shift against each other as one walks
+ICE = NOISE + """
+float2 Slide = View.xy / max(.3, abs(View.z));
+float2 P = Offset.xy;
+float Deep = N.Value((P - Slide * 160) / 520);
+float3 Color = lerp(Dark.rgb, Bright.rgb, .25 + .6 * Deep);
+float Veil = 0;
+for (int I = 0; I < 3; I++)
+{
+	float Depth = 8 + I * 55;
+	float2 Q = (P - Slide * Depth) / (430 - I * 90) + I * 7.3;
+	Veil += (1 - smoothstep(0, .035 + .02 * I, N.Cells(Q, I * 3.1))) * (.55 - .15 * I);
+}
+float2 B = (P - Slide * 70) / 62;
+float2 In = frac(B) - .5;
+float Pick = N.Hash(floor(B));
+Veil += step(.86, Pick) * (1 - smoothstep(.05, .09 + .2 * (Pick - .86), length(In))) * .5;
+float Dust = smoothstep(.55, .8, N.Value(P / 330 + 3) * .7 + N.Value(P / 60) * .3);
+Color = lerp(Color + Rim.rgb * Veil, Rim.rgb, Dust * .5);
+return float4(Color, .16 + .6 * Dust);
+"""
+# A flake: its middle lies on a grid of 10 cm, its corner comes from UV
+SNOW = """
+float3 C = floor(Local / 10) * 10 + 5;
+float Own = frac(sin(dot(C, float3(.129, .782, .377))) * 437.58);
+float3 P = C + TimeSec * Gale.rgb * (.7 + .6 * Own) + float3(60 * sin(TimeSec * .9 + Own * 40), 60 * cos(TimeSec * .7 + Own * 30), 0);
+// The block of snow goes along with the eye
+float3 Box = float3(Wide, Wide, 1700), Low = Eye - Box * float3(.5, .5, .4);
+P -= Box * floor((P - Low) / Box);
+float3 View = normalize(Eye - P), Right = normalize(cross(View, float3(0, 0, 1)) + float3(.001, 0, 0)), Up = cross(Right, View);
+float2 Corner = (UV - .5) * 2;
+float Big = Size * (.5 + Own);
+return float4(P - Local + Right * Corner.x * Big + Up * Corner.y * Big, 0);
+"""
+AURORA = NOISE + """
+float Up = UV.y, X = UV.x * 26;
+float Fold = N.Value(float2(X + TimeSec * .12, TimeSec * .05)) * .6 + N.Value(float2(X * 3.7 - TimeSec * .2, 4)) * .4;
+float Rays = .55 + .45 * N.Value(float2(X * 11 + TimeSec * .3, Up * .8));
+float Along = frac(UV.x);
+float Shape = smoothstep(0, .06, Up) * pow(saturate(1 - Up), 1.6) * smoothstep(0, .15, Along) * (1 - smoothstep(.85, 1, Along));
+return float4(lerp(Bright.rgb, Dark.rgb, saturate(Up * 1.5)), saturate(Shape * Rays * smoothstep(.25, .75, Fold) * 1.6) * Fade);
 """
 # Torn clouds and feathers race round, brightest where the wall meets the floor
 STORM = NOISE + """
@@ -120,12 +164,12 @@ class Graph:
     def source(self, name):
         """Shader inputs by name. Anything unknown is an error."""
         if name not in self.made:
-            if name == "Offset":
+            if name in ("Offset", "Eye"):
                 out = self.node("Subtract", -850)
-                self.link(self.node("WorldPosition"), out, "A")
+                self.link(self.node("WorldPosition" if name == "Offset" else "CameraPositionWS"), out, "A")
                 self.link(self.node("ActorPositionWS"), out, "B")
             else:
-                out = {"UV": lambda: self.node("TextureCoordinate"), "TimeSec": lambda: self.node("Time"), "Local": lambda: self.node("PreSkinnedPosition"),
+                out = {"UV": lambda: self.node("TextureCoordinate"), "TimeSec": lambda: self.node("Time"), "View": lambda: self.node("CameraVectorWS"), "Local": lambda: self.node("PreSkinnedPosition"),
                        "Glow": lambda: self.scalar("Glow", 1.), "Wind": lambda: self.scalar("Wind", .6), "Fade": lambda: self.scalar("Fade", 1.),
                        "Tint": lambda: self.vector("Tint", 1, 1, 1), "Dark": lambda: self.vector("Dark", .03, .015, .09), "Bright": lambda: self.vector("Bright", .30, .16, .75),
                        "Rim": lambda: self.vector("Rim", 1.5, .55, 3.2)}[name]()
@@ -163,9 +207,13 @@ class Graph:
         save(self.mat)
 
 
-def instance(name, parent):
+def instance(name, parent, scalars=(), vectors=()):
     mi = asset(name, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew())
     MEL.set_material_instance_parent(mi, parent)
+    for key, value in dict(scalars).items():
+        MEL.set_material_instance_scalar_parameter_value(mi, key, value)
+    for key, value in dict(vectors).items():
+        MEL.set_material_instance_vector_parameter_value(mi, key, ue.LinearColor(*value, 1))
     MEL.update_material_instance(mi)
     save(mi)
 
@@ -193,6 +241,37 @@ def materials():
     g.output(water, False, "ROUGHNESS")
     g.finish()
     instance("MI_ArenaWater", g.mat)
+    g = Graph("M_ArenaIce")
+    for name, color in (("Dark", (.016, .085, .16)), ("Bright", (.05, .24, .36)), ("Rim", (.42, .62, .72))):
+        g.made[name] = g.vector(name, *color)
+    ice = g.shader(ICE, "Offset", "View", "Dark", "Bright", "Rim")
+    g.output(ice, True, "BASE_COLOR")
+    g.output(ice, False, "ROUGHNESS")
+    g.finish()
+    instance("MI_ArenaIce", g.mat)
+    g = Graph("M_ArenaSnow")
+    g.mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
+    g.mat.set_editor_property("two_sided", True)
+    g.made["Gale"] = g.vector("Gale", 60, 25, -110)
+    g.made["Size"] = g.scalar("Size", 4.5)
+    g.made["Wide"] = g.scalar("Wide", 4200)
+    g.made["Rim"] = g.vector("Rim", .75, .85, .95)
+    g.output(g.shader("return float4(Rim.rgb, 1);", "Rim"), True, "EMISSIVE_COLOR")
+    g.output(g.shader(SNOW, "UV", "Local", "TimeSec", "Eye", "Gale", "Size", "Wide"), True, "WORLD_POSITION_OFFSET")
+    g.finish()
+    instance("MI_ArenaSnow", g.mat)
+    instance("MI_ArenaBlizzard", g.mat, {"Size": 7, "Wide": 3600}, {"Gale": (-520, 1500, -420)})
+    g = Graph("M_ArenaAurora")
+    g.mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_ADDITIVE)
+    g.mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
+    g.mat.set_editor_property("two_sided", True)
+    for name, color in (("Dark", (.30, .10, .9)), ("Bright", (.08, 1.3, .75))):
+        g.made[name] = g.vector(name, *color)
+    shell = g.shader(AURORA, "UV", "TimeSec", "Dark", "Bright", "Fade")
+    g.output(shell, True, "EMISSIVE_COLOR")
+    g.output(shell, False, "OPACITY")
+    g.finish()
+    instance("MI_ArenaAurora", g.mat)
     g = Graph("M_ArenaStorm")
     g.mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
     g.mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
