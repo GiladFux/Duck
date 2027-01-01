@@ -119,32 +119,37 @@ bool FDuckCrowLooksTest::RunTest(const FString& Parameters)
 		{
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			auto* Other = World->SpawnActorDeferred<ADuckEnemyCharacter>(ADuckMiniboss::ClassFor(Data), FTransform(Set->Floor + FVector(0., 330., 110.)), nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			auto* Other = World->SpawnActorDeferred<ADuckEnemyCharacter>(ADuckMiniboss::ClassFor(Data), FTransform(Set->Floor + FVector(0., 400., 110.)), nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 			Other->AutoPossessAI = EAutoPossessAI::Disabled;
 			Other->InitializeEnemy(Data, 1.f);
-			Other->FinishSpawning(FTransform(Set->Floor + FVector(0., 330., 110.)));
+			Other->FinishSpawning(FTransform(Set->Floor + FVector(0., 400., 110.)));
 			Set->Other = Other;
 		}
 		Set->Camera = World->SpawnActor<ACameraActor>();
 		Set->Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 		APawn* Hero = PC->GetPawn();
-		Hero->SetActorLocationAndRotation(Set->Floor + FVector(0., -270., 96.), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+		Hero->SetActorLocationAndRotation(Set->Floor + FVector(0., -330., 96.), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
 		PC->GetHUD()->bShowHUD = false;
 		PC->SetViewTarget(Set->Camera.Get());
 	});
-	const TPair<const TCHAR*, FVector> Sides[] = {{TEXT("1-front"), FVector(1000., 0., 260.)}, {TEXT("2-left"), FVector(420., -1000., 260.)}, {TEXT("3-back"), FVector(-1000., 0., 300.)}, {TEXT("4-right"), FVector(420., 1000., 260.)}};
+	const TPair<const TCHAR*, FVector> Sides[] = {{TEXT("1-front"), FVector(1150., 0., 280.)}, {TEXT("2-left"), FVector(450., -1150., 280.)}, {TEXT("3-back"), FVector(-1150., 0., 330.)}, {TEXT("4-right"), FVector(450., 1150., 280.)}};
 	for (const auto& Side : Sides)
 	{
-		Step(.6f, [=]() { Look(Side.Value, FVector(0., 0., 165.), 50.f); });
+		Step(.6f, [=]() { Look(Side.Value, FVector(0., 0., 205.), 50.f); });
 		Step(.5f, [=]() { Shoot(Side.Key); });
 	}
 	Step(.5f, [=]()
 	{
 		if (Set->Other.IsValid()) Set->Other->Destroy();
 		PC->GetPawn()->SetActorLocation(Set->Floor + FVector(-900., -1500., 96.), false, nullptr, ETeleportType::TeleportPhysics);
-		Look(FVector(330., -210., 330.), FVector(10., 0., 285.), 42.f);
+		Look(FVector(420., -270., 400.), FVector(10., 0., 335.), 46.f);
 	});
 	Step(.5f, [=]() { Shoot(TEXT("5-face")); });
+	// As a hero sees him, near and far
+	Step(.3f, [=]() { Look(FVector(1000., 150., 250.), FVector(0., 0., 190.), 90.f); });
+	Step(.5f, [=]() { Shoot(TEXT("6-hero")); });
+	Step(.3f, [=]() { Look(FVector(3200., 400., 250.), FVector(0., 0., 190.), 90.f); });
+	Step(.5f, [=]() { Shoot(TEXT("7-far")); });
 
 	// Each attack at the full wind-up, at the blow and after it
 	struct FShot { const TCHAR* Name; ECrowPose Pose; float Duration; float At[3]; };
@@ -154,7 +159,7 @@ bool FDuckCrowLooksTest::RunTest(const FString& Parameters)
 		{TEXT("Gather"), ECrowPose::Gather, .35f, {.2f, .34f, -1.f}}, {TEXT("Roar"), ECrowPose::Roar, .7f, {.4f, .85f, -1.f}}, {TEXT("Worn"), ECrowPose::Worn, 0.f, {.7f, -1.f, -1.f}},
 		{TEXT("Tumble"), ECrowPose::Tumble, 0.f, {.25f, -1.f, -1.f}}, {TEXT("Dive"), ECrowPose::Dive, .7f, {.6f, .95f, -1.f}}, {TEXT("Perch"), ECrowPose::Perch, 0.f, {.6f, -1.f, -1.f}}, {TEXT("Death"), ECrowPose::Death, 2.1f, {.4f, 1.2f, 1.95f}}
 	};
-	Step(.1f, [=]() { Look(FVector(720., -560., 330.), FVector(30., 0., 165.), 52.f); });
+	Step(.1f, [=]() { Look(FVector(860., -660., 380.), FVector(40., 0., 205.), 56.f); });
 	for (const FShot& Shot : Shots)
 	{
 		float Last = 0.f;
@@ -183,7 +188,7 @@ bool FDuckCrowLooksTest::RunTest(const FString& Parameters)
 			*Age += World->GetDeltaSeconds();
 			AActor* Actor = Set->Crow->GetOwner();
 			Actor->SetActorLocationAndRotation(Set->Floor + FVector(-1300. + *Age * Speed, 0., 0.), FRotator::ZeroRotator);
-			Look(FVector(-1300. + *Age * Speed + 260., -760., 230.), FVector(-1300. + *Age * Speed, 0., 165.), 50.f);
+			Look(FVector(-1300. + *Age * Speed + 300., -920., 270.), FVector(-1300. + *Age * Speed, 0., 205.), 50.f);
 			if (*Age > .7f + .13f * *Taken && *Taken < 4) Shoot(FString::Printf(TEXT("%s-%d"), Speed > 500.f ? TEXT("run") : TEXT("walk"), (*Taken)++));
 			return *Age > 1.9f;
 		}));
@@ -289,7 +294,7 @@ namespace
 			if (Case.bAnswer) Dodger.Think(*Hero, DeltaTime);
 			bHint |= World->GetGameState<ADuckGameState>()->BossGimmickPrompt.Contains(TEXT("·"));
 			Most = FMath::Max(Most, King->GetRoads().Num());
-			static const float Times[] = {.45f, .9f, 1.35f, 1.9f, 2.5f};
+			static const float Times[] = {.45f, .9f, 1.35f, 1.9f, 2.5f, 3.2f, 4.f, 5.f};
 			if (!Case.bAnswer && FParse::Param(FCommandLine::Get(), TEXT("DuckShots")) && Shot < UE_ARRAY_COUNT(Times) && Age > Times[Shot])
 				FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-%s-%d.png"), Case.Name, Shot++), true, false);
 			if (King->GetCrowAttack() == Case.Attack && Age < 15.f) return false;
@@ -351,6 +356,8 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 		[this]() { AddError(TEXT("The king never came")); return true; }, 15.f));
 	Step(.3f, []() {});
 
+	static const FCrowCase Later[3][8] = {
+		{{TEXT("Dive"), C::Dive, 1000., false}, {TEXT("Dive"), C::Dive, 1000., true}, {TEXT("Rows"), C::Rows, 1200., false}, {TEXT("Rows"), C::Rows, 1200., true}}, {}, {}};
 	static const FCrowCase Cases[] = {
 		{TEXT("Chain"), C::Chain, 700., false}, {TEXT("Chain"), C::Chain, 700., true}, {TEXT("Chain"), C::Chain, 300., true},
 		{TEXT("Plant"), C::Plant, 900., false}, {TEXT("Plant"), C::Plant, 900., true},
@@ -408,7 +415,18 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("Nothing of the last phase is left"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World), 0);
 			}
 		});
-		Step(1.7f, []() {});
+		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.8f, [=]()
+		{
+			ADuckCrowKing* King = FindKing(World);
+			if (!King) return;
+			// Seen from a few steps away
+			const FVector Back = (GetHero()->GetActorLocation() - King->GetActorLocation()).GetSafeNormal2D() * 900.;
+			GetHero()->SetActorLocation(King->GetActorLocation() + Back, false, nullptr, ETeleportType::TeleportPhysics);
+			World->GetFirstPlayerController()->SetControlRotation((-Back).Rotation());
+		});
+		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.15f, [=]() { FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Entrance-%d.png"), Phase), true, false); });
+		Step(.9f, []() {});
+		for (const FCrowCase& Case : Later[Phase - 2]) if (Case.Name) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
 	}
 	Step(.2f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("Something to clean up"), King->ForceAttack(int32(C::Plant))); });
 	Step(.5f, [=, this]()

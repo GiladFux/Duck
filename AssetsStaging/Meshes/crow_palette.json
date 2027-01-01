@@ -1,74 +1,74 @@
 {
  "CrowPlume": {
   "BaseColor": [
-   0.075,
-   0.06,
-   0.21
+   0.13,
+   0.11,
+   0.42
   ],
   "AccentColor": [
-   0.19,
-   0.15,
-   0.46
+   0.42,
+   0.3,
+   1.0
   ],
   "EmissiveColor": [
-   0,
-   0,
-   0
+   0.13,
+   0.11,
+   0.42
   ],
-  "EmissiveIntensity": 0.0,
+  "EmissiveIntensity": 0.1,
   "Metallic": 0.05,
   "Roughness": 0.55
  },
  "CrowSheen": {
   "BaseColor": [
-   0.15,
-   0.15,
-   0.52
+   0.2,
+   0.27,
+   0.86
   ],
   "AccentColor": [
-   0.3,
-   0.28,
-   0.85
+   0.52,
+   0.48,
+   1.0
   ],
   "EmissiveColor": [
-   0.15,
-   0.15,
-   0.52
+   0.2,
+   0.27,
+   0.86
   ],
-  "EmissiveIntensity": 0.1,
+  "EmissiveIntensity": 0.16,
   "Metallic": 0.05,
   "Roughness": 0.4
  },
  "CrowDown": {
   "BaseColor": [
-   0.5,
-   0.36,
-   0.86
+   0.7,
+   0.58,
+   1.0
   ],
   "AccentColor": [
-   0.72,
-   0.56,
+   0.9,
+   0.78,
    1.0
   ],
   "EmissiveColor": [
-   0.5,
-   0.36,
-   0.86
+   0.7,
+   0.58,
+   1.0
   ],
-  "EmissiveIntensity": 0.28,
+  "EmissiveIntensity": 0.34,
   "Metallic": 0.05,
   "Roughness": 0.7
  },
  "CrowLeather": {
   "BaseColor": [
-   0.085,
-   0.05,
-   0.075
+   0.13,
+   0.07,
+   0.17
   ],
   "AccentColor": [
-   0.17,
-   0.1,
-   0.13
+   0.34,
+   0.2,
+   0.5
   ],
   "EmissiveColor": [
    0,
@@ -81,34 +81,34 @@
  },
  "CrowGold": {
   "BaseColor": [
-   0.8,
-   0.44,
-   0.07
+   0.92,
+   0.55,
+   0.09
   ],
   "AccentColor": [
    1,
-   0.7,
-   0.2
+   0.8,
+   0.3
   ],
   "EmissiveColor": [
-   0,
-   0,
-   0
+   0.92,
+   0.55,
+   0.09
   ],
-  "EmissiveIntensity": 0.0,
-  "Metallic": 0.55,
+  "EmissiveIntensity": 0.1,
+  "Metallic": 0.4,
   "Roughness": 0.3
  },
  "CrowGoldDark": {
   "BaseColor": [
-   0.4,
-   0.2,
-   0.05
+   0.55,
+   0.28,
+   0.06
   ],
   "AccentColor": [
-   0.6,
-   0.34,
-   0.09
+   0.85,
+   0.5,
+   0.14
   ],
   "EmissiveColor": [
    0,
@@ -116,7 +116,7 @@
    0
   ],
   "EmissiveIntensity": 0.0,
-  "Metallic": 0.5,
+  "Metallic": 0.4,
   "Roughness": 0.4
  },
  "CrowHorn": {
@@ -141,14 +141,14 @@
  },
  "CrowHornDark": {
   "BaseColor": [
-   0.2,
-   0.16,
-   0.15
+   0.3,
+   0.24,
+   0.24
   ],
   "AccentColor": [
-   0.34,
-   0.28,
-   0.26
+   0.52,
+   0.42,
+   0.44
   ],
   "EmissiveColor": [
    0,
@@ -161,22 +161,22 @@
  },
  "CrowSteel": {
   "BaseColor": [
-   0.3,
-   0.31,
-   0.44
+   0.42,
+   0.46,
+   0.72
   ],
   "AccentColor": [
-   0.55,
-   0.56,
-   0.74
+   0.78,
+   0.8,
+   1.0
   ],
   "EmissiveColor": [
-   0,
-   0,
-   0
+   0.42,
+   0.46,
+   0.72
   ],
-  "EmissiveIntensity": 0.0,
-  "Metallic": 0.6,
+  "EmissiveIntensity": 0.1,
+  "Metallic": 0.4,
   "Roughness": 0.25
  },
  "CrowGlow": {
@@ -222,21 +222,41 @@
  "CrowToy": {
   "BaseColor": [
    1.0,
-   0.68,
-   0.04
+   0.84,
+   0.03
   ],
   "AccentColor": [
    1.0,
-   0.82,
-   0.2
+   0.95,
+   0.35
   ],
   "EmissiveColor": [
-   0,
-   0,
-   0
+   1.0,
+   0.84,
+   0.03
   ],
-  "EmissiveIntensity": 0.0,
+  "EmissiveIntensity": 0.45,
   "Metallic": 0.05,
   "Roughness": 0.35
+ },
+ "CrowBill": {
+  "BaseColor": [
+   1.0,
+   0.26,
+   0.02
+  ],
+  "AccentColor": [
+   1.0,
+   0.45,
+   0.1
+  ],
+  "EmissiveColor": [
+   1.0,
+   0.26,
+   0.02
+  ],
+  "EmissiveIntensity": 0.3,
+  "Metallic": 0.05,
+  "Roughness": 0.4
  }
 }
