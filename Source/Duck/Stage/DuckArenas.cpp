@@ -1,3 +1,5 @@
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 #include "Stage/DuckArena.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Character/DuckPlayerCharacter.h"
@@ -29,8 +31,6 @@ namespace DuckArenas
 	static FVector Polar(double Degrees, double Radius, double Z = 0.) { return FRotator(0., Degrees, 0.).Vector() * Radius + FVector(0., 0., Z); }
 	static float Smooth(float X) { return X * X * (3.f - 2.f * X); }
 }
-
-using namespace DuckArenas;
 
 FDuckSky FDuckSky::Mix(const FDuckSky& A, const FDuckSky& B, float Alpha)
 {
@@ -93,6 +93,7 @@ void ADuckWorldBuilder::Tick(float DeltaTime)
 
 void ADuckWorldBuilder::PoseArena(float Since)
 {
+	using namespace DuckArenas;
 	// A clock that is a little behind must not play anything backwards
 	Since = FMath::Max(Since, 0.f);
 	Arena->Since = Since;
@@ -142,6 +143,7 @@ void ADuckWorldBuilder::PoseArena(float Since)
 
 bool ADuckWorldBuilder::GetArenaSky(FDuckSky& Out) const
 {
+	using namespace DuckArenas;
 	if (!Arena || Arena->Skies.IsEmpty()) return false;
 	auto Of = [this](int32 Act) -> const FDuckSky& { return Arena->Skies[FMath::Min(Act, Arena->Skies.Num() - 1)]; };
 	Out = FDuckSky::Mix(Of(Arena->FromAct), Of(Arena->ShownAct), Smooth(FMath::Clamp(Arena->Since / 2.6f, 0.f, 1.f)));
@@ -150,6 +152,7 @@ bool ADuckWorldBuilder::GetArenaSky(FDuckSky& Out) const
 
 void ADuckWorldBuilder::FreeFromPiece(const UStaticMeshComponent& Piece)
 {
+	using namespace DuckArenas;
 	const FVector Middle = Piece.Bounds.Origin;
 	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
 	{
@@ -175,13 +178,14 @@ void ADuckWorldBuilder::FreeFromPiece(const UStaticMeshComponent& Piece)
 
 bool ADuckWorldBuilder::IsArenaDeadly(const FVector& Feet) const
 {
+	using namespace DuckArenas;
 	if (!Arena || !IsNearBossArena(Feet)) return false;
 	if (const UStaticMeshComponent* Storm = Arena->Storm.Get(); Storm && Storm->GetVisibleFlag() && Arena->ShownAct == 2)
 		return FVector::Dist2D(Feet, BossArenaCenter) > Storm->GetComponentScale().X * StormMesh;
 	return false;
 }
 
-float ADuckWorldBuilder::GetArenaRadius() const { return Chapter == 5 && ArenaAct == 2 ? StormRadius : BossFloorRadius; }
+float ADuckWorldBuilder::GetArenaRadius() const { return Chapter == 5 && ArenaAct == 2 ? DuckArenas::StormRadius : BossFloorRadius; }
 
 void ADuckWorldBuilder::SetDial(float Degrees, float DegreesPerSecond) {}
 
@@ -189,6 +193,7 @@ bool ADuckWorldBuilder::IsInLight(const FVector& Point) const { return Point.Y >
 
 TArray<FVector> ADuckWorldBuilder::GetPerches() const
 {
+	using namespace DuckArenas;
 	TArray<FVector> Perches;
 	for (double Yaw : {45., 135., 225., 315.}) Perches.Add(BossArenaCenter + Polar(Yaw, PierRadius, 560.));
 	return Perches;
@@ -198,6 +203,7 @@ TArray<FVector> ADuckWorldBuilder::GetPerches() const
 
 void ADuckWorldBuilder::ClearArena()
 {
+	using namespace DuckArenas;
 	Arena.Reset();
 	SetActorTickEnabled(false);
 	UStaticMeshComponent* Floor = ArenaFloor.Get();
@@ -227,6 +233,7 @@ void ADuckWorldBuilder::BuildArena()
 
 FDuckArenaPart* ADuckWorldBuilder::PlaceArenaPiece(const TCHAR* Mesh, const FVector& Offset, float Yaw, const FVector& Scale, bool bSolid, bool bEverSolid)
 {
+	using namespace DuckArenas;
 	bEverSolid |= bSolid;
 	// Names count every piece, also the ones that a server without a screen leaves out
 	const int32 Number = Arena->Serial++;
@@ -292,6 +299,7 @@ void ADuckWorldBuilder::PaintArenaPiece(FDuckArenaPart* Part, int32 Slot, const 
  */
 void ADuckWorldBuilder::BuildShrineGarden()
 {
+	using namespace DuckArenas;
 	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
 	auto Far = [](FDuckArenaPart* Part) { if (Part) Part->Mesh->SetCastShadow(false); return Part; };
 
@@ -418,6 +426,7 @@ void ADuckWorldBuilder::BuildShrineGarden()
  */
 void ADuckWorldBuilder::BuildCrowHall()
 {
+	using namespace DuckArenas;
 	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
 	// Falls out of the world when the night is over
 	auto Collapse = [](FDuckArenaPart* Part, const FVector& Outward, float Start)
