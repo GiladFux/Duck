@@ -2,6 +2,16 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-02 Malcor: new attacks, and phases that make him stronger
+
+**Before.** Nearly every move was a cut in a fan or a feather down a lane. Shade and egg light changed the scene more than the fight.
+**After.** One file per part (`DuckCrowKing{Blade,Shadow,Dawn}.cpp`), replicated looks in `DuckCrow{Spell,Shadow,Sun}`.
+- **Phases 1 and 2:** Reaper (the scythe flies a curve and returns), Web (a star of threads between five feathers; a broken feather removes its threads), Maelstrom (turning arms of crows, reverses once), Nightfall (a shadow hunts, he crashes down three times). Chain steps out of crows between its cuts. Lunge is no longer chosen.
+- **Phase 3:** Juggle (the scythe flies between him and the shade), Mirror (crossed cuts with one free quarter), Devour (the floor goes dark but for islands). He then swallows the shade and keeps an echo that repeats his cuts.
+- **Phase 4:** Sundial, Wings, Sunfall. Each of the four rays gives speed, reach and extra parts of attacks; putting one out takes them away. Without rays he begs, which is an opening.
+TESTLINE
+**Rollback.** Restore Source/Duck from de9887b.
+
 ## 2027-01-02 Malcor: an entrance film, a throne hall and a darker king
 
 **Before.** He popped up in the middle of the hall in 0.7 s. He was narrow, upright and pale, under a crown like an egg cup. The floor had beige stripes, and the gate ring stood where a throne should be.
