@@ -242,7 +242,7 @@ void ADuckHUD::DrawSoloSummary(const FMenuSpace& U, const FDuckRunSummaryRow& Ro
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Facts); ++I)
 	{
 		constexpr float CellW = W / 3.f;
-		const float In = Arrive(HashCombineFast(0x50F0u, I), 0.24f, I * 0.02f);
+		const float In = Enter(HashCombineFast(0x50F0u, I), 0.24f, I * 0.02f);
 		if (In <= 0.f) continue;
 		const float CX = X + (I % 3) * CellW + (1.f - In) * 14.f, CY = StatsT + 28.f + (I / 3) * 78.f;
 		U.Text(Facts[I].Value, CX, CY, 32.f, CellW - 20.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
@@ -270,7 +270,7 @@ void ADuckHUD::DrawPartySummary(const FMenuSpace& U, const FDuckRunSummary& Run,
 	{
 		const FDuckRunSummaryRow& Row = Rows[I];
 		const bool bSelf = &Row == Self;
-		const float In = Arrive(HashCombineFast(0x9A27u, I), 0.24f, I * 0.03f);
+		const float In = Enter(HashCombineFast(0x9A27u, I), 0.24f, I * 0.03f);
 		if (In <= 0.f) continue;
 		const float X = Left + (1.f - In) * 20.f;
 		const float Y = Top + I * RowH;
@@ -353,7 +353,7 @@ void ADuckHUD::DrawPartyDetails(const FMenuSpace& U, const FDuckRunSummary& Run,
 	}
 	for (int32 Line = 0; Line < UE_ARRAY_COUNT(PartyLines); ++Line)
 	{
-		const float In = Arrive(HashCombineFast(0xDE71u, Line), 0.22f, Line * 0.016f);
+		const float In = Enter(HashCombineFast(0xDE71u, Line), 0.22f, Line * 0.016f);
 		if (In <= 0.f) continue;
 		const float Y = Top + HeadH + Line * LineH;
 		const float Slide = (1.f - In) * 16.f;

@@ -91,7 +91,7 @@ void ADuckHUD::DrawHavenStats(FHavenPanel& Panel, ADuckPlayerState* PS)
 		const float Time = static_cast<float>(Now - HavenBoughtAt[I]);
 		const float Glow = Time < Duration ? 1.f - Time / Duration : 0.f;
 		const float Lift = Time < 0.24f ? 9.f * FMath::Sin(Time / 0.24f * UE_PI) : 0.f;
-		const float In = Arrive(HashCombineFast(0xF0A7u, I), 0.24f, I * 0.03f);
+		const float In = Enter(HashCombineFast(0xF0A7u, I), 0.24f, I * 0.03f);
 		constexpr float CardW = 314.f, CardH = 356.f;
 		const float L = 30.f + I * 333.f;
 		const float T = 128.f - Lift + (1.f - In) * 18.f;
@@ -136,8 +136,8 @@ void ADuckHUD::DrawHavenStats(FHavenPanel& Panel, ADuckPlayerState* PS)
 			const bool bHot = Panel.Hot(OL, OT, OW, OfferH) && bCan;
 			DrawButtonBoard(Panel.X + OL * S, Panel.Y + OT * S, OW * S, OfferH * S, false, bHot, bCan);
 			const float CY = OT + OfferH * 0.46f;
-			Panel.Label(Offer == 2 ? FString::Printf(TEXT("All %d"), All) : FString::FromInt(Price), OL + 16.f, CY, 84.f, 24.f, bCan ? Speculum() : Faded(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-			Panel.Label(FString::Printf(TEXT("+%.1f %s"), Haven->Gain[I] * Price, Card.Unit), OL + OW - 16.f, CY, 166.f, 24.f, bCan ? Feather() : Faded(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+			Panel.Label(Offer == 2 ? FString::Printf(TEXT("All %d"), All) : FString::Printf(TEXT("Pay %d"), Price), OL + 16.f, CY, 116.f, 20.f, bCan ? Speculum() : Faded(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			Panel.Label((Haven->Gain[I] * Price >= 100.f ? FString::Printf(TEXT("+%.0f %s"), Haven->Gain[I] * Price, Card.Unit) : FString::Printf(TEXT("+%.1f %s"), Haven->Gain[I] * Price, Card.Unit)), OL + OW - 16.f, CY, 142.f, 23.f, bCan ? Feather() : Faded(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
 			if (bHot && Panel.bClick) Haven->ServerBuyStat(Stat, Price);
 		}
 	}
@@ -272,9 +272,9 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 		for (; ; Size -= 1.f)
 		{
 			Lines = WrapStyledText(Words, WordsW * S, EDuckTextStyle::BodyReadable, Size * S / CachedUiScale);
-			if (Lines.Num() * Size * 1.28f <= FootH - 44.f || Size <= 13.f) break;
+			if (Lines.Num() * Size * 1.28f <= FootH - 48.f || Size <= 13.f) break;
 		}
-		for (int32 I = 0; I < Lines.Num(); ++I) Panel.Label(Lines[I], 142.f, FootT + 40.f + (I + 0.5f) * Size * 1.28f, WordsW, Size, bDetails ? BillLit() : Feather());
+		for (int32 I = 0; I < Lines.Num(); ++I) Panel.Label(Lines[I], 142.f, FootT + 43.f + (I + 0.5f) * Size * 1.28f, WordsW, Size, bDetails ? BillLit() : Feather());
 	}
 	else
 	{

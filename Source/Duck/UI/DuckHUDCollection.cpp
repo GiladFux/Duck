@@ -207,7 +207,7 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 	{
 		const DuckCollection::FEntry& Entry = Entries[I];
 		const int32 RowHere = I / Columns - CollectionScroll;
-		const float In = Arrive(HashCombineFast(0xC011u + Tab, I), 0.22f, RowHere * 0.02f);
+		const float In = Enter(HashCombineFast(0xC011u + Tab, I), 0.22f, RowHere * 0.02f);
 		if (In <= 0.f) continue;
 		const float X = CellAt(I).X + (1.f - In) * 16.f;
 		const float Y = CellAt(I).Y;
@@ -372,7 +372,7 @@ void ADuckHUD::DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, 
 
 	const EDuckRarity Rarity = Entry.Relic ? Entry.Relic->Rarity : Entry.Item->Rarity;
 	const FString Name = (Entry.Relic ? Entry.Relic->DisplayName : Entry.Item->DisplayName).ToString();
-	const float In = Arrive(HashCombineFast(GetTypeHash(Entry.Id), 0xDE7Bu), 0.18f);
+	const float In = Enter(HashCombineFast(GetTypeHash(Entry.Id), 0xDE7Bu), 0.18f);
 	const float AX = InX + (1.f - In) * 14.f;
 	if (Entry.Relic) DrawRelicIconOrEmblem(Entry.Relic, U.X + AX * U.S, U.Y + InY * U.S, Side * U.S);
 	else DrawItemEmblem(Entry.Item, U.X + AX * U.S, U.Y + InY * U.S, Side * U.S);
@@ -396,6 +396,16 @@ void ADuckHUD::DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, 
 	const bool bCopies = Words.Contains(TEXT("["));
 	DrawExplanation(U, Words, nullptr, nullptr, nullptr, InX, NameY + 38.f, InW, Y + H - NameY - (bCopies ? 74.f : 52.f), 21.f);
 	if (bCopies) U.Text(TEXT("[+] is for each extra copy. AP is Attack Power."), InX, Y + H - 22.f, 14.f, InW, Reed());
+}
+
+float ADuckHUD::Enter(uint32 Key, float Seconds, float Delay)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Entered.Num() > 512) for (auto It = Entered.CreateIterator(); It; ++It) if (GFrameCounter - It->Value.Frame > 60) It.RemoveCurrent();
+	FEntered& Mine = Entered.FindOrAdd(Key);
+	if (Mine.Since == 0. || GFrameCounter - Mine.Frame > 4) Mine.Since = Now;
+	Mine.Frame = GFrameCounter;
+	return EaseOutCubic((float(Now - Mine.Since) - Delay) / FMath::Max(Seconds, .001f));
 }
 
 void ADuckHUD::DrawExplanation(const FMenuSpace& U, const FString& Words, const UDuckRelicData* Relic, const UDuckItemData* Item, const ADuckPlayerState* Holder,

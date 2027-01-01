@@ -428,6 +428,10 @@ protected:
 	// --- Collection, skins and achievements (DuckHUDCollection.cpp) ---
 	struct FCollectionView;
 	void DrawCollectionScreen(ADuckPlayerController* PC);
+	/** Like Arrive, but a slow frame does not make it start again. It only does when the thing was not drawn for a few frames. */
+	float Enter(uint32 Key, float Seconds = .22f, float Delay = 0.f);
+	struct FEntered { double Since = 0.; uint64 Frame = 0; };
+	TMap<uint32, FEntered> Entered;
 	/** What a relic or item does, as large as the room allows, with its damage numbers while Alt is held */
 	void DrawExplanation(const FMenuSpace& U, const FString& Words, const UDuckRelicData* Relic, const UDuckItemData* Item, const ADuckPlayerState* Holder,
 		float TX, float Top, float W, float Room, float Size);

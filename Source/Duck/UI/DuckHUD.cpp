@@ -2911,11 +2911,11 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		return bHot && bAdd;
 	};
 	DrawWindow(U.X, U.Y, S, PanelW, PanelH, 70.f);
-	U.Text(TEXT("Sandbox"), Left + 4.f, 36.f, 32.f, 190.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	U.Text(TEXT("Sandbox"), Left + 4.f, 36.f, 31.f, 190.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	const TCHAR* TabNames[] = {TEXT("Relics"), TEXT("Gear"), TEXT("Levels")};
 	for (int32 Tab = 0; Tab < UE_ARRAY_COUNT(TabNames); ++Tab)
 	{
-		if (Button(228.f + 108.f * Tab, 16.f, 100.f, 42.f, TabNames[Tab], PC->SandboxTab == Tab))
+		if (Button(236.f + 106.f * Tab, 16.f, 100.f, 42.f, TabNames[Tab], PC->SandboxTab == Tab))
 		{
 			PC->SandboxTab = Tab;
 			PC->bSandboxSearching = false;
@@ -2932,8 +2932,9 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 		if (Button(24.f, T, 120.f, H, TEXT("Fight boss"), true, FString::Printf(TEXT("Fight %s, the boss of this level, as often as you like. You keep your build."), *Boss))) PC->FightSandboxBoss();
 		if (Button(152.f, T, 166.f, H, TEXT("Spawn miniboss"), false, TEXT("A miniboss comes near you. Each time it is another one."))) PC->SpawnSandboxMiniboss();
 		if (Button(326.f, T, 130.f, H, TEXT("Spawn pack"), false, TEXT("A pack of enemies comes near you."))) PC->SpawnSandboxPack();
-		if (Button(478.f, T, 206.f, H, PC->bSandboxImmortal ? TEXT("    Death protection on") : TEXT("    Death protection off"), false, TEXT("While it is on, nothing takes your last point of health.")))
+		if (Button(478.f, T, 206.f, H, FString(), false, TEXT("While it is on, nothing takes your last point of health.")))
 			PC->bSandboxImmortal = !PC->bSandboxImmortal;
+		U.Text(PC->bSandboxImmortal ? TEXT("Death protection on") : TEXT("Death protection off"), 514.f, T + H * 0.46f, 15.f, 164.f, Feather());
 		U.Disc(Hollow(), 498.f, T + H * 0.46f, 8.f, 8.f, 24);
 		U.Disc(PC->bSandboxImmortal ? Leaf() : Faded(0.5f), 498.f, T + H * 0.46f, 5.5f, 5.5f, 24);
 		if (Button(692.f, T, 138.f, H, TEXT("Reset combat"), false, TEXT("Removes enemies and the boss and heals you. You keep your build."))) PC->ResetSandboxCombat();
@@ -2952,7 +2953,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 			const auto* Theme = Registry->GetThemeForStage(Stage);
 			if (!Theme) continue;
 			const uint32 Key = HashCombineFast(0x5A2Du, Stage);
-			const float In = Arrive(Key, 0.22f, (Stage - 1) * 0.02f);
+			const float In = Enter(Key, 0.22f, (Stage - 1) * 0.02f);
 			if (In <= 0.f) continue;
 			constexpr float H = 90.f;
 			const float T = 86.f + 98.f * (Stage - 1);
@@ -2967,7 +2968,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 			if (bHere) U.Fill(Bill(), L + 4.f, T + 12.f, 5.f, H - 26.f);
 			U.Text(FString::FromInt(Stage), L + 50.f, T + 43.f, 48.f, 60.f, bHere ? BillLit() : Feather(), EDuckTextAlign::Center, EDuckTextStyle::HeroTitle);
 			U.Text(Theme->DisplayName.ToString(), L + 100.f, T + 28.f, 25.f, 480.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-			U.Text(Theme->Description.ToString(), L + 100.f, T + 60.f, 15.f, 690.f, Reed());
+			U.Text(Theme->Description.ToString(), L + 100.f, T + 60.f, 15.f, 880.f, Reed());
 			U.Text(ADuckBossCharacter::GetStageBossTitle(Stage), L + W - 24.f, T + 28.f, 17.f, 340.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
 			U.Text(bHot ? (bHere ? TEXT("Click for a new map") : TEXT("Click to go there")) : bHere ? TEXT("You are here") : TEXT("Boss"), L + W - 24.f, T + 60.f, 15.f, 340.f,
 				bHere || bHot ? BillLit() : Reed(), EDuckTextAlign::Right);
@@ -3069,7 +3070,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 			if (Choice.Item && bAdd) PC->EquipSandboxItem(Choice.Item);
 		}
 		const uint32 Key = HashCombineFast(GetTypeHash(Choice.Name), 0x6B1Du + PC->SandboxTab);
-		const float In = Arrive(Key, 0.2f, Row * 0.018f);
+		const float In = Enter(Key, 0.2f, Row * 0.018f);
 		const float Lit = Ease(Key, bHover ? 1.f : 0.f);
 		if (In <= 0.f) continue;
 		const float DL = L + (1.f - In) * 14.f;
@@ -3121,7 +3122,7 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 	{
 		const auto& Selected = Choices[SandboxSelection];
 		constexpr float Art = 104.f;
-		const float In = Arrive(HashCombineFast(GetTypeHash(Selected.Name), 0xDE7Au), 0.16f);
+		const float In = Enter(HashCombineFast(GetTypeHash(Selected.Name), 0xDE7Au), 0.16f);
 		const float AX = DIn + (1.f - In) * 12.f;
 		if (Selected.Relic) DrawRelicIconOrEmblem(Selected.Relic, U.X + AX * S, U.Y + (GridT + 20.f) * S, Art * S);
 		else DrawItemEmblem(Selected.Item, U.X + AX * S, U.Y + (GridT + 20.f) * S, Art * S);
@@ -3185,11 +3186,12 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	InventorySeen = Now;
 	if (!Players.Contains(InventoryHolder.Get())) InventoryHolder = PS;
 
-	// The page ends above the ability bar, which stays in use.
+	// The page ends above the ability bar and your health, which stay in use.
 	constexpr float W = 1216.f;
 	const float S = FMath::Min(Canvas->ClipX / 1280.f, Canvas->ClipY / 720.f);
-	const float In = Arrive(0x7AB1u, 0.18f);
-	const float H = FMath::Clamp((GetAbilityDockTopY() - 30.f) / S - 20.f, 420.f, 620.f);
+	const float In = Enter(0x7AB1u, 0.18f);
+	const float Floor = FMath::Min(GetAbilityDockTopY() - 30.f, Canvas->ClipY - 132.f * GetCombatHudScale());
+	const float H = FMath::Clamp(Floor / S - 20.f, 420.f, 620.f);
 	const FMenuSpace U(*this, (Canvas->ClipX - W * S) * 0.5f, (12.f - 14.f * (1.f - In)) * S, S, PC);
 	constexpr float HeadH = 48.f;
 	DrawMallardBoard(U.X, U.Y, W * S, H * S, HeadH * S, BottleLit(0.97f), Bottle(0.96f));
@@ -3298,7 +3300,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	}
 
 	// --- Middle: every relic, the rarest first ---
-	constexpr float MX = 290.f, MW = 530.f;
+	constexpr float MX = 290.f, MW = 508.f;
 	TArray<const FDuckRelicEntry*> Groups[4];
 	int32 Kinds = 0;
 	if (Held)
@@ -3313,7 +3315,9 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	const FDuckSynergyProfile Profile = Held ? Held->GetSynergyProfile() : FDuckSynergyProfile{};
 	const TArray<FString> Modifiers = Profile.GetActiveModifierLabels();
 	const float GridT = HeadH + 56.f;
-	const float GridH = H - GridT - (Modifiers.IsEmpty() ? 14.f : 42.f);
+	const FString Shots = Modifiers.IsEmpty() ? FString() : (Holder == PS ? TEXT("Your shots: ") : TEXT("Their shots: ")) + FString::Join(Modifiers, TEXT(", "));
+	const int32 ShotLines = Modifiers.IsEmpty() ? 0 : WrapStyledText(Shots, MW * S, EDuckTextStyle::MenuText, 15.f * S / CachedUiScale).Num();
+	const float GridH = H - GridT - 16.f - ShotLines * 21.f;
 	constexpr float Gap = 9.f, GroupHead = 26.f, GroupGap = 7.f, Aside = 20.f;
 	float Icon = 84.f;
 	int32 Columns = 1, Last = 0;
@@ -3328,7 +3332,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 		{
 			const int32 Num = Groups[G].Num();
 			if (!Num) continue;
-			const float GroupW = FMath::Max(Num * (Icon + Gap) - Gap, 122.f);
+			const float GroupW = FMath::Max(Num * (Icon + Gap) - Gap, 156.f);
 			if (Used + Aside + GroupW > MW)
 			{
 				Used = 0.f;
@@ -3358,7 +3362,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 		float Y = GridT + Places[G].Y;
 		const auto Rarity = static_cast<EDuckRarity>(3 - G);
 		const FLinearColor Tint = GetRichRarityColor(Rarity);
-		const float Slide = (1.f - Arrive(HashCombineFast(0x6E0Cu + G, Holder->GetUniqueID()), 0.2f, G * 0.02f)) * 16.f;
+		const float Slide = (1.f - Enter(HashCombineFast(0x6E0Cu + G, Holder->GetUniqueID()), 0.2f, G * 0.02f)) * 16.f;
 		int32 Copies = 0;
 		for (const auto* Entry : Group) Copies += Entry->StackCount;
 		const FString Title = FString::Printf(TEXT("%s  %d"), *DuckColors::GetRarityName(Rarity), Copies);
@@ -3383,9 +3387,10 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			if (Entry.StackCount > 1)
 			{
 				const FString Count = FString::Printf(TEXT("x%d"), Entry.StackCount);
-				const float CW = U.Width(Count, 15.f, EDuckTextStyle::BadgeCompact) + 10.f;
-				U.Board(PondShade(0.94f), RX + Slide + Icon - CW + 3.f, RY + Icon - 18.f, CW, 21.f);
-				U.Text(Count, RX + Slide + Icon - CW * 0.5f + 3.f, RY + Icon - 7.5f, 15.f, CW - 4.f, BillLit(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+				const float Pt = Icon < 48.f ? 13.f : 15.f;
+				const float CW = U.Width(Count, Pt, EDuckTextStyle::BadgeCompact) + (Icon < 48.f ? 4.f : 10.f);
+				U.Board(PondShade(0.94f), RX + Slide + Icon - CW + 4.f, RY + Icon - Pt + 1.f, CW, Pt + 4.f);
+				U.Text(Count, RX + Slide + Icon - CW * 0.5f + 4.f, RY + Icon - Pt * 0.5f + 3.f, Pt, CW - 4.f, BillLit(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
 			}
 		}
 	}
@@ -3394,10 +3399,10 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 		U.Text(TEXT("No relics yet"), MX, GridT + 34.f, 24.f, MW, Reed(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		U.Text(TEXT("Chests and bosses give them."), MX, GridT + 64.f, 16.f, MW, Reed());
 	}
-	if (!Modifiers.IsEmpty()) U.Text((Holder == PS ? TEXT("Your shots: ") : TEXT("Their shots: ")) + FString::Join(Modifiers, TEXT(", ")), MX, H - 24.f, 16.f, MW, Speculum());
+	if (ShotLines) U.Paragraph(Shots, MX, H - 24.f - (ShotLines - 1) * 21.f, 15.f, 21.f, MW, ShotLines, Speculum());
 
 	// --- Right: the one you point at, or else the rarest ---
-	constexpr float RX = 848.f, RW = W - 26.f - RX, RIn = RX + 20.f, RInW = RW - 40.f;
+	constexpr float RX = 824.f, RW = W - 26.f - RX, RIn = RX + 20.f, RInW = RW - 40.f;
 	const float DetailT = HeadH + 18.f;
 	const float StatsT = H - 196.f;
 	const float DetailH = StatsT - DetailT - 14.f;
@@ -3451,7 +3456,7 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			{TEXT("Speed"), FString::Printf(TEXT("%.0f"), AS->GetMoveSpeed())},
 			{TEXT("Air jumps"), FString::Printf(TEXT("+%.0f"), AS->GetBonusJumps())},
 			{TEXT("Gold found"), FString::Printf(TEXT("%.0f%%"), AS->GetGoldMultiplier() * 100.f)}};
-		constexpr float ColW = (RW - 30.f) * 0.5f;
+		constexpr float ColW = (RW - 22.f) * 0.5f;
 		auto Column = [&](float CX, const TCHAR* Name, const FString& Value, const FString& Plus, FLinearColor Ink, const FStat* Lines)
 		{
 			U.Text(Value, CX, StatsT + 22.f, 34.f, ColW * 0.55f, Ink, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
@@ -3461,12 +3466,12 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 			for (int32 I = 0; I < 5; ++I)
 			{
 				const float CY = StatsT + 64.f + I * 25.f;
-				U.Text(Lines[I].Name, CX, CY, 15.f, ColW * 0.7f, Reed());
-				U.Text(Lines[I].Value, CX + ColW, CY, 16.f, ColW * 0.4f, Feather(), EDuckTextAlign::Right);
+				U.Text(Lines[I].Name, CX, CY, 14.5f, ColW * 0.66f, Reed());
+				U.Text(Lines[I].Value, CX + ColW, CY, 15.f, ColW * 0.34f, Feather(), EDuckTextAlign::Right);
 			}
 		};
 		Column(RX, TEXT("Attack"), FText::AsNumber(Power, &OneDigit).ToString(), Extra, Feather(), Fight);
-		Column(RX + ColW + 30.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), AS->GetMaxHealth()), FString(), Leaf(), Body);
+		Column(RX + ColW + 22.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), AS->GetMaxHealth()), FString(), Leaf(), Body);
 	}
 }
 
@@ -3541,7 +3546,7 @@ void ADuckHUD::DrawHoverTooltip()
 		Y = static_cast<float>(Max.Y) + 8.f;
 		if (Y + H * S > DockTop - 14.f) Y = static_cast<float>(Min.Y) - H * S - 8.f;
 	}
-	const float In = Arrive(HashCombineFast(GetTypeHash(Target->Title), 0x7001u), 0.14f);
+	const float In = Enter(HashCombineFast(GetTypeHash(Target->Title), 0x7001u), 0.14f);
 	const FMenuSpace U(*this, X, FMath::Max(8.f, Y) + (1.f - In) * 12.f * S, S);
 
 	// Highlight the hovered icon, leaving the key badge uncovered

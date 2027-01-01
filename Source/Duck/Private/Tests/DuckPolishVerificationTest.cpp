@@ -232,6 +232,21 @@ bool FDuckPolishStepCommand::Update()
 	{
 		RequestUiShot(FPaths::Combine(State->CaptureDir, TEXT("inventory-tab-party.png")));
 		State->WaitUntil = Now + 0.4;
+		State->Step = 42;
+		return false;
+	}
+	case 42:
+	{
+		// One of every relic still fits.
+		for (auto* Relic : UDuckContentRegistry::Get(World)->GetAllRelics()) PS->GetRelicComponent()->AddRelic(Relic, 1);
+		State->WaitUntil = Now + 0.5;
+		State->Step = 43;
+		return false;
+	}
+	case 43:
+	{
+		RequestUiShot(FPaths::Combine(State->CaptureDir, TEXT("inventory-tab-full.png")));
+		State->WaitUntil = Now + 0.4;
 		State->Step = 5;
 		return false;
 	}
