@@ -1,9 +1,10 @@
 """Import the Glacier Rook (build_rook.py) and the Caldera King (build_caldera.py), whichever is built.
 
 Run with the editor closed:
-  UnrealEditor-Cmd Duck.uproject -run=pythonscript -script="Tools/unreal/import_giants.py"
+  [GIANTS=caldera] UnrealEditor-Cmd Duck.uproject -run=pythonscript -script="Tools/unreal/import_giants.py"
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -48,7 +49,7 @@ def mesh(name):
 
 for boss, prefix in (("rook", "Rook2"), ("caldera", "CalderaKing")):
     colors = STAGING / f"{boss}_palette.json"
-    if not colors.is_file():
+    if not colors.is_file() or os.environ.get("GIANTS", boss) != boss:
         continue
     for key, values in json.loads(colors.read_text()).items():
         material(key, values)

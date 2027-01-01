@@ -85,6 +85,7 @@ namespace DuckGiantBout
 	{
 		TMap<TWeakObjectPtr<AActor>, float> Noticed;
 		float SinceDash = 9.f;
+		bool bJumpSweeps = true;		// A wide sweep is low: over it, not out of it
 
 		void Think(ADuckPlayerCharacter& Hero, float DeltaTime)
 		{
@@ -118,6 +119,11 @@ namespace DuckGiantBout
 				{
 					const double Need = It->Length + 70.;
 					if (To.Size2D() > Need) continue;
+					if (bJumpSweeps && It->Length > 800. && It->Width > 90.f)
+					{
+						if (Left < .3f) Hero.Jump();
+						continue;
+					}
 					if (It->Width < 180.f && To.Size2D() > 120. && FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < FMath::Cos(FMath::DegreesToRadians(It->Width + 10.f))) continue;
 					Way += To.Size2D() > 1. ? To.GetSafeNormal2D() : FVector::RightVector;
 					bHurry |= Need - To.Size2D() > Left * 560.;
@@ -173,7 +179,7 @@ namespace DuckGiantBout
 				World->GetFirstPlayerController()->SetControlRotation(FRotator(-14.f, 180.f, 0.f));
 			}
 			Age += FMath::Max(DeltaTime, KINDA_SMALL_NUMBER);
-			if (bShots) Watch(World, Boss->GetActorLocation() * .65 + Hero->GetActorLocation() * .35 + FVector(0., 0., 40.), Boss->GetActorLocation() * .6 + Hero->GetActorLocation() * .4 + FVector(560., -1150., 260.));
+			if (bShots) Watch(World, Boss->GetActorLocation() * .65 + Hero->GetActorLocation() * .35 + FVector(0., 0., 40.), Boss->GetActorLocation() * .6 + Hero->GetActorLocation() * .4 + FVector(560., -1150., 260.) * (Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() > 250.f ? 1.4 : 1.));
 			if (Age < 1.1f) return false;
 			const FString Name = FString(Case.Name) + (Case.bAnswer ? TEXT(", answered") : TEXT(", ignored"));
 			if (!bStarted)
@@ -181,6 +187,7 @@ namespace DuckGiantBout
 				bStarted = true;
 				// It has circled him in the meantime.
 				Put(*Boss, Floor - FVector(Case.Distance * .5, 0., 0.));
+				Boss->SetActorRotation(FRotator::ZeroRotator);
 				Put(*Hero, Floor + FVector(Case.Distance * .5, 0., 0.));
 				Hero->GetDuckASC()->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Invulnerable));
 				Watched = Hero->GetDuckAttributeSet();

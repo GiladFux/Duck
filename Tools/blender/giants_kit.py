@@ -5,6 +5,7 @@ Slot M_X becomes MI_X. Colours go to AssetsStaging/Meshes/<boss>_palette.json fo
 """
 import json
 import math
+import random
 import sys
 from pathlib import Path
 import bmesh
@@ -123,6 +124,32 @@ def limb(rows, paint, sides=6, axis=(0, 1, 0), box=1.):
     polys += [tuple(range(sides)), tuple(range(end, end+sides))]
     paints += [paints[0], paints[-1]]
     add(ring, polys, paints)
+
+
+def rock(center, size, paint, seed=0, points=26, rough=.14, bevel=7., top=None, low=None, steep=.6, flat=None):
+    """A boulder with large facets: the hull around points on an egg, half sizes as given. Faces that look up get the
+    paint top, those that look down the paint low. Flat cuts it off this far above its centre."""
+    chance = random.Random(seed)
+    bm = bmesh.new()
+    for i in range(points):
+        z = 1 - 2*(i+.5)/points
+        a = i*2.39996 + seed
+        r = math.sqrt(1-z*z)
+        k = 1 - rough*chance.random()
+        v = [k*r*math.cos(a)*size[0], k*r*math.sin(a)*size[1], k*z*size[2]]
+        if flat is not None:
+            v[2] = min(v[2], flat)
+        bm.verts.new(v)
+    hull = bmesh.ops.convex_hull(bm, input=list(bm.verts))
+    bmesh.ops.delete(bm, geom=[v for v in set(hull["geom_interior"] + hull["geom_unused"]) if isinstance(v, bmesh.types.BMVert)], context="VERTS")
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(13), verts=list(bm.verts), edges=list(bm.edges))
+    if bevel:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, profile=.5, affect="EDGES", clamp_overlap=True)
+    bm.normal_update()
+    bm.verts.index_update()
+    paints = [top if top and f.normal.z > steep else low if low and f.normal.z < -.25 else paint for f in bm.faces]
+    add([Vector(center) + v.co for v in bm.verts], [[v.index for v in f.verts] for f in bm.faces], paints)
+    bm.free()
 
 
 def crystal(base, direction, length, radius, paint, tip=None):

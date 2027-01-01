@@ -18,6 +18,7 @@ namespace DuckBlock
 		{
 		case EDuckBossBlock::IceWall: return TEXT("/Game/Duck/Meshes/SM_Rook2_Wall.SM_Rook2_Wall");
 		case EDuckBossBlock::Merlon: return TEXT("/Game/Duck/Meshes/SM_Rook2_Merlon.SM_Rook2_Merlon");
+		case EDuckBossBlock::Spouts: return TEXT("/Game/Duck/Meshes/SM_CalderaKing_Spouts.SM_CalderaKing_Spouts");
 		default: return TEXT("/Game/Duck/Meshes/SM_CalderaKing_Boulder.SM_CalderaKing_Boulder");
 		}
 	}
@@ -81,6 +82,15 @@ ADuckBossBlock* ADuckBossBlock::Raise(ADuckDuelBoss& Boss, const FVector& Floor,
 	return Block;
 }
 
+ADuckBossBlock* ADuckBossBlock::Spout(ADuckDuelBoss& Boss, const FVector& Floor, float Yaw)
+{
+	ADuckBossBlock* Block = Begin(Boss, EDuckBossBlock::Spouts, Floor, Yaw);
+	Block->Seconds = SpoutRise;
+	Block->Lasts = .3f;
+	Block->FinishSpawning(Block->GetActorTransform());
+	return Block;
+}
+
 ADuckBossBlock* ADuckBossBlock::Throw(ADuckDuelBoss& Boss, EDuckBossBlock InKind, const FVector& InFrom, const FVector& Floor, float InSeconds, float InHeight, float InLasts, TFunction<void()> InLanded)
 {
 	ADuckBossBlock* Block = Begin(Boss, InKind, Floor, FMath::FRandRange(0.f, 360.f));
@@ -122,6 +132,15 @@ void ADuckBossBlock::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	const float Age = GetAge();
+	if (Kind == EDuckBossBlock::Spouts)
+	{
+		const float Up = IsBroken() ? 1.f - FMath::Min(1.f, (ShardAge += DeltaTime) / .35f) : FMath::Min(1.f, Age / SpoutRise);
+		Mesh->SetRelativeLocation(FVector(0., 0., -330. * FMath::Square(1.f - Up)));
+		Mesh->SetRelativeScale3D(FVector(1., 1., (.75f + .25f * Up) * (1.f + .08f * FMath::Sin(Age * 40.f))));
+		Mesh->SetVisibility(Up > 0.f);
+		if (HasAuthority() && Age > Seconds + Lasts) Shatter();
+		return;
+	}
 	if (State == EDuckBlockState::Coming)
 	{
 		const bool bWall = Kind == EDuckBossBlock::IceWall;
@@ -213,7 +232,7 @@ void ADuckBossBlock::ShowState()
 {
 	if (!HasActorBegunPlay() && !IsActorBeginningPlay()) return;
 	Solid->SetCollisionEnabled(IsStanding() ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
-	if (GetNetMode() == NM_DedicatedServer) return;
+	if (GetNetMode() == NM_DedicatedServer || Kind == EDuckBossBlock::Spouts) return;
 	if (IsStanding())
 	{
 		Mesh->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
