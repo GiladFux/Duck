@@ -228,9 +228,14 @@ protected:
 	/** What stands in the arena of this stage and how it moves (DuckArenas.cpp). Null while nothing is built. */
 	TSharedPtr<FDuckArena> Arena;
 	/** Stages with an arena of their own instead of the old round court */
-	static bool HasOwnArena(int32 InChapter) { return InChapter == 5; }
+	static bool HasOwnArena(int32 InChapter) { return InChapter == 1 || InChapter == 5; }
 	void BuildArena();
+	void BuildShrineGarden();
 	void BuildCrowHall();
+	/** A sound for everybody and a shake for the hero of this screen */
+	void ArenaSound(const TCHAR* Sound, float Volume, float Pitch, float Shake = 0.f) const;
+	/** A parameter of the paint of a piece that follows the acts */
+	void PaintArenaPiece(FDuckArenaPart* Part, int32 Slot, const TCHAR* Name, TConstArrayView<float> Values);
 	void ClearArena();
 	void PoseArena(float Since);
 	/** Nobody stays inside a piece that has just become solid. Server only. */

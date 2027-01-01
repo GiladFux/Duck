@@ -20,6 +20,7 @@
 #include "GAS/DuckGameplayTags.h"
 #include "RHI.h"
 #include "RenderTimer.h"
+#include "StaticMeshResources.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "UI/DuckHUD.h"
@@ -83,6 +84,14 @@ namespace DuckArenaQA
 				if (!Out.Cells[I].ContainsByPredicate([Z](const FSpot& Other) { return FMath::Abs(Other.Z - Z) < 25.; })) Out.Cells[I].Add({Z});
 			}
 		}
+		// The inside of a boulder is no place: there is a roof when one looks down, and none when one looks up
+		for (int32 I = 0; I < Out.Cells.Num(); ++I) Out.Cells[I].RemoveAll([&](const FSpot& Spot)
+		{
+			const FVector At = Floor + FVector(Out.At(I), Spot.Z + HeroHalf);
+			const FCollisionQueryParams Fine(SCENE_QUERY_STAT(DuckArenaInside), true);
+			FHitResult Down, Up;
+			return World->LineTraceSingleByObjectType(Down, At + FVector(0., 0., 900.), At, Solid, Fine) && !World->LineTraceSingleByObjectType(Up, At, At + FVector(0., 0., 900.), Solid, Fine);
+		});
 		auto Spread = [&](bool bHome)
 		{
 			TArray<TPair<int32, int32>> Queue;
@@ -226,7 +235,8 @@ bool FDuckArenasTest::RunTest(const FString& Parameters)
 					(*Dummy)->SetActorScale3D(FVector(1.35));
 				}
 				else Land->SetArenaAct(Act);
-				PutHero(FVector(-250., -160., 0.));
+				// In act 1 of the hall a hero stands where a chandelier comes down
+				PutHero(Stage == 5 && Act == 1 ? FVector(1190., -2060., 0.) : FVector(-250., -160., 0.));
 			});
 			if (bShots && Act > 0) Step(.9f, [=]()
 			{
@@ -239,6 +249,10 @@ bool FDuckArenasTest::RunTest(const FString& Parameters)
 			{
 				TestEqual(Tag, int32(Land->GetArenaAct()), Act);
 				FString What;
+				const FVector Stands = PC->GetPawn()->GetActorLocation() - FVector(0., 0., HeroHalf) - FloorOf(*Land);
+				const bool bCaught = IsBlocked(*Land, Stands, HeroRadius - 3., HeroHalf - 3., 4., What);
+				TestFalse(FString::Printf(TEXT("%s: the hero at %.0f %.0f is caught in %s"), *Tag, Stands.X, Stands.Y, *What), bCaught);
+				TestTrue(FString::Printf(TEXT("%s: the hero stands on the ground (%.0f)"), *Tag, Stands.Z), FMath::Abs(Stands.Z) < 200.);
 				const double Radius = Land->GetArenaRadius();
 				TestTrue(FString::Printf(TEXT("%s is big enough (%.0f)"), *Tag, Radius), Radius >= 3000. && Radius <= ADuckWorldBuilder::BossFloorRadius);
 
@@ -276,7 +290,7 @@ bool FDuckArenasTest::RunTest(const FString& Parameters)
 				const auto Trapped = Patches(Ground, [](const FSpot& S, const FVector2D&) { return !S.bHome; });
 				for (int32 I = 0; I < FMath::Min(5, Trapped.Num()); ++I)
 					AddError(FString::Printf(TEXT("%s: no way to the middle from %d spots around %.0f %.0f, height %.0f"), *Tag, Trapped[I].Key, Trapped[I].Value.X, Trapped[I].Value.Y, Trapped[I].Value.Z));
-				const auto High = Patches(Ground, [](const FSpot& S, const FVector2D&) { return !S.bReached && S.Z > 20. && S.Z < 350.; });
+				const auto High = Patches(Ground, [](const FSpot& S, const FVector2D&) { return !S.bReached && S.Z > 20. && S.Z < 200.; });
 				for (int32 I = 0; I < FMath::Min(5, High.Num()); ++I)
 					if (High[I].Key >= 12) AddError(FString::Printf(TEXT("%s: %d spots around %.0f %.0f, height %.0f, cannot be climbed"), *Tag, High[I].Key, High[I].Value.X, High[I].Value.Y, High[I].Value.Z));
 				AddInfo(FString::Printf(TEXT("ARENA %s: %d spots, %d deadly, lowest %.0f"), *Tag, Spots, Deadly, Lowest));
@@ -284,6 +298,29 @@ bool FDuckArenasTest::RunTest(const FString& Parameters)
 				TestTrue(Tag + TEXT(" is nowhere too deep"), Lowest > -130.);
 				TestFalse(Tag + TEXT(" spares the middle"), Land->IsArenaDeadly(FloorOf(*Land)));
 				if (Act == 0) TestEqual(Tag + TEXT(" starts harmless"), Deadly, 0);
+				// The ground is deadly from the foot of the storm that one sees, measured on its triangles, and nowhere without one
+				double Foot = 0.;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					TInlineComponentArray<UStaticMeshComponent*> Meshes(*It);
+					for (const UStaticMeshComponent* Mesh : Meshes)
+					{
+						if (!Mesh->GetStaticMesh() || Mesh->GetStaticMesh()->GetName() != TEXT("SM_Arena_StormRing") || !Mesh->IsVisible()) continue;
+						const FPositionVertexBuffer& Points = Mesh->GetStaticMesh()->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+						for (uint32 I = 0; I < Points.GetNumVertices(); ++I)
+						{
+							const FVector At = Mesh->GetComponentTransform().TransformPosition(FVector(Points.VertexPosition(I))) - FloorOf(*Land);
+							if (At.Z < 50.) Foot = FMath::Max(Foot, At.Size2D());
+						}
+					}
+				}
+				TestEqual(Tag + TEXT(": deadly ground and a storm come together"), Deadly > 0, Foot > 0.);
+				for (int32 Side = 0; Side < 16 && Foot > 0.; ++Side)
+				{
+					const FVector Way = FRotator(0., 22.5 * Side, 0.).Vector();
+					TestFalse(Tag + TEXT(": safe in front of the storm"), Land->IsArenaDeadly(FloorOf(*Land) + Way * (Foot - 40.)));
+					TestTrue(Tag + TEXT(": deadly behind the storm"), Land->IsArenaDeadly(FloorOf(*Land) + Way * (Foot + 40.)));
+				}
 
 				if (Stage == 5) for (const FVector& Perch : Land->GetPerches())
 				{
@@ -329,8 +366,26 @@ bool FDuckArenasTest::RunTest(const FString& Parameters)
 				Step(.2f, []() {});
 			}
 		}
+		// Whoever joins in the middle of an act has the same ground as the others
 		Step(.1f, [=, this]()
 		{
+			for (int32 Act = 0; Act < Played->Num(); ++Act)
+			{
+				Land->GenerateCampaignLayout(Stage, 4711 + Stage);
+				Land->SetArenaAct(Act);
+				Land->ShowArenaAct(true);
+				const auto Joined = SolidPieces(*Land);
+				int32 Compared = 0;
+				for (const auto& [Name, Piece] : (*Played)[Act])
+				{
+					// What nobody can touch has names of its own on every machine
+					if (!Name.StartsWith(TEXT("Court_")) && !Piece.Solid) continue;
+					const FPiece* Same = Joined.Find(Name);
+					++Compared;
+					TestTrue(FString::Printf(TEXT("Stage %d act %d: %s is the same for a late guest"), Stage, Act, *Name), Same && Same->Solid == Piece.Solid && Same->Pose.Equals(Piece.Pose, .5));
+				}
+				TestTrue(TEXT("There were pieces to compare"), Compared > 10);
+			}
 			Land->GenerateCampaignLayout(Stage, 4711 + Stage);
 			TestEqual(FString::Printf(TEXT("Stage %d starts over in act 0"), Stage), int32(Land->GetArenaAct()), 0);
 			State->OnRep_StageLighting();

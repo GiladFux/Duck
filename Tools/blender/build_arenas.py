@@ -21,7 +21,7 @@ from build_place_props import Prop  # noqa: E402
 
 sin, cos, pi = math.sin, math.cos, math.pi
 NAMES = list(PALETTE)
-SLOTS = ("Paint", "Soft", "Cloth")
+SLOTS = ("Paint", "Soft", "Cloth", "Leaves")
 RADIUS = 57.6
 
 
@@ -520,7 +520,7 @@ def hall_banner():
         for c in range(5):
             y = (c / 2 - 1)
             # The lower hem is cut into two points
-            drop = -9. * t * (1. - (.14 * (1 - abs(abs(y) * 2 - 1)) + .0) * 0) + (1.1 * (1 - abs(y)) if r == rows else 0.)
+            drop = -9. * t + (1.1 * (1 - abs(y)) if r == rows else 0.)
             line.append(Vector((0, y * width(t), drop)))
         grid.append(line)
     for r in range(rows):
@@ -607,6 +607,360 @@ def export_raw(self, made):
     bm.free()
 
 
+# ---------------------------------------------------------------------------- 1 The garden of the shrine
+
+def garden_floor():
+    """Raked gravel in rings round a stone court, two paths, and moss down to the water."""
+    p = Arena("GardenFloor", 31)
+    p.spread = .035
+    sides = 96
+    disc(p, 50., -.07, "CourtGrout", 64)
+    # The rake leaves a ridge and a furrow every metre and a half
+    rings = [14.6 + .75 * i for i in range(46)]
+    for i, (r0, r1) in enumerate(zip(rings, rings[1:])):
+        z0, z1 = (-.06, 0.) if i % 2 == 0 else (0., -.06)
+        for k in range(sides):
+            a0, a1 = TAU * k / sides, TAU * (k + 1) / sides
+            mid = (a0 + a1) / 2
+            # Left out below the paths
+            if abs(sin(mid)) * r1 < 2.6 or (abs(cos(mid)) * r1 < 1.6):
+                continue
+            p.flat([polar3(a0, r0, z0), polar3(a1, r0, z0), polar3(a1, r1, z1), polar3(a0, r1, z1)], "Gravel" if i % 2 == 0 else "GravelLow")
+    # Paths of broad slabs
+    def path(length, half, turn):
+        x = 14.2
+        while x < length:
+            w = p.u(2.3, 3.2)
+            cut = p.u(-.35, .35) * half
+            for lo, hi in ((-half, cut), (cut, half)):
+                q = [(x, lo), (x + w, lo), (x + w, hi), (x, hi)]
+                p.tile([(cos(turn) * a - sin(turn) * b, sin(turn) * a + cos(turn) * b) for a, b in q], p.rng.choice(("CourtPale", "CourtLight", "CourtGrey")), gap=.07, bevel=.1)
+            x += w
+    for turn, half in ((0, 3.1), (pi, 3.1), (pi / 2, 2.1), (-pi / 2, 2.1)):
+        path(49., half, turn)
+    # The court in the middle
+    for ring, (r0, r1, count) in enumerate(((3.2, 6.2, 12), (6.2, 9.4, 20), (9.4, 12.6, 28))):
+        for k in range(count):
+            a0, a1 = TAU * (k + .5 * (ring % 2)) / count, TAU * (k + 1 + .5 * (ring % 2)) / count
+            p.tile([polar3(a, r0) for a in arc(a0, a1, 2)] + [polar3(a, r1) for a in arc(a1, a0, 2)], ("CourtLight", "CourtPale", "CourtLight")[ring] if k % 2 else "CourtPale", gap=.05)
+    p.tile([polar3(TAU * k / 20, 3.2) for k in range(20)], "CourtLight")
+    for k in range(40):
+        a0, a1 = TAU * k / 40, TAU * (k + 1) / 40
+        p.tile([polar3(a0, 12.6), polar3(a1, 12.6), polar3(a1, 14.3), polar3(a0, 14.3)], "CourtGrey", gap=.06, bevel=.12)
+    # Three flames chase each other round the middle, the crest of the nine-tailed
+    for k in range(3):
+        turn = TAU * k / 3
+        steps, outer, inner = 14, [], []
+        for i in range(steps + 1):
+            t = i / steps
+            a = turn + 1.95 * t
+            r, w = 6.4 + 1.9 * t, 1.75 * (1 - t) ** .8 * (1. if t > .12 else .55 + .45 * t / .12)
+            outer.append(polar3(a, r + w, .012))
+            inner.append(polar3(a, r - w, .012))
+        for i in range(steps):
+            p.flat([inner[i], inner[i + 1], outer[i + 1], outer[i]], "Vermilion")
+    # Moss and grass, a little uneven, then the bank
+    for k in range(sides):
+        a0, a1 = TAU * k / sides, TAU * (k + 1) / sides
+        for (r0, r1, mat) in ((49., 53.2, "MossTop"), (53.2, 58.4, "Grass")):
+            p.flat([polar3(a0, r0, 0.), polar3(a1, r0, 0.), polar3(a1, r1, 0.), polar3(a0, r1, 0.)], mat)
+    edge = [[polar3(TAU * k / sides, 58.4 + d + .7 * sin(k * 1.9) * (d > 0), z) for k in range(sides)] for d, z in ((0, 0.), (1.2, -.5), (2.6, -2.6))]
+    p.loft(edge, "M_StoneDark", cap_start=False, cap_end=False)
+    for k in range(60):
+        a = TAU * (k + p.u(-.3, .3)) / 60
+        if abs(cos(a)) > .992:
+            continue
+        s = p.u(.7, 1.7)
+        p.rock(polar3(a, 59. + p.u(-.1, 1.), -.25), (s * 1.25, s, s * .8), p.rng.choice(("Stone", "StoneDark")), top="MossTop", count=12)
+    p.export()
+
+
+def torii():
+    """The great gate that stands in the water. 31 m high: the sun and the moon stand in its frame."""
+    p = Arena("Torii", 32)
+    p.fade = (-2., 26., .7)
+    for s in (-1, 1):
+        def leg(z):
+            return s * (14.6 - z * .055)
+        p.loft([[Vector((cos(TAU * k / 10) * r, leg(z) + sin(TAU * k / 10) * r, z)) for k in range(10)] for z, r in ((-3., 2.0), (3.4, 1.9), (26., 1.5))], "M_Vermilion")
+        p.prism((0, leg(1.2), .2), 2.7, 2.35, 4.4, 10, "M_Ink", bevel=.2)
+        p.prism((0, leg(25.6), 25.7), 2.0, 2.0, 1.1, 10, "M_Ink", bevel=.15)
+        # Wedges where the lower beam goes through
+        p.stone((0, leg(20.6) + s * 2.3, 21.9), (1.3, 1.3, .8), "VermilionDark", bevel=.08)
+    p.stone((0, 0, 20.6), (1.7, 34.5, 2.0), "Vermilion", bevel=.16)
+    p.stone((0, 0, 23.9), (1.5, 2.9, 4.6), "Ink", bevel=.14)
+    p.stone((-.85, 0, 23.9), (.3, 2.1, 3.7), "Gold", bevel=.08)
+    # Two beams on top, bent upwards at their ends
+    for low, high, half, wide, mat in ((26.2, 28.2, 19.5, 1.15, "Vermilion"), (28.2, 29.9, 22., 1.6, "Ink")):
+        rings = []
+        for i in range(13):
+            t = i / 6 - 1
+            lift = 2.4 * abs(t) ** 2.6
+            lean = 1. + .05 * abs(t)
+            rings.append([Vector((x * lean, t * half, z + lift)) for x, z in ((-wide, low), (wide, low), (wide * 1.12, high), (-wide * 1.12, high))])
+        p.loft(rings, "M_" + mat)
+    # A rope of straw with paper strips
+    rope = [Vector((-1.2, -12.6 + 25.2 * i / 10, 19.4 - 3.4 * sin(pi * i / 10))) for i in range(11)]
+    p.tube(rope, [.45 + .4 * sin(pi * i / 10) for i in range(11)], 7, "M_LeafGold")
+    for i in (2, 4, 6, 8):
+        q = rope[i] + Vector((-.3, 0, -.6))
+        for n in range(3):
+            o = .5 * (n % 2) - .25
+            p.stone(q + Vector((0, o, -.55 - 1. * n)), (.08, .9, 1.05), "Plaster", bevel=0)
+    p.export()
+
+
+def crown_of_leaves(p, centre, size, mats, count=7):
+    for i in range(count):
+        a = i * 2.39996 + p.u(-.3, .3)
+        t = i / max(1, count - 1)
+        r = size * (.95 * (1 - t) ** .6 + .05)
+        c = Vector(centre) + Vector((cos(a) * r, sin(a) * r, size * (.95 * t - .1)))
+        s = size * p.u(.62, .8) * (1 - .25 * t)
+        faces = p.rock(c, (s, s, s * .62), mats[0] if i % 3 else mats[-1], count=12)
+        # The sun lies on top of every cushion of leaves
+        for f in faces:
+            f.normal_update()
+            if f.normal.z > .6:
+                f.material_index = p._slot(mats[1])
+
+
+def maple(name, seed, mats, tall):
+    p = Arena(name, seed)
+    p.fade = (0., tall * 1.4, .62)
+    p.slot = 0
+    spine = [(0, 0, -1.), (.25, .1, tall * .25), (-.2, .25, tall * .5), (.35, -.1, tall * .8)]
+    p.bark(spine, [1.15, .72, .56, .36], "Trunk", sides=8, ridge=.05)
+    heads = []
+    for k in range(4):
+        a = TAU * k / 4 + p.u(-.4, .4)
+        root = Vector(spine[2]).lerp(Vector(spine[3]), p.u(0, .6))
+        tip = root + Vector((cos(a) * tall * .42, sin(a) * tall * .42, tall * p.u(.16, .34)))
+        p.tube([root, root.lerp(tip, .5) + Vector((0, 0, .5)), tip], [.34, .24, .12], 6, "M_Trunk")
+        heads.append((tip, tall * p.u(.24, .3)))
+    heads.append((Vector((0, 0, tall * 1.02)), tall * .32))
+    for c, s in heads:
+        crown_of_leaves(p, c, s, mats)
+    p.export()
+
+
+def stone_lantern():
+    """A lantern as tall as two ducks. Its paper glows when the evening comes."""
+    p = Arena("Lantern", 35)
+    p.fade = (0., 3.8, .72)
+    p.prism((0, 0, .14), .98, .9, .5, 6, "M_StoneDark", bevel=.1)
+    p.prism((0, 0, .52), .72, .6, .4, 6, "M_Stone", bevel=.08)
+    p.profile_turn((0, 0, 0), ((.7, .42), (1.05, .34), (1.35, .4), (1.55, .34), (1.9, .44)), 8, "M_Stone")
+    p.prism((0, 0, 2.05), .55, .82, .36, 6, "M_StoneDark", bevel=.07)
+    p.prism((0, 0, 2.6), .52, .52, .78, 6, "M_Paper", bevel=0)
+    for k in range(6):
+        a = TAU * k / 6
+        p.stone(polar3(a, .58, 2.6), (.16, .16, .82), "Stone", rot=(0, 0, a), bevel=.03)
+    rings = []
+    for z, r, lift in ((2.96, .62, 0.), (3.02, 1.22, .2), (3.16, 1.16, .2), (3.5, .45, 0.), (3.62, .2, 0.)):
+        rings.append([Vector((cos(TAU * k / 12) * r * (1 if k % 2 == 0 else .9), sin(TAU * k / 12) * r * (1 if k % 2 == 0 else .9), z + (lift if k % 2 == 0 else 0))) for k in range(12)])
+    p.loft(rings, "M_StoneDark")
+    p.rock((0, 0, 3.82), (.2, .2, .3), "Stone", top="MossTop", count=10)
+    p.export()
+
+
+def garden_rocks():
+    """Cover: three boulders in moss that grew together, 3 m high"""
+    p = Arena("GardenRocks", 36)
+    p.fade = (0., 3., .68)
+    for at, size in (((0, 0, 1.15), (1.5, 1.25, 2.)), ((1.35, .75, .55), (1.05, 1., 1.15)), ((-1.1, -.95, .4), (1.15, .95, .85))):
+        p.rock(at, size, "Stone", top="MossTop", count=17, threshold=.66)
+    p.export()
+
+
+def tea_deck():
+    """A wooden terrace with a red rail. A broad step leads up to it, a second level lies on it."""
+    p = Arena("TeaDeck", 37)
+    p.spread = .05
+    for x0, x1, y0, y1, z in ((-12.5, 12.5, -4.6, 4., .38), (-11.5, 11.5, -3.4, 4., .76), (-5.5, 5.5, .4, 4., 1.5), (-6.6, 6.6, -.7, 4., 1.13)):
+        n = round((x1 - x0) / 1.25)
+        for k in range(n):
+            a, b = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
+            p.stone(((a + b) / 2, (y0 + y1) / 2, z - .3), (b - a - .03, y1 - y0, .6), "Wood", wear=0., bevel=.05)
+        p.stone(((x0 + x1) / 2, y0 - .02, z - .34), (x1 - x0 + .1, .18, .5), "WoodDark", wear=0., bevel=.04)
+    for k in range(9):
+        x = -11.2 + 22.4 * k / 8
+        p.stone((x, 3.75, 1.5), (.3, .3, 2.9), "Vermilion", bevel=.05)
+        p.rock((x, 3.75, 3.05), (.24, .24, .28), "Gold", count=9)
+    p.stone((0, 3.75, 2.5), (22.6, .24, .26), "Vermilion", bevel=.04)
+    p.stone((0, 3.75, 1.4), (22.6, .12, 1.9), "VermilionDark", wear=0, bevel=.03)
+    p.export()
+
+
+def lantern_string(bare=False):
+    """A pole and a cord of paper lanterns to the next one, 29 m along +Y"""
+    p = Arena("LanternPole" if bare else "LanternString", 38)
+    p.prism((0, 0, 3.6), .3, .22, 9.4, 7, "M_VermilionDark", bevel=.03)
+    p.stone((0, 0, 8.1), (.3, 2.6, .26), "Ink", bevel=.05)
+    p.rock((0, 0, 8.55), (.34, .34, .36), "Gold", count=9)
+    if bare:
+        return p.export()
+
+    def cord(t):
+        return Vector((0, 29. * t, 8. - 3.6 * sin(pi * t)))
+    p.tube([cord(i / 12) for i in range(13)], [.045] * 13, 4, "M_Ink")
+    for i in range(7):
+        c = cord((i + .75) / 7.5)
+        s = 1.15 if i % 2 else .92
+        p.loft([[c + Vector((cos(TAU * k / 8) * r * s, sin(TAU * k / 8) * r * s, (z - .9) * s)) for k in range(8)] for z, r in ((-.55, .26), (-.3, .5), (.1, .58), (.5, .5), (.72, .26))], "M_Paper")
+        for z in (-.6, .74):
+            p.prism(c + Vector((0, 0, (z - .9) * s)), .28 * s, .28 * s, .14, 8, "M_Ink", bevel=0)
+    p.export()
+
+
+def pagoda():
+    p = Arena("Pagoda", 39)
+    p.fade = (0., 40., .7)
+    z, w = 0., 7.
+    p.stone((0, 0, -3.), (20, 20, 7), "StoneDark", bevel=.5)
+    for tier in range(5):
+        p.stone((0, 0, z + 3.), (w * 1.35, w * 1.35, 5.6), "Plaster", bevel=.1)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p.stone((sx * w * .68, sy * w * .68, z + 3.), (.7, .7, 5.7), "Vermilion", bevel=.06)
+        for turn in range(4):
+            d = Vector((cos(turn * pi / 2), sin(turn * pi / 2), 0))
+            p.stone(d * w * .69 + Vector((0, 0, z + 2.8)), (.35 if turn % 2 == 0 else w * .5, .35 if turn % 2 else w * .5, 3.), "Paper", bevel=0)
+        # Roof with lifted corners
+        ring = []
+        for r, h, lift in ((w * 1.28, 5.4, 1.2), (w * 1.25, 6.1, 1.2), (w * .62, 7.6, 0.)):
+            points = []
+            for k in range(8):
+                a = TAU * k / 8 + pi / 4
+                corner = k % 2 == 0
+                points.append(Vector((cos(a), sin(a), 0)) * r * (1.38 if corner else .97) + Vector((0, 0, z + h + (lift if corner else 0))))
+            ring.append(points)
+        p.loft(ring, "M_RoofTeal")
+        z += 6.7
+        w *= .86
+    p.tube([(0, 0, z), (0, 0, z + 9.)], [.35, .1], 6, "M_Gold")
+    for k in range(4):
+        p.prism((0, 0, z + 2.5 + k * 1.3), 1. - .15 * k, 1. - .15 * k, .3, 8, "M_Gold", bevel=.05)
+    p.export()
+
+
+def autumn_hills():
+    """Wooded hills all round the valley in two ranges, open towards the sun"""
+    p = Arena("Hills", 40)
+    p.fade = (-10., 75., .72)
+    for reach, count, high, mats in ((178., 17, 34., ("HillFar", "LeafRed", "LeafOrange")), (285., 15, 74., ("HillFarther",))):
+        for k in range(count):
+            a = TAU * (k + .5) / count + p.u(-.06, .06)
+            gap = abs(a if a < pi else a - TAU)
+            h = high * p.u(.7, 1.15) * (.42 if gap < .36 else 1.)
+            r = reach * p.u(.95, 1.1)
+            s = reach * .24
+            c = polar3(a, r)
+            rings = []
+            for z, w in ((-12., 1.15), (h * .25, .95), (h * .6, .62), (h * .88, .3), (h, .08)):
+                rings.append([c + Vector((cos(a) * u - sin(a) * v, sin(a) * u + cos(a) * v, z + p.u(-.04, .04) * h)) for u, v in [(cos(TAU * i / 9) * s * w * .8 * p.u(.88, 1.12), sin(TAU * i / 9) * s * w * 1.25 * p.u(.88, 1.12)) for i in range(9)]])
+            p.loft(rings, "M_" + mats[0])
+            # Tree tops on the nearer hills
+            if len(mats) > 1:
+                for _ in range(46):
+                    t, b = p.rng.random() ** .6, p.u(-pi / 2, pi / 2)
+                    w = 1. - .88 * t
+                    u, v = -cos(b) * s * w * .74, sin(b) * s * w * 1.1
+                    size = p.u(2.6, 4.6)
+                    p.rock(c + Vector((cos(a) * u - sin(a) * v, sin(a) * u + cos(a) * v, h * t * .95 + 1.)), (size, size, size * .85), p.rng.choice(mats[1:]), count=9)
+    p.export()
+
+
+def sky_disc(name, mat, seed):
+    """Sun and moon as in a woodcut. Seen from -X."""
+    p = Arena(name, seed)
+    p.spread = 0.
+    p.loft([[(x, cos(TAU * k / 40) * 21, sin(TAU * k / 40) * 21) for k in range(40)] for x in (-.5, .5)], "M_" + mat)
+    p.export()
+
+
+def pond():
+    """Still water round the garden, with lily pads and a few lotus flowers. The water has a shader of its own."""
+    p = Arena("Lilies", 43)
+    p.fade = (0., 0., 1.)
+    for k in range(46):
+        a = TAU * k / 46 + p.u(-.05, .05)
+        c = polar3(a, p.u(63., 92.), -1.12)
+        for n in range(p.rng.choice((2, 3, 4))):
+            q = c + Vector((p.u(-2.6, 2.6), p.u(-2.6, 2.6), .015 * n))
+            s, turn = p.u(.7, 1.5), p.u(0, TAU)
+            p.flat([q + polar3(turn + TAU * i / 9, s) for i in range(9)], "Lily")
+        if k % 4 == 0:
+            for ring, (r, h, n) in enumerate(((.75, .35, 7), (.45, .6, 5))):
+                for i in range(n):
+                    b = TAU * i / n + ring * .4
+                    o = c + polar3(b, r * .35, .1)
+                    p.hull([o, o + polar3(b + 1.57, .2, .3), o + polar3(b - 1.57, .2, .3), o + polar3(b, .12, .25), c + polar3(b, r, h + .25)], "LotusPink")
+    p.export()
+
+
+def water():
+    p = Arena("Water", 44)
+    made, sides = [], 64
+    for r0, r1 in ((56., 75.), (75., 120.), (120., 340.)):
+        for k in range(sides):
+            a0, a1 = TAU * k / sides, TAU * (k + 1) / sides
+            f = p.bm.faces.new([p.bm.verts.new(polar3(a, r, -1.2)) for a, r in ((a0, r0), (a1, r0), (a1, r1), (a0, r1))])
+            f.normal_update()
+            if f.normal.z < 0:
+                f.normal_flip()
+            made.append((f, ((0, 0),) * 4))
+    p.export_raw(made)
+
+
+def red_bridge():
+    """The way the party came: an arched bridge from the gate across the pond, 26 m along X"""
+    p = Arena("Bridge", 45)
+    def top(x):
+        return 3.4 * cos(pi * x / 30.) - .2
+    xs = [-13 + 2. * i for i in range(14)]
+    for a, b in zip(xs, xs[1:]):
+        m = (a + b) / 2
+        tilt = -math.atan2(top(b) - top(a), b - a)
+        p.stone((m, 0, top(m)), (2.05, 5.2, .4), "Wood", rot=(0, tilt, 0), wear=0, bevel=.05)
+        for s in (-1, 1):
+            p.stone((m, s * 2.6, top(m) + 1.35), (2.1, .26, .24), "Vermilion", rot=(0, tilt, 0), wear=0, bevel=.04)
+            p.stone((m, s * 2.6, top(m) - .35), (2.1, .4, .6), "Vermilion", rot=(0, tilt, 0), wear=0, bevel=.05)
+    for x in xs[::2]:
+        for s in (-1, 1):
+            p.stone((x, s * 2.6, top(x) + .7), (.36, .36, 2.), "Vermilion", wear=0, bevel=.05)
+            p.rock((x, s * 2.6, top(x) + 1.85), (.27, .27, .34), "Gold", count=9)
+    p.export()
+
+
+def sky_lanterns():
+    """Paper lanterns that rise over the pond when the night has come"""
+    p = Arena("SkyLanterns", 46)
+    for k in range(54):
+        a = TAU * k / 54 + p.u(-.1, .1)
+        r = p.u(64., 120.)
+        c = polar3(a, r, p.u(3., 40.))
+        s = p.u(.9, 1.5)
+        p.loft([[c + Vector((cos(TAU * i / 6) * w * s, sin(TAU * i / 6) * w * s, z * s)) for i in range(6)] for z, w in ((0., .55), (1.3, .8), (1.75, .4))], "M_Paper")
+    p.export()
+
+
+def falling_leaves():
+    """Flat leaves in a block of air, 100 m wide and 20 m high. The shader lets them sail down for ever."""
+    p = Arena("LeafFall", 47)
+    p.slot = 3
+    p.spread = .45
+    for k in range(300):
+        # In the middle of a centimetre: the shader knows a leaf by its height
+        c = Vector((p.u(-52, 52), p.u(-52, 52), (int(p.u(0, 2000)) + .5) / 100))
+        turn, s = p.u(0, TAU), p.u(.13, .24)
+        # Pointed like a maple leaf, and quite flat so that it never tears
+        points = [c + polar3(turn + TAU * i / 10, s * (1. if i % 2 == 0 else .45)) for i in range(10)]
+        for i in range(0, 10, 2):
+            p.flat([c, points[i - 1], points[i], points[i + 1]], ("LeafRed", "LeafOrange", "LeafGold")[k % 3])
+    p.export()
+
+
 Arena.export_raw = export_raw
 
 MESHES = {
@@ -614,6 +968,10 @@ MESHES = {
     "Crow": crow_colossus, "CrowWing": crow_wing, "HallSteps": hall_steps, "HallPier": hall_pier, "Chandelier": lambda: chandelier(False),
     "ChandelierFallen": lambda: chandelier(True), "HallChain": hall_chain, "HallRib": hall_rib, "HallBanner": hall_banner, "HallSpires": hall_spires,
     "StormRing": storm_ring, "CloudSea": cloud_sea,
+    "GardenFloor": garden_floor, "Torii": torii, "MapleRed": lambda: maple("MapleRed", 33, ("LeafRed", "LeafOrange", "VermilionDark"), 8.5), "MapleGold": lambda: maple("MapleGold", 34, ("LeafOrange", "LeafGold", "LeafRed"), 7.),
+    "Lantern": stone_lantern, "GardenRocks": garden_rocks, "TeaDeck": tea_deck, "LanternString": lantern_string, "LanternPole": lambda: lantern_string(True), "Pagoda": pagoda, "Hills": autumn_hills,
+    "SunDisc": lambda: sky_disc("SunDisc", "SunDisc", 41), "MoonDisc": lambda: sky_disc("MoonDisc", "MoonDisc", 42), "Lilies": pond, "Water": water, "Bridge": red_bridge,
+    "SkyLanterns": sky_lanterns, "LeafFall": falling_leaves,
 }
 
 

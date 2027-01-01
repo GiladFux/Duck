@@ -228,27 +228,6 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 			VignetteIntensity = 0.44f;
 			ExposureBias = -0.08f;
 		}
-		else if (Chapter == 1)
-		{
-			// Low backlit golden storm sun behind the Eastern Apse monolith
-			SunRot = FRotator(-11.f, -156.f, 0.f);
-			SunIntensity = 4.6f;
-			SunColor = FLinearColor(1.0f, 0.72f, 0.34f);
-			Rayleigh = FLinearColor(0.28f, 0.16f, 0.06f, 1.f);
-			MieScale = 0.042f;
-			SkyLum = FLinearColor(0.18f, 0.13f, 0.085f, 1.f);
-			SkyLightIntensity = 0.68f;
-			SkyLightColor = FLinearColor(0.42f, 0.48f, 0.66f);
-			FogDensity = 0.0125f;
-			FogFalloff = 0.055f;
-			FogStart = 750.f;
-			FogMaxOpacity = 0.86f;
-			FogColor = FLinearColor(0.24f, 0.17f, 0.10f);
-			FogDirColor = FLinearColor(1.0f, 0.65f, 0.26f);
-			BloomIntensity = 0.88f;
-			VignetteIntensity = 0.48f;
-			ExposureBias = -0.18f;
-		}
 		else if (Chapter == 3)
 		{
 			// Cosmic obsidian-violet eclipse twilight with crisp silver-lunar key

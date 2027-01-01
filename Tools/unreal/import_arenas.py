@@ -23,8 +23,11 @@ EXACT, NONE, FLOOR = "exact", "none", "floor"
 PIECES = {
     "HallFloor": FLOOR, "HallWall": NONE, "HallWallBroken": NONE, "Crow": NONE, "CrowWing": NONE, "HallSteps": EXACT, "HallPier": EXACT,
     "Chandelier": NONE, "ChandelierFallen": EXACT, "HallChain": NONE, "HallRib": NONE, "HallBanner": NONE, "HallSpires": NONE, "StormRing": NONE, "CloudSea": NONE,
+    "GardenFloor": FLOOR, "Torii": NONE, "MapleRed": NONE, "MapleGold": NONE, "Lantern": EXACT, "GardenRocks": EXACT, "TeaDeck": EXACT, "LanternString": NONE, "LanternPole": NONE, "Pagoda": NONE,
+    "Hills": NONE, "SunDisc": NONE, "MoonDisc": NONE, "Lilies": NONE, "Water": NONE, "Bridge": NONE, "SkyLanterns": NONE, "LeafFall": NONE,
 }
-SHELLS = {"StormRing": "MI_ArenaStorm"}
+SHELLS = {"StormRing": "MI_ArenaStorm", "Water": "MI_ArenaWater"}
+SLOT = {"Paint": "MI_ArenaPaint", "Soft": "MI_ArenaPaint", "Cloth": "MI_ArenaCloth", "Leaves": "MI_ArenaLeaves"}
 
 
 def linear(code):
@@ -50,6 +53,22 @@ float T = TimeSec * (1.1 + 1.3 * Wind);
 float Phase = Offset.x * .0031 + Offset.y * .0043;
 float Swing = sin(T + Phase) * .6 + sin(T * 2.3 + Phase * 2 - Local.z * .011) * .4;
 return float4(Down * Wind * (60 * Swing + 85 * (Wind > 1 ? Wind - 1 : 0)), Down * Wind * 16 * sin(T * 1.7 + Local.z * .014), Down * Down * Wind * 22 * abs(Swing), 0);
+"""
+# A leaf sinks through 20 m of air and starts again at the top
+FALL = """
+float Own = frac(UV.y * 37.13 + floor(Local.z) * .618);
+float Z = fmod(Local.z + 200000 - TimeSec * (70 + 60 * Own), 2000);
+float Turn = TimeSec * (.7 + Own) + Own * 40;
+return float4(90 * sin(Turn), 90 * cos(Turn * .8), Z - Local.z, 0);
+"""
+# Still water: dark below, light lines that wander on it. Its gloss shows the sky.
+WATER = NOISE + """
+float2 P = Offset.xy / 420;
+float Lines = 1 - smoothstep(.0, .07, N.Cells(P + TimeSec * .03, TimeSec * .35));
+float Wide = N.Value(P * .35 + TimeSec * .02);
+float Near = exp(-max(0, length(Offset.xy) - 5900) / 420);
+float3 Color = lerp(Dark.rgb, Bright.rgb, Wide * .5 + Near * .5);
+return float4(Color + Rim.rgb * Lines * (.25 + .5 * Wide), .12 + .3 * Lines);
 """
 # Torn clouds and feathers race round, brightest where the wall meets the floor
 STORM = NOISE + """
@@ -152,7 +171,7 @@ def instance(name, parent):
 
 
 def materials():
-    for name, cloth in (("M_ArenaPaint", False), ("M_ArenaCloth", True)):
+    for name, cloth in (("M_ArenaPaint", None), ("M_ArenaCloth", (SWAY, "Local", "Offset", "TimeSec", "Wind")), ("M_ArenaLeaves", (FALL, "UV", "Local", "TimeSec"))):
         g = Graph(name)
         color = g.shader(COLOR, "UV", "Offset", "Tint")
         g.output(color, True, "BASE_COLOR")
@@ -163,9 +182,17 @@ def materials():
         if cloth:
             g.mat.set_editor_property("two_sided", True)
             turn = g.node("Transform", -150, transform_source_type=ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL, transform_type=ue.MaterialVectorCoordTransform.TRANSFORM_WORLD)
-            g.output(g.shader(SWAY, "Local", "Offset", "TimeSec", "Wind"), True, "WORLD_POSITION_OFFSET", turn)
+            g.output(g.shader(*cloth), True, "WORLD_POSITION_OFFSET", turn)
         g.finish()
         instance("MI_" + name[2:], g.mat)
+    g = Graph("M_ArenaWater")
+    for name, color in (("Dark", (.012, .07, .085)), ("Bright", (.03, .2, .2)), ("Rim", (.25, .42, .38))):
+        g.made[name] = g.vector(name, *color)
+    water = g.shader(WATER, "Offset", "TimeSec", "Dark", "Bright", "Rim")
+    g.output(water, True, "BASE_COLOR")
+    g.output(water, False, "ROUGHNESS")
+    g.finish()
+    instance("MI_ArenaWater", g.mat)
     g = Graph("M_ArenaStorm")
     g.mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
     g.mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
@@ -184,7 +211,7 @@ def piece(name, solid):
     mesh = import_glb("Arena_" + name)
     slots = [str(s.get_editor_property("imported_material_slot_name")) for s in mesh.static_materials]
     for i, slot in enumerate(slots):
-        made = SHELLS[name] if slot == "Shell" else "MI_ArenaCloth" if slot == "Cloth" else "MI_ArenaPaint"
+        made = SHELLS[name] if slot == "Shell" else SLOT[slot]
         mesh.set_material(i, ue.load_asset(f"{FOLDER}/{made}"))
     body = mesh.get_editor_property("body_setup")
     shapes = ue.KAggregateGeom()

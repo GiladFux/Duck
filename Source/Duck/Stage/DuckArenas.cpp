@@ -202,7 +202,7 @@ void ADuckWorldBuilder::ClearArena()
 	SetActorTickEnabled(false);
 	UStaticMeshComponent* Floor = ArenaFloor.Get();
 	if (!Floor) return;
-	const TCHAR* Own = Chapter == 5 ? TEXT("HallFloor") : nullptr;
+	const TCHAR* Own = Chapter == 1 ? TEXT("GardenFloor") : TEXT("HallFloor");
 	UStaticMesh* Mesh = HasOwnArena(Chapter) ? LoadOptionalMesh(*Path(Own)) : nullptr;
 	const float Wide = Mesh ? 1.f : BossFloorRadius / 2200.f;
 	if (!Mesh) Mesh = LoadOptionalMesh(TEXT("/Game/Duck/Meshes/SM_BossTerrain.SM_BossTerrain"));
@@ -218,6 +218,7 @@ void ADuckWorldBuilder::BuildArena()
 	Arena = MakeShared<FDuckArena>();
 	switch (Chapter)
 	{
+	case 1: BuildShrineGarden(); break;
 	case 5: BuildCrowHall(); break;
 	default: break;
 	}
@@ -270,6 +271,146 @@ void ADuckWorldBuilder::PlaceArenaLamp(const FVector& Offset, const FLinearColor
 	for (int32 Act = 0; Act < FDuckArenaPart::Acts; ++Act) Lamp.Power[Act] = Power[FMath::Min(Act, Power.Num() - 1)];
 }
 
+void ADuckWorldBuilder::ArenaSound(const TCHAR* Sound, float Volume, float Pitch, float Shake) const
+{
+	UDuckMusicSubsystem::PlayScaledSfx2D(this, LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Duck/Audio/%s.%s"), Sound, Sound)), Volume, Pitch);
+	for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It && Shake > 0.f; ++It) if (It->IsLocallyControlled()) It->PunchCamera(FVector::DownVector, Shake, .5f);
+}
+
+void ADuckWorldBuilder::PaintArenaPiece(FDuckArenaPart* Part, int32 Slot, const TCHAR* Name, TConstArrayView<float> Values)
+{
+	if (!Part || GetNetMode() == NM_DedicatedServer || Slot >= Part->Mesh->GetNumMaterials()) return;
+	FDuckArena::FPaint& Out = Arena->Paints.AddDefaulted_GetRef();
+	Out.Paint = Part->Mesh->CreateDynamicMaterialInstance(Slot);
+	Out.Name = Name;
+	for (int32 Act = 0; Act < FDuckArenaPart::Acts; ++Act) Out.Value[Act] = Values[FMath::Min(Act, Values.Num() - 1)];
+}
+
+/**
+ * Stage 1. A garden of raked gravel in a pond. The low sun stands in the frame of a great red gate in the water.
+ * Act 1: the sun sinks into the hills and the lanterns light up. Act 2: night, the moon rises in the gate, paper lanterns over the pond.
+ */
+void ADuckWorldBuilder::BuildShrineGarden()
+{
+	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
+	auto Far = [](FDuckArenaPart* Part) { if (Part) Part->Mesh->SetCastShadow(false); return Part; };
+
+	// Two rows of stone lanterns along the way from the bridge to the gate, and four more round the court
+	const FVector2D Lanterns[] = {{-2450., 860.}, {-2450., -860.}, {-3550., 860.}, {-3550., -860.}, {4450., 1050.}, {4450., -1050.}, {2990., 1320.}, {2990., -1320.}, {-2990., 1900.}, {-2990., -1900.}};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Lanterns); ++I)
+	{
+		const FVector At(Lanterns[I], 0.);
+		PaintArenaPiece(PlaceArenaPiece(TEXT("Lantern"), At, 17.f * I, FVector::OneVector, true), 0, TEXT("Glow"), {.12f, 1.f, 1.7f});
+		if (I < 8 && I != 2 && I != 3) PlaceArenaLamp(At + FVector(0., 0., 330.), FLinearColor(1.f, .5f, .16f), 1700.f, {0.f, 9.f, 11.f});
+	}
+	// Boulders to hide behind, and wooden terraces above the fires on the ground
+	for (const double Side : {-1., 1.})
+	{
+		for (const double End : {-1., 1.}) PlaceArenaPiece(TEXT("GardenRocks"), FVector(End * 1330., Side * 1780., 0.), End * 40. + Side * 75., FVector(1., 1., End == Side ? 1.1 : .85), true);
+		PlaceArenaPiece(TEXT("TeaDeck"), FVector(0., Side * 4450., 0.), Side > 0. ? 0. : 180., FVector::OneVector, true);
+		PlaceArenaLamp(FVector(0., Side * 5300., 520.), FLinearColor(1.f, .45f, .14f), 3000.f, {0.f, 7.f, 9.f});
+	}
+
+	// Cords of paper lanterns from pole to pole, open towards the bridge and the gate
+	for (int32 I = 0; I < 12; ++I)
+	{
+		const double Angle = 15. + 30. * I;
+		const bool bEnds = I == 5 || I == 11;
+		PaintArenaPiece(Far(PlaceArenaPiece(bEnds ? TEXT("LanternPole") : TEXT("LanternString"), Polar(Angle, 5990.), Angle + 15., FVector(1., bEnds ? 1. : 1.062, 1.))), 0, TEXT("Glow"), {.15f, 1.f, 1.6f});
+	}
+
+	// Maples on the bank and on islets in the pond
+	for (int32 I = 0; I < 16; ++I)
+	{
+		const double Angle = 11.25 + 22.5 * I + 5. * FMath::Sin(I * 2.7);
+		if (FMath::Abs(FRotator::NormalizeAxis(Angle)) < 24. || FMath::Abs(FRotator::NormalizeAxis(Angle)) > 164.) continue;
+		PlaceArenaPiece(I % 3 == 1 ? TEXT("MapleGold") : TEXT("MapleRed"), Polar(Angle, 6060., -40.), 73. * I, FVector(1. + .28 * FMath::Abs(FMath::Sin(I * 1.7))));
+	}
+	for (const FVector& Isle : {FVector(-31., 8300., 1.9), FVector(27., 9400., 2.3), FVector(66., 8800., 1.7), FVector(118., 9200., 2.2), FVector(-74., 9500., 2.1), FVector(-128., 8700., 1.8)})
+	{
+		Far(PlaceArenaPiece(TEXT("GardenRocks"), Polar(Isle.X, Isle.Y, -190.), Isle.X * 3., FVector(Isle.Z * 1.5, Isle.Z * 1.5, Isle.Z * .7)));
+		Far(PlaceArenaPiece(Isle.Z > 2. ? TEXT("MapleRed") : TEXT("MapleGold"), Polar(Isle.X, Isle.Y, 60.), Isle.X, FVector(Isle.Z * .75)));
+	}
+	PlaceArenaPiece(TEXT("Torii"), FVector(7100., 0., 0.));
+	PlaceArenaLamp(FVector(5900., 0., 1100.), FLinearColor(1.f, .5f, .2f), 3200.f, {0.f, 8.f, 16.f});
+	Far(PlaceArenaPiece(TEXT("Torii"), FVector(-8300., 0., -60.), 0., FVector(.48)));
+	PlaceArenaPiece(TEXT("Bridge"), FVector(-7020., 0., -60.));
+	Far(PlaceArenaPiece(TEXT("Water"), FVector::ZeroVector));
+	Far(PlaceArenaPiece(TEXT("Lilies"), FVector::ZeroVector));
+	Far(PlaceArenaPiece(TEXT("Hills"), FVector::ZeroVector));
+	Far(PlaceArenaPiece(TEXT("LeafFall"), FVector::ZeroVector));
+	PaintArenaPiece(Far(PlaceArenaPiece(TEXT("Pagoda"), Polar(-29., 14500., 520.), 20.)), 0, TEXT("Glow"), {.2f, 1.1f, 1.8f});
+
+	// Sun and moon as in a woodcut, far behind the gate
+	auto Sky = [&](const TCHAR* Mesh, double Size, std::initializer_list<double> Heights)
+	{
+		FDuckArenaPart* Part = Far(PlaceArenaPiece(Mesh, FVector(30500., 0., *Heights.begin()), 0., FVector(Size)));
+		int32 Act = 0;
+		if (Part) for (const double Height : Heights)
+		{
+			FTransform At = Part->Pose[0].At;
+			At.SetTranslation(Floor + FVector(30500., 0., Height));
+			Part->From(Act++, At, 0.f, 2.8f, Height > -3900.);
+		}
+	};
+	Sky(TEXT("SunDisc"), 1.45, {2850., 500., -4000.});
+	Sky(TEXT("MoonDisc"), 1.2, {-4000., -4000., 3350.});
+	if (FDuckArenaPart* Rising = Far(PlaceArenaPiece(TEXT("SkyLanterns"), FVector::ZeroVector)))
+	{
+		const FTransform Up = Rising->Pose[0].At;
+		FTransform Below = Up;
+		Below.AddToTranslation(FVector(0., 0., -4200.));
+		Rising->From(0, Below, 0.f, 0.f, false);
+		Rising->From(2, Up, .2f, 3.f);
+	}
+	Arena->Cues.Add({1, .2f, [this]() { ArenaSound(TEXT("SFX_LanternCast"), .9f, .7f); }});
+	Arena->Cues.Add({1, .9f, [this]() { ArenaSound(TEXT("SFX_WardChime"), .7f, .8f); }});
+	Arena->Cues.Add({2, .1f, [this]() { ArenaSound(TEXT("SFX_BellToll"), .8f, .8f, .6f); }});
+	Arena->Cues.Add({2, 1.2f, [this]() { ArenaSound(TEXT("SFX_FoxFire"), .8f, .6f); }});
+
+	FDuckSky Day;
+	Day.SunRot = FRotator(-36.f, 38.f, 0.f);
+	Day.SunIntensity = 6.5f;
+	Day.SunColor = FLinearColor(1.f, .92f, .78f);
+	Day.Rayleigh = FLinearColor(.06f, .28f, .85f);
+	Day.MieScale = .003f;
+	Day.SkyLum = FLinearColor(1.7f, 1.65f, 1.6f);
+	Day.SkyLightIntensity = 1.9f;
+	Day.SkyLightColor = FLinearColor(1.f, .86f, .74f);
+	Day.FogDensity = .0045f;
+	Day.FogFalloff = .05f;
+	Day.FogStart = 9000.f;
+	Day.FogMaxOpacity = .6f;
+	Day.FogColor = FLinearColor(.80f, .52f, .34f);
+	Day.FogDirColor = FLinearColor(1.f, .7f, .4f);
+	Day.Bloom = .5f;
+	Day.Vignette = .15f;
+	Day.Exposure = .1f;
+	FDuckSky Dusk = Day;
+	Dusk.SunRot = FRotator(-24.f, 52.f, 0.f);
+	Dusk.SunIntensity = 3.4f;
+	Dusk.SunColor = FLinearColor(1.f, .56f, .46f);
+	Dusk.Rayleigh = FLinearColor(.24f, .12f, .42f);
+	Dusk.SkyLum = FLinearColor(.82f, .40f, .56f);
+	Dusk.SkyLightIntensity = 1.5f;
+	Dusk.SkyLightColor = FLinearColor(.86f, .56f, .82f);
+	Dusk.FogColor = FLinearColor(.52f, .20f, .30f);
+	Dusk.FogDirColor = FLinearColor(1.f, .42f, .25f);
+	Dusk.Bloom = .65f;
+	FDuckSky Night = Dusk;
+	Night.SunRot = FRotator(-46.f, -146.f, 0.f);
+	Night.SunIntensity = 2.6f;
+	Night.SunColor = FLinearColor(.56f, .72f, 1.f);
+	Night.Rayleigh = FLinearColor(.05f, .12f, .42f);
+	Night.SkyLum = FLinearColor(.16f, .24f, .5f);
+	Night.SkyLightIntensity = 1.5f;
+	Night.SkyLightColor = FLinearColor(.42f, .56f, 1.f);
+	Night.FogColor = FLinearColor(.05f, .09f, .24f);
+	Night.FogDirColor = FLinearColor(.5f, .55f, .7f);
+	Night.Vignette = .25f;
+	Arena->Skies = {Day, Dusk, Night};
+}
+
 /**
  * Stage 5. A crow of stone as high as a tower holds the cage of the Golden Egg in its beak and spreads its wings round the end of
  * the hall. The flagstones run out from under the cage like rays. Act 1: the chandeliers fall, the wind rises. Act 2: a wall of
@@ -278,19 +419,6 @@ void ADuckWorldBuilder::PlaceArenaLamp(const FVector& Offset, const FLinearColor
 void ADuckWorldBuilder::BuildCrowHall()
 {
 	const FVector Floor = BossArenaCenter - FVector(0., 0., 140.);
-	auto Say = [this](const TCHAR* Sound, float Volume, float Pitch, float Shake)
-	{
-		UDuckMusicSubsystem::PlayScaledSfx2D(this, LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Duck/Audio/%s.%s"), Sound, Sound)), Volume, Pitch);
-		for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It && Shake > 0.f; ++It) if (It->IsLocallyControlled()) It->PunchCamera(FVector::DownVector, Shake, .5f);
-	};
-	auto Paint = [this](FDuckArenaPart* Part, int32 Slot, const TCHAR* Name, TConstArrayView<float> Values)
-	{
-		if (!Part || GetNetMode() == NM_DedicatedServer || Slot >= Part->Mesh->GetNumMaterials()) return;
-		FDuckArena::FPaint& Out = Arena->Paints.AddDefaulted_GetRef();
-		Out.Paint = Part->Mesh->CreateDynamicMaterialInstance(Slot);
-		Out.Name = Name;
-		for (int32 Act = 0; Act < FDuckArenaPart::Acts; ++Act) Out.Value[Act] = Values[FMath::Min(Act, Values.Num() - 1)];
-	};
 	// Falls out of the world when the night is over
 	auto Collapse = [](FDuckArenaPart* Part, const FVector& Outward, float Start)
 	{
@@ -313,7 +441,7 @@ void ADuckWorldBuilder::BuildCrowHall()
 		Collapse(PlaceArenaPiece(bBroken ? TEXT("HallWallBroken") : TEXT("HallWall"), Polar(Angle, 6130.), Angle + 180.), Polar(Angle, 1.), .15f + .11f * FMath::Abs(5 - I));
 		if (I == 10) continue;
 		FDuckArenaPart* Banner = PlaceArenaPiece(TEXT("HallBanner"), Polar(Angle + 10., 5790., 1560. - 260. * (I % 2)), Angle + 190.);
-		Paint(Banner, 1, TEXT("Wind"), {.5f, 1.5f, 2.1f, .2f});
+		PaintArenaPiece(Banner, 1, TEXT("Wind"), {.5f, 1.5f, 2.1f, .2f});
 		Collapse(Banner, Polar(Angle + 10., 1.), .15f + .11f * FMath::Abs(5 - I));
 	}
 	for (const FVector& Perch : GetPerches()) PlaceArenaPiece(TEXT("HallPier"), FVector(Perch - BossArenaCenter) * FVector(1., 1., 0.), 0.f, FVector::OneVector, true);
@@ -354,12 +482,12 @@ void ADuckWorldBuilder::BuildCrowHall()
 			auto* Circle = ADuckVfxBurst::SpawnBurst(GetWorld(), Floor + Spot + FVector(0., 0., 5.), FLinearColor(1.f, .5f, .12f), 300.f, 300.f, Falls + .68f, EDuckVfxShape::GroundWarning);
 			if (Circle) Circle->SetOwner(UGameplayStatics::GetPlayerPawn(this, 0));
 		}});
-		Arena->Cues.Add({1, Falls + .68f, [this, Floor, Spot, Say, Number]()
+		Arena->Cues.Add({1, Falls + .68f, [this, Floor, Spot, Number]()
 		{
 			ADuckVfxBurst::SpawnBurst(GetWorld(), Floor + Spot + FVector(0., 0., 40.), FLinearColor(1.f, .62f, .25f), 120.f, 720.f, .6f, EDuckVfxShape::ShockwaveRing);
 			ADuckVfxBurst::SpawnNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_CritExplosion.NS_CritExplosion"), Floor + Spot + FVector(0., 0., 90.), FRotator::ZeroRotator, FVector(3.f));
-			Say(TEXT("SFX_StoneSlam"), .7f, .8f + .07f * Number, 1.6f);
-			Say(TEXT("SFX_RuneBreak"), .45f, .7f, 0.f);
+			ArenaSound(TEXT("SFX_StoneSlam"), .7f, .8f + .07f * Number, 1.6f);
+			ArenaSound(TEXT("SFX_RuneBreak"), .45f, .7f, 0.f);
 		}});
 	}
 
@@ -374,12 +502,12 @@ void ADuckWorldBuilder::BuildCrowHall()
 		Storm->From(0, Wide, 0.f, 0.f, false);
 		Storm->From(2, Near, .2f, 2.8f, true);
 		Storm->From(3, Wide, 0.f, 1.6f, false);
-		Paint(Storm, 0, TEXT("Fade"), {0.f, 0.f, 1.f, 0.f});
+		PaintArenaPiece(Storm, 0, TEXT("Fade"), {0.f, 0.f, 1.f, 0.f});
 	}
-	Arena->Cues.Add({1, 0.f, [Say]() { Say(TEXT("SFX_GaleCast"), .9f, .6f, 0.f); }});
-	Arena->Cues.Add({2, 0.f, [Say]() { Say(TEXT("SFX_GaleCast"), 1.f, .45f, 1.2f); Say(TEXT("SFX_ShadowCast"), .8f, .6f, 0.f); }});
-	Arena->Cues.Add({3, .3f, [Say]() { Say(TEXT("SFX_StoneSlam"), .9f, .5f, 2.f); }});
-	Arena->Cues.Add({3, 1.5f, [Say]() { Say(TEXT("SFX_WardChime"), .8f, .6f, 0.f); }});
+	Arena->Cues.Add({1, 0.f, [this]() { ArenaSound(TEXT("SFX_GaleCast"), .9f, .6f, 0.f); }});
+	Arena->Cues.Add({2, 0.f, [this]() { ArenaSound(TEXT("SFX_GaleCast"), 1.f, .45f, 1.2f); ArenaSound(TEXT("SFX_ShadowCast"), .8f, .6f, 0.f); }});
+	Arena->Cues.Add({3, .3f, [this]() { ArenaSound(TEXT("SFX_StoneSlam"), .9f, .5f, 2.f); }});
+	Arena->Cues.Add({3, 1.5f, [this]() { ArenaSound(TEXT("SFX_WardChime"), .8f, .6f, 0.f); }});
 
 	if (FDuckArenaPart* Clouds = PlaceArenaPiece(TEXT("CloudSea"), FVector::ZeroVector)) Clouds->Mesh->SetCastShadow(false);
 	// The towers of the spire, seen through the windows and over the broken walls

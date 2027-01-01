@@ -311,6 +311,7 @@ void ADuckWorldBuilder::DressChapter(int32 Start, int32 Rift)
 		bSolid = false;
 		PlaceEmissiveHalo(Shrine + FVector(0, 0, 510), FVector(1.45f), SpawnFacingRotation + FRotator(0.f, 0.f, 33.f), Glow);
 
+		if (HasOwnArena(Chapter)) return;
 		// Subtle golden arcane halos around the outer Sanctum skyline.
 		for (int32 I = 0; I < 8; ++I)
 		{
