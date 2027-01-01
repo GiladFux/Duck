@@ -642,7 +642,7 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 				FMath::RoundToInt((DuckScaling::StartThreat(Size) - 1.f) * 100.f),
 				FMath::RoundToInt((DuckParty::BossHealthMult(Size) - 1.f) * 100.f),
 				FMath::RoundToInt(DuckParty::Get().ChestsPerPlayer * (Size - 1) * 100.f));
-		U.Paragraph(Info, Left, DuckMenuKit::DifficultyY + 104.f, 13.f, 17.f, Right - Left, 2, Reed());
+		U.Paragraph(Info, Left, DuckMenuKit::DifficultyY + 105.f, 13.f, 16.f, Right - Left, 2, Reed());
 	}
 
 	// --- Actions ---
@@ -788,7 +788,7 @@ void ADuckHUD::DrawDifficultyPicker(ADuckPlayerController* PC, float S, float Pa
 
 	const FString Effect = DescribeDifficulty(Shown);
 	if (U.Width(Effect, 14.5f) * 0.7f <= W) U.Text(Effect, X, Y + 81.f, 14.5f, W, DifficultyInk(Shown));
-	else U.Paragraph(Effect, X, Y + 78.f, 13.f, 14.f, W, 2, DifficultyInk(Shown));
+	else U.Paragraph(Effect, X, Y + 76.f, 13.f, 15.f, W, 2, DifficultyInk(Shown));
 }
 
 // ============================================================================

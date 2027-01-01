@@ -3563,12 +3563,23 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 		const float CX = Margin + I * Pitch;
 		const float X = CX + 14.f;
 		const float InnerW = CardW - 28.f;
+		// Narrow columns: two lines that shrink a little rather than lose their end
+		auto TwoLines = [&](const FString& Text, float TX, float CY, float MaxW)
+		{
+			for (float Room = MaxW; ; Room *= 1.08f)
+			{
+				const TArray<FString> Lines = WrapStyledText(Text, Room * S, EDuckTextStyle::MenuText, 13.f * S / CachedUiScale);
+				if (Lines.Num() > 2 && Room < MaxW * 2.f) continue;
+				for (int32 Line = 0; Line < Lines.Num(); ++Line) P.Text(Lines[Line], TX, CY + Line * 16.f, 13.f, MaxW, Reed());
+				return;
+			}
+		};
 		if (bCurrent) P.Focus(CX, Top, CardW, CardH);
 		P.Board(bCurrent ? BottleLit() : Hollow(0.8f), CX, Top, CardW, CardH);
 
 		P.Portrait(GetEquippedPortrait(C), X + 2.f, Top + 16.f, 66.f, C->PrimaryColor);
 		P.Text(C->DisplayName.ToString(), X + 82.f, Top + 30.f, 21.f, InnerW - 82.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		P.Paragraph(C->RoleTitle.ToString(), X + 82.f, Top + 54.f, 14.f, 17.f, InnerW - 82.f, 2, Reed());
+		TwoLines(C->RoleTitle.ToString(), X + 82.f, Top + 54.f, InnerW - 82.f);
 
 		const TPair<const TCHAR*, FString> Stats[] = {
 			{ TEXT("Health"), FString::Printf(TEXT("%.0f"), C->BaseMaxHealth) }, { TEXT("Barrier"), FString::Printf(TEXT("%.0f"), C->BaseMaxShield) },
@@ -3579,8 +3590,8 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 		{
 			const float SX = X + (Stat % 2) * InnerW * 0.54f;
 			const float SY = Top + 106.f + Stat / 2 * 20.f;
-			P.Text(Stats[Stat].Key, SX, SY, 14.f, 54.f, Reed());
-			P.Text(Stats[Stat].Value, SX + InnerW * 0.46f, SY, 14.5f, 40.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+			P.Text(Stats[Stat].Key, SX, SY, 13.f, InnerW * 0.46f - 36.f, Reed());
+			P.Text(Stats[Stat].Value, SX + InnerW * 0.46f, SY, 14.f, 32.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 		}
 		P.Fill(BrassRule(0.4f), X, Top + 164.f, InnerW, 1.f / S);
 
@@ -3595,7 +3606,7 @@ void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 			const float Y = Top + 176.f + K * 68.f;
 			DrawAbilityIconTile(Ability, P.X + X * S, P.Y + Y * S, 42.f * S, Ability->AbilityAccentColor, 0.f);
 			P.Text(Ability->AbilityDisplayName.ToString(), X + 52.f, Y + 9.f, 15.5f, InnerW - 52.f, Feather());
-			P.Paragraph(GetAbilityShortTag(Ability), X + 52.f, Y + 28.f, 13.f, 16.f, InnerW - 52.f, 2, Reed());
+			TwoLines(GetAbilityShortTag(Ability), X + 52.f, Y + 28.f, InnerW - 52.f);
 		}
 
 		const float ButtonY = Top + CardH - 52.f;
@@ -3823,15 +3834,19 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 	}
 	else
 	{
-		P.Paragraph(Hero->Description.ToString(), Left, 86.f, 14.f, 19.f, InnerW, 3, Fade(Feather()));
+		const FString Story = Hero->Description.ToString();
+		const bool bLong = WrapStyledText(Story, InnerW * S, EDuckTextStyle::MenuText, FMath::Max(14.f, 13.f / S) * S / CachedUiScale).Num() > 3;
+		P.Paragraph(Story, Left, bLong ? 80.f : 86.f, 14.f, bLong ? 16.f : 19.f, InnerW, 4, Fade(Feather()));
 		// The last column is the widest, for "Attack speed".
 		const float ColX[] = { 0.f, InnerW * 0.30f, InnerW * 0.60f, InnerW };
 		auto Stat = [&](int32 Col, float Y, const TCHAR* Key, const FString& Value)
 		{
 			const float X = Left + ColX[Col];
 			const float ColW = ColX[Col + 1] - ColX[Col];
-			P.Text(Key, X, Y, 14.f, ColW * 0.64f, Fade(Reed()));
-			P.Text(Value, X + ColW - (Col == 2 ? 0.f : 20.f), Y, 15.5f, ColW * 0.34f, Fade(Feather()), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+			const float End = ColW - (Col == 2 ? 0.f : FMath::Min(20.f, ColW * 0.12f));
+			const float ValueW = FMath::Min(U.Width(Value, 15.5f, EDuckTextStyle::BadgeCompact) + 1.f, ColW * 0.45f);
+			P.Text(Key, X, Y, 14.f, End - ValueW - 6.f, Fade(Reed()));
+			P.Text(Value, X + End, Y, 15.5f, ValueW, Fade(Feather()), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 		};
 		Stat(0, 153.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxHealth));
 		Stat(1, 153.f, TEXT("Barrier"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxShield));
@@ -3877,7 +3892,7 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 			PC->EmbarkSandbox();
 			return;
 		}
-		if (DrawQuietLink(U, TEXT("R"), TEXT("Old maps (test)"), Left + BackW + 12.f, DuckMenuKit::LinkY, bClick))
+		if (DrawQuietLink(U, TEXT("R"), TEXT("Old maps (test)"), Left + FMath::Max(BackW + 12.f, U.Width(TEXT("Sandbox"), 14.f) + 48.f), DuckMenuKit::LinkY, bClick))
 		{
 			PC->EmbarkOldMaps();
 			return;
