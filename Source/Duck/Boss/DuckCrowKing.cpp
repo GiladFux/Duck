@@ -643,20 +643,20 @@ int32 ADuckCrowKing::PickAttack(ADuckPlayerCharacter& Target, double Distance)
 		if (SinceSwap >= 2) return int32(ECrowAttack::Swap);
 		return int32(PickShadow());
 	}
+	if (BossPhase <= 2) if (const ECrowAttack Grand = PickGrand(); Grand != ECrowAttack::None) return int32(Grand);
 	if (BossPhase == 4) if (const ECrowAttack Great = PickSun(); Great != ECrowAttack::None) return int32(Great);
 	const int32 Standing = GetRoads().Num();
 	TArray<TPair<ECrowAttack, float>, TInlineAllocator<8>> Options;
 	auto Offer = [&](ECrowAttack Option, float Weight) { if (Weight > 0.f && int32(Option) != LastAttack) Options.Emplace(Option, Weight); };
 	Offer(ECrowAttack::Chain, Distance < 1100. ? 4.f : 0.f);
-	Offer(ECrowAttack::Dive, BossPhase == 2 ? 7.f : BossPhase > 2 ? 2.f : 0.f);
+	Offer(ECrowAttack::Dive, BossPhase == 2 ? 5.f : BossPhase > 2 ? 2.f : 0.f);
 	Offer(ECrowAttack::Rows, BossPhase == 2 ? 3.f : 0.f);
 	// Later on each swoop leaves a row of them.
-	if (BossPhase == 1) Offer(ECrowAttack::Plant, Standing == 0 ? 5.f : Standing < 4 ? 2.f : 0.f);
+	if (BossPhase == 1) Offer(ECrowAttack::Plant, Standing == 0 ? 2.f : Standing < 4 ? 1.f : 0.f);
 	Offer(ECrowAttack::Road, FindRoad(Target) ? 5.f : 0.f);
-	Offer(ECrowAttack::Lunge, Distance > 700. ? 4.f : 0.f);
 	Offer(ECrowAttack::Clap, Distance < 370. ? 3.f : 0.f);
-	// Repeat only when all other moves are out of range or unavailable.
-	if (Options.IsEmpty()) return int32(Distance < 1100. ? ECrowAttack::Chain : ECrowAttack::Lunge);
+	// Everything else is out of reach. The blade always finds its way, and so does he.
+	if (Options.IsEmpty()) return int32(BossPhase <= 2 && LastAttack == int32(ECrowAttack::Chain) ? ECrowAttack::Reaper : ECrowAttack::Chain);
 	float Sum = 0.f;
 	for (const auto& Option : Options) Sum += Option.Value;
 	float Roll = FMath::FRand() * Sum;
@@ -672,11 +672,7 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 	switch (ECrowAttack(Next))
 	{
 	case ECrowAttack::Chain:
-		if (FMath::RandBool()) End = SideStep(End);
-		// He stays on whoever backs off, but always leaves one step to walk out of the next cut.
-		End = Cut(Close(End, 330.), true, .5f, .8f);
-		End = Cut(Close(End + .08f, 330.), false, .48f, .8f);
-		End = Chop(Close(End + .08f, 290.), .95f);
+		End = CutDance();
 		if (BossPhase == 4 && GetRays() > 0) After(End, [this]()
 		{
 			// Full of light, the blow goes on along the floor, and with all of it a second one follows.
@@ -1567,7 +1563,7 @@ float ADuckCrowKing::BeginPhase(int32 Phase)
 	SetArena(uint8(Phase - 1));
 	if (ADuckPlayerCharacter* Target = GetFocusTarget()) FaceNow(Target->GetActorLocation());
 	Strike(ECrowPose::Roar, .7f);
-	Opening = Phase == 2 ? ECrowAttack::Rows : Phase == 3 ? (LivingPlayers().Num() > 1 ? ECrowAttack::Pincer : ECrowAttack::Juggle) : ECrowAttack::Sunburst;
+	Opening = Phase == 2 ? ECrowAttack::None : Phase == 3 ? (LivingPlayers().Num() > 1 ? ECrowAttack::Pincer : ECrowAttack::Juggle) : ECrowAttack::Sunburst;
 	SinceSwap = 0;
 	DuetsShown = 0;
 	if (Phase == 4) return DrinkDawn(Swallow());

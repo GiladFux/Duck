@@ -140,22 +140,22 @@ void ADuckCrowKing::BeginJuggle()
 		Circuit.bOn = true;
 		FActorSpawnParameters Params;
 		Params.Owner = this;
-		Scythe = GetWorld()->SpawnActor<ADuckCrowScythe>(Circuit.Hub, FRotator::ZeroRotator, Params);
-		Scythe->SetLifeSpan(12.f);
+		Juggled = GetWorld()->SpawnActor<ADuckCrowScythe>(Circuit.Hub, FRotator::ZeroRotator, Params);
+		Juggled->SetLifeSpan(12.f);
 	});
 	float At = RoundSlide + .05f;
 	for (int32 I = 0; I < Throws; ++I)
 	{
 		After(At, [this, I]()
 		{
-			if (!Shade.IsValid() || !Scythe.IsValid()) return;
+			if (!Shade.IsValid() || !Juggled.IsValid()) return;
 			const bool bMine = I % 2 == 0;
 			Circuit.Rate = FMath::Sign(Circuit.Rate) * TurnRate[I];
 			(bMine ? GetCrow() : Shade->GetBody())->Strike(uint8(ECrowPose::Juggle), ThrowWindup[I]);
 			// Whoever has just caught it is still turning with it; the other one opens his claws.
 			(bMine ? Shade->GetBody() : GetCrow())->Strike(uint8(ECrowPose::Seize), ThrowWindup[I] + ThrowFlight[I]);
-			if (bMine) Scythe->Throw(*this, *Shade, ThrowWindup[I], ThrowFlight[I]);
-			else Scythe->Throw(*Shade, *this, ThrowWindup[I], ThrowFlight[I]);
+			if (bMine) Juggled->Throw(*this, *Shade, ThrowWindup[I], ThrowFlight[I]);
+			else Juggled->Throw(*Shade, *this, ThrowWindup[I], ThrowFlight[I]);
 			Cry(TEXT("SFX_ScytheThrow"), .8f + .1f * I, .7f);
 		});
 		After(At + ThrowWindup[I], [this, I]()
@@ -175,7 +175,7 @@ void ADuckCrowKing::BeginJuggle()
 	}
 	After(At + .12f, [this]()
 	{
-		if (Scythe.IsValid()) Scythe->Destroy();
+		if (Juggled.IsValid()) Juggled->Destroy();
 		Circuit.bOn = false;
 		Land();
 		EndDuet(1.6f);
@@ -211,11 +211,11 @@ void ADuckCrowKing::TickRound(float DeltaTime)
 	};
 	Put(*this, Circuit.Yaw);
 	Put(*Shade, Circuit.Yaw + 180.);
-	if (!Scythe.IsValid() || !Scythe->IsFlying()) return;
+	if (!Juggled.IsValid() || !Juggled->IsFlying()) return;
 	for (ADuckPlayerCharacter* Player : LivingPlayers())
 	{
-		if (!Scythe.IsValid()) return;
-		if (Scythe->Touches(*Player, DeltaTime)) Hurt(*Player, ThrowDamage);
+		if (!Juggled.IsValid()) return;
+		if (Juggled->Touches(*Player, DeltaTime)) Hurt(*Player, ThrowDamage);
 		if (IsDead()) return;
 	}
 }
@@ -587,11 +587,11 @@ void ADuckCrowKing::TickShadow(float DeltaTime)
 void ADuckCrowKing::ClearShadow()
 {
 	Circuit.bOn = false;
-	if (Scythe.IsValid()) Scythe->Destroy();
+	if (Juggled.IsValid()) Juggled->Destroy();
 	if (Gloom.IsValid()) Gloom->Destroy();
 	for (const auto& Mark : EchoMarks) if (Mark.IsValid()) Mark->Destroy();
 	for (const auto& Ghost : Ghosts) if (Ghost.IsValid()) Ghost->Destroy();
-	Scythe.Reset();
+	Juggled.Reset();
 	Gloom.Reset();
 	EchoMarks.Reset();
 	Ghosts.Reset();

@@ -9,6 +9,8 @@ class ADuckCrowEcho;
 class ADuckCrowGloom;
 class ADuckCrowKing;
 class ADuckCrowScythe;
+class ADuckCrowSpell;
+enum class EDuckCrowSpell : uint8;
 class ADuckCrowSun;
 class UPointLightComponent;
 class UInstancedStaticMeshComponent;
@@ -18,7 +20,7 @@ class UStaticMeshComponent;
 enum class ECrowPose : uint8
 {
 	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Toss, Catch, Drink, Worn, Tumble, Death, Sit, Rise,
-	Hurl, Snatch, Conduct, Vanish,		// The blade and the murder
+	Hurl, Snatch, Conduct, Vanish, Claw, Pull, Stuck,	// The blade and the murder
 	Juggle, Cross, Devour, Seize,		// The shadow
 	Point, Sweep, Ascend,				// The dawn
 	Count
@@ -59,6 +61,8 @@ public:
 	static constexpr float HalfHeight = 205.f;
 	/** Added to the stage of whoever does not wear the crown: a dull body without a light */
 	static constexpr uint8 Bare = 16;
+	/** The same while his blade is out of his hand */
+	static constexpr uint8 Unarmed = 32;
 
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -419,6 +423,30 @@ private:
 	bool BeginBlade(ECrowAttack Next, ADuckPlayerCharacter& Target);
 	void TickBlade(float DeltaTime);
 	void ClearBlade();
+	ECrowAttack PickGrand();
+	bool BeginReaper();
+	bool BeginWeb();
+	bool BeginMaelstrom();
+	bool BeginNightfall();
+	void Rake(float At);
+	void Ascend();
+	float Crash(float At, float Hunt, float Notice, bool bLast);
+	float Scatter(float At);
+	float CutDance();
+	void SetArmed(bool bNow);
+	ADuckCrowSpell* Conjure(EDuckCrowSpell Kind, const FVector& Place, TFunctionRef<void(ADuckCrowSpell&)> Setup);
+	void EndSpell(float Fade);
+	TWeakObjectPtr<ADuckCrowSpell> Spell;
+	TArray<TWeakObjectPtr<ADuckCrowRoad>> WebFeathers;
+	TWeakObjectPtr<ADuckPlayerCharacter> NightPrey;
+	float NightHunt = 0.f;			// Seconds his shadow takes to grow. 0 when it does not hunt.
+	bool bArmed = true;
+	int32 Dance = 0;
+	int32 GrandPhase = 0, GrandTurn = 0, SmallLeft = 0;
+public:
+	bool IsArmed() const { return bArmed; }
+	ADuckCrowSpell* GetSpell() const { return Spell.Get(); }
+private:
 	// ---- end of blade
 
 	// ---- The shadow: phase 3, and what he keeps of it (DuckCrowKingShadow.cpp)
@@ -451,7 +479,7 @@ private:
 	FVector RoundHub(double& OutRadius) const;
 	FVector MirrorAt = FVector::ZeroVector;
 	double MirrorYaw = 0.;
-	TWeakObjectPtr<ADuckCrowScythe> Scythe;
+	TWeakObjectPtr<ADuckCrowScythe> Juggled;
 	TWeakObjectPtr<ADuckCrowGloom> Gloom;
 	int32 BitesDone = 0;
 	uint32 DuetsShown = 0;
