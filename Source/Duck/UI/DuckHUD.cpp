@@ -3650,8 +3650,8 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 	DuckHudGeom::PushHorizontalGradient(Canvas, 0.f, 0.f, Canvas->ClipX * 0.52f, Canvas->ClipY, PondShade(0.78f), PondShade(0.f));
 
 	// The painted wordmark, or carved lettering while its picture is missing
-	const float LogoW = FMath::Min(560.f, High * 0.62f);
-	const float LogoY = High * 0.05f;
+	const float LogoW = FMath::Min(475.f, High * 0.55f);
+	const float LogoY = High * 0.075f;
 	float LogoH = LogoW * 0.417f;
 	const FString LogoPackage = TEXT("/Game/Duck/Textures/UI/T_UI_Logo");
 	UTexture2D* Logo = FPackageName::DoesPackageExist(LogoPackage) ? LoadCachedTexture(LogoPackage + TEXT(".T_UI_Logo")) : nullptr;
@@ -3707,14 +3707,15 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 	for (int32 Index = 0; Index < LabelCount; ++Index)
 	{
 		const float On = 1.f - FMath::Clamp(FMath::Abs(Plate - Index), 0.f, 1.f);
+		// Only a slide: the first seconds of loading stutter, and the list must be readable throughout.
 		const float In = Arrive(DuckMenuKit::Key(TEXT("TitleRow"), Index), 0.22f, Index * 0.02f);
 		const FLinearColor Ink = FMath::Lerp(Feather(), Bark(), On);
 		const float X = Left + 10.f * On - 18.f * (1.f - In);
 		const float CY = FirstY + Index * Pitch + 2.f + RowH * 0.46f;
 		const float Size = FMath::Min(36.f, RowH * 0.58f);
-		U.Text(Labels[Index], X, CY, Size, PlateW - 60.f, WithAlpha(Ink, In), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(Labels[Index], X, CY, Size, PlateW - 60.f, Ink, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		const float After = X + U.Width(Labels[Index], Size, EDuckTextStyle::SectionHeader) + 20.f;
-		if (Index == 1) U.Text(TEXT("2 to 4 players"), After, CY + 2.f, 18.f, 150.f, WithAlpha(FMath::Lerp(Reed(), Bark(), On), In));
+		if (Index == 1) U.Text(TEXT("2 to 4 players"), After, CY + 2.f, 18.f, 150.f, FMath::Lerp(Reed(), Bark(), On));
 		if (Index == 2 && Profile && Profile->HasUnseen())
 		{
 			U.Board(On > 0.5f ? Bottle(0.96f) : Bill(), After, CY - 13.f, 58.f, 28.f);
@@ -3772,8 +3773,8 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 
 	// --- The duck's name over the live world ---
 	DuckHudGeom::PushHorizontalGradient(Canvas, 0.f, 0.f, PanelX * 0.62f * S, Canvas->ClipY, PondShade(0.60f), PondShade(0.f));
-	U.Text(TEXT("Choose your duck"), 26.f, 20.f, 15.f, 300.f, Reed());
-	U.Text(Hero->DisplayName.ToString(), 24.f - Slide, 55.f, 46.f, PanelX - 60.f, Fade(Feather()), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	U.Text(TEXT("Choose your duck"), 26.f, 17.f, 14.f, 300.f, Reed());
+	U.Text(Hero->DisplayName.ToString(), 24.f - Slide, 58.f, 42.f, PanelX - 60.f, Fade(Feather()), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 
 	// --- Board about the duck. Its head is painted in the duck's own colour. ---
 	constexpr float HeadH = 54.f;
@@ -3790,13 +3791,13 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 	{
 		const UDuckGameplayAbility* Ability = Kit[I] ? Kit[I]->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
 		if (!Ability) continue;
-		constexpr float RowPitch = 64.f;
-		const float CY = 242.f + RowPitch * I;
-		constexpr float IconSize = 52.f;
+		constexpr float RowPitch = 61.f;
+		const float CY = 249.f + RowPitch * I;
+		constexpr float IconSize = 50.f;
 		const bool bHover = U.Over(Left - 10.f, CY - RowPitch * 0.5f, InnerW + 20.f, RowPitch);
 		const float Glow = Ease(DuckMenuKit::Key(TEXT("KitRow"), I), bHover ? 1.f : 0.f);
 		if (bHover) Hovered = Ability;
-		if (Glow > 0.01f) U.Board(BottleLit(Glow), Left - 10.f, CY - 31.f, InnerW + 20.f, 62.f);
+		if (Glow > 0.01f) U.Board(BottleLit(Glow), Left - 10.f, CY - 30.f, InnerW + 20.f, 60.f);
 		DrawAbilityIconTile(Ability, P.X + Left * S, (CY - IconSize * 0.5f) * S, IconSize * S, Ability->AbilityAccentColor, 0.f);
 		const EDuckBindableAction KitActions[] = {
 			EDuckBindableAction::Primary, EDuckBindableAction::Secondary, EDuckBindableAction::Dash, EDuckBindableAction::Special
@@ -3818,11 +3819,11 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		const FString Detail = Hovered->GetFormattedDescription().ToString();
 		const float Pt = FMath::Max(15.f, 13.f / S);
 		const int32 Lines = WrapStyledText(Detail, InnerW * S, EDuckTextStyle::MenuText, Pt * S / CachedUiScale).Num();
-		U.Paragraph(Detail, Left, 90.f, Pt, FMath::Min(22.f, 120.f / FMath::Max(1, Lines - 1)), InnerW, 7, Feather());
+		U.Paragraph(Detail, Left, 88.f, Pt, FMath::Min(22.f, 118.f / FMath::Max(1, Lines - 1)), InnerW, 7, Feather());
 	}
 	else
 	{
-		P.Paragraph(Hero->Description.ToString(), Left, 88.f, 15.f, 20.f, InnerW, 3, Fade(Feather()));
+		P.Paragraph(Hero->Description.ToString(), Left, 86.f, 14.f, 19.f, InnerW, 3, Fade(Feather()));
 		// The last column is the widest, for "Attack speed".
 		const float ColX[] = { 0.f, InnerW * 0.30f, InnerW * 0.60f, InnerW };
 		auto Stat = [&](int32 Col, float Y, const TCHAR* Key, const FString& Value)
@@ -3832,14 +3833,14 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 			P.Text(Key, X, Y, 14.f, ColW * 0.64f, Fade(Reed()));
 			P.Text(Value, X + ColW - (Col == 2 ? 0.f : 20.f), Y, 15.5f, ColW * 0.34f, Fade(Feather()), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 		};
-		Stat(0, 156.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxHealth));
-		Stat(1, 156.f, TEXT("Barrier"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxShield));
-		Stat(2, 156.f, TEXT("Attack speed"), FString::Printf(TEXT("%.2fx"), Hero->BaseAttackSpeed));
-		Stat(0, 178.f, TEXT("Attack"), FString::Printf(TEXT("%.0f"), Hero->BaseAttackPower));
-		Stat(1, 178.f, TEXT("Crit"), FString::Printf(TEXT("%.0f%%"), Hero->BaseCritChance * 100.f));
-		Stat(2, 178.f, TEXT("Speed"), FString::Printf(TEXT("%.0f"), Hero->BaseMoveSpeed));
-		U.Text(bDetails ? TEXT("Proc coefficients") : TEXT("Hold Alt for proc coefficients"), Right, 200.f, 13.f, InnerW * 0.55f, Faded(), EDuckTextAlign::Right);
-		if (Hero->BaseBonusJumps >= 1.f) P.Text(FString::Printf(TEXT("%.0f extra jump in the air"), Hero->BaseBonusJumps), Left, 200.f, 14.f, InnerW * 0.43f, Fade(BillLit()));
+		Stat(0, 153.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxHealth));
+		Stat(1, 153.f, TEXT("Barrier"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxShield));
+		Stat(2, 153.f, TEXT("Attack speed"), FString::Printf(TEXT("%.2fx"), Hero->BaseAttackSpeed));
+		Stat(0, 174.f, TEXT("Attack"), FString::Printf(TEXT("%.0f"), Hero->BaseAttackPower));
+		Stat(1, 174.f, TEXT("Crit"), FString::Printf(TEXT("%.0f%%"), Hero->BaseCritChance * 100.f));
+		Stat(2, 174.f, TEXT("Speed"), FString::Printf(TEXT("%.0f"), Hero->BaseMoveSpeed));
+		U.Text(bDetails ? TEXT("Proc coefficients") : TEXT("Hold Alt for proc coefficients"), Right, 198.f, 13.f, InnerW * 0.55f, Faded(), EDuckTextAlign::Right);
+		if (Hero->BaseBonusJumps >= 1.f) P.Text(FString::Printf(TEXT("%.0f extra jump in the air"), Hero->BaseBonusJumps), Left, 198.f, 14.f, InnerW * 0.43f, Fade(BillLit()));
 	}
 
 	// --- Difficulty and the way into the game ---
@@ -3904,11 +3905,11 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 		U.Portrait(GetEquippedPortrait(Candidate), CX - Side * 0.5f, CardY - 4.f * On, Side, bSelected ? Bill() : bHover ? NeckRing() : Hollow(),
 			FMath::Lerp(SRGB(178, 174, 172), FLinearColor::White, FMath::Min(1.f, On * 2.f)), 2.f + 2.f * On);
 		const FString Name = Candidate->DisplayName.ToString();
-		const float NameW = FMath::Min(U.Width(Name, 15.f), Pitch - 36.f);
-		const float NameX = CX - (NameW + 27.f) * 0.5f;
+		const float NameW = FMath::Min(U.Width(Name, 15.f), Pitch - 40.f);
+		const float NameX = CX - (NameW + 32.f) * 0.5f;
 		const float NameY = CardY + Side + 17.f;
 		DrawKeyCap(U, FString::FromInt(I + 1), NameX, NameY, 20.f, bSelected);
-		U.Text(Name, NameX + 27.f, NameY, 15.f, NameW, bSelected ? BillLit() : Feather());
+		U.Text(Name, NameX + 32.f, NameY, 15.f, NameW, bSelected ? BillLit() : Feather());
 		if (bClick && bHover)
 		{
 			PC->PreviewMenuClass(I);
@@ -3925,14 +3926,14 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 {
 	if (!PC || !Canvas || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
 
-	// Two columns of settings in a 980 x 630 design space
-	constexpr float PanelW = 980.f;
-	constexpr float PanelH = 630.f;
+	// Two columns of settings in a 1050 x 640 design space
+	constexpr float PanelW = 1050.f;
+	constexpr float PanelH = 640.f;
 	constexpr float Margin = 46.f;
-	constexpr float ColW = 420.f;
+	constexpr float ColW = 455.f;
 	constexpr float ColX[] = { Margin, PanelW - Margin - ColW };
-	constexpr float ActionY = 576.f;
-	const float S = FMath::Min3(Canvas->ClipX / 1040.f, Canvas->ClipY / 690.f, 2.2f);
+	constexpr float ActionY = 588.f;
+	const float S = FMath::Min3(Canvas->ClipX / 1110.f, Canvas->ClipY / 690.f, 2.2f);
 	const FMenuSpace U(*this, (Canvas->ClipX - PanelW * S) * 0.5f, (Canvas->ClipY - PanelH * S) * 0.5f, S, PC);
 
 	// The key that opened this screen, or that was just bound, must not press anything in it.
@@ -4019,10 +4020,10 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 	if (PC->ActiveOptionsTab != 1)
 	{
 		constexpr float FirstRowY = 198.f;
-		constexpr float RowStep = 48.f;
-		constexpr float SecondY = 184.f;	// From the first block's caption and rows to the second's
-		constexpr float TrackL = 190.f;
-		constexpr float TrackR = 332.f;
+		constexpr float RowStep = 50.f;
+		constexpr float SecondY = 192.f;	// From the first block's caption and rows to the second's
+		constexpr float TrackL = 212.f;
+		constexpr float TrackR = 354.f;
 
 		auto RowBack = [&](const TCHAR* Label, float X, float CY)
 		{
@@ -4031,7 +4032,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 			const float Glow = Ease(DuckMenuKit::Key(TEXT("OptionsRow"), Index), bHot ? 1.f : 0.f);
 			if (Glow > 0.01f) U.Board(BottleLit(Glow), X - 12.f, CY - 22.f, ColW + 24.f, 44.f);
 			if (bHot && bOptionsKeys) U.Focus(X - 12.f, CY - 22.f, ColW + 24.f, 44.f);
-			P.Text(Label, X, CY, 17.5f, 158.f, Feather());
+			P.Text(Label, X, CY, 16.5f, 178.f, Feather());
 			return bHot;
 		};
 		// A click or drag on the rail snaps to the same increments as the arrows.
@@ -4054,7 +4055,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 			const float Knob = X + FMath::Lerp(TrackL, TrackR, Shown);
 			P.Disc(OutlineInk(0.9f), Knob, CY, 11.f, 11.f);
 			P.Disc(bHot ? BillLit() : NeckRing(), Knob, CY, 9.f, 9.f);
-			P.Text(Readout, X + ColW, CY, 16.5f, 62.f, Feather(), EDuckTextAlign::Right);
+			P.Text(Readout, X + ColW, CY, 16.f, 74.f, Feather(), EDuckTextAlign::Right);
 
 			const float Previous = Value;
 			if (bKeys && Turn) Value += Increment * Turn;
@@ -4133,9 +4134,9 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 		const int32 RowsPerCol = FMath::DivideAndRoundUp(ActionCount, 2);
 		constexpr float FirstRowY = 196.f;
 		constexpr float RowStep = 40.f;
-		constexpr float KeyX = 160.f;
+		constexpr float KeyX = 176.f;
 		constexpr float KeyW = 116.f;
-		constexpr float PadX = 292.f;
+		constexpr float PadX = 308.f;
 		for (float X : ColX)
 		{
 			P.Text(TEXT("Keyboard"), X + KeyX + KeyW * 0.5f, CaptionY, 15.f, KeyW, BillLit(), EDuckTextAlign::Center);
@@ -4153,7 +4154,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 			if (bHot || bListening) U.Board(BottleLit(), X - 8.f, CY - 19.f, ColW + 16.f, 38.f);
 			FString Name = ADuckPlayerController::GetBindableActionDisplayName(Action);
 			Name = Name.Left(1) + Name.Mid(1).ToLower();
-			P.Text(Name, X, CY, 16.5f, KeyX - 12.f, Feather());
+			P.Text(Name, X, CY, 16.f, KeyX - 10.f, Feather());
 
 			// A wide cap to click and change
 			if (bListening)
@@ -4175,7 +4176,7 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 			}
 		}
 		U.Text(PC->bAwaitingRebind ? TEXT("Press any key or mouse button, or Esc to cancel") : TEXT("Choose a key to change it. The gamepad layout is fixed."),
-			PanelW * 0.5f, 522.f, 15.f, 660.f, PC->bAwaitingRebind ? BillLit() : Reed(), EDuckTextAlign::Center);
+			PanelW * 0.5f, 528.f, 15.f, 660.f, PC->bAwaitingRebind ? BillLit() : Reed(), EDuckTextAlign::Center);
 	}
 
 	// --- Ways out ---

@@ -12,6 +12,7 @@
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/DuckAttributeSet.h"
+#include "InputKeyEventArgs.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "UI/DuckHUD.h"
 #include "UnrealClient.h"
@@ -27,6 +28,7 @@ namespace
 		int32 Step = 0;
 		bool bShoot = false;
 		double WaitUntil = 0.0;
+		float Before = 0.f;
 		FString Directory;
 		FString Shot;
 		TArray<TWeakObjectPtr<ADuckPlayerState>> Mates;
@@ -81,6 +83,15 @@ bool FDuckPartyUIStep::Update()
 		State->Shot = Name;
 		State->bShoot = true;
 		State->WaitUntil = Now + Settle;
+		++State->Step;
+		return false;
+	};
+
+	auto Press = [&](const FKey& Key)
+	{
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
+		State->WaitUntil = Now + 0.25;
 		++State->Step;
 		return false;
 	};
@@ -261,6 +272,45 @@ bool FDuckPartyUIStep::Update()
 		HUD->PartyPreview.Reset();
 		PC->CloseMenusToGameplay();
 		return Shoot(TEXT("16-solo-run"), 1.2);
+	case 16:
+		PC->bShowClassSelectOverlay = true;
+		return Shoot(TEXT("17-class-menu"));
+	case 17:
+		PC->bShowClassSelectOverlay = false;
+		PC->OpenOptionsFromMenu(EDuckMenuScreen::None);
+		PC->ActiveOptionsTab = 0;
+		State->Before = PC->OptionMouseSensitivity = 0.65f;
+		PC->OptionInvertLook = false;
+		State->WaitUntil = Now + 0.4;
+		++State->Step;
+		return false;
+	// Options by keys alone: the first press shows the focus on the first row, then right moves the slider and Enter the switch.
+	case 18: return Press(EKeys::Down);
+	case 19: return Press(EKeys::Right);
+	case 20:
+		Test->TestEqual(TEXT("Right moves the focused slider"), PC->OptionMouseSensitivity, State->Before + 0.05f, 0.001f);
+		return Press(EKeys::Gamepad_DPad_Left);
+	case 21:
+		Test->TestEqual(TEXT("The gamepad moves it back"), PC->OptionMouseSensitivity, State->Before, 0.001f);
+		return Press(EKeys::Down);
+	case 22: return Press(EKeys::Enter);
+	case 23:
+		Test->TestTrue(TEXT("Enter flips the focused switch"), PC->OptionInvertLook);
+		return Shoot(TEXT("18-options-keys"));
+	case 24: return Press(EKeys::Gamepad_FaceButton_Bottom);
+	case 25:
+		Test->TestFalse(TEXT("The gamepad flips it back"), PC->OptionInvertLook);
+		PC->ActiveOptionsTab = 1;
+		return Press(EKeys::Enter);
+	case 26:
+		Test->TestTrue(TEXT("Enter on a key asks for a new one"), PC->bAwaitingRebind);
+		return Press(EKeys::Enter);
+	case 27:
+		Test->TestFalse(TEXT("The bound key does not press the row again"), PC->bAwaitingRebind);
+		PC->ResetKeybindsToDefault();
+		PC->CloseMenusToGameplay();
+		++State->Step;
+		return false;
 	default:
 		return true;
 	}
