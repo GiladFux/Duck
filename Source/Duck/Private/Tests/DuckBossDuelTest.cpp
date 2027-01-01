@@ -1,6 +1,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Boss/DuckEclipseVeil.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Boss/DuckFoxBoss.h"
 #include "Boss/DuckFoxMark.h"
@@ -232,6 +233,35 @@ namespace
 				}
 			}
 
+			// The Veil: to the nearest place that no sun and no moon covers.
+			TArray<const ADuckVeilMark*> Skies;
+			double SkyLeft = 100.;
+			for (TActorIterator<ADuckVeilMark> It(World); It; ++It) if ((Noticed.FindOrAdd(*It) += DeltaTime) > Reaction && It->GetAge() < It->Duration) Skies.Add(*It);
+			auto Burns = [&](const FVector& Spot)
+			{
+				bool bBurns = false;
+				for (const ADuckVeilMark* Mark : Skies) for (int32 I = 0; I < 8; ++I) if (Mark->Covers(Spot + FRotator(0., 45. * I, 0.).Vector() * 55.))
+				{
+					SkyLeft = FMath::Min(SkyLeft, double(Mark->Duration - Mark->GetAge()));
+					bBurns = true;
+					break;
+				}
+				return bBurns;
+			};
+			if (Burns(Me))
+			{
+				const double Left = SkyLeft;
+				bool bFound = false;
+				for (double Out = 60.; Out < 1800. && !bFound; Out += 60.) for (int32 I = 0; I < 24 && !bFound; ++I)
+				{
+					const FVector To = FRotator(0., 15. * I, 0.).Vector();
+					if (Burns(Me + To * Out)) continue;
+					bFound = true;
+					Way += To * 2.;
+					bHurry |= Out > Left * 560.;
+				}
+			}
+
 			// 2. Bosses 1-5 hazard zones (ground spikes, magma pools, sky strikes, blizzard zones, star seals).
 			for (TActorIterator<ADuckHazardZone> It(World); It; ++It)
 			{
@@ -324,6 +354,7 @@ namespace
 		for (TActorIterator<ADuckHazardZone> It(World); It; ++It) It->Destroy();
 		for (TActorIterator<ADuckProjectile> It(World); It; ++It) It->Destroy();
 		for (TActorIterator<ADuckFoxMark> It(World); It; ++It) It->Destroy();
+		for (TActorIterator<ADuckVeilMark> It(World); It; ++It) It->Destroy();
 		for (TActorIterator<ADuckFoxMirage> It(World); It; ++It) It->Destroy();
 		for (TActorIterator<ADuckLootPickup> It(World); It; ++It) It->Destroy();
 	}
