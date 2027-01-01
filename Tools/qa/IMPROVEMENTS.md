@@ -2,6 +2,17 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-02 Malcor: an entrance film, a throne hall and a darker king
+
+**Before.** He popped up in the middle of the hall in 0.7 s. He was narrow, upright and pale, under a crown like an egg cup. The floor had beige stripes, and the gate ring stood where a throne should be.
+**After.**
+- **Film (`ADuckBossFilm`, 15 s, hold Space to skip):** he sits on his throne under the caged sun, his eyes light up, he comes down the steps, flies up, lands in front of the party and roars his name. Each player has their own copy. The real one waits hidden (`ADuckDuelBoss::Hold/Release`) until everyone has watched or skipped it, 15 s at most. Automated tests skip it, `Duck.BossFilm 2` shows it there too.
+- **Malcor:** 9 % bigger, hunched, crown of talons round a stolen light, toothed sickle beak, horns, burning eyes, iron talons on the shoulders, a collar of feathers, a scythe blade, black and violet. New poses Sit and Rise. Reach and damage of his attacks are unchanged.
+- **Hall:** a throne whose blades fan round the cage, eight crow guards, eight fire bowls, a torn red carpet, a crow crest in gold, dark stone, less glare.
+**Checked.** Duck.Boss.Film, Boss.LooksCrow, Boss.Crow, BossPressure, Ending, Sandbox.Boss, BossDuel (stage 5), Arenas (stage 5), co-op bosses. Found on the way: a hidden boss has no collision and fell through the floor, which brought him back into view.
+**Not checked.** Sound by ear, a gamepad, two separate PCs, the packaged game.
+**Rollback.** Restore Source/Duck, Content/Duck, AssetsStaging/Meshes and Tools from c302c0e.
+
 ## 2027-01-01 GUI: one clear thing per screen, fewer boxes, movement, sandbox bosses
 
 - **Before:** slate and brass colours, but many small boxes, text that stuck out (sandbox), a relic card over the stage banner, an achievement toast over the Collection title, no movement, no way to practise a boss.
