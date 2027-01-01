@@ -431,10 +431,8 @@ void ADuckCrowKing::BeginDevour()
 	{
 		// It growls before it bites.
 		After(Start + G::BiteTimes[I] - .9f, [this, I]() { Cry(TEXT("SFX_BossTelegraph"), .55f + .1f * I); });
-		// Between two bites he throws a feather across the light in which his prey walks.
-		if (I + 1 < G::Bites) Dart(Start + G::BiteTimes[I] + .22f, .68f, false);
-		else continue;
-		After(Start + G::BiteTimes[I] + 1.25f, [this]() { Aim(); Strike(ECrowPose::Summon, .3f); });
+		// The light is the whole answer: nothing else may drive his prey off an island before the next bite.
+		if (I + 1 < G::Bites) After(Start + G::BiteTimes[I] + 1.25f, [this]() { Aim(); Strike(ECrowPose::Summon, .3f); });
 	}
 	After(Start + G::Recede, [this]() { Cry(TEXT("SFX_ShadowCast"), .9f); });
 	After(Start + G::Gone - .12f, [this]()
