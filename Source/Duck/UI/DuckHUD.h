@@ -249,7 +249,7 @@ protected:
 	float Ease(uint32 Key, float Target, float Seconds = .12f);
 	/** 0 to 1 while something that just came on screen arrives. Call it every frame the thing is drawn. */
 	float Arrive(uint32 Key, float Seconds = .24f, float Delay = 0.f);
-	struct FUiMotion { float Value = 0.f; double Since = 0., Seen = 0.; };
+	struct FUiMotion { float Value = 0.f; double Since = 0., Seen = 0.; uint64 Frame = 0; };
 	TMap<uint32, FUiMotion> Motions;
 	FUiMotion& TouchMotion(uint32 Key, float Start, float& OutDelta);
 	static FLinearColor ButtonInk(bool bLit, bool bEnabled = true);
@@ -422,6 +422,13 @@ protected:
 	double RaceResultAt = -10.;
 	EDuckRacePhase RacePhaseSeen = EDuckRacePhase::Idle;
 	void DrawOptionsMenu(ADuckPlayerController* PC);
+	// Keys and gamepad in Options walk over the controls in the order they were drawn.
+	int32 OptionsFocus = 2;
+	int32 OptionsCount = 0;
+	int32 OptionsDrag = INDEX_NONE;
+	uint64 OptionsFrame = 0;
+	bool bOptionsKeys = false;
+	FVector2D OptionsMouse = FVector2D(-1.f, -1.f);
 	void DrawOverlays();
 	void DrawInventoryDashboard(ADuckPlayerState* PS);
 	/** The returned reference is only valid until the next call */
@@ -444,12 +451,19 @@ protected:
 
 	void DrawMultiplayerScreen(ADuckPlayerController* PC);
 	void DrawConnectingCard(ADuckPlayerController* PC, FMenuSpace& U, bool bClick);
-	void DrawTitleNotice(float Left, float Top, float Bottom, float Width, float Scale);
+	/** A message under the title's list. It is as tall as its text. */
+	void DrawTitleNotice(float Left, float Top, float Width, float Scale);
 	/** Roster, invite and action buttons on the champion screen, in its 720p units. True when an action ran. */
 	bool DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, float Left, float Right);
-	/** Three-way choice at the champion's feet. Guests see the host's pick. */
+	/** Three-way choice above the start button. Guests see the host's pick, late joiners what they drop into. */
 	void DrawDifficultyPicker(ADuckPlayerController* PC, float S, float PanelX);
 	FBox2D DifficultyRect = FBox2D(ForceInit);
+	/** What a key looks like in every menu. "<", ">", "^" and "v" become arrowheads. Returns its width. */
+	float DrawKeyCap(const FMenuSpace& U, const FString& Label, float X, float CY, float H = 22.f, bool bLit = false);
+	/** Small lettering with its key, for things few players need. True when clicked. */
+	bool DrawQuietLink(const FMenuSpace& U, const TCHAR* Key, const TCHAR* Label, float X, float CY, bool bClick, bool bEnabled = true);
+	/** The chosen champion's skins with the focused one's text, on the board beneath the duck */
+	void DrawSkinShelf(ADuckPlayerController* PC, const UDuckCharacterClassData* Hero, float S, float PanelX);
 	void DrawChampionBackdrop(const UDuckCharacterClassData* Hero, float S, float PanelX);
 
 	void DrawPartyFrames();

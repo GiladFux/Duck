@@ -13,6 +13,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/DuckAttributeSet.h"
 #include "Stage/DuckStageEvents.h"
+#include "InputKeyEventArgs.h"
 #include "Stage/DuckThreatDirectorComponent.h"
 #include "UI/DuckHUD.h"
 #include "UnrealClient.h"
@@ -28,6 +29,7 @@ namespace
 		int32 Step = 0;
 		bool bShoot = false;
 		double WaitUntil = 0.0;
+		float Before = 0.f;
 		FString Directory;
 		FString Shot;
 		TArray<TWeakObjectPtr<ADuckPlayerState>> Mates;
@@ -82,6 +84,15 @@ bool FDuckPartyUIStep::Update()
 		State->Shot = Name;
 		State->bShoot = true;
 		State->WaitUntil = Now + Settle;
+		++State->Step;
+		return false;
+	};
+
+	auto Press = [&](const FKey& Key)
+	{
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
+		State->WaitUntil = Now + 0.25;
 		++State->Step;
 		return false;
 	};
@@ -151,7 +162,8 @@ bool FDuckPartyUIStep::Update()
 		Test->TestEqual(TEXT("Inactive players are not listed"), HUD->GetPartyView().Members.Num(), 3);
 		Test->TestTrue(TEXT("The host is listed first"), HUD->GetPartyView().Members[0].Get() == PS);
 		Test->TestTrue(TEXT("The lobby offers a difficulty"), bool(HUD->GetDifficultyRectForTest().bIsValid));
-		Test->TestTrue(TEXT("The host is told the key"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("Difficulty, [G] or gamepad Y")));
+		Test->TestTrue(TEXT("The host is told the key"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("Difficulty"))
+			&& HUD->DrawnTextForTest->Contains(TEXT("G")) && HUD->DrawnTextForTest->Contains(TEXT("or gamepad Y")));
 		HUD->DrawnTextForTest = TArray<FString>();
 		GS->Difficulty = EDuckDifficulty::Hard;
 		State->Mates[2]->SetIsInactive(false);
@@ -262,6 +274,45 @@ bool FDuckPartyUIStep::Update()
 		PC->CloseMenusToGameplay();
 		return Shoot(TEXT("16-solo-run"), 1.2);
 	case 16:
+		PC->bShowClassSelectOverlay = true;
+		return Shoot(TEXT("17-class-menu"));
+	case 17:
+		PC->bShowClassSelectOverlay = false;
+		PC->OpenOptionsFromMenu(EDuckMenuScreen::None);
+		PC->ActiveOptionsTab = 0;
+		State->Before = PC->OptionMouseSensitivity = 0.65f;
+		PC->OptionInvertLook = false;
+		State->WaitUntil = Now + 0.4;
+		++State->Step;
+		return false;
+	// Options by keys alone: the first press shows the focus on the first row, then right moves the slider and Enter the switch.
+	case 18: return Press(EKeys::Down);
+	case 19: return Press(EKeys::Right);
+	case 20:
+		Test->TestEqual(TEXT("Right moves the focused slider"), PC->OptionMouseSensitivity, State->Before + 0.05f, 0.001f);
+		return Press(EKeys::Gamepad_DPad_Left);
+	case 21:
+		Test->TestEqual(TEXT("The gamepad moves it back"), PC->OptionMouseSensitivity, State->Before, 0.001f);
+		return Press(EKeys::Down);
+	case 22: return Press(EKeys::Enter);
+	case 23:
+		Test->TestTrue(TEXT("Enter flips the focused switch"), PC->OptionInvertLook);
+		return Shoot(TEXT("18-options-keys"));
+	case 24: return Press(EKeys::Gamepad_FaceButton_Bottom);
+	case 25:
+		Test->TestFalse(TEXT("The gamepad flips it back"), PC->OptionInvertLook);
+		PC->ActiveOptionsTab = 1;
+		return Press(EKeys::Enter);
+	case 26:
+		Test->TestTrue(TEXT("Enter on a key asks for a new one"), PC->bAwaitingRebind);
+		return Press(EKeys::Enter);
+	case 27:
+		Test->TestFalse(TEXT("The bound key does not press the row again"), PC->bAwaitingRebind);
+		PC->ResetKeybindsToDefault();
+		PC->CloseMenusToGameplay();
+		++State->Step;
+		return false;
+	case 28:
 	{
 		// Everything at once: three teammates, a boss with an attack, an event, a message and a new relic.
 		View.bHost = true;
@@ -279,9 +330,9 @@ bool FDuckPartyUIStep::Update()
 		GS->SetStageBanner(TEXT("A rival duck is here"), TEXT("Stop it before it leaves with your loot"), 6.f);
 		HUD->EnqueueRelicReveal(UDuckContentRegistry::Get(World)->FindRelic(TEXT("GlassCrown")), 1);
 		if (UDuckAttributeSet* Stats = PS->GetDuckAttributeSet()) Stats->SetShield(40.f);
-		return Shoot(TEXT("17-run-full"), 1.4);
+		return Shoot(TEXT("19-run-full"), 1.4);
 	}
-	case 17:
+	case 29:
 	{
 		const TArray<FBox2D>& Rects = HUD->GetMarkerRectsForTest();
 		for (int32 A = 0; A < Rects.Num(); ++A)
@@ -294,7 +345,7 @@ bool FDuckPartyUIStep::Update()
 			Stats->SetHealth(Stats->GetMaxHealth() * 0.22f);
 		}
 		GS->UpdateBossHudState(true, TEXT("Sorrel, the Nine-Tailed Fox"), TEXT("PHASE 2  —  CATCHING HER BREATH  ·  STRIKE"), 0.48f, false);
-		return Shoot(TEXT("18-run-low"), 0.2);
+		return Shoot(TEXT("20-run-low"), 0.2);
 	}
 	default:
 		return true;
