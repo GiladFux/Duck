@@ -1,5 +1,6 @@
 #include "Stage/DuckStageThemeComponent.h"
 #include "Stage/DuckStageThemeData.h"
+#include "Stage/DuckArena.h"
 #include "Stage/DuckWorldBuilder.h"
 #include "Core/DuckCampaign.h"
 #include "Core/DuckGameState.h"
@@ -227,48 +228,6 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 			VignetteIntensity = 0.44f;
 			ExposureBias = -0.08f;
 		}
-		else if (Chapter == 5)
-		{
-			// Malcor's Throne: blazing golden crown backlight framed by deep tempest-violet shadows
-			SunRot = FRotator(-13.f, -152.f, 0.f);
-			SunIntensity = 5.4f;
-			SunColor = FLinearColor(1.0f, 0.64f, 0.22f);
-			Rayleigh = FLinearColor(0.16f, 0.09f, 0.30f, 1.f);
-			MieScale = 0.046f;
-			SkyLum = FLinearColor(0.18f, 0.12f, 0.28f, 1.f);
-			SkyLightIntensity = 0.72f;
-			SkyLightColor = FLinearColor(0.34f, 0.26f, 0.62f);
-			FogDensity = 0.0125f;
-			FogFalloff = 0.055f;
-			FogStart = 800.f;
-			FogMaxOpacity = 0.86f;
-			FogColor = FLinearColor(0.12f, 0.09f, 0.24f);
-			FogDirColor = FLinearColor(1.0f, 0.58f, 0.18f);
-			BloomIntensity = 0.92f;
-			VignetteIntensity = 0.46f;
-			ExposureBias = -0.12f;
-		}
-		else if (Chapter == 1)
-		{
-			// Low backlit golden storm sun behind the Eastern Apse monolith
-			SunRot = FRotator(-11.f, -156.f, 0.f);
-			SunIntensity = 4.6f;
-			SunColor = FLinearColor(1.0f, 0.72f, 0.34f);
-			Rayleigh = FLinearColor(0.28f, 0.16f, 0.06f, 1.f);
-			MieScale = 0.042f;
-			SkyLum = FLinearColor(0.18f, 0.13f, 0.085f, 1.f);
-			SkyLightIntensity = 0.68f;
-			SkyLightColor = FLinearColor(0.42f, 0.48f, 0.66f);
-			FogDensity = 0.0125f;
-			FogFalloff = 0.055f;
-			FogStart = 750.f;
-			FogMaxOpacity = 0.86f;
-			FogColor = FLinearColor(0.24f, 0.17f, 0.10f);
-			FogDirColor = FLinearColor(1.0f, 0.65f, 0.26f);
-			BloomIntensity = 0.88f;
-			VignetteIntensity = 0.48f;
-			ExposureBias = -0.18f;
-		}
 		else if (Chapter == 3)
 		{
 			// Cosmic obsidian-violet eclipse twilight with crisp silver-lunar key
@@ -311,6 +270,18 @@ void UDuckStageThemeComponent::ApplyAtmosphereVisuals(UWorld* World, const UDuck
 			VignetteIntensity = 0.48f;
 			ExposureBias = -0.10f;
 		}
+	}
+
+	if (bBossArena) for (TActorIterator<ADuckWorldBuilder> It(World); It; ++It)
+	{
+		// Arenas with a light of their own, which changes with the acts of the fight
+		FDuckSky Sky;
+		if (!It->GetArenaSky(Sky)) continue;
+		SunRot = Sky.SunRot; SunIntensity = Sky.SunIntensity; SunColor = Sky.SunColor;
+		Rayleigh = Sky.Rayleigh; MieScale = Sky.MieScale; SkyLum = Sky.SkyLum;
+		SkyLightIntensity = Sky.SkyLightIntensity; SkyLightColor = Sky.SkyLightColor;
+		FogDensity = Sky.FogDensity; FogFalloff = Sky.FogFalloff; FogStart = Sky.FogStart; FogMaxOpacity = Sky.FogMaxOpacity; FogColor = Sky.FogColor; FogDirColor = Sky.FogDirColor;
+		BloomIntensity = Sky.Bloom; VignetteIntensity = Sky.Vignette; ExposureBias = Sky.Exposure;
 	}
 
 	for (TActorIterator<ADirectionalLight> It(World); It; ++It)

@@ -67,6 +67,9 @@ ADuckWorldBuilder::ADuckWorldBuilder()
 {
 	bReplicates = true;
 	bAlwaysRelevant = true;
+	// Only while the arena changes
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
 
@@ -156,6 +159,7 @@ void ADuckWorldBuilder::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(ADuckWorldBuilder, Chapter);
 	DOREPLIFETIME(ADuckWorldBuilder, bWild);
 	DOREPLIFETIME(ADuckWorldBuilder, ArenaAct);
+	DOREPLIFETIME(ADuckWorldBuilder, ArenaActTime);
 }
 
 void ADuckWorldBuilder::BeginPlay()
@@ -788,7 +792,15 @@ void ADuckWorldBuilder::BuildWorldIfNeeded()
 		TEXT("/Game/Duck/Meshes/SM_VolcanicVent.SM_VolcanicVent"),
 		TEXT("/Game/Duck/Meshes/SM_SpireButtress.SM_SpireButtress"),
 		TEXT("/Game/Duck/Meshes/SM_SpireGate.SM_SpireGate"),
-		TEXT("/Game/Duck/Meshes/SM_CrowThrone.SM_CrowThrone") })
+		TEXT("/Game/Duck/Meshes/SM_CrowThrone.SM_CrowThrone"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_GardenFloor.SM_Arena_GardenFloor"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_Lantern.SM_Arena_Lantern"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_GardenRocks.SM_Arena_GardenRocks"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_TeaDeck.SM_Arena_TeaDeck"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_HallFloor.SM_Arena_HallFloor"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_HallSteps.SM_Arena_HallSteps"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_HallPier.SM_Arena_HallPier"),
+		TEXT("/Game/Duck/Meshes/SM_Arena_ChandelierFallen.SM_Arena_ChandelierFallen") })
 	{
 		if (UStaticMesh* Mesh = LoadOptionalMesh(Path))
 		{
@@ -1973,6 +1985,8 @@ void ADuckWorldBuilder::AssembleLayout(int32 StageIndex, int32 NewSeed, uint8 In
 	}
 	StageLayoutSeed = CleanSeed;
 	Chapter = InChapter;
+	ArenaAct = 0;
+	ArenaActTime = 0.f;
 
 	FVector2D SpawnXY = FVector2D::ZeroVector;
 	FVector2D PortalXY = FVector2D(2450.f, 0.f);

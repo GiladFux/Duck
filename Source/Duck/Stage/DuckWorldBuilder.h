@@ -14,6 +14,9 @@ class UNiagaraComponent;
 class UProceduralMeshComponent;
 class UDuckLandscapeMesh;
 struct FDuckRegion;
+struct FDuckArena;
+struct FDuckArenaPart;
+struct FDuckSky;
 namespace DuckDressing { struct FDresser; }
 
 /**
@@ -33,6 +36,7 @@ public:
 	ADuckWorldBuilder();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Stage")
@@ -136,6 +140,10 @@ public:
 	/** Server. The boss of the stage turns its arena into the next act. */
 	void SetArenaAct(uint8 Act);
 	uint8 GetArenaAct() const { return ArenaAct; }
+	/** Moves the arena into the current act, or jumps to the end of the change for whoever joins late */
+	void ShowArenaAct(bool bAtOnce);
+	/** Light and sky of the arena at this moment. False if this stage has none of its own. */
+	bool GetArenaSky(FDuckSky& Out) const;
 	/** Feet of a hero in lava or in the storm wall of the current act. The same on every machine. */
 	bool IsArenaDeadly(const FVector& Feet) const;
 	/** Within this distance from the middle the arena of the current act is safe */
@@ -212,9 +220,30 @@ protected:
 	/** How far the boss has changed its arena. 0 is the start. */
 	UPROPERTY(ReplicatedUsing = OnRep_ArenaAct)
 	uint8 ArenaAct = 0;
+	/** Server time at which the current act began. Every machine plays the change by this clock. */
+	UPROPERTY(Replicated)
+	float ArenaActTime = 0.f;
 	UFUNCTION()
 	void OnRep_ArenaAct();
-	void ShowArenaAct(bool bAtOnce);
+	/** What stands in the arena of this stage and how it moves (DuckArenas.cpp). Null while nothing is built. */
+	TSharedPtr<FDuckArena> Arena;
+	/** Stages with an arena of their own instead of the old round court */
+	static bool HasOwnArena(int32 InChapter) { return InChapter == 1 || InChapter == 5; }
+	void BuildArena();
+	void BuildShrineGarden();
+	void BuildCrowHall();
+	/** A sound for everybody and a shake for the hero of this screen */
+	void ArenaSound(const TCHAR* Sound, float Volume, float Pitch, float Shake = 0.f) const;
+	/** A parameter of the paint of a piece that follows the acts */
+	void PaintArenaPiece(FDuckArenaPart* Part, int32 Slot, const TCHAR* Name, TConstArrayView<float> Values);
+	void ClearArena();
+	void PoseArena(float Since);
+	/** Nobody stays inside a piece that has just become solid. Server only. */
+	void FreeFromPiece(const UStaticMeshComponent& Piece);
+	float GetArenaClock() const;
+	/** Offset from the middle of the floor. Pieces that never stop anybody are left out on a server without a screen. */
+	FDuckArenaPart* PlaceArenaPiece(const TCHAR* Mesh, const FVector& Offset, float Yaw = 0.f, const FVector& Scale = FVector::OneVector, bool bSolid = false, bool bEverSolid = false);
+	void PlaceArenaLamp(const FVector& Offset, const FLinearColor& Color, float Radius, TConstArrayView<float> Power);
 	int32 AppliedSeed = 0;
 	uint8 AppliedChapter = 0;
 	bool bAppliedWild = false;
