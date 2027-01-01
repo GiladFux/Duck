@@ -291,10 +291,10 @@ bool ADuckCalderaKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 			Leap(Spot, Air, 620.f, [this]()
 			{
 				Strike(EPose::Flop);
-				for (ADuckPlayerCharacter* P : LivingPlayers()) UE_LOG(LogTemp, Display, TEXT("FLOPDEBUG feet %s hero %s sight %d safe %d"), *Feet().ToString(), *P->GetCharacterMovement()->GetActorFeetLocation().ToString(), HasSight(Feet() + FVector(0., 0., 90.), *P), P->GetDuckASC()->HasMatchingGameplayTag(DuckTags::State_Invulnerable));
-				HitFan(Feet(), FVector::ForwardVector, 480.f, 180.f, 300.f, 1.4f, 900.f);
-				Shockwave(Feet(), 60.f, 1900.f, 1100.f, .7f, .12f);
-				Crash(Feet(), 620.f, 20.f, BossPhase > 1);
+				// From the marked floor: he may have landed on somebody, and then his feet are up in the air.
+				HitFan(Spot, FVector::ForwardVector, 480.f, 180.f, 300.f, 1.4f, 900.f);
+				Shockwave(Spot, 60.f, 1900.f, 1100.f, .7f, .12f);
+				Crash(Spot, 620.f, 20.f, BossPhase > 1);
 				Cry(TEXT("SFX_StoneSlam"), .4f, 1.6f);
 				Cry(TEXT("SFX_PounceLand"), .5f, 1.3f);
 				After(GetAttackTime() + .2f, [this]() { FinishAttack(1.5f); });
