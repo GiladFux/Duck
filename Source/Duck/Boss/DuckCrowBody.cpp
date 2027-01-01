@@ -259,6 +259,7 @@ float UDuckCrowBody::BlendInto(uint8 Pose) const
 	case ECrowPose::Hop: return .06f;
 	case ECrowPose::Emerge: case ECrowPose::Tumble: return 0.f;
 	case ECrowPose::Gather: case ECrowPose::Dive: case ECrowPose::DiveLand: return .08f;
+	case ECrowPose::Conduct: case ECrowPose::Stuck: return .2f;
 	case ECrowPose::Perch: return .2f;
 	default: return .1f;
 	}
@@ -539,6 +540,108 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		const FS Flat = With(Ball, [](FS& S) { S.Turn.Pitch = -20.f; S.Move.Z = 0.; });
 		return Play(Time, {{0.f, Ball}, {.5f, Flat}, {.75f, Knee}});
 	}
+	// ---- The blade and the murder
+	case ECrowPose::Hurl:
+	case ECrowPose::Snatch:
+	{
+		// Low and wide, both claws open, nothing in them
+		const FS Empty = With(FS(), [this](FS& S)
+		{
+			const float Breath = Wave(Clock * 3.1f);
+			S.Hips = FVector(4., 0., -44. + 2. * Breath); S.Chest = FRotator(-30.f, 0.f, 0.f); S.Hand = FVector(42., 72., -6. + 4. * Breath); S.Free = FVector(46., -70., -2. - 4. * Breath); S.Blade = FVector(.5, .3, .8);
+			S.FootL = FVector(34., -40., 0.); S.FootR = FVector(-34., 42., 0.); S.Wings = .34f; S.Lift = -14.f; S.Glow = .6f; S.Jaw = .3f;
+		});
+		if (Pose == ECrowPose::Hurl)
+		{
+			// Turns his back half to his prey, the blade far behind him, and lets it go out of a full turn of the hips
+			const FS Wind = With(FS(), [](FS& S)
+			{
+				S.Hand = FVector(-34., 84., 52.); S.Blade = FVector(-.72, .66, .22); S.Edge = FVector(.66, .72, 0.); S.Free = FVector(70., -6., 66.);
+				S.Chest = FRotator(-4.f, 62.f, 8.f); S.HipsTurn = FRotator(0.f, 26.f, 0.f); S.Hips = FVector(-26., 0., -52.); S.FootL = FVector(62., -26., 0.); S.FootR = FVector(-62., 36., 0.); S.Glow = .8f; S.Wings = .55f; S.Lift = 14.f;
+			});
+			const FS Coil = With(Wind, [](FS& S) { S.Chest.Yaw += 16.f; S.Hips += FVector(-8., 0., -14.); S.Hand.Z -= 26.; S.Glow = 1.f; S.Lift = 26.f; });
+			const FS Loose = With(Wind, [](FS& S)
+			{
+				S.Hand = FVector(94., -4., 66.); S.Blade = FVector(1., -.1, .1); S.Edge = FVector(0., -1., 0.); S.Free = FVector(-46., -70., 20.);
+				S.Chest = FRotator(-26.f, -30.f, -6.f); S.HipsTurn = FRotator(0.f, -18.f, 0.f); S.Hips = FVector(30., 0., -40.); S.FootR = FVector(58., 30., 0.); S.FootL = FVector(-44., -32., 0.); S.Glow = 1.f; S.Jaw = 1.f; S.Cape = 40.f; S.Wings = .8f; S.Lift = -6.f;
+			});
+			const FS Past = With(Loose, [](FS& S) { S.Hand = FVector(44., -58., 40.); S.Chest.Yaw = -58.f; S.Cape = 24.f; });
+			return Play(Time, {{0.f, FS()}, {D * .5f, Wind}, {D - .09f, Coil}, {D, Loose, 2.2f}, {D + .12f, Past}, {D + .35f, Past}, {D + .8f, Empty}});
+		}
+		const FS Reach = With(Empty, [this](FS& S)
+		{
+			S.Hand = FVector(74., 62., 112.); S.Chest = FRotator(6.f, -26.f, 0.f); S.Hips = FVector(6., 0., -30.); S.Free = FVector(-30., -76., 10.); S.Head.Pitch = 12.f; S.Wings = .7f; S.Lift = 12.f + 5.f * Wave(Clock * 17.f); S.Glow = 1.f; S.Jaw = .6f;
+		});
+		// It tears him round once before he holds it.
+		const FS Torn = With(Guard, [](FS& S)
+		{
+			S.Hand = FVector(-26., 88., 74.); S.Blade = FVector(-.6, .8, .1); S.Edge = FVector(-.8, -.6, 0.); S.Grip = 0.f; S.Free = FVector(60., -64., 20.); S.Chest = FRotator(4.f, 66.f, 12.f); S.Hips = FVector(-24., 0., -50.);
+			S.FootL = FVector(54., -40., 0.); S.FootR = FVector(-66., 30., 0.); S.Wings = .9f; S.Lift = 20.f; S.Glow = 1.f; S.Cape = 44.f; S.Jaw = 1.f; S.Turn.Yaw = 300.f;
+		});
+		const FS Held = With(Guard, [](FS& S) { S.Hips.Z = -66.; S.Chest = FRotator(-30.f, 10.f, 0.f); S.Turn.Yaw = 360.f; S.Glow = .5f; S.Wings = .3f; });
+		return Play(Time, {{0.f, Empty}, {D * .45f, Reach}, {D, Reach}, {D + .26f, Torn}, {D + .48f, Held}});
+	}
+	case ECrowPose::Claw:
+	{
+		// The left claw high, then right through whoever stands there
+		const FS Wind = With(FS(), [](FS& S)
+		{
+			S.Free = FVector(-16., -84., 124.); S.Hand = FVector(40., 54., -14.); S.Chest = FRotator(10.f, -48.f, -8.f); S.HipsTurn = FRotator(0.f, -14.f, 0.f); S.Hips = FVector(-14., 0., -30.); S.Wings = .6f; S.Lift = 18.f; S.Jaw = 1.f; S.Glow = .9f;
+			S.FootL = FVector(-36., -34., 0.); S.FootR = FVector(34., 34., 0.);
+		});
+		const FS Rip = With(Wind, [](FS& S)
+		{
+			S.Free = FVector(84., 30., -10.); S.Chest = FRotator(-36.f, 44.f, 8.f); S.HipsTurn = FRotator(0.f, 12.f, 0.f); S.Hips = FVector(22., 0., -46.); S.FootL = FVector(62., -28., 0.); S.FootR = FVector(-34., 34., 0.); S.Cape = 34.f; S.Lift = -24.f; S.Glow = 1.f;
+		});
+		return Play(Time, {{0.f, FS()}, {D * .6f, Wind}, {D - .07f, Wind}, {D + .02f, Rip, 2.f}, {D + .25f, Rip}, {D + .6f, FS()}});
+	}
+	case ECrowPose::Conduct:
+		// The blade is his baton. One hand after the other draws its arc, the whole body goes with it.
+		return With(FS(), [this](FS& S)
+		{
+			const float A = Clock * 6.2f, Sway = Wave(A * .5f);
+			S.Hips = FVector(0., 10. * Sway, -14. + 5. * Wave(A)); S.Chest = FRotator(8.f + 5.f * Wave(A), 20.f * Sway, 7.f * Sway);
+			S.Hand = FVector(44. + 26. * Wave(A), 86. + 22. * FMath::Cos(A), 92. + 40. * FMath::Cos(A)); S.Blade = FVector(.55 + .3 * Wave(A), .25 + .35 * FMath::Cos(A), .8); S.Edge = FVector(1., 0., -.4);
+			S.Free = FVector(44. - 26. * Wave(A), -88. + 22. * FMath::Cos(A), 92. - 40. * FMath::Cos(A)); S.Head = FRotator(8.f, -10.f * Sway, 10.f * Wave(A));
+			S.Wings = .85f; S.Lift = 16.f + 12.f * Wave(A * .5f + 1.f); S.Glow = .8f + .2f * Wave(A); S.Jaw = .45f + .3f * Wave(A * 2.f); S.Cape = 10.f + 6.f * Sway; S.FootL = FVector(20., -36., 0.); S.FootR = FVector(-20., 38., 0.);
+		});
+	case ECrowPose::Pull:
+	{
+		// Reaches out for the fence, and tears it to his chest
+		const FS Grab = With(FS(), [this](FS& S)
+		{
+			S.Hand = FVector(70., 96., 60.); S.Free = FVector(70., -96., 60.); S.Blade = FVector(.2, .6, .8); S.Chest = FRotator(-24.f, 0.f, 0.f); S.Hips = FVector(20., 0., -26. + 2. * Wave(Clock * 30.f)); S.Wings = 1.f; S.Lift = 20.f; S.Sweep = -20.f; S.Glow = .9f; S.Jaw = .7f;
+			S.FootL = FVector(44., -34., 0.); S.FootR = FVector(-30., 36., 0.);
+		});
+		const FS Tear = With(Grab, [](FS& S)
+		{
+			S.Hand = FVector(22., 34., 44.); S.Free = FVector(26., -26., 48.); S.Blade = FVector(-.2, .3, 1.); S.Chest = FRotator(22.f, 0.f, 0.f); S.Hips = FVector(-34., 0., -58.); S.Wings = .7f; S.Lift = -34.f; S.Sweep = 30.f; S.Glow = 1.f; S.Jaw = 1.f; S.Cape = 26.f;
+		});
+		return Play(Time, {{0.f, FS()}, {D * .6f, Grab}, {D - .05f, Grab}, {D + .7f, Tear}, {D + 1.f, Tear}});
+	}
+	case ECrowPose::Vanish:
+	{
+		// Folds up, then stretches into the dark like a spear
+		const FS Low = With(Guard, [](FS& S) { S.Hips.Z = -86.; S.Chest = FRotator(-44.f, 0.f, 0.f); S.Wings = 1.f; S.Lift = 46.f; S.Glow = .2f; S.Head.Pitch = -16.f; S.Jaw = .2f; });
+		const FS Up = With(FS(), [](FS& S)
+		{
+			S.Hips.Z = 6.; S.Chest = FRotator(10.f, 0.f, 0.f); S.Head.Pitch = 30.f; S.Hand = FVector(18., 26., 146.); S.Blade = FVector(.05, 0., 1.); S.Free = FVector(18., -26., 140.); S.Wings = .8f; S.Lift = -66.f; S.Glow = 1.f; S.Jaw = 1.f;
+			S.FootL = FVector(-20., -12., 30.); S.FootR = FVector(-34., 12., 40.); S.Cape = -6.f; S.Turn.Yaw = 200.f;
+		});
+		return Play(Time, {{0.f, Guard}, {D * .75f, Low}, {D - .05f, Low}, {D + .14f, Up, 1.6f}, {D + 1.f, Up}});
+	}
+	case ECrowPose::Stuck:
+	{
+		// The blade is deep in the floor in front of him. A tug, a breath, another tug.
+		const float Beat = FMath::Frac(Clock * .95f), Tug = Ease(.0f, .16f, Beat) * (1.f - Ease(.3f, .5f, Beat));
+		const FS Lean = With(Guard, [this](FS& S)
+		{
+			S.Hand = FVector(70., 10., 8.); S.Blade = FVector(.72, 0., -.72); S.Edge = FVector(-.7, 0., -.7); S.Chest = FRotator(-40.f + 3.f * Wave(Clock * 5.f), 0.f, 0.f); S.Hips = FVector(4., 0., -54.); S.FootL = FVector(54., -40., 0.); S.FootR = FVector(-36., 42., 0.);
+			S.Head.Pitch = -10.f; S.Glow = -.3f; S.Jaw = .4f; S.Wings = .2f; S.Lift = -30.f;
+		});
+		const FS Heave = With(Lean, [this](FS& S) { S.Hand.Z += 14.; S.Chest = FRotator(-12.f, 7.f * Wave(Clock * 33.f), 0.f); S.Hips = FVector(-36., 0., -60.); S.Wings = .75f; S.Lift = 24.f; S.Jaw = 1.f; S.Glow = .3f; S.Cape = 14.f; });
+		return Mix(Lean, Heave, Tug);
+	}
 	case ECrowPose::Sit:
 	case ECrowPose::Rise:
 	{
@@ -593,16 +696,19 @@ void UDuckCrowBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float D
 
 	Key[Crown].Size = FVector(IsBare() ? .001 : GetPhase() == 3 ? 1.75 : GetPhase() == 4 ? 1.35 : 1.);
 
+	// It is on its way through the hall.
+	if (Stage & Unarmed) Key[BladeR].Size = FVector(.001);
+
 	// The light that the blade leaves behind
 	FDuckJointPose& Arc = Key[Slash];
 	const float After = Time - Duration;
-	const bool bCut = Pose == ECrowPose::CutRight || Pose == ECrowPose::CutLeft;
+	const bool bCut = Pose == ECrowPose::CutRight || Pose == ECrowPose::CutLeft || Pose == ECrowPose::Hurl;
 	Arc.Size = FVector(.001);
 	if ((bCut || Pose == ECrowPose::Chop) && After > -.05f && After < .17f)
 	{
 		const float X = (After + .05f) / .22f;
 		Arc.Size = FVector(3.7, 3.7, 1.f + 5.f * FMath::Sin(X * PI)) * (.86f + .14f * X);
-		if (bCut) Arc.Turn = FRotator(0.f, (Pose == ECrowPose::CutRight ? 1.f : -1.f) * FMath::Lerp(75.f, -62.f, Ease(0.f, .6f, X)), 0.f);
+		if (bCut) Arc.Turn = FRotator(0.f, (Pose != ECrowPose::CutLeft ? 1.f : -1.f) * FMath::Lerp(75.f, -62.f, Ease(0.f, .6f, X)), 0.f);
 		else Arc.Turn = (FQuat(FVector::RightVector, FMath::DegreesToRadians(FMath::Lerp(-95.f, -8.f, Ease(0.f, .5f, X)))) * FQuat(FVector::ForwardVector, UE_HALF_PI)).Rotator();
 	}
 }
