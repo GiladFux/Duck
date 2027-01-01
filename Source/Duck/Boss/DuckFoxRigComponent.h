@@ -41,7 +41,7 @@ struct FDuckFoxKey
 	float FootX[4] = {}, FootOut[4] = {}, FootZ[4] = {}, PawPitch[4] = {};
 	float Free[4] = {};		// 0 stands and walks, 1 goes where the pose says
 	float FootBody = 0.f;	// 1 moves the free feet with the body
-	float TailPitch = 54.f, TailSpread = 60.f, TailCurl = 1.f, TailYaw = 0.f, TailFan = 0.f;
+	float TailPitch = 54.f, TailSpread = 84.f, TailCurl = 1.f, TailYaw = 0.f, TailFan = 0.f;
 	float TailSway = 1.f, TailStiff = 1.f;
 	float Flame = 1.f, Claw = 0.f;
 };
@@ -91,6 +91,7 @@ private:
 	{
 		FVector Plant = FVector::ZeroVector;	// world
 		FVector From = FVector::ZeroVector;		// world
+		FVector Goal = FVector::ZeroVector;		// world
 		float Swing = -1.f;						// 0 to 1 in the air, below 0 on the ground
 		float SwingTime = 0.3f;
 		float Cycle = 0.f;

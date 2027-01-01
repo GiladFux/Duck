@@ -143,9 +143,9 @@ def materials():
     g.output(move, True, "WORLD_POSITION_OFFSET")
     g.finish()
     for name, values in {
-        "FoxFur": dict(Rim=.45, Fill=.34, Roughness=.76, Mottle=1.),
-        "FoxMask": dict(Rim=.20, Fill=.30, Roughness=.26, Mottle=.25, Specular=.5),
-        "FoxGold": dict(Rim=.30, Fill=.32, Roughness=.30, Metallic=.85, Mottle=.3, Specular=.5),
+        "FoxFur": dict(Rim=.45, Fill=.34, Roughness=.70, Mottle=.10),
+        "FoxMask": dict(Rim=.20, Fill=.30, Roughness=.38, Mottle=.06, Specular=.5),
+        "FoxGold": dict(Rim=.30, Fill=.32, Roughness=.30, Metallic=.85, Mottle=.1, Specular=.5),
         "FoxFlame": dict(Flame=1.),
     }.items():
         base.instance(f"MI_{name}", g.mat, values)
@@ -166,7 +166,7 @@ def mesh(name, import_glb, read_glb):
             raise RuntimeError(f"No material for {slot}")
         out.set_material(index, look)
     editor = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
-    levels = [ue.StaticMeshReductionSettings(*row) for row in ((1., 1.), (.55, .12), (.25, .045))]
+    levels = [ue.StaticMeshReductionSettings(*row) for row in ((1., 1.), (.70, .08), (.45, .03))]
     if editor.set_lods(out, ue.StaticMeshReductionOptions(auto_compute_lod_screen_size=False, reduction_settings=levels)) != len(levels):
         raise RuntimeError(f"No LODs on {name}")
     editor.remove_collisions(out)

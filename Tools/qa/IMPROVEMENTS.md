@@ -2,6 +2,21 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-01 New looks for Sorrel, the fox of stage 1
+
+Owner's request: her graphics were "weird and not really fitting".
+
+| Area | Before | After |
+|---|---|---|
+| Body | hundreds of thin scales | few big faceted shapes like the heroes, 11k triangles in all, same mesh names and joints |
+| Character | porcelain mask, spiked gold collar | white mask with a sly brow, big ears, red cord with a bell, two stolen duck feathers, gold anklets, fat cream-tipped tails |
+| Joints | overlapping fur hid the gaps | both parts end in a dome around the joint |
+| Gallop | paws slid up to 6.6 cm a frame on landing | at most 0.5 cm: the landing place is settled for the last third of a step |
+
+**Checks.** Every picture of `Duck.FoxLooks` looked at. That test still fails: walk or trot slides 3 to 9 cm in some runs, when frame times vary. An early step and a faster cadence did not cure it and were taken out.
+`Duck.FoxBoss` passes 4 of 6 runs on the final state (old rig: 3 of 3). The two failures were one burn of 5 and one of 9 on the scripted dodger, in Ember Dash and Wildfire Hunt; cause not found.
+**Rollback.** Tools/blender/build_fox.py, Tools/unreal/import_fox.py, SM_Fox_* in AssetsStaging/Meshes and Content/Duck/Meshes, Content/Duck/Materials/Fox, Boss/DuckFoxRigComponent.*.
+
 ## 2027-01-01 Hits with a proc coefficient of 0 cannot crit
 
 Owner's request.

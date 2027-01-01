@@ -12,7 +12,7 @@ namespace
 {
 	// Joints of the standing fox, the same as in Tools/blender/build_fox.py. Y is given for the right side.
 	const FVector Spine(-10, 0, 240), NeckAt(98, 0, 262), HeadAt(166, 0, 352), JawAt(38, 0, -20), EarAt(6, 17, 33);
-	const FVector Shoulder(84, 40, 226), Elbow(56, 46, 160), Wrist(78, 44, 52), FrontToe(90, 44, 0);
+	const FVector FoxShoulder(84, 40, 226), Elbow(56, 46, 160), Wrist(78, 44, 52), FrontToe(90, 44, 0);
 	const FVector Hip(-112, 34, 236), Knee(-84, 46, 152), Hock(-140, 44, 76), RearToe(-122, 44, 0);
 	const FVector TailAt(-158, 0, 262);
 	constexpr float TailLength[3] = {106.f, 120.f, 108.f};
@@ -229,7 +229,7 @@ FDuckFoxKey UDuckFoxRigComponent::Locomotion() const
 	Trot.HeadPitch = -9.f;
 	Trot.Ears = 0.35f;
 	Trot.TailPitch = 40.f;
-	Trot.TailSpread = 46.f;
+	Trot.TailSpread = 78.f;
 
 	// Bounding: the back folds while the hind legs reach forward, and stretches when they push.
 	const float Fold = FMath::Cos(Turn - 0.5f);
@@ -241,7 +241,7 @@ FDuckFoxKey UDuckFoxRigComponent::Locomotion() const
 	Gallop.Ears = 0.85f;
 	Gallop.Jaw = 7.f;
 	Gallop.TailPitch = 17.f;
-	Gallop.TailSpread = 24.f;
+	Gallop.TailSpread = 44.f;
 	Gallop.TailSway = 1.5f;
 
 	FDuckFoxKey Key = Mix(Mix(Idle, Trot, Walk), Gallop, Run);
@@ -642,7 +642,10 @@ void UDuckFoxRigComponent::TickFeet(float DeltaTime, const FDuckFoxKey& Key)
 			// Lands ahead of its place, so that it passes below the joint in the middle of the step,
 			// and aims at a fixed place in the world, or it would still be moving when it touches the ground.
 			const float At = FMath::Min(Foot.Swing, 1.f);
-			const FVector Goal = Home + ((Going * (Cycle * (1.f - Airborne) * 0.5f)).GetClampedToMaxSize(105.) + Going * ((1.f - Foot.Swing) * Foot.SwingTime)) * (bMoving ? 1. : 0.);
+			FVector Goal = Home + ((Going * (Cycle * (1.f - Airborne) * 0.5f)).GetClampedToMaxSize(105.) + Going * ((1.f - Foot.Swing) * Foot.SwingTime)) * (bMoving ? 1. : 0.);
+			// Near the end the place is settled, whatever the pace does now.
+			if (At < 0.7f || Foot.Swing <= DeltaTime / FMath::Max(Foot.SwingTime, 0.05f)) Foot.Goal = Rig.TransformPosition(Goal);
+			else Goal = Rig.InverseTransformPosition(Foot.Goal);
 			const FVector Left = Rig.InverseTransformPosition(Foot.From);
 			Spot = FMath::Lerp(Left, Goal, Ease(0.f, 1.f, At));
 			const float High = FMath::Lerp(bMoving ? 26.f : 15.f, 52.f, Run);
@@ -723,7 +726,7 @@ void UDuckFoxRigComponent::PlaceBody(const FDuckFoxKey& Key)
 	{
 		const bool bFront = Leg < 2;
 		const float Side = SideOf(Leg);
-		const FVector Top0 = Sided(bFront ? Shoulder : Hip, Side), Mid0 = Sided(bFront ? Elbow : Knee, Side);
+		const FVector Top0 = Sided(bFront ? FoxShoulder : Hip, Side), Mid0 = Sided(bFront ? Elbow : Knee, Side);
 		const FVector Low0 = Sided(bFront ? Wrist : Hock, Side), Toe0 = Sided(bFront ? FrontToe : RearToe, Side);
 		const FQuat& Holder = bFront ? Front : Back;
 		const FVector Toe = FootSpot[Leg];
@@ -731,8 +734,8 @@ void UDuckFoxRigComponent::PlaceBody(const FDuckFoxKey& Key)
 		// The shoulder blade slides along with the leg.
 		if (bFront) Top += Holder.RotateVector(FVector(FMath::Clamp((Toe.X - Toe0.X) * 0.10, -11., 14.), 0., FMath::Clamp(Toe.Z * 0.09, 0., 14.)));
 
-		const float Upper = FVector::Dist(Top0, Mid0), Lower = FVector::Dist(Mid0, Low0);
-		const float Reach = (Upper + Lower) * 0.992f;
+		const float UpperPart = FVector::Dist(Top0, Mid0), LowerPart = FVector::Dist(Mid0, Low0);
+		const float Reach = (UpperPart + LowerPart) * 0.992f;
 		const FQuat PawBase = FMath::Lerp(FQuat::Identity, Body, Key.FootBody * Key.Free[Leg]).GetNormalized() * FRotator(0.f, Key.Yaw * 0.6f, 0.f).Quaternion();
 		float Pitch = FootPitch[Leg];
 		FQuat Paw;
@@ -747,13 +750,13 @@ void UDuckFoxRigComponent::PlaceBody(const FDuckFoxKey& Key)
 			Pitch -= FMath::Clamp(Missing * 1.1f, 2.f, 16.f);
 		}
 		const FVector Line = Low - Top;
-		const float Far = FMath::Clamp(Line.Size(), FMath::Abs(Upper - Lower) + 6.f, Reach);
+		const float Far = FMath::Clamp(Line.Size(), FMath::Abs(UpperPart - LowerPart) + 6.f, Reach);
 		const FVector Along = Line.GetSafeNormal(UE_SMALL_NUMBER, FVector::DownVector);
 		Low = Top + Along * Far;
 		const FVector Pole = Holder.RotateVector(FVector(bFront ? -1. : 1., Side * (bFront ? 0.14 : 0.30), 0.));
 		const FVector Bend = (Pole - Along * (Pole | Along)).GetSafeNormal(UE_SMALL_NUMBER, Holder.GetForwardVector());
-		const float Down = (Upper * Upper - Lower * Lower + Far * Far) / (2.f * Far);
-		const FVector Mid = Top + Along * Down + Bend * FMath::Sqrt(FMath::Max(0.f, Upper * Upper - Down * Down));
+		const float Down = (UpperPart * UpperPart - LowerPart * LowerPart + Far * Far) / (2.f * Far);
+		const FVector Mid = Top + Along * Down + Bend * FMath::Sqrt(FMath::Max(0.f, UpperPart * UpperPart - Down * Down));
 		const FVector Right = Holder.GetRightVector();
 		const FVector Mirror(1., -Side, 1.);
 		const int32 First = FirstLeg + Leg * 3;
