@@ -2893,282 +2893,272 @@ void ADuckHUD::DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 	auto* Registry = UDuckContentRegistry::Get(GetWorld());
 	const auto* Relics = PS ? PS->GetRelicComponent() : nullptr;
 	const auto* Inv = PS ? PS->GetInventoryComponent() : nullptr;
-	if (!Registry || !Relics || !Inv || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
+	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
+	if (!Registry || !Relics || !Inv || !GS || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
 
 	// Draw and hit-test in the same centered 720p space on wide and narrow displays.
+	constexpr float PanelW = 1240.f, PanelH = 688.f, Left = 24.f, Right = PanelW - 24.f;
 	const float S = FMath::Min(Canvas->ClipX / 1280.f, Canvas->ClipY / 720.f);
-	const float X = (Canvas->ClipX - 1240.f * S) * 0.5f;
-	const float Y = (Canvas->ClipY - 680.f * S) * 0.5f;
-	float MX = 0.f, MY = 0.f;
-	const bool bMouse = PC->GetMousePosition(MX, MY);
-	MX = (MX - X) / S;
-	MY = (MY - Y) / S;
+	const FMenuSpace U(*this, (Canvas->ClipX - PanelW * S) * 0.5f, (Canvas->ClipY - PanelH * S) * 0.5f, S, PC);
 	const bool bAdd = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
 	const bool bRemove = PC->WasInputKeyJustPressed(EKeys::RightMouseButton);
-	auto Hover = [&](float L, float T, float W, float H)
+	FString Hint;
+	auto Button = [&](float L, float T, float W, float H, const FString& Text, bool bActive = false, const FString& Help = FString())
 	{
-		return bMouse && MX >= L && MX < L + W && MY >= T && MY < T + H;
-	};
-	auto Rect = [&](float L, float T, float W, float H, FLinearColor Ink)
-	{
-		DrawRect(Ink, X + L * S, Y + T * S, W * S, H * S);
-	};
-	auto Label = [&](const FString& Text, float L, float CY, float W, float Size, FLinearColor Tint,
-		EDuckTextStyle Style = EDuckTextStyle::BodyReadable, EDuckTextAlign Align = EDuckTextAlign::Left)
-	{
-		DrawCombatLabel(Text, Tint, X + L * S, Y + CY * S, W * S, Size * S, Align, Style);
-	};
-	auto Button = [&](float L, float T, float W, const FString& Text, bool bActive = false)
-	{
-		const bool bHot = Hover(L, T, W, 42.f);
-		DrawButtonBoard(X + L * S, Y + T * S, W * S, 42.f * S, bActive, bHot);
-		Label(Text, L + W * 0.5f, T + 19.5f, W - 14.f, 14.f, ButtonInk(bActive), EDuckTextStyle::BodyReadable, EDuckTextAlign::Center);
+		const bool bHot = U.Over(L, T, W, H);
+		U.Button(Text, L, T, W, H, 15.f, bActive, bHot);
+		if (bHot && !Help.IsEmpty()) Hint = Help;
 		return bHot && bAdd;
 	};
-	DrawWindow(X, Y, S, 1240.f, 680.f, 78.f);
-	Label(TEXT("Sandbox"), 28.f, 42.f, 172.f, 28.f, Feather(), EDuckTextStyle::HeroTitle);
+	DrawWindow(U.X, U.Y, S, PanelW, PanelH, 70.f);
+	U.Text(TEXT("Sandbox"), Left + 4.f, 36.f, 32.f, 190.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	const TCHAR* TabNames[] = {TEXT("Relics"), TEXT("Gear"), TEXT("Levels")};
 	for (int32 Tab = 0; Tab < UE_ARRAY_COUNT(TabNames); ++Tab)
 	{
-		if (Button(206.f + 90.f * Tab, 21.f, 84.f, TabNames[Tab], PC->SandboxTab == Tab))
+		if (Button(228.f + 108.f * Tab, 16.f, 100.f, 42.f, TabNames[Tab], PC->SandboxTab == Tab))
 		{
 			PC->SandboxTab = Tab;
 			PC->bSandboxSearching = false;
 			SandboxSelection = 0;
+			SandboxScroll = 0;
 		}
 	}
+	// What happens in the world, what happens to you, and the way out
 	auto DrawFooter = [&](const FString& DefaultHint)
 	{
-		const FString Hint = PC->SandboxFeedback.IsEmpty() ? DefaultHint : PC->SandboxFeedback;
-		Label(Hint, 24.f, 591.f, 1192.f, 14.f, PC->SandboxFeedback.IsEmpty() ? Reed() : BillLit());
-		if (Button(24.f, 614.f, 126.f, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
-		if (Button(160.f, 614.f, 136.f, TEXT("Clear relics"))) PC->ClearSandboxRelics();
-		if (Button(306.f, 614.f, 150.f, TEXT("Reset combat"))) PC->ResetSandboxCombat();
-		if (Button(466.f, 614.f, 238.f, PC->bSandboxImmortal ? TEXT("Death protection on") : TEXT("Death protection off"), PC->bSandboxImmortal))
+		constexpr float T = 626.f, H = 46.f;
+		U.Fill(BrassRule(0.45f), Left, 585.f, Right - Left, 1.5f);
+		const FString Boss = ADuckBossCharacter::GetStageBossTitle(GS->StageIndex);
+		if (Button(24.f, T, 120.f, H, TEXT("Fight boss"), true, FString::Printf(TEXT("Fight %s, the boss of this level, as often as you like. You keep your build."), *Boss))) PC->FightSandboxBoss();
+		if (Button(152.f, T, 166.f, H, TEXT("Spawn miniboss"), false, TEXT("A miniboss comes near you. Each time it is another one."))) PC->SpawnSandboxMiniboss();
+		if (Button(326.f, T, 130.f, H, TEXT("Spawn pack"), false, TEXT("A pack of enemies comes near you."))) PC->SpawnSandboxPack();
+		if (Button(478.f, T, 206.f, H, PC->bSandboxImmortal ? TEXT("    Death protection on") : TEXT("    Death protection off"), false, TEXT("While it is on, nothing takes your last point of health.")))
 			PC->bSandboxImmortal = !PC->bSandboxImmortal;
-		if (Button(714.f, 614.f, 136.f, TEXT("Spawn pack"))) PC->SpawnSandboxPack();
-		if (Button(860.f, 614.f, 176.f, TEXT("Spawn miniboss"))) PC->SpawnSandboxMiniboss();
-		if (Button(1046.f, 614.f, 170.f, TEXT("[B] Resume"), true)) PC->ToggleSandboxPanel();
+		U.Disc(Hollow(), 498.f, T + H * 0.46f, 8.f, 8.f, 24);
+		U.Disc(PC->bSandboxImmortal ? Leaf() : Faded(0.5f), 498.f, T + H * 0.46f, 5.5f, 5.5f, 24);
+		if (Button(692.f, T, 138.f, H, TEXT("Reset combat"), false, TEXT("Removes enemies and the boss and heals you. You keep your build."))) PC->ResetSandboxCombat();
+		if (Button(838.f, T, 120.f, H, TEXT("Clear relics"), false, TEXT("Takes all relics away. Gear stays."))) PC->ClearSandboxRelics();
+		if (Button(980.f, T, 112.f, H, TEXT("Main menu"))) PC->ServerReturnToMainMenu();
+		if (Button(1100.f, T, 116.f, H, TEXT("[B] Resume"), true)) PC->ToggleSandboxPanel();
+		const bool bNews = Hint.IsEmpty() && !PC->SandboxFeedback.IsEmpty();
+		U.Text(!Hint.IsEmpty() ? Hint : bNews ? PC->SandboxFeedback : DefaultHint, Left + 4.f, 606.f, 15.f, Right - Left - 8.f, bNews ? BillLit() : !Hint.IsEmpty() ? Feather() : Reed());
 	};
+
 	if (PC->SandboxTab == 2)
 	{
-		const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
 		int32 Chosen = 0;
 		for (int32 Stage = 1; Stage <= DuckCampaign::Length; ++Stage)
 		{
 			const auto* Theme = Registry->GetThemeForStage(Stage);
 			if (!Theme) continue;
-			const float T = 90.f + 96.f * (Stage - 1);
-			const bool bHere = GS && GS->StageIndex == Stage;
-			const bool bHot = Hover(24.f, T, 1192.f, 88.f);
+			const uint32 Key = HashCombineFast(0x5A2Du, Stage);
+			const float In = Arrive(Key, 0.22f, (Stage - 1) * 0.02f);
+			if (In <= 0.f) continue;
+			constexpr float H = 90.f;
+			const float T = 86.f + 98.f * (Stage - 1);
+			const float L = Left + (1.f - In) * 18.f;
+			constexpr float W = Right - Left;
+			const bool bHere = GS->StageIndex == Stage;
+			const bool bHot = U.Over(Left, T, W, H);
+			const float Lit = Ease(HashCombineFast(Key, 7u), bHot ? 1.f : 0.f);
 			if (bHot && bAdd) Chosen = Stage;
-			if (bHot) DrawFocusRim(X + 24.f * S, Y + T * S, 1192.f * S, 88.f * S);
-			DrawBoard(X + 24.f * S, Y + T * S, 1192.f * S, 88.f * S, BottleLit(), 4.f * S);
-			Label(FString::FromInt(Stage), 66.f, T + 42.f, 50.f, 38.f, Feather(), EDuckTextStyle::HeroTitle, EDuckTextAlign::Center);
-			Label(Theme->DisplayName.ToString(), 110.f, T + 28.f, 800.f, 21.f, Feather(), EDuckTextStyle::SectionHeader);
-			Label(Theme->Description.ToString(), 110.f, T + 60.f, 880.f, 14.f, Reed());
-			if (bHere || bHot) Label(bHere ? TEXT("You are here. New map") : TEXT("Go here"), 1190.f, T + 42.f, 200.f, 15.f,
-				BillLit(), EDuckTextStyle::BodyReadable, EDuckTextAlign::Right);
+			if (bHot) U.Focus(L, T, W, H);
+			U.Board(FMath::Lerp(bHere ? Plank() : BottleLit(), Plank(), Lit), L, T, W, H, 4.f);
+			if (bHere) U.Fill(Bill(), L + 4.f, T + 12.f, 5.f, H - 26.f);
+			U.Text(FString::FromInt(Stage), L + 50.f, T + 43.f, 48.f, 60.f, bHere ? BillLit() : Feather(), EDuckTextAlign::Center, EDuckTextStyle::HeroTitle);
+			U.Text(Theme->DisplayName.ToString(), L + 100.f, T + 28.f, 25.f, 480.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			U.Text(Theme->Description.ToString(), L + 100.f, T + 60.f, 15.f, 690.f, Reed());
+			U.Text(ADuckBossCharacter::GetStageBossTitle(Stage), L + W - 24.f, T + 28.f, 17.f, 340.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+			U.Text(bHot ? (bHere ? TEXT("Click for a new map") : TEXT("Click to go there")) : bHere ? TEXT("You are here") : TEXT("Boss"), L + W - 24.f, T + 60.f, 15.f, 340.f,
+				bHere || bHot ? BillLit() : Reed(), EDuckTextAlign::Right);
 		}
 		DrawFooter(TEXT("Click a level to go there. You keep your relics and gear, and every visit makes a new map."));
 		// Last: this replaces the world the panel was drawn over.
 		if (Chosen && PC->bSandboxPanelOpen) PC->GoToSandboxStage(Chosen);
 		return;
 	}
+
+	// --- Search, and one row of filters ---
 	const bool bGear = PC->SandboxTab == 1;
 	auto& Filter = PC->SandboxFilters[PC->SandboxTab];
-	const float SearchW = bGear ? 418.f : 300.f;
-	const bool bSearchHover = Hover(482.f, 21.f, SearchW, 42.f);
+	constexpr float SearchX = 562.f, SearchW = Right - SearchX;
+	const bool bSearchHover = U.Over(SearchX, 16.f, SearchW, 42.f);
 	if (bAdd || bRemove) PC->bSandboxSearching = bAdd && bSearchHover;
-	if (PC->bSandboxSearching || bSearchHover) DrawFocusRim(X + 482.f * S, Y + 21.f * S, SearchW * S, 42.f * S);
-	DrawBoard(X + 482.f * S, Y + 21.f * S, SearchW * S, 42.f * S, Hollow());
-	const FString Search = Filter.Query.IsEmpty() && !PC->bSandboxSearching
-		? FString(TEXT("[/] Search by name or effect")) : Filter.Query.Right(28) + (PC->bSandboxSearching ? TEXT("|") : TEXT(""));
-	Label(Search, 495.f, 42.f, SearchW - 25.f, 15.f, Filter.Query.IsEmpty() && !PC->bSandboxSearching ? Faded() : Feather());
-	auto SortButton = [&](float L, float W, const TCHAR* Title, DuckSandbox::ESort Order)
+	if (PC->bSandboxSearching || bSearchHover) U.Focus(SearchX, 16.f, SearchW, 42.f);
+	U.Board(Hollow(), SearchX, 16.f, SearchW, 42.f);
+	const bool bPrompt = Filter.Query.IsEmpty() && !PC->bSandboxSearching;
+	U.Text(bPrompt ? FString(TEXT("[/] Search by name or effect")) : Filter.Query.Right(48) + (PC->bSandboxSearching ? TEXT("|") : TEXT("")),
+		SearchX + 16.f, 37.f, 17.f, SearchW - 32.f, bPrompt ? Reed() : Feather());
+
+	constexpr float RowT = 82.f, RowH = 32.f;
+	auto Chip = [&](float L, float W, const FString& Text, bool bOn)
 	{
-		if (Button(L, 21.f, W, Title, Filter.Sort == Order)) Filter.Sort = Order;
+		const bool bHot = U.Over(L, RowT, W, RowH);
+		const float Lit = Ease(HashCombineFast(0xC41Fu, FMath::RoundToInt(L)), bHot ? 1.f : 0.f);
+		U.Board(bOn ? FMath::Lerp(Bill(), BillLit(), Lit) : FMath::Lerp(BottleLit(), ScaleRGB(Plank(), 1.3f, 1.f), Lit), L, RowT, W, RowH);
+		U.Text(Text, L + W * 0.5f, RowT + RowH * 0.5f, 14.f, W - 2.f, ButtonInk(bOn), EDuckTextAlign::Center);
+		return bHot && bAdd;
 	};
-	SortButton(bGear ? 910.f : 792.f, 78.f, TEXT("A-Z"), DuckSandbox::ESort::Name);
-	SortButton(bGear ? 994.f : 876.f, 100.f, TEXT("Rarity"), DuckSandbox::ESort::Rarity);
-	if (!bGear) SortButton(982.f, 112.f, TEXT("Synergy"), DuckSandbox::ESort::Synergy);
-	if (Button(1100.f, 21.f, 116.f, TEXT("Clear filters")))
+	if (!bGear)
+	{
+		float L = Left;
+		for (int32 I = 0; I < static_cast<int32>(DuckSandbox::ETag::Count); ++I)
+		{
+			const auto Tag = static_cast<DuckSandbox::ETag>(I);
+			const uint32 Bit = DuckSandbox::Bit(Tag);
+			if (Chip(L, 75.f, DuckSandbox::Label(Tag), (Filter.Tags & Bit) != 0)) Filter.Tags ^= Bit;
+			L += 79.f;
+		}
+		// Only says something once two filters are on.
+		if (FMath::CountBits(Filter.Tags) > 1 && Chip(L + 6.f, 92.f, Filter.bMatchAll ? TEXT("Match all") : TEXT("Match any"), false)) Filter.bMatchAll = !Filter.bMatchAll;
+	}
+	if ((Filter.Tags || !Filter.Query.IsEmpty()) && Chip(bGear ? Left : 916.f, 58.f, TEXT("Clear"), false))
 	{
 		Filter.Query.Reset();
 		Filter.Tags = 0;
 		Filter.bMatchAll = false;
 	}
-	if (!bGear)
+	const struct { const TCHAR* Title; DuckSandbox::ESort Order; float W; } Sorts[] = {
+		{TEXT("Synergy"), DuckSandbox::ESort::Synergy, 80.f}, {TEXT("Rarity"), DuckSandbox::ESort::Rarity, 68.f}, {TEXT("A-Z"), DuckSandbox::ESort::Name, 54.f}};
+	float SortX = Right;
+	for (const auto& Sort : Sorts)
 	{
-		for (int32 I = 0; I < static_cast<int32>(DuckSandbox::ETag::Count); ++I)
-		{
-			const auto Tag = static_cast<DuckSandbox::ETag>(I);
-			const uint32 Bit = DuckSandbox::Bit(Tag);
-			const float L = 24 + 98 * (I % 8), T = 85 + 32 * (I / 8);
-			const bool bHot = Hover(L, T, 95, 29);
-			if (bHot && bAdd) Filter.Tags ^= Bit;
-			const bool bOn = (Filter.Tags & Bit) != 0;
-			DrawBoard(X + L * S, Y + T * S, 95.f * S, 29.f * S, bOn ? Bill() : bHot ? Plank() : BottleLit());
-			Label(DuckSandbox::Label(Tag), L + 47.5f, T + 14, 86, 13, ButtonInk(bOn), EDuckTextStyle::BodyReadable, EDuckTextAlign::Center);
-		}
-		if (Button(811, 94, 86, Filter.bMatchAll ? TEXT("All") : TEXT("Any"), true))
-			Filter.bMatchAll = !Filter.bMatchAll;
+		if (bGear && Sort.Order == DuckSandbox::ESort::Synergy) continue;
+		SortX -= Sort.W;
+		if (Chip(SortX, Sort.W, Sort.Title, Filter.Sort == Sort.Order)) Filter.Sort = Sort.Order;
+		SortX -= 4.f;
 	}
+	U.Text(TEXT("Sort"), SortX - 6.f, RowT + RowH * 0.5f, 14.f, 50.f, Reed(), EDuckTextAlign::Right);
 
+	// --- The grid. The wheel and the arrow keys scroll it. ---
 	const TArray<DuckSandbox::FChoice> Choices = DuckSandbox::BuildChoices(*Registry, Relics, PC->SandboxTab, Filter, Inv);
+	constexpr float GridT = 128.f, GridH = 446.f, GridW = 776.f;
+	const int32 Columns = bGear ? 2 : 4;
+	const int32 Shown = bGear ? 6 : 5;
+	const float Pitch = GridW / Columns;
+	const float Step = (GridH + 8.f) / Shown;
+	const int32 Rows = FMath::DivideAndRoundUp(Choices.Num(), Columns);
+	if (!PC->bSandboxSearching)
+	{
+		const bool bOver = U.Over(Left, GridT, GridW + 18.f, GridH);
+		if (PC->WasInputKeyJustPressed(EKeys::Down) || (bOver && PC->WasInputKeyJustPressed(EKeys::MouseScrollDown))) ++SandboxScroll;
+		if (PC->WasInputKeyJustPressed(EKeys::Up) || (bOver && PC->WasInputKeyJustPressed(EKeys::MouseScrollUp))) --SandboxScroll;
+		if (PC->WasInputKeyJustPressed(EKeys::PageDown)) SandboxScroll += Shown;
+		if (PC->WasInputKeyJustPressed(EKeys::PageUp)) SandboxScroll -= Shown;
+	}
+	SandboxScroll = FMath::Clamp(SandboxScroll, 0, FMath::Max(0, Rows - Shown));
+	SandboxSelection = FMath::Clamp(SandboxSelection, 0, FMath::Max(0, Choices.Num() - 1));
 	if (Choices.IsEmpty())
 	{
-		const FString EmptyMsg = bGear
-			? TEXT("No gear matches your search. Clear search to view all weapons & active items.")
-			: TEXT("No matches. Try fewer filters or clear the search.");
-		Label(EmptyMsg, 460.f, 346.f, 790.f, 18.f, Feather(),
-			EDuckTextStyle::BodyReadable, EDuckTextAlign::Center);
+		U.Text(TEXT("Nothing matches"), Left + GridW * 0.5f, GridT + 170.f, 28.f, GridW - 40.f, Feather(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
+		U.Text(TEXT("Use fewer filters or clear the search."), Left + GridW * 0.5f, GridT + 206.f, 17.f, GridW - 40.f, Reed(), EDuckTextAlign::Center);
 	}
-	const int32 Columns = bGear ? 2 : 4;
-	const int32 Rows = FMath::Max(bGear ? 6 : 8, FMath::DivideAndRoundUp(Choices.Num(), Columns));
-	const float Pitch = 880.f / Columns;
-	const float Step = (bGear ? 480.f : 416.f) / Rows;
-	const float Icon = FMath::Min(56.f, Step - 16.f);
-	SandboxSelection = FMath::Clamp(SandboxSelection, 0, FMath::Max(0, Choices.Num() - 1));
-	for (int32 I = 0; I < Choices.Num(); ++I)
+	for (int32 I = SandboxScroll * Columns; I < FMath::Min(Choices.Num(), (SandboxScroll + Shown) * Columns); ++I)
 	{
 		const auto& Choice = Choices[I];
-		const float L = 24.f + (I % Columns) * Pitch;
-		const float T = (bGear ? 92.f : 155.f) + (I / Columns) * Step;
-		const float W = Pitch - 7.f;
-		const float H = Step - 6.f;
-		const bool bHover = Hover(L, T, W, H);
+		const int32 Row = I / Columns - SandboxScroll;
+		const float L = Left + (I % Columns) * Pitch;
+		const float T = GridT + Row * Step;
+		const float W = Pitch - 8.f;
+		const float H = Step - 8.f;
+		const bool bHover = U.Over(L, T, W, H);
 		if (bHover)
 		{
 			SandboxSelection = I;
 			if (Choice.Relic && (bAdd || bRemove)) PC->AdjustSandboxRelic(Choice.Relic, bAdd ? 1 : -1);
 			if (Choice.Item && bAdd) PC->EquipSandboxItem(Choice.Item);
 		}
+		const uint32 Key = HashCombineFast(GetTypeHash(Choice.Name), 0x6B1Du + PC->SandboxTab);
+		const float In = Arrive(Key, 0.2f, Row * 0.018f);
+		const float Lit = Ease(Key, bHover ? 1.f : 0.f);
+		if (In <= 0.f) continue;
+		const float DL = L + (1.f - In) * 14.f;
 		const int32 Stacks = Choice.Relic ? Relics->GetRelicStacks(Choice.Relic) : 0;
-		const bool bEquipped = Choice.Item && (Inv->EquippedWeapon == Choice.Item || Inv->ActiveItem == Choice.Item);
-		const FLinearColor Tint = GetRichRarityColor(Choice.Relic ? Choice.Relic->Rarity : Choice.Item->Rarity);
-		if (bHover || SandboxSelection == I) DrawFocusRim(X + L * S, Y + T * S, W * S, H * S);
-		if (bHover || SandboxSelection == I || Stacks || bEquipped) DrawBoard(X + L * S, Y + T * S, W * S, H * S, Stacks || bEquipped ? Plank() : BottleLit());
-		const float IX = X + (L + 5.f) * S;
-		const float IY = Y + (T + (H - Icon) * 0.5f) * S;
-		if (Choice.Relic) DrawRelicIconOrEmblem(Choice.Relic, IX, IY, Icon * S);
-		else DrawItemEmblem(Choice.Item, IX, IY, Icon * S);
-		const float TextL = L + Icon + 12.f;
-		Label(Choice.Name, TextL, T + H * 0.5f - 10.f, W - Icon - 18.f, bGear ? 17.f : 14.f, Feather());
-		FString Info;
-		if (Choice.Relic)
+		const bool bOwned = Stacks > 0 || (Choice.Item && (Inv->EquippedWeapon == Choice.Item || Inv->ActiveItem == Choice.Item));
+		const FLinearColor Tint = GetRichRarityColor(Choice.Rarity);
+		if (SandboxSelection == I) U.Focus(DL, T, W, H);
+		U.Board(FMath::Lerp(bOwned ? Plank() : BottleLit(0.55f), ScaleRGB(Plank(), 1.25f, 1.f), Lit), DL, T, W, H);
+		if (bOwned) U.Fill(Bill(), DL + 3.f, T + 10.f, 4.f, H - 20.f);
+		const float Icon = Choice.Relic ? 54.f : H - 20.f;
+		const float IconY = T + (H - Icon) * 0.5f - 1.f;
+		if (Choice.Relic) DrawRelicIconOrEmblem(Choice.Relic, U.X + (DL + 11.f) * S, U.Y + IconY * S, Icon * S);
+		else DrawItemEmblem(Choice.Item, U.X + (DL + 11.f) * S, U.Y + IconY * S, Icon * S);
+		const float TextL = DL + Icon + 19.f;
+		const float TextW = DL + W - 3.f - TextL;
+		if (Choice.Item)
 		{
-			if (Filter.Sort == DuckSandbox::ESort::Synergy)
-			{
-				Info = DuckSandbox::TagLine(Choice.Tags);
-			}
-			if (Info.IsEmpty())
-			{
-				Info = DuckColors::GetRarityName(Choice.Rarity);
-			}
+			U.Text(Choice.Name, TextL, T + H * 0.34f, 20.f, TextW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			U.Text(Choice.Item->Category == EDuckItemCategory::Weapon ? TEXT("Weapon") : TEXT("Active item"), TextL, T + H * 0.72f, 14.f, TextW - 84.f, Tint);
+			if (bOwned) U.Text(TEXT("Equipped"), DL + W - 12.f, T + H * 0.72f, 14.f, 80.f, BillLit(), EDuckTextAlign::Right);
+			continue;
 		}
-		else
+		// Long names take two lines instead of shrinking.
+		const bool bTwo = WrapStyledText(Choice.Name, TextW * S, EDuckTextStyle::MenuText, 15.f * S / CachedUiScale).Num() > 1;
+		U.Paragraph(Choice.Name, TextL, T + (bTwo ? 17.f : 27.f), 15.f, 18.f, TextW, 2, Feather());
+		FString Info = Filter.Sort == DuckSandbox::ESort::Synergy ? DuckSandbox::TagLine(Choice.Tags) : FString();
+		if (Info.IsEmpty()) Info = DuckColors::GetRarityName(Choice.Rarity);
+		U.Text(Info, TextL, T + (bTwo ? 58.f : 52.f), 13.f, TextW - (Stacks ? 36.f : 0.f), Tint);
+		if (Stacks)
 		{
-			Info = Choice.Item->Category == EDuckItemCategory::Weapon ? TEXT("Weapon") : TEXT("Active equipment");
+			U.Board(Bill(), DL + W - 42.f, T + H - 29.f, 34.f, 22.f);
+			U.Text(FString::Printf(TEXT("x%d"), Stacks), DL + W - 25.f, T + H - 18.f, 15.f, 32.f, Bark(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
 		}
-		Label(Info, TextL, T + H * 0.5f + 12.f, W - Icon - (bGear ? 104.f : 52.f), 12.f, Tint, EDuckTextStyle::BadgeCompact);
-		Label(Choice.Relic ? FString::Printf(TEXT("×%d"), Stacks) : bEquipped ? FString(TEXT("Equipped")) : FString(TEXT("Equip")), L + W - 10.f, T + H * 0.5f + 12.f,
-			80.f, 13.f, bEquipped || Stacks ? Feather() : Reed(), EDuckTextStyle::BadgeCompact, EDuckTextAlign::Right);
+	}
+	if (Rows > Shown)
+	{
+		constexpr float TrackX = Left + GridW + 2.f;
+		const float Part = float(Shown) / Rows;
+		const float At = Ease(0x5C11u, float(SandboxScroll) / Rows);
+		U.Fill(Hollow(), TrackX, GridT, 6.f, GridH);
+		U.Fill(BrassRule(), TrackX, GridT + GridH * At, 6.f, GridH * Part);
 	}
 
-	DrawBoard(X + 914.f * S, Y + 92.f * S, 302.f * S, 474.f * S, Hollow(0.8f));
+	// --- What it does ---
+	constexpr float DX = 826.f, DW = Right - DX, DIn = DX + 20.f, DInW = DW - 40.f;
+	U.Board(Hollow(0.8f), DX, GridT, DW, GridH);
+	constexpr float SynergyY = GridT + 322.f;
 	if (Choices.IsValidIndex(SandboxSelection))
 	{
 		const auto& Selected = Choices[SandboxSelection];
-		const auto Rarity = Selected.Relic ? Selected.Relic->Rarity : Selected.Item->Rarity;
-		const auto Tint = GetRichRarityColor(Rarity);
-		const FString Desc = (Selected.Relic ? Selected.Relic->Description : Selected.Item->Description).ToString();
-		const FString SynergyChip = Selected.Relic ? DuckSandbox::TagLine(Selected.Tags) : FString();
-		Label(DuckColors::GetRarityName(Rarity), 934.f, 118.f, 262.f, 14.f, Tint, EDuckTextStyle::BadgeCompact);
-		Label(Selected.Name, 934.f, 145.f, 262.f, 21.f, Feather(), EDuckTextStyle::SectionHeader);
-		float DescStartY = 188.f;
-		float DescMaxH = 212.f;
-		if (!SynergyChip.IsEmpty())
+		constexpr float Art = 104.f;
+		const float In = Arrive(HashCombineFast(GetTypeHash(Selected.Name), 0xDE7Au), 0.16f);
+		const float AX = DIn + (1.f - In) * 12.f;
+		if (Selected.Relic) DrawRelicIconOrEmblem(Selected.Relic, U.X + AX * S, U.Y + (GridT + 20.f) * S, Art * S);
+		else DrawItemEmblem(Selected.Item, U.X + AX * S, U.Y + (GridT + 20.f) * S, Art * S);
+		constexpr float TX = DIn + Art + 18.f, TW = DInW - Art - 18.f;
+		const int32 NameLines = FMath::Min(2, WrapStyledText(Selected.Name, TW * 0.86f * S, EDuckTextStyle::MenuText, 26.f * S / CachedUiScale).Num());
+		if (NameLines > 1)
 		{
-			Label(SynergyChip, 934.f, 174.f, 262.f, 13.f, Reed());
-			DescStartY = 207.f;
-			DescMaxH = 192.f;
+			FString First, Second;
+			Selected.Name.Split(TEXT(" "), &First, &Second, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+			U.Text(First, TX, GridT + 36.f, 26.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			U.Text(Second, TX, GridT + 64.f, 26.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		}
-		auto Lines = WrapStyledText(Desc, 262.f * S, EDuckTextStyle::BodyReadable, 15.f * S / CachedUiScale);
-		const int32 DetailsStart = Lines.Num();
-		const TArray<FString> Details = GetDetailLines(nullptr, Selected.Relic, Selected.Item);
-		const bool bDetails = !Details.IsEmpty() && WantsDetails();
-		if (bDetails)
-		{
-			for (const FString& Line : Details) Lines.Append(WrapStyledText(Line, 262.f * S, EDuckTextStyle::BodyReadable, 15.f * S / CachedUiScale));
-		}
-		else if (!Details.IsEmpty()) Lines.Add(TEXT("Hold Alt for damage details"));
-		const float LineH = FMath::Min(23.f, DescMaxH / FMath::Max(1, Lines.Num()));
-		for (int32 I = 0; I < Lines.Num(); ++I)
-			Label(Lines[I], 934.f, DescStartY + I * LineH, 262.f, FMath::Min(15.f, LineH * 0.72f),
-				I < DetailsStart ? Feather(0.95f) : bDetails ? BillLit() : Reed());
+		else U.Text(Selected.Name, TX, GridT + 48.f, 28.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const FString Kind = Selected.Relic ? TEXT(" relic") : Selected.Item->Category == EDuckItemCategory::Weapon ? TEXT(" weapon") : TEXT(" active item");
+		U.Text(DuckColors::GetRarityName(Selected.Rarity) + Kind, TX, GridT + 91.f, 16.f, TW, GetRichRarityColor(Selected.Rarity));
+		const FString Tags = Selected.Relic ? DuckSandbox::TagLine(Selected.Tags) : FString();
+		if (!Tags.IsEmpty()) U.Text(Tags, TX, GridT + 113.f, 14.f, TW, Reed());
+		DrawExplanation(U, (Selected.Relic ? Selected.Relic->Description : Selected.Item->Description).ToString(), Selected.Relic, Selected.Item, nullptr,
+			DIn, GridT + 142.f, DInW, SynergyY - GridT - 152.f, 19.f);
 	}
-	else
-	{
-		Label(bGear ? TEXT("No gear selected") : TEXT("No relic selected"),
-			934.f, 118.f, 262.f, 14.f, Reed(), EDuckTextStyle::BadgeCompact);
-		const FString EmptyHint = bGear
-			? TEXT("Clear the search box to inspect and equip weapons or active items.")
-			: TEXT("Adjust checked synergy tags, switch Any / All, or clear the search to inspect relics.");
-		const auto Lines = WrapStyledText(EmptyHint, 262.f * S, EDuckTextStyle::BodyReadable, 14.5f * S / CachedUiScale);
-		for (int32 I = 0; I < Lines.Num(); ++I)
-			Label(Lines[I], 934.f, 152.f + I * 21.f, 262.f, 14.5f, Reed(0.95f));
-	}
-	Rect(934.f, 411.f, 262.f, 2.f, Seam());
 	{
 		const FDuckSynergyProfile Profile = Relics->GetSynergyProfile();
-		const bool bHasTriggers = Profile.HasAnyTrigger();
-		const bool bHasModifiers = Profile.HasAnyModifier();
-
-		const FString HeaderText = bHasModifiers || bHasTriggers
-			? PrimarySynergyHint(Profile, PS, PC) : FString(TEXT("Try an attack modifier"));
-		const FLinearColor HeaderColor = bHasModifiers ? Speculum() : Feather();
-		Label(HeaderText, 934.f, 428.f, 262.f, 13.5f, HeaderColor, EDuckTextStyle::BadgeCompact);
-
-		const FString TriggerText = bHasTriggers ? ExtraAttackHints(Profile) :
-			bHasModifiers ? TEXT("Strike a foe to apply these effects.") : TEXT("Add Kingfisher Beak to pierce a foe.");
-
-		TArray<FString> ModifierLabels = Profile.GetActiveModifierLabels();
-		const FString ModifierText = ModifierLabels.IsEmpty()
-			? TEXT("Modifiers apply to ranged shots and relic shots.")
-			: FString::Join(ModifierLabels, TEXT(", "));
-
-		auto DrawWrappedBlock = [&](const FString& Text, float StartY, int32 MaxLines, FLinearColor Color) -> float
-		{
-			const float BodyPt = 12.f * S / CachedUiScale;
-			TArray<FString> Wrapped = WrapStyledText(Text, 262.f * S, EDuckTextStyle::BodyReadable, BodyPt);
-			const int32 Count = FMath::Min(Wrapped.Num(), MaxLines);
-			if (Wrapped.Num() > MaxLines && Count > 0)
-			{
-				FString& Last = Wrapped[Count - 1];
-				if (Last.Len() > 3)
-				{
-					Last = Last.Left(Last.Len() - 3).TrimEnd() + TEXT("...");
-				}
-			}
-			for (int32 I = 0; I < Count; ++I)
-			{
-				Label(Wrapped[I], 934.f, StartY + I * 14.f, 262.f, 12.f, Color, EDuckTextStyle::BodyReadable);
-			}
-			return StartY + FMath::Max(1, Count) * 14.f;
-		};
-
-		const float CurY = DrawWrappedBlock(TriggerText, 446.f, 2, bHasTriggers ? Feather() : Reed(0.9f));
-		DrawWrappedBlock(ModifierText, CurY + 3.f, 3, bHasModifiers ? Speculum() : Reed(0.9f));
-		Label(FString::Printf(TEXT("%d relics held"), Relics->GetTotalRelicCount()),
-			934.f, 550.f, 262.f, 14.f, Reed(), EDuckTextStyle::MenuText);
+		const bool bTriggers = Profile.HasAnyTrigger();
+		const TArray<FString> Modifiers = Profile.GetActiveModifierLabels();
+		U.Fill(BrassRule(0.5f), DIn, SynergyY, DInW, 1.5f);
+		U.Text(TEXT("Your build"), DIn, SynergyY + 21.f, 18.f, DInW * 0.6f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const int32 Held = Relics->GetTotalRelicCount();
+		U.Text(FString::Printf(TEXT("%d %s"), Held, Held == 1 ? TEXT("relic") : TEXT("relics")), DIn + DInW, SynergyY + 21.f, 15.f, DInW * 0.4f, Reed(), EDuckTextAlign::Right);
+		FString Words = Modifiers.IsEmpty() ? FString() : TEXT("Shots: ") + FString::Join(Modifiers, TEXT(", ")) + TEXT(". ");
+		if (bTriggers) Words += ExtraAttackHints(Profile);
+		else if (Modifiers.IsEmpty()) Words = TEXT("No shot effects yet. Kingfisher Beak is a good start: it makes shots pierce.");
+		DrawExplanation(U, Words, nullptr, nullptr, nullptr, DIn, SynergyY + 40.f, DInW, GridT + GridH - SynergyY - 48.f, 15.f);
 	}
 
-	const FString MatchLabel = (Choices.Num() == 1) ? TEXT("1 match") : FString::Printf(TEXT("%d matches"), Choices.Num());
-	const FString DefaultHint = bGear
-		? FString::Printf(TEXT("%s. Click to equip. Weapons change your stats and what Echoing Armory shoots."), *MatchLabel)
-		: FString::Printf(TEXT("%s. Left click adds one, right click takes one away. AP is Attack Power, [+] is for each extra copy."), *MatchLabel);
-	DrawFooter(DefaultHint);
+	DrawFooter(bGear
+		? TEXT("Click to equip. Weapons change your stats and what Echoing Armory shoots.")
+		: TEXT("Left click adds one, right click takes one away. AP is Attack Power, [+] is for each extra copy."));
 }
 
 void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
@@ -3179,91 +3169,40 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 	const ADuckPlayerController* PC = Cast<ADuckPlayerController>(GetOwningPlayerController());
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 
-	// One row per player, your own first
+	// Your own row first. Pointing at somebody shows their relics, until the page closes or you point at another.
 	TArray<const ADuckPlayerState*> Players = {PS};
 	for (const TWeakObjectPtr<ADuckPlayerState>& Member : PartyView.Members)
 	{
 		if (Member.IsValid()) Players.AddUnique(Member.Get());
 	}
-
-	constexpr float DesignW = 880.f;
-	constexpr float Pad = 12.f;
-	constexpr float HeaderH = 34.f;
-	constexpr float StatsH = 56.f;
-	constexpr float RowGap = 6.f;
-	constexpr float RowPad = 7.f;
-	constexpr float RelicX = 300.f;
-	constexpr float RelicW = DesignW - Pad - RowPad - RelicX;
-	constexpr float IconGap = 4.f;
-	const float S = FMath::Min3(Canvas->ClipX / 1080.f, Canvas->ClipY / 760.f, 1.5f);
-	const float Top = 18.f * S;
-	const float RoomH = (GetAbilityDockTopY() - 30.f - Top) / S;
-
-	const FDuckSynergyProfile Profile = PS->GetRelicComponent() ? PS->GetRelicComponent()->GetSynergyProfile() : FDuckSynergyProfile{};
-	const TArray<FString> Modifiers = Profile.GetActiveModifierLabels();
-	const float FooterH = Modifiers.IsEmpty() ? 0.f : 20.f;
-
-	// Icons shrink together only when many relics no longer fit above the ability bar.
-	float Icon = 38.f;
-	int32 Columns = 1;
-	TArray<float> RowHeights;
-	float PanelH = 0.f;
-	for (; ; Icon -= 2.f)
+	const bool bParty = Players.Num() > 1;
+	const double Now = FPlatformTime::Seconds();
+	if (Now - InventorySeen > 0.25)
 	{
-		Columns = FMath::Max(1, FMath::FloorToInt((RelicW + IconGap) / (Icon + IconGap)));
-		RowHeights.Reset();
-		PanelH = HeaderH + StatsH + FooterH + Pad;
-		for (const ADuckPlayerState* Player : Players)
-		{
-			const UDuckRelicComponent* Held = Player->GetRelicComponent();
-			const int32 Lines = FMath::Max(1, FMath::DivideAndRoundUp(Held ? Held->Relics.Entries.Num() : 0, Columns));
-			RowHeights.Add(RowPad * 2.f + FMath::Max(38.f, Lines * (Icon + IconGap) - IconGap));
-			PanelH += RowHeights.Last() + RowGap;
-		}
-		if (PanelH <= RoomH || Icon <= 20.f) break;
+		InventoryHolder = PS;
+		InventoryPick = NAME_None;
 	}
+	InventorySeen = Now;
+	if (!Players.Contains(InventoryHolder.Get())) InventoryHolder = PS;
 
-	const float X = (Canvas->ClipX - DesignW * S) * 0.5f;
-	const float Y = Top;
-	float MouseX = -1.f, MouseY = -1.f;
-	if (PC) PC->GetMousePosition(MouseX, MouseY);
+	// The page ends above the ability bar, which stays in use.
+	constexpr float W = 1216.f;
+	const float S = FMath::Min(Canvas->ClipX / 1280.f, Canvas->ClipY / 720.f);
+	const float In = Arrive(0x7AB1u, 0.18f);
+	const float H = FMath::Clamp((GetAbilityDockTopY() - 30.f) / S - 20.f, 420.f, 620.f);
+	const FMenuSpace U(*this, (Canvas->ClipX - W * S) * 0.5f, (12.f - 14.f * (1.f - In)) * S, S, PC);
+	constexpr float HeadH = 48.f;
+	DrawMallardBoard(U.X, U.Y, W * S, H * S, HeadH * S, BottleLit(0.97f), Bottle(0.96f));
 
-	const FMenuSpace U(*this, X, Y, S);
-	auto Text = [&](const FString& Words, float TX, float CY, float Size, float MaxW, FLinearColor Color, EDuckTextAlign Align,
-		EDuckTextStyle Style = EDuckTextStyle::BadgeCompact)
-	{
-		const float Pt = Size * S / CachedUiScale;
-		const FVector2D Extent = MeasureStyledText(Words, Style, Pt);
-		if (Extent.X <= 0.f || Extent.Y <= 0.f || MaxW <= 0.f) return;
-		const float Fit = FMath::Min(1.f, MaxW * S / float(Extent.X));
-		DrawStyledText(Words, Color, X + TX * S, Y + CY * S - Extent.Y * Fit * 0.5f, Style, Align, Pt, Fit);
-	};
-	auto Badge = [&](const FString& Words, float Right, float Bottom, FLinearColor Color)
-	{
-		const float W = Words.Len() * 6.6f + 6.f;
-		U.Board(PondShade(0.92f), Right - W, Bottom - 14.f, W, 14.f);
-		Text(Words, Right - W * 0.5f, Bottom - 7.f, 11.f, W - 2.f, Color, EDuckTextAlign::Center);
-	};
-	auto Hover = [&](float RX, float RY, float Size, const FString& Title, const FString& Subtitle, const FString& Words, FLinearColor Color) -> FDuckHudHoverTarget&
-	{
-		FDuckHudHoverTarget& Target = AddHoverTarget(X + RX * S, Y + RY * S, Size * S, Title, Subtitle, Words, Color);
-		Target.bInInventoryPanel = true;
-		if (Target.Rect.IsInside(FVector2D(MouseX, MouseY))) U.Frame(NeckRing(), RX - 2.f, RY - 2.f, Size + 4.f, Size + 4.f, 2.5f);
-		return Target;
-	};
-
-	DrawMallardBoard(X, Y, DesignW * S, PanelH * S, (HeaderH - 4.f) * S, BottleLit(), Bottle(0.95f));
-
-	// --- Run line ---
+	// --- Where the run is ---
 	{
 		FString Run;
 		if (GS)
 		{
 			const int32 Elapsed = FMath::Max(0, FMath::FloorToInt(GS->RunElapsedSeconds));
-			Run = FString::Printf(TEXT("Stage %d, %s  %02d:%02d"), GS->StageIndex, *GS->ActiveThemeName, Elapsed / 60, Elapsed % 60);
-			const float Threat = GS->GetShownThreat();
-			Text(FString::Printf(TEXT("%s  %.1fx"), *GS->GetThreatTierLabel(), Threat), DesignW - Pad - 4.f, HeaderH * 0.5f - 1.f, 14.f, 300.f, Feather(), EDuckTextAlign::Right,
-				EDuckTextStyle::SectionHeader);
+			Run = FString::Printf(TEXT("Stage %d, %s"), GS->StageIndex, *SentenceCase(GS->ActiveThemeName));
+			U.Text(FString::Printf(TEXT("%s %.1fx    %02d:%02d"), *GS->GetThreatTierLabel(), GS->GetShownThreat(), Elapsed / 60, Elapsed % 60),
+				W - 26.f, HeadH * 0.5f - 1.f, 18.f, 420.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
 		}
 		// Next to a chest that can copy a relic, Tab says which one.
 		auto* Char = PC ? Cast<ADuckPlayerCharacter>(PC->GetPawn()) : nullptr;
@@ -3271,139 +3210,263 @@ void ADuckHUD::DrawInventoryDashboard(ADuckPlayerState* PS)
 		int32 Cost = 0;
 		const auto* Chest = Char ? Cast<ADuckLootChest>(Char->FindFocusedInteractable(Prompt, Cost)) : nullptr;
 		const auto* Offer = Chest ? Chest->GetStackOffer(Char) : nullptr;
-		if (Offer)
-		{
-			Run = FString::Printf(TEXT("[%s] Copy %s for %d gold"), *PC->GetBoundKeyLabel(EDuckBindableAction::Interact), *Offer->DisplayName.ToString(), Cost);
-		}
-		Text(Run, Pad + 4.f, HeaderH * 0.5f - 1.f, 15.f, DesignW - 330.f, Offer ? BillLit() : Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		if (Offer) Run = FString::Printf(TEXT("[%s] Copy %s for %d gold"), *PC->GetBoundKeyLabel(EDuckBindableAction::Interact), *Offer->DisplayName.ToString(), Cost);
+		U.Text(Run, 26.f, HeadH * 0.5f - 1.f, 20.f, 720.f, Offer ? BillLit() : Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	}
 
-	// --- Players ---
-	float RowY = HeaderH;
-	for (int32 Row = 0; Row < Players.Num(); ++Row)
+	// --- Left: the party, and the duck whose things these are ---
+	constexpr float LX = 26.f, LW = 234.f;
+	float LY = HeadH + 20.f;
+	if (bParty)
 	{
-		const ADuckPlayerState* Player = Players[Row];
-		const float RowH = RowHeights[Row];
-		const UDuckCharacterClassData* Class = Player->GetSelectedClass();
-		const UDuckInventoryComponent* Inv = Player->GetInventoryComponent();
-		const UDuckRelicComponent* Held = Player->GetRelicComponent();
-		const bool bSelf = Player == PS;
-		const bool bParty = Players.Num() > 1;
-		const bool bDown = Player->IsDowned();
-		const FLinearColor Tint = bParty ? GetPlayerColor(Player) : Class ? Class->PrimaryColor : Bill();
-		const float IconY = RowY + RowPad;
-
-		if (bParty) U.Board(bSelf ? BottleLit(0.85f) : Hollow(0.68f), Pad, RowY, DesignW - Pad * 2.f, RowH);
-
-		if (UTexture2D* Portrait = GetPortraitForPlayer(Player))
+		const float RowH = FMath::Min(52.f, (H - LY - 226.f) / Players.Num());
+		for (int32 I = 0; I < Players.Num(); ++I)
 		{
-			U.Portrait(Portrait, Pad + 9.f, IconY, 38.f, bDown ? Danger() : Tint, bDown ? SRGB(150, 110, 108) : FLinearColor::White);
-		}
-		const float NameX = Pad + 56.f;
-		constexpr float NameW = 136.f;
-		const FString Champion = Class ? Class->DisplayName.ToString() : FString(TEXT("Duck"));
-		Text(bParty ? CleanPlayerName(Player->GetPlayerName()) : Champion, NameX, IconY + 11.f, 15.f, NameW,
-			bDown ? Danger() : Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		Text(FString::Printf(TEXT("Level %d, %d gold, %d kills"), Player->GetRunLevel(), Inv ? Inv->Gold : 0, Player->GetKills()),
-			NameX, IconY + 29.f, 11.5f, NameW, Reed(), EDuckTextAlign::Left);
-
-		// Weapon and equipment
-		constexpr float GearSize = 36.f;
-		const float WeaponX = 212.f;
-		const float ActiveX = WeaponX + GearSize + 5.f;
-		if (const UDuckItemData* Weapon = Inv ? Inv->EquippedWeapon.Get() : nullptr)
-		{
-			const int32 Level = Inv->WeaponUpgradeLevel;
-			DrawItemEmblem(Weapon, X + WeaponX * S, Y + (IconY + 1.f) * S, GearSize * S);
-			const FString Upgrades = Level > 0 ? FString::Printf(TEXT("+%d"), Level) : FString();
-			if (Level > 0) Badge(Upgrades, WeaponX + GearSize, IconY + 1.f + GearSize, BillLit());
-			FString Words = Weapon->Description.ToString();
-			const FString Now = BuildWeaponSummaryLine(Weapon, Level);
-			if (!Now.IsEmpty() && Words != Now) Words = Words.IsEmpty() ? Now : FString::Printf(TEXT("%s (%s)"), *Words, *Now);
-			Hover(WeaponX, IconY + 1.f, GearSize, Level > 0 ? FString::Printf(TEXT("%s  %s"), *Weapon->DisplayName.ToString(), *Upgrades) : Weapon->DisplayName.ToString(),
-				TEXT("Weapon"), Words, GetRichRarityColor(Weapon->Rarity));
-		}
-		if (const UDuckItemData* Active = Inv ? Inv->ActiveItem.Get() : nullptr)
-		{
-			DrawItemEmblem(Active, X + ActiveX * S, Y + (IconY + 1.f) * S, GearSize * S);
-			FDuckHudHoverTarget& Target = Hover(ActiveX, IconY + 1.f, GearSize, Active->DisplayName.ToString(),
-				FString::Printf(TEXT("%s equipment, %.0f s cooldown"), *DuckColors::GetRarityName(Active->Rarity), Active->ActiveCooldown),
-				BuildItemSummaryLine(Active), GetRichRarityColor(Active->Rarity));
-			Target.Item = Active;
-			Target.Holder = Player;
-		}
-		else
-		{
-			DrawItemEmblem(nullptr, X + ActiveX * S, Y + (IconY + 1.f) * S, GearSize * S);
-		}
-
-		// Relics
-		int32 Slot = 0;
-		if (Held)
-		{
-			for (const FDuckRelicEntry& Entry : Held->Relics.Entries)
+			const ADuckPlayerState* Player = Players[I];
+			const float Y = LY + I * RowH;
+			if (U.Over(LX - 8.f, Y, LW + 16.f, RowH) && InventoryHolder != Player)
 			{
-				if (!Entry.Relic) continue;
-				const float RX = RelicX + (Slot % Columns) * (Icon + IconGap);
-				const float RY = IconY + (Slot / Columns) * (Icon + IconGap);
-				++Slot;
-				DrawRelicIconOrEmblem(Entry.Relic, X + RX * S, Y + RY * S, Icon * S);
-				if (Entry.StackCount > 1) Badge(FString::Printf(TEXT("x%d"), Entry.StackCount), RX + Icon, RY + Icon, BillLit());
-				FString Subtitle = FString::Printf(TEXT("%s relic"), *DuckColors::GetRarityName(Entry.Relic->Rarity));
-				if (Entry.StackCount > 1) Subtitle += FString::Printf(TEXT(", %d copies"), Entry.StackCount);
-				FDuckHudHoverTarget& Target = Hover(RX, RY, Icon, Entry.Relic->DisplayName.ToString(), Subtitle, Entry.Relic->Description.ToString(), GetRichRarityColor(Entry.Relic->Rarity));
-				Target.Relic = Entry.Relic;
-				Target.Holder = Player;
+				InventoryHolder = Player;
+				InventoryPick = NAME_None;
+			}
+			const bool bShown = InventoryHolder == Player;
+			const bool bDown = Player->IsDowned();
+			const float Lit = Ease(HashCombineFast(0x9A17u, Player->GetUniqueID()), bShown ? 1.f : 0.f);
+			if (Lit > 0.01f)
+			{
+				U.Board(Plank(Lit), LX - 8.f, Y, LW + 16.f, RowH - 4.f);
+				U.Fill(Bill(Lit), LX - 5.f, Y + 8.f, 4.f, RowH - 20.f);
+			}
+			const float Face = RowH - 14.f;
+			U.Portrait(GetPortraitForPlayer(Player), LX + 8.f, Y + 5.f, Face, bDown ? Danger() : GetPlayerColor(Player), bDown ? SRGB(150, 110, 108) : FLinearColor::White, 1.5f);
+			const float TX = LX + Face + 20.f;
+			const int32 Held = Player->GetRelicComponent() ? Player->GetRelicComponent()->GetTotalRelicCount() : 0;
+			U.Name(CleanPlayerName(Player->GetPlayerName()), TX, Y + RowH * 0.28f, 17.f, LX + LW - TX, bDown ? Danger() : Feather(), EDuckTextStyle::SectionHeader);
+			U.Text(FString::Printf(TEXT("Level %d, %d %s"), Player->GetRunLevel(), Held, Held == 1 ? TEXT("relic") : TEXT("relics")), TX, Y + RowH * 0.65f, 13.5f, LX + LW - TX, Reed());
+		}
+		LY += Players.Num() * RowH + 16.f;
+	}
+	const ADuckPlayerState* Holder = InventoryHolder.Get();
+	const UDuckCharacterClassData* Class = Holder->GetSelectedClass();
+	const UDuckInventoryComponent* Inv = Holder->GetInventoryComponent();
+	const UDuckRelicComponent* Held = Holder->GetRelicComponent();
+	const FString Champion = Class ? Class->DisplayName.ToString() : FString(TEXT("Duck"));
+	const FString Purse = FString::Printf(TEXT("%d gold"), Inv ? Inv->Gold : 0);
+	const FString Kills = FString::Printf(TEXT("%d %s"), Holder->GetKills(), Holder->GetKills() == 1 ? TEXT("kill") : TEXT("kills"));
+	if (!bParty)
+	{
+		const float Face = FMath::Clamp(H - 348.f, 120.f, LW);
+		U.Portrait(GetPortraitForPlayer(Holder), LX + 3.f, LY + 3.f, Face, Class ? Class->PrimaryColor : Bill());
+		LY += Face + 26.f;
+		U.Text(Champion, LX, LY, 28.f, LW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		LY += 28.f;
+		U.Text(FString::Printf(TEXT("Level %d"), Holder->GetRunLevel()), LX, LY, 16.f, 90.f, Feather());
+		U.Text(Kills, LX + LW, LY, 16.f, 130.f, Reed(), EDuckTextAlign::Right);
+		LY += 24.f;
+		U.Text(Purse, LX, LY, 20.f, LW, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	}
+	else
+	{
+		U.Text(Champion, LX, LY + 6.f, 22.f, LW * 0.6f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(Kills, LX + LW, LY + 6.f, 15.f, LW * 0.38f, Reed(), EDuckTextAlign::Right);
+		LY += 32.f;
+		U.Text(Purse, LX, LY, 17.f, LW, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	}
+
+	// Weapon and active item at the foot of the column
+	const UDuckItemData* ShownItem = nullptr;
+	const UDuckItemData* Gear[] = {Inv ? Inv->EquippedWeapon.Get() : nullptr, Inv ? Inv->ActiveItem.Get() : nullptr};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Gear); ++I)
+	{
+		constexpr float Size = 58.f;
+		const float Y = H - 148.f + I * 68.f;
+		const UDuckItemData* Item = Gear[I];
+		if (Item && U.Over(LX - 4.f, Y - 4.f, LW + 8.f, Size + 8.f)) InventoryPick = Item->ItemId;
+		if (Item && InventoryPick == Item->ItemId)
+		{
+			ShownItem = Item;
+			U.Focus(LX, Y, Size, Size);
+		}
+		DrawItemEmblem(Item, U.X + LX * S, U.Y + Y * S, Size * S);
+		constexpr float TX = LX + Size + 14.f, TW = LW - Size - 14.f;
+		FString Name = Item ? Item->DisplayName.ToString() : I ? FString(TEXT("No active item")) : FString(TEXT("No weapon"));
+		const FString Sub = !Item ? FString(TEXT("Empty")) : I ? FString::Printf(TEXT("Active, %.0f s"), Item->ActiveCooldown)
+			: Inv->WeaponUpgradeLevel > 0 ? FString::Printf(TEXT("Weapon, forged +%d"), Inv->WeaponUpgradeLevel) : FString(TEXT("Weapon"));
+		const bool bTwo = WrapStyledText(Name, TW * S, EDuckTextStyle::MenuText, 16.f * S / CachedUiScale).Num() > 1;
+		U.Paragraph(Name, TX, Y + (bTwo ? 10.f : 18.f), 16.f, 19.f, TW, 2, Item ? Feather() : Faded());
+		U.Text(Sub, TX, Y + (bTwo ? 49.f : 41.f), 14.f, TW, Item ? GetRichRarityColor(Item->Rarity) : Faded());
+	}
+
+	// --- Middle: every relic, the rarest first ---
+	constexpr float MX = 290.f, MW = 530.f;
+	TArray<const FDuckRelicEntry*> Groups[4];
+	int32 Kinds = 0;
+	if (Held)
+	{
+		for (const FDuckRelicEntry& Entry : Held->Relics.Entries)
+		{
+			if (!Entry.Relic || Entry.StackCount <= 0) continue;
+			Groups[3 - FMath::Clamp(int32(Entry.Relic->Rarity), 0, 3)].Add(&Entry);
+			++Kinds;
+		}
+	}
+	const FDuckSynergyProfile Profile = Held ? Held->GetSynergyProfile() : FDuckSynergyProfile{};
+	const TArray<FString> Modifiers = Profile.GetActiveModifierLabels();
+	const float GridT = HeadH + 56.f;
+	const float GridH = H - GridT - (Modifiers.IsEmpty() ? 14.f : 42.f);
+	constexpr float Gap = 9.f, GroupHead = 26.f, GroupGap = 7.f, Aside = 20.f;
+	float Icon = 84.f;
+	int32 Columns = 1, Last = 0;
+	FVector2f Places[4];
+	float Widths[4] = {};
+	for (; ; Icon -= 2.f)
+	{
+		Columns = FMath::Max(1, FMath::FloorToInt((MW + Gap) / (Icon + Gap)));
+		// Small groups share a line.
+		float Need = 0.f, Used = MW;
+		for (int32 G = 0; G < UE_ARRAY_COUNT(Groups); ++G)
+		{
+			const int32 Num = Groups[G].Num();
+			if (!Num) continue;
+			const float GroupW = FMath::Max(Num * (Icon + Gap) - Gap, 122.f);
+			if (Used + Aside + GroupW > MW)
+			{
+				Used = 0.f;
+				Places[G] = FVector2f(0.f, Need);
+				Need += GroupHead + FMath::DivideAndRoundUp(Num, Columns) * (Icon + Gap) + GroupGap;
+			}
+			else
+			{
+				Used += Aside;
+				Places[G] = FVector2f(Used, Places[Last].Y);
+			}
+			Widths[G] = FMath::Min(GroupW, MW);
+			Used = Num > Columns ? MW : Used + GroupW;
+			Last = G;
+		}
+		if (Need <= GridH || Icon <= 26.f) break;
+	}
+	U.Text(Holder == PS ? FString(TEXT("Your relics")) : CleanPlayerName(Holder->GetPlayerName()) + TEXT("'s relics"), MX, HeadH + 27.f, 27.f, MW - 130.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	if (Kinds > 0) U.Text(FString::Printf(TEXT("%d in total"), Held->GetTotalRelicCount()), MX + MW, HeadH + 29.f, 15.f, 120.f, Reed(), EDuckTextAlign::Right);
+	const FDuckRelicEntry* ShownRelic = nullptr;
+	const FDuckRelicEntry* FirstRelic = nullptr;
+	for (int32 G = 0; G < UE_ARRAY_COUNT(Groups); ++G)
+	{
+		const auto& Group = Groups[G];
+		if (Group.IsEmpty()) continue;
+		const float GX = MX + Places[G].X;
+		float Y = GridT + Places[G].Y;
+		const auto Rarity = static_cast<EDuckRarity>(3 - G);
+		const FLinearColor Tint = GetRichRarityColor(Rarity);
+		const float Slide = (1.f - Arrive(HashCombineFast(0x6E0Cu + G, Holder->GetUniqueID()), 0.2f, G * 0.02f)) * 16.f;
+		int32 Copies = 0;
+		for (const auto* Entry : Group) Copies += Entry->StackCount;
+		const FString Title = FString::Printf(TEXT("%s  %d"), *DuckColors::GetRarityName(Rarity), Copies);
+		U.Text(Title, GX + Slide, Y + 10.f, 16.f, 200.f, Tint, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const float RuleX = GX + U.Width(Title, 16.f, EDuckTextStyle::SectionHeader) + 12.f;
+		U.Fill(WithAlpha(Tint, 0.3f), RuleX, Y + 10.f, GX + Widths[G] - RuleX, 1.5f);
+		Y += GroupHead;
+		for (int32 I = 0; I < Group.Num(); ++I)
+		{
+			const FDuckRelicEntry& Entry = *Group[I];
+			const float RX = GX + (I % Columns) * (Icon + Gap);
+			const float RY = Y + (I / Columns) * (Icon + Gap);
+			if (!FirstRelic) FirstRelic = &Entry;
+			const bool bOver = U.Over(RX - Gap * 0.5f, RY - Gap * 0.5f, Icon + Gap, Icon + Gap);
+			if (bOver) InventoryPick = Entry.Relic->RelicId;
+			if (InventoryPick == Entry.Relic->RelicId)
+			{
+				ShownRelic = &Entry;
+				U.Focus(RX + Slide, RY, Icon, Icon);
+			}
+			DrawRelicIconOrEmblem(Entry.Relic, U.X + (RX + Slide) * S, U.Y + RY * S, Icon * S);
+			if (Entry.StackCount > 1)
+			{
+				const FString Count = FString::Printf(TEXT("x%d"), Entry.StackCount);
+				const float CW = U.Width(Count, 15.f, EDuckTextStyle::BadgeCompact) + 10.f;
+				U.Board(PondShade(0.94f), RX + Slide + Icon - CW + 3.f, RY + Icon - 18.f, CW, 21.f);
+				U.Text(Count, RX + Slide + Icon - CW * 0.5f + 3.f, RY + Icon - 7.5f, 15.f, CW - 4.f, BillLit(), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
 			}
 		}
-		if (Slot == 0) Text(TEXT("No relics yet"), RelicX, IconY + 19.f, 13.f, RelicW, Faded(), EDuckTextAlign::Left);
-		RowY += RowH + RowGap;
 	}
+	if (Kinds == 0)
+	{
+		U.Text(TEXT("No relics yet"), MX, GridT + 34.f, 24.f, MW, Reed(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(TEXT("Chests and bosses give them."), MX, GridT + 64.f, 16.f, MW, Reed());
+	}
+	if (!Modifiers.IsEmpty()) U.Text((Holder == PS ? TEXT("Your shots: ") : TEXT("Their shots: ")) + FString::Join(Modifiers, TEXT(", ")), MX, H - 24.f, 16.f, MW, Speculum());
 
-	// --- Your stats: two lines of six ---
+	// --- Right: the one you point at, or else the rarest ---
+	constexpr float RX = 848.f, RW = W - 26.f - RX, RIn = RX + 20.f, RInW = RW - 40.f;
+	const float DetailT = HeadH + 18.f;
+	const float StatsT = H - 196.f;
+	const float DetailH = StatsT - DetailT - 14.f;
+	U.Board(Hollow(0.82f), RX, DetailT, RW, DetailH);
+	if (!ShownRelic && !ShownItem) ShownRelic = FirstRelic;
+	if (ShownRelic || ShownItem)
+	{
+		const UDuckRelicData* Relic = ShownRelic ? ShownRelic->Relic.Get() : nullptr;
+		const EDuckRarity Rarity = Relic ? Relic->Rarity : ShownItem->Rarity;
+		constexpr float Art = 92.f;
+		if (Relic) DrawRelicIconOrEmblem(Relic, U.X + RIn * S, U.Y + (DetailT + 18.f) * S, Art * S);
+		else DrawItemEmblem(ShownItem, U.X + RIn * S, U.Y + (DetailT + 18.f) * S, Art * S);
+		constexpr float TX = RIn + Art + 16.f, TW = RInW - Art - 16.f;
+		const FString Name = (Relic ? Relic->DisplayName : ShownItem->DisplayName).ToString();
+		FString First = Name, Second;
+		if (U.Width(Name, 25.f, EDuckTextStyle::SectionHeader) > TW) Name.Split(TEXT(" "), &First, &Second, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+		U.Text(First, TX, DetailT + (Second.IsEmpty() ? 48.f : 34.f), 25.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(Second, TX, DetailT + 61.f, 25.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		FString Kind = DuckColors::GetRarityName(Rarity);
+		if (Relic) Kind += ShownRelic->StackCount > 1 ? FString::Printf(TEXT(", you hold %d"), ShownRelic->StackCount) : FString(TEXT(" relic"));
+		else Kind += ShownItem->Category == EDuckItemCategory::Weapon ? TEXT(" weapon") : TEXT(" active item");
+		if (Holder != PS) Kind.ReplaceInline(TEXT("you hold"), TEXT("holds"));
+		U.Text(Kind, TX, DetailT + 92.f, 15.f, TW, GetRichRarityColor(Rarity));
+		FString Words = Relic ? Relic->Description.ToString() : ShownItem->Description.ToString();
+		if (ShownItem && ShownItem->Category == EDuckItemCategory::Weapon)
+		{
+			const FString Level = BuildWeaponSummaryLine(ShownItem, Inv->WeaponUpgradeLevel);
+			if (!Level.IsEmpty() && Words != Level) Words = Words.IsEmpty() ? Level : FString::Printf(TEXT("%s (%s)"), *Words, *Level);
+		}
+		DrawExplanation(U, Words, Relic, ShownItem, Holder, RIn, DetailT + Art + 32.f, RInW, DetailH - Art - 42.f, 18.f);
+	}
+	else U.Paragraph(TEXT("Point at a relic to read what it does."), RIn, DetailT + 34.f, 18.f, 24.f, RInW, 3, Reed());
+
+	// --- Your stats: what decides a fight is large, the rest beneath it ---
 	{
 		// Show the contribution separately. Attack Power itself stays unchanged for damage thresholds.
-		FNumberFormattingOptions PowerFormat;
-		PowerFormat.SetUseGrouping(false).SetMaximumFractionalDigits(1);
+		FNumberFormattingOptions OneDigit;
+		OneDigit.SetUseGrouping(false).SetMaximumFractionalDigits(1);
 		const float Power = AS->GetAttackPower();
-		FString PowerText = FText::AsNumber(Power, &PowerFormat).ToString();
-		if (AS->GetDamageBonus() > 0.f) PowerText += TEXT(" +") + FText::AsNumber(Power * AS->GetDamageBonus(), &PowerFormat).ToString();
-		FNumberFormattingOptions RegenFormat;
-		RegenFormat.SetMaximumFractionalDigits(1);
-
-		const TPair<const TCHAR*, FString> Stats[] = {
-			{TEXT("Health"), FString::Printf(TEXT("%.0f"), AS->GetMaxHealth())},
-			{TEXT("Attack"), PowerText},
+		const FString Extra = AS->GetDamageBonus() > 0.f ? TEXT("+") + FText::AsNumber(Power * AS->GetDamageBonus(), &OneDigit).ToString() : FString();
+		struct FStat { const TCHAR* Name; FString Value; };
+		const FStat Fight[] = {
 			{TEXT("Attack speed"), FString::Printf(TEXT("%.2fx"), AS->GetAttackSpeed())},
-			{TEXT("Crit"), FString::Printf(TEXT("%.0f%%"), AS->GetCritChance() * 100.f)},
-			{TEXT("Cooldowns"), FString::Printf(TEXT("-%.0f%%"), AS->GetCooldownReduction() * 100.f)},
-			{TEXT("Speed"), FString::Printf(TEXT("%.0f"), AS->GetMoveSpeed())},
-			{TEXT("Regen"), FText::AsNumber(PS->GetHealthRegenPerSecond(), &RegenFormat).ToString() + TEXT("/s")},
-			{TEXT("Damage"), FString::Printf(TEXT("+%.0f%%"), AS->GetDamageBonus() * 100.f)},
-			{TEXT("Lifesteal"), FString::Printf(TEXT("%.0f%%"), AS->GetLifeSteal() * 100.f)},
+			{TEXT("Crit chance"), FString::Printf(TEXT("%.0f%%"), AS->GetCritChance() * 100.f)},
 			{TEXT("Crit damage"), FString::Printf(TEXT("%.2fx"), AS->GetCritMultiplier())},
-			{TEXT("Gold"), FString::Printf(TEXT("%.0f%%"), AS->GetGoldMultiplier() * 100.f)},
-			{TEXT("Air jumps"), FString::Printf(TEXT("+%.0f"), AS->GetBonusJumps())}
-		};
-		constexpr int32 PerLine = 6;
-		constexpr float CellGap = 10.f;
-		constexpr float CellSpace = DesignW - Pad * 2.f - CellGap * (PerLine - 1);
-		constexpr float Shares[PerLine] = { 0.125f, 0.15f, 0.205f, 0.2f, 0.18f, 0.14f };
-		float SX = Pad;
-		for (int32 I = 0; I < UE_ARRAY_COUNT(Stats); ++I)
+			{TEXT("Damage"), FString::Printf(TEXT("+%.0f%%"), AS->GetDamageBonus() * 100.f)},
+			{TEXT("Cooldowns"), FString::Printf(TEXT("-%.0f%%"), AS->GetCooldownReduction() * 100.f)}};
+		const FStat Body[] = {
+			{TEXT("Regen"), FText::AsNumber(PS->GetHealthRegenPerSecond(), &OneDigit).ToString() + TEXT("/s")},
+			{TEXT("Lifesteal"), FString::Printf(TEXT("%.0f%%"), AS->GetLifeSteal() * 100.f)},
+			{TEXT("Speed"), FString::Printf(TEXT("%.0f"), AS->GetMoveSpeed())},
+			{TEXT("Air jumps"), FString::Printf(TEXT("+%.0f"), AS->GetBonusJumps())},
+			{TEXT("Gold found"), FString::Printf(TEXT("%.0f%%"), AS->GetGoldMultiplier() * 100.f)}};
+		constexpr float ColW = (RW - 30.f) * 0.5f;
+		auto Column = [&](float CX, const TCHAR* Name, const FString& Value, const FString& Plus, FLinearColor Ink, const FStat* Lines)
 		{
-			if (I % PerLine == 0) SX = Pad;
-			const float CellW = CellSpace * Shares[I % PerLine];
-			const float CY = RowY + 14.f + (I / PerLine) * 23.f;
-			const float ValueW = CellW * 0.40f;
-			Text(Stats[I].Key, SX, CY, 12.5f, FMath::Max(24.f, CellW - ValueW - 8.f), Reed(), EDuckTextAlign::Left);
-			Text(Stats[I].Value, SX + CellW, CY, 13.f, ValueW, Feather(), EDuckTextAlign::Right);
-			SX += CellW + CellGap;
-		}
-	}
-	if (FooterH > 0.f)
-	{
-		Text(TEXT("Your shots: ") + FString::Join(Modifiers, TEXT(", ")), Pad, PanelH - Pad - 6.f, 12.f, DesignW - Pad * 2.f, Speculum(), EDuckTextAlign::Left);
+			U.Text(Value, CX, StatsT + 22.f, 34.f, ColW * 0.55f, Ink, EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+			if (!Plus.IsEmpty()) U.Text(Plus, CX + U.Width(Value, 34.f, EDuckTextStyle::HeroTitle) + 6.f, StatsT + 16.f, 15.f, 46.f, BillLit());
+			U.Text(Name, CX + ColW, StatsT + 27.f, 16.f, ColW * 0.45f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+			U.Fill(BrassRule(0.5f), CX, StatsT + 47.f, ColW, 1.5f);
+			for (int32 I = 0; I < 5; ++I)
+			{
+				const float CY = StatsT + 64.f + I * 25.f;
+				U.Text(Lines[I].Name, CX, CY, 15.f, ColW * 0.7f, Reed());
+				U.Text(Lines[I].Value, CX + ColW, CY, 16.f, ColW * 0.4f, Feather(), EDuckTextAlign::Right);
+			}
+		};
+		Column(RX, TEXT("Attack"), FText::AsNumber(Power, &OneDigit).ToString(), Extra, Feather(), Fight);
+		Column(RX + ColW + 30.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), AS->GetMaxHealth()), FString(), Leaf(), Body);
 	}
 }
 
@@ -3439,87 +3502,63 @@ TArray<FString> ADuckHUD::GetDetailLines(const UDuckGameplayAbility* Ability, co
 void ADuckHUD::DrawHoverTooltip()
 {
 	const APlayerController* PC = GetOwningPlayerController();
-	float MX = 0.f, MY = 0.f;
-	if (!PC || !PC->GetMousePosition(MX, MY)) return;
+	float MouseX = 0.f, MouseY = 0.f;
+	if (!PC || !PC->GetMousePosition(MouseX, MouseY)) return;
 
-	const FVector2D Mouse(MX, MY);
+	const FVector2D Mouse(MouseX, MouseY);
 	const FDuckHudHoverTarget* Target = HoverTargets.FindByPredicate([&Mouse](const FDuckHudHoverTarget& T) { return T.Rect.IsInside(Mouse); });
 	if (!Target) return;
 
-	const float Pad = 12.f;
-	const float MaxTextW = 340.f;
-	const float LineH = 20.f;
-
-	auto Lines = WrapStyledText(Target->Description, MaxTextW, EDuckTextStyle::BodyReadable, 14.f);
+	const float S = FMath::Max(1.f, FMath::Min(Canvas->ClipX / 1280.f, Canvas->ClipY / 720.f));
+	constexpr float Pad = 18.f, TextW = 364.f, W = TextW + Pad * 2.f, HeadH = 62.f, LineH = 23.f, Size = 17.f;
+	TArray<FString> Lines = WrapStyledText(Target->Description, TextW * S, EDuckTextStyle::MenuText, Size * S / CachedUiScale);
 	const int32 DetailsStart = Lines.Num();
 	const TArray<FString> Details = GetDetailLines(Target->Ability, Target->Relic, Target->Item, Target->Holder);
 	const bool bDetails = !Details.IsEmpty() && WantsDetails();
 	if (bDetails)
 	{
-		for (const FString& Line : Details) Lines.Append(WrapStyledText(Line, MaxTextW, EDuckTextStyle::BodyReadable, 14.f));
+		for (const FString& Line : Details) Lines.Append(WrapStyledText(Line, TextW * S, EDuckTextStyle::MenuText, Size * S / CachedUiScale));
 	}
 	else if (!Details.IsEmpty()) Lines.Add(TEXT("Hold Alt for damage details"));
-	const float W = MaxTextW + Pad * 2.f;
-	const float H = Pad * 2.f + 48.f + Lines.Num() * LineH;
+	const float H = HeadH + Pad + Lines.Num() * LineH + 8.f;
 
 	const FVector2D Min = Target->Rect.Min;
 	const FVector2D Max = Target->Rect.Max;
 	const float DockTop = GetAbilityDockTopY();
-	const float MaxX = FMath::Max(8.f, Canvas->ClipX - W - 8.f);
+	const float MaxX = FMath::Max(8.f, Canvas->ClipX - W * S - 8.f);
 	const float LowX = FMath::Min(GetAbilityDockLeftX(), MaxX); // Low tooltips stay off the vitals
 	float X, Y;
 	if (Target->KeyBadgeW > 0.f)
 	{
 		// One height for every dock slot, clear of the key badges that straddle the top border
-		X = FMath::Clamp(static_cast<float>((Min.X + Max.X) * 0.5) - W * 0.5f, LowX, MaxX);
-		Y = FMath::Max(8.f, DockTop - H - 20.f);
-	}
-	else if (Target->bInInventoryPanel)
-	{
-		// Right under the icon, or above it when the ability bar is in the way
-		X = FMath::Clamp(static_cast<float>(Min.X), 8.f, MaxX);
-		Y = static_cast<float>(Max.Y) + 8.f;
-		if (Y + H > DockTop - 14.f) Y = FMath::Max(8.f, static_cast<float>(Min.Y) - H - 8.f);
-	}
-	else if (Target->Panel.Max.Y + 8.f + H <= DockTop - 14.f)
-	{
-		// Relic, with room under the panel
-		X = FMath::Clamp(static_cast<float>(Target->Panel.Min.X), LowX, MaxX);
-		Y = static_cast<float>(Target->Panel.Max.Y) + 8.f;
+		X = FMath::Clamp(static_cast<float>((Min.X + Max.X) * 0.5) - W * S * 0.5f, LowX, MaxX);
+		Y = DockTop - H * S - 20.f;
 	}
 	else
 	{
-		// Relic, no room: over the stats column, and under the stage card if it would reach that far right
-		X = FMath::Min(Target->StatsX, MaxX);
-		const FBox2D Card = GetStageCardRect();
-		const float TopY = (X + W > Card.Min.X) ? static_cast<float>(FMath::Max(Target->Panel.Min.Y, Card.Max.Y + 8.f)) : static_cast<float>(Target->Panel.Min.Y);
-		Y = FMath::Max(8.f, FMath::Min(TopY, Canvas->ClipY - H - 8.f));
+		// Under what it explains, or above it when there is no room
+		X = FMath::Clamp(static_cast<float>(Min.X), LowX, MaxX);
+		Y = static_cast<float>(Max.Y) + 8.f;
+		if (Y + H * S > DockTop - 14.f) Y = static_cast<float>(Min.Y) - H * S - 8.f;
 	}
+	const float In = Arrive(HashCombineFast(GetTypeHash(Target->Title), 0x7001u), 0.14f);
+	const FMenuSpace U(*this, X, FMath::Max(8.f, Y) + (1.f - In) * 12.f * S, S);
 
 	// Highlight the hovered icon, leaving the key badge uncovered
-	const float S = static_cast<float>(Max.X - Min.X);
+	const float Side = static_cast<float>(Max.X - Min.X), Tall = static_cast<float>(Max.Y - Min.Y);
 	const float Rim = 3.f;
-	if (Target->KeyBadgeW > 0.f)
-	{
-		const float EdgeW = (S - Target->KeyBadgeW) * 0.5f;
-		DrawRect(NeckRing(), Min.X - Rim, Min.Y - Rim, EdgeW, Rim);
-		DrawRect(NeckRing(), Max.X + Rim - EdgeW, Min.Y - Rim, EdgeW, Rim);
-	}
-	else
-	{
-		DrawRect(NeckRing(), Min.X - Rim, Min.Y - Rim, S + 2.f * Rim, Rim);
-	}
-	DrawRect(NeckRing(), Min.X - Rim, Max.Y, S + 2.f * Rim, Rim);
-	DrawRect(NeckRing(), Min.X - Rim, Min.Y, Rim, S);
-	DrawRect(NeckRing(), Max.X, Min.Y, Rim, S);
+	const float EdgeW = (Side - Target->KeyBadgeW) * 0.5f;
+	DrawRect(NeckRing(), Min.X - Rim, Min.Y - Rim, EdgeW + Rim, Rim);
+	DrawRect(NeckRing(), Max.X - EdgeW, Min.Y - Rim, EdgeW + Rim, Rim);
+	DrawRect(NeckRing(), Min.X - Rim, Max.Y, Side + 2.f * Rim, Rim);
+	DrawRect(NeckRing(), Min.X - Rim, Min.Y, Rim, Tall);
+	DrawRect(NeckRing(), Max.X, Min.Y, Rim, Tall);
 
-	DrawMallardBoard(X, Y, W, H, Pad + 42.f, SlotPaint(Target->Color), Bottle(0.98f));
-	DrawFittedText(Target->Title, Feather(1.f), X + Pad, Y + Pad - 6.f, MaxTextW, EDuckTextStyle::SectionHeader, EDuckTextAlign::Left, 17.f);
-	DrawFittedText(Target->Subtitle, Feather(0.86f), X + Pad, Y + Pad + 18.f, MaxTextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-	for (int32 i = 0; i < Lines.Num(); ++i)
-	{
-		DrawStyledText(Lines[i], i < DetailsStart ? Feather() : bDetails ? BillLit() : Reed(), X + Pad, Y + Pad + 48.f + i * LineH, EDuckTextStyle::BodyReadable, EDuckTextAlign::Left, 14.f);
-	}
+	DrawMallardBoard(U.X, U.Y, W * S, H * S, HeadH * S, SlotPaint(Target->Color), Bottle(0.985f));
+	U.Text(Target->Title, Pad, 22.f, 23.f, TextW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Text(Target->Subtitle, Pad, 46.f, 14.f, TextW, Feather(0.88f));
+	for (int32 I = 0; I < Lines.Num(); ++I)
+		U.Text(Lines[I], Pad, HeadH + Pad + 2.f + I * LineH, Size, TextW, I < DetailsStart ? Feather() : bDetails ? BillLit() : Reed());
 }
 
 // ============================================================================

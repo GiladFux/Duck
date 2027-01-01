@@ -1,4 +1,4 @@
-// The end of a run: one roomy page alone, one column per player in a party. Draws the server's snapshot and nothing else.
+// The end of a run: one roomy page alone, one line per player in a party with the full table behind Details. Draws the server's snapshot and nothing else.
 #include "UI/DuckHUDMenuSpace.h"
 #include "Core/DuckContentRegistry.h"
 #include "Core/DuckGameState.h"
@@ -112,9 +112,9 @@ void ADuckHUD::DrawRunSummary(ADuckPlayerController* PC)
 	DrawMallardBoard(U.X, U.Y, PanelW * S, PanelH * S, 106.f * S, Run.bVictory ? BottleLit() : Chestnut(), Bottle(0.985f));
 
 	// --- Header ---
-	U.Text(Run.bVictory ? TEXT("You won") : TEXT("You fell"), Left, 40.f, 40.f, 520.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	U.Text(Run.bVictory ? TEXT("You won") : TEXT("You fell"), Left, 38.f, 50.f, 520.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	U.Text(Run.bVictory ? FString(TEXT("Malcor is beaten and the Egg is home")) : Run.EndedBy.IsEmpty() ? FString(TEXT("The run ends here")) : TEXT("The last blow came from ") + Run.EndedBy,
-		Left, 78.f, 17.f, 520.f, Feather());
+		Left, 85.f, 17.f, 520.f, Feather());
 	const auto* Registry = UDuckContentRegistry::Get(this);
 	const UDuckStageThemeData* Theme = Registry ? Registry->GetThemeForStage(Run.Stage) : nullptr;
 	float FactX = Right;
@@ -130,8 +130,15 @@ void ADuckHUD::DrawRunSummary(ADuckPlayerController* PC)
 	Fact(TEXT("Difficulty"), DuckScaling::DifficultyName(Run.Difficulty), Feather());
 
 	const auto* Self = PC->GetPlayerState<ADuckPlayerState>();
+	const int32 SelfId = Self ? Self->GetPlayerId() : INDEX_NONE;
+	const bool bClick = Age > 0.6f && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	if (Age < 0.3f) bSummaryDetails = false;
 	if (Run.Rows.Num() == 1) DrawSoloSummary(U, Run.Rows[0], Count);
-	else DrawPartySummary(U, Run, Self ? Self->GetPlayerId() : INDEX_NONE, Count);
+	else
+	{
+		if (bSummaryDetails) DrawPartyDetails(U, Run, SelfId);
+		else DrawPartySummary(U, Run, SelfId, Count);
+	}
 
 	// --- Footer ---
 	const bool bGuest = IsPartyGuest();
@@ -143,7 +150,7 @@ void ADuckHUD::DrawRunSummary(ADuckPlayerController* PC)
 	}
 	else
 	{
-		U.Text(Run.bVictory ? TEXT("Enter to continue") : TEXT("Left and Right to choose, Enter to confirm, Esc for options"), Left, 646.f, 14.5f, 480.f, Reed());
+		U.Text(Run.bVictory ? TEXT("Enter to continue") : TEXT("Arrows and Enter to choose, Esc for options"), Left, 646.f, 14.5f, 400.f, Reed());
 	}
 
 	constexpr float ButtonW = 236.f;
@@ -153,7 +160,14 @@ void ADuckHUD::DrawRunSummary(ADuckPlayerController* PC)
 	const FVector2D Mouse(U.MX, U.MY);
 	const bool bMoved = !Mouse.Equals(SummaryMouse, 0.5);
 	SummaryMouse = Mouse;
-	const bool bClick = Age > 0.6f && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	if (Run.Rows.Num() > 1)
+	{
+		constexpr float W = 178.f;
+		const float X = FirstX - W - 14.f;
+		const bool bOver = U.Over(X, ButtonY, W, ButtonH);
+		U.Button(bSummaryDetails ? TEXT("[E] Overview") : TEXT("[E] Details"), X, ButtonY, W, ButtonH, 18.f, false, bOver);
+		if ((bOver && bClick) || (Age > 0.6f && (PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)))) bSummaryDetails = !bSummaryDetails;
+	}
 	for (int32 I = 0; I < Actions.Num(); ++I)
 	{
 		const float X = FirstX + I * (ButtonW + 14.f);
@@ -179,157 +193,179 @@ void ADuckHUD::DrawRunSummary(ADuckPlayerController* PC)
 
 void ADuckHUD::DrawSoloSummary(const FMenuSpace& U, const FDuckRunSummaryRow& Row, float Count)
 {
-	constexpr float Top = 126.f;
-	constexpr float H = 482.f;
+	constexpr float Top = 130.f;
 	const FDuckRunStats& Stats = Row.Stats;
-	const FDuckSkinDef* Skin = DuckSkins::Resolve(Row.ClassId, Row.SkinId);
-	auto Card = [&](float X, float W) { U.Board(Hollow(0.8f), X, Top, W, H); };
 
 	// The hero
-	constexpr float HeroX = 48.f;
-	constexpr float HeroW = 316.f;
-	constexpr float HeroIn = HeroX + 20.f;
-	Card(HeroX, HeroW);
-	U.Portrait(GetPortraitForSkin(Skin), HeroIn, Top + 20.f, HeroW - 40.f, BrassRule(), FLinearColor::White, 4.f);
-	U.Text(ChampionOf(Row), HeroIn, Top + 332.f, 34.f, HeroW - 40.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
-	U.Text(FString::Printf(TEXT("Level %d"), Row.Level), HeroIn, Top + 372.f, 20.f, HeroW - 40.f, Feather());
+	constexpr float HeroX = 48.f, HeroW = 330.f;
+	U.Portrait(GetPortraitForSkin(DuckSkins::Resolve(Row.ClassId, Row.SkinId)), HeroX + 4.f, Top + 4.f, HeroW - 8.f, BrassRule(), FLinearColor::White, 4.f);
+	U.Text(ChampionOf(Row), HeroX, Top + 366.f, 40.f, HeroW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	U.Text(FString::Printf(TEXT("Level %d"), Row.Level), HeroX, Top + 407.f, 20.f, HeroW, Feather());
 	U.Text(Stats.Elites > 0 ? FString::Printf(TEXT("%s kills, %s of them elite"), *Amount(Stats.Kills), *Amount(Stats.Elites)) : Amount(Stats.Kills) + TEXT(" kills"),
-		HeroIn, Top + 402.f, 18.f, HeroW - 40.f, LabelInk);
+		HeroX, Top + 436.f, 18.f, HeroW, LabelInk);
 
-	// The numbers
-	constexpr float MidX = 382.f;
-	constexpr float MidW = 432.f;
-	constexpr float MidIn = MidX + 28.f;
-	constexpr float MidRight = MidX + MidW - 28.f;
-	Card(MidX, MidW);
-	U.Text(TEXT("Damage dealt"), MidIn, Top + 36.f, 18.f, MidW - 56.f, LabelInk);
-	U.Text(Amount(Stats.DamageDealt * Count), MidIn, Top + 86.f, 60.f, MidW - 56.f, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	// The damage, and the relic that did the most of it
+	constexpr float X = 430.f, W = 1160.f - X;
+	U.Text(TEXT("Damage dealt"), X, Top + 12.f, 19.f, W, LabelInk);
+	U.Text(Amount(Stats.DamageDealt * Count), X, Top + 72.f, 88.f, W, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+
+	constexpr float RelicT = Top + 148.f, Icon = 128.f, TX = X + Icon + 26.f, TW = X + W - TX;
+	const auto* Registry = UDuckContentRegistry::Get(this);
+	const UDuckRelicData* Relic = Registry && !Row.BestRelic.IsNone() ? Registry->FindRelic(Row.BestRelic) : nullptr;
+	U.Fill(BrassRule(0.5f), X, RelicT - 12.f, W, 1.5f);
+	if (Relic)
+	{
+		DrawRelicIconOrEmblem(Relic, U.X + X * U.S, U.Y + (RelicT + 8.f) * U.S, Icon * U.S);
+		U.Text(TEXT("Best relic"), TX, RelicT + 20.f, 16.f, TW, LabelInk);
+		U.Text(Relic->DisplayName.ToString(), TX, RelicT + 52.f, 34.f, TW, GetRichRarityColor(Relic->Rarity), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		const float Share = Stats.DamageDealt > 0.f ? Row.BestRelicDamage / Stats.DamageDealt : 0.f;
+		const FString Number = Amount(Row.BestRelicDamage * Count);
+		U.Text(Number, TX, RelicT + 91.f, 24.f, TW * 0.4f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(Share >= 0.01f ? FString::Printf(TEXT("damage, %d%% of yours"), FMath::RoundToInt(Share * 100.f)) : FString(TEXT("damage")),
+			TX + FMath::Min(TW * 0.4f, U.Width(Number, 24.f, EDuckTextStyle::SectionHeader)) + 10.f, RelicT + 92.f, 17.f, TW * 0.55f, LabelInk);
+		DrawProgressBar(U.X + TX * U.S, U.Y + (RelicT + 116.f) * U.S, TW * U.S, 14.f * U.S, FMath::Clamp(Share * Count, 0.f, 1.f), Bill(), PondShade(1.f), TEXT(""), 0);
+	}
+	else
+	{
+		U.Text(TEXT("Best relic"), X, RelicT + 30.f, 16.f, W, LabelInk);
+		U.Text(TEXT("None this time"), X, RelicT + 64.f, 34.f, W, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		U.Text(TEXT("No relic dealt damage."), X, RelicT + 100.f, 17.f, W, LabelInk);
+	}
+
+	// Six more numbers, three to a line
+	constexpr float StatsT = RelicT + 160.f;
+	U.Fill(BrassRule(0.5f), X, StatsT - 4.f, W, 1.5f);
 	const TPair<const TCHAR*, FString> Facts[] = {
-		{ TEXT("Boss damage"), Amount(Stats.BossDamage) }, { TEXT("Biggest hit"), Amount(Stats.BiggestHit) },
-		{ TEXT("Damage taken"), Amount(Stats.DamageTaken) }, { TEXT("Gold earned"), Amount(Stats.GoldEarned) },
-		{ TEXT("Chests opened"), Amount(Stats.Chests) }, { TEXT("Events won"), Amount(Stats.Events) },
+		{ TEXT("Boss damage"), Amount(Stats.BossDamage) }, { TEXT("Biggest hit"), Amount(Stats.BiggestHit) }, { TEXT("Damage taken"), Amount(Stats.DamageTaken) },
+		{ TEXT("Gold earned"), Amount(Stats.GoldEarned) }, { TEXT("Chests opened"), Amount(Stats.Chests) }, { TEXT("Events won"), Amount(Stats.Events) },
 	};
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Facts); ++I)
 	{
-		const float CY = Top + 168.f + I * 52.f;
-		U.Fill(Seam(0.7f), MidIn, CY - 27.f, MidRight - MidIn, 2.f);
-		U.Text(Facts[I].Key, MidIn, CY, 18.f, 200.f, LabelInk);
-		U.Text(Facts[I].Value, MidRight, CY, 24.f, 170.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+		constexpr float CellW = W / 3.f;
+		const float In = Arrive(HashCombineFast(0x50F0u, I), 0.24f, I * 0.02f);
+		if (In <= 0.f) continue;
+		const float CX = X + (I % 3) * CellW + (1.f - In) * 14.f, CY = StatsT + 28.f + (I / 3) * 78.f;
+		U.Text(Facts[I].Value, CX, CY, 32.f, CellW - 20.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		U.Text(Facts[I].Key, CX, CY + 31.f, 16.f, CellW - 20.f, LabelInk);
 	}
-
-	// The relic that did the most
-	constexpr float RelicX = 832.f;
-	constexpr float RelicW = 328.f;
-	constexpr float RelicIn = RelicX + 28.f;
-	constexpr float RelicRoom = RelicW - 56.f;
-	constexpr float Icon = 172.f;
-	const auto* Registry = UDuckContentRegistry::Get(this);
-	const UDuckRelicData* Relic = Registry && !Row.BestRelic.IsNone() ? Registry->FindRelic(Row.BestRelic) : nullptr;
-	Card(RelicX, RelicW);
-	U.Text(TEXT("Best relic"), RelicIn, Top + 36.f, 18.f, RelicRoom, LabelInk);
-	if (!Relic)
-	{
-		U.Text(TEXT("None this time"), RelicIn, Top + 82.f, 26.f, RelicRoom, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		U.Paragraph(TEXT("No relic dealt damage."), RelicIn, Top + 116.f, 16.f, 21.f, RelicRoom, 2, LabelInk);
-		return;
-	}
-	DrawRelicIconOrEmblem(Relic, U.X + RelicIn * U.S, U.Y + (Top + 64.f) * U.S, Icon * U.S);
-	U.Text(Relic->DisplayName.ToString(), RelicIn, Top + 268.f, 28.f, RelicRoom, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	U.Text(DuckColors::GetRarityName(Relic->Rarity), RelicIn, Top + 300.f, 16.f, RelicRoom, GetRichRarityColor(Relic->Rarity));
-	U.Text(Amount(Row.BestRelicDamage * Count), RelicIn, Top + 358.f, 38.f, RelicRoom, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
-	const float Share = Stats.DamageDealt > 0.f ? Row.BestRelicDamage / Stats.DamageDealt : 0.f;
-	U.Text(Share >= 0.01f ? FString::Printf(TEXT("damage, %d%% of the total"), FMath::RoundToInt(Share * 100.f)) : FString(TEXT("damage")), RelicIn, Top + 396.f, 16.f, RelicRoom, LabelInk);
-	DrawProgressBar(U.X + RelicIn * U.S, U.Y + (Top + 424.f) * U.S, RelicRoom * U.S, 12.f * U.S, FMath::Clamp(Share * Count, 0.f, 1.f), Bill(), PondShade(1.f), TEXT(""), 0);
 }
 
 void ADuckHUD::DrawPartySummary(const FMenuSpace& U, const FDuckRunSummary& Run, int32 SelfId, float Count)
 {
-	constexpr float Top = 122.f;
-	constexpr float H = 492.f;
-	constexpr float Gap = 14.f;
-	constexpr float Room = 1112.f;
+	// One line for each player, the most damage first: who, how much, what for, with which relic.
+	constexpr float Top = 120.f, Left = 48.f, W = 1112.f, StripH = 84.f, Bottom = 612.f;
 	const auto& Rows = Run.Rows;
-	const float W = FMath::Min(330.f, (Room - Gap * (Rows.Num() - 1)) / Rows.Num());
-	const float FirstX = 48.f + (Room - W * Rows.Num() - Gap * (Rows.Num() - 1)) * 0.5f;
-	const float Pad = W > 200.f ? 14.f : 10.f;
-	const bool bNarrow = W <= 200.f;
-	// One size for every label, whatever the column's width
-	const float LabelPt = FMath::Min(14.5f, 14.5f * (W - Pad * 2.f) * 0.56f / U.Width(TEXT("Times downed"), 14.5f));
-	const float Face = W > 200.f ? 74.f : 54.f;
+	const FDuckRunSummaryRow* Self = Rows.FindByPredicate([SelfId](const FDuckRunSummaryRow& Row) { return Row.PlayerId == SelfId; });
+	const float RowH = FMath::Min(122.f, (Bottom - Top - (Self ? StripH : 0.f)) / Rows.Num());
+	const float H = RowH - 8.f;
 	const auto Awards = PickAwards(Rows);
 	const auto* Registry = UDuckContentRegistry::Get(this);
-
-	double Total = 0.;
-	for (const auto& Row : Rows) Total += Row.Stats.DamageDealt;
-	TArray<int32> Best[UE_ARRAY_COUNT(PartyLines)];
-	for (int32 Line = 0; Line < UE_ARRAY_COUNT(PartyLines); ++Line) if (PartyLines[Line].bPraise) Best[Line] = Leaders(Rows, PartyLines[Line].Read);
-
+	double Total = 0., Most = 1.;
+	for (const auto& Row : Rows)
+	{
+		Total += Row.Stats.DamageDealt;
+		Most = FMath::Max(Most, double(Row.Stats.DamageDealt));
+	}
 	for (int32 I = 0; I < Rows.Num(); ++I)
 	{
 		const FDuckRunSummaryRow& Row = Rows[I];
-		const FDuckSkinDef* Skin = DuckSkins::Resolve(Row.ClassId, Row.SkinId);
-		const bool bSelf = Row.PlayerId == SelfId;
-		const float X = FirstX + I * (W + Gap);
-		const float InX = X + Pad;
-		const float InW = W - Pad * 2.f;
-
-		U.Board(bSelf ? BottleLit() : Hollow(0.84f), X, Top, W, H, bSelf ? 4.f : 0.f);
-		if (bSelf) U.Fill(BrassRule(0.90f), X + 12.f, Top + 2.f, W - 24.f, 2.5f);
+		const bool bSelf = &Row == Self;
+		const float In = Arrive(HashCombineFast(0x9A27u, I), 0.24f, I * 0.03f);
+		if (In <= 0.f) continue;
+		const float X = Left + (1.f - In) * 20.f;
+		const float Y = Top + I * RowH;
+		const float Mid = Y + H * 0.5f;
+		const float Big = FMath::Clamp(H * 0.52f, 30.f, 42.f);
+		U.Board(bSelf ? Plank() : Hollow(0.72f), X, Y, W, H, bSelf ? 3.f : 0.f);
 
 		// Who
-		U.Portrait(GetPortraitForSkin(Skin), InX, Top + 14.f, Face, bSelf ? Bill() : BrassRule(0.85f), Row.bLeft ? SRGB(120, 120, 128) : FLinearColor::White);
-		const float NameX = InX + Face + 11.f;
-		const float NameW = InW - Face - 11.f;
-		U.Name(CleanPlayerName(Row.Name), NameX, Top + 27.f, 19.f, NameW, Feather(), EDuckTextStyle::SectionHeader);
-		U.Text(ChampionOf(Row), NameX, Top + 51.f, 15.f, NameW, LabelInk);
-		U.Text(Row.bLeft ? FString(TEXT("Left early")) : FString::Printf(TEXT("Level %d"), Row.Level), NameX, Top + 72.f, 15.f, NameW, Row.bLeft ? FallenRed : LabelInk);
+		const float Face = H - 14.f;
+		U.Portrait(GetPortraitForSkin(DuckSkins::Resolve(Row.ClassId, Row.SkinId)), X + 18.f, Y + 6.f, Face, bSelf ? Bill() : BrassRule(0.85f), Row.bLeft ? SRGB(120, 120, 128) : FLinearColor::White, 2.f);
+		const float NameX = X + 18.f + Face + 16.f;
+		const float NameW = X + 318.f - NameX;
+		U.Name(CleanPlayerName(Row.Name), NameX, Mid - 12.f, 23.f, NameW, Feather(), EDuckTextStyle::SectionHeader);
+		U.Text(Row.bLeft ? ChampionOf(Row) + TEXT(", left early") : FString::Printf(TEXT("%s, level %d"), *ChampionOf(Row), Row.Level), NameX, Mid + 14.f, 15.f, NameW, Row.bLeft ? FallenRed : LabelInk);
 
-		// What they led in
-		if (Awards[I])
-		{
-			U.Board(Bill(), InX, Top + 97.f, InW, 26.f);
-			U.Text(Awards[I], X + W * 0.5f, Top + 110.f, 15.f, InW - 12.f, Bark(), EDuckTextAlign::Center);
-		}
-
-		// Damage and the share of it
+		// How much. The bar compares the players, the number beside it is the share of everything.
+		constexpr float DamageX = 336.f, DamageW = 372.f;
 		const double Damage = Row.Stats.DamageDealt;
 		const float Share = Total > 0. ? float(Damage / Total) : 0.f;
-		U.Text(TEXT("Damage"), InX, Top + 139.f, 14.f, InW * 0.6f, LabelInk);
-		U.Text(Damage > 0. && Share < 0.01f ? FString(TEXT("<1%")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Share * 100.f)), InX + InW, Top + 139.f, 15.f, InW * 0.35f, Feather(), EDuckTextAlign::Right);
-		U.Text(Amount(Damage * Count), InX, Top + 168.f, 30.f, InW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		DrawProgressBar(U.X + InX * U.S, U.Y + (Top + 191.f) * U.S, InW * U.S, 11.f * U.S, FMath::Clamp(Share * Count, 0.f, 1.f), Bill(), PondShade(1.f), TEXT(""), 0);
+		const FString Percent = Damage > 0. && Share < 0.01f ? FString(TEXT("<1%")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Share * 100.f));
+		U.Text(Percent, X + DamageX + 92.f, Mid - 2.f, Big, 92.f, BillLit(), EDuckTextAlign::Right, EDuckTextStyle::HeroTitle);
+		const float BarX = X + DamageX + 110.f, BarW = DamageW - 110.f;
+		U.Text(Amount(Damage * Count), BarX, Mid - 11.f, 20.f, BarW - 70.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(TEXT("damage"), BarX + BarW, Mid - 10.f, 14.f, 66.f, LabelInk, EDuckTextAlign::Right);
+		DrawProgressBar(U.X + BarX * U.S, U.Y + (Mid + 6.f) * U.S, BarW * U.S, 12.f * U.S, FMath::Clamp(float(Damage / Most) * Count, 0.f, 1.f), bSelf ? BillLit() : Bill(0.8f), PondShade(1.f), TEXT(""), 0);
 
-		// Everything else
-		for (int32 Line = 0; Line < UE_ARRAY_COUNT(PartyLines); ++Line)
+		// What for
+		if (Awards[I])
 		{
-			const float CY = Top + 219.f + Line * 20.f;
-			if (Line % 2 == 0) U.Fill(PondShade(0.28f), X + 6.f, CY - 10.f, W - 12.f, 20.f);
-			const bool bBest = Best[Line].Contains(I);
-			const double Value = PartyLines[Line].Read(Row.Stats);
-			U.Text(PartyLines[Line].Label, InX, CY, LabelPt, InW * 0.58f, LabelInk);
-			U.Text(Amount(Value, bNarrow), InX + InW, CY, bNarrow ? 14.f : 15.5f, InW * 0.41f, bBest ? BillLit() : Value > 0. ? Feather() : Faded(), EDuckTextAlign::Right,
-				bBest ? EDuckTextStyle::SectionHeader : EDuckTextStyle::MenuText);
+			U.Board(Bill(), X + 722.f, Mid - 16.f, 150.f, 31.f);
+			U.Text(Awards[I], X + 797.f, Mid - 0.5f, 15.5f, 142.f, Bark(), EDuckTextAlign::Center);
 		}
 
-		// Best relic
-		constexpr float RelicY = Top + 418.f;
-		constexpr float Icon = 50.f;
+		// With what
 		const UDuckRelicData* Relic = Registry && !Row.BestRelic.IsNone() ? Registry->FindRelic(Row.BestRelic) : nullptr;
-		const FLinearColor RelicTint = Relic ? GetRichRarityColor(Relic->Rarity) : Reed();
-		U.Board(PondShade(0.62f), X + 6.f, RelicY, W - 12.f, 66.f);
-		const float TextX = InX + Icon + 13.f;
-		const float TextW = X + W - 14.f - TextX;
+		const float Icon = FMath::Min(H - 14.f, 54.f);
+		const float RelicX = X + 884.f;
 		if (Relic)
 		{
-			DrawRelicIconOrEmblem(Relic, U.X + (InX + 2.f) * U.S, U.Y + (RelicY + 9.f) * U.S, Icon * U.S);
-			U.Text(TEXT("Best relic"), TextX, RelicY + 13.f, 13.f, TextW, LabelInk);
-			U.Text(Relic->DisplayName.ToString(), TextX, RelicY + 33.f, 16.f, TextW, RelicTint, EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-			U.Text(Amount(Row.BestRelicDamage, bNarrow) + TEXT(" damage"), TextX, RelicY + 54.f, 14.5f, TextW, Feather());
+			DrawRelicIconOrEmblem(Relic, U.X + RelicX * U.S, U.Y + (Mid - Icon * 0.5f - 1.f) * U.S, Icon * U.S);
+			const float TX = RelicX + Icon + 12.f, TW = X + W - 14.f - TX;
+			U.Text(Relic->DisplayName.ToString(), TX, Mid - 11.f, 17.f, TW, GetRichRarityColor(Relic->Rarity), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			U.Text(Amount(Row.BestRelicDamage, true) + TEXT(" damage"), TX, Mid + 12.f, 14.5f, TW, Feather());
 		}
-		else
+		else U.Text(TEXT("No relic dealt damage"), RelicX, Mid, 15.f, 210.f, LabelInk);
+	}
+	if (!Self) return;
+
+	// Your own six
+	const FDuckRunStats& Stats = Self->Stats;
+	const TPair<const TCHAR*, FString> Facts[] = {
+		{ TEXT("Boss damage"), Amount(Stats.BossDamage, true) }, { TEXT("Biggest hit"), Amount(Stats.BiggestHit) }, { TEXT("Kills"), Amount(Stats.Kills) },
+		{ TEXT("Damage taken"), Amount(Stats.DamageTaken) }, { TEXT("Revives"), Amount(Stats.Revives) }, { TEXT("Gold earned"), Amount(Stats.GoldEarned) },
+	};
+	constexpr float HeadW = 118.f, CellW = (W - HeadW) / UE_ARRAY_COUNT(Facts);
+	const float StripT = Top + Rows.Num() * RowH + (Bottom - StripH - Top - Rows.Num() * RowH) * 0.5f;
+	U.Text(TEXT("Your run"), Left + 6.f, StripT + StripH * 0.5f, 21.f, HeadW - 12.f, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Facts); ++I)
+	{
+		const float X = Left + HeadW + 14.f + I * CellW;
+		U.Fill(BrassRule(0.4f), X - 14.f, StripT + 12.f, 1.5f, StripH - 24.f);
+		U.Text(Facts[I].Value, X + 6.f, StripT + 30.f, 28.f, CellW - 30.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		U.Text(Facts[I].Key, X + 6.f, StripT + 61.f, 15.f, CellW - 30.f, LabelInk);
+	}
+}
+
+void ADuckHUD::DrawPartyDetails(const FMenuSpace& U, const FDuckRunSummary& Run, int32 SelfId)
+{
+	// The whole table, one column per player. The best of a line is lit.
+	constexpr float Top = 126.f, Left = 48.f, W = 1112.f, LabelW = 180.f, HeadH = 62.f, LineH = 41.f;
+	const auto& Rows = Run.Rows;
+	const float ColW = FMath::Min(230.f, (W - LabelW) / Rows.Num());
+	for (int32 I = 0; I < Rows.Num(); ++I)
+	{
+		const float X = Left + LabelW + I * ColW;
+		const bool bSelf = Rows[I].PlayerId == SelfId;
+		if (bSelf) U.Board(Plank(), X, Top - 4.f, ColW, HeadH + UE_ARRAY_COUNT(PartyLines) * LineH + 8.f);
+		U.Portrait(GetPortraitForSkin(DuckSkins::Resolve(Rows[I].ClassId, Rows[I].SkinId)), X + 12.f, Top + 6.f, 44.f, bSelf ? Bill() : BrassRule(0.85f), FLinearColor::White, 2.f);
+		U.Name(CleanPlayerName(Rows[I].Name), X + 68.f, Top + 28.f, 18.f, ColW - 78.f, Feather(), EDuckTextStyle::SectionHeader);
+	}
+	for (int32 Line = 0; Line < UE_ARRAY_COUNT(PartyLines); ++Line)
+	{
+		const float In = Arrive(HashCombineFast(0xDE71u, Line), 0.22f, Line * 0.016f);
+		if (In <= 0.f) continue;
+		const float Y = Top + HeadH + Line * LineH;
+		const float Slide = (1.f - In) * 16.f;
+		U.Fill(Seam(0.7f), Left, Y, W, 1.f);
+		U.Text(PartyLines[Line].Label, Left + 4.f + Slide, Y + LineH * 0.5f, 17.f, LabelW - 12.f, LabelInk);
+		const TArray<int32> Best = PartyLines[Line].bPraise ? Leaders(Rows, PartyLines[Line].Read) : TArray<int32>();
+		for (int32 I = 0; I < Rows.Num(); ++I)
 		{
-			U.Text(TEXT("Best relic"), InX, RelicY + 23.f, 13.f, InW, LabelInk);
-			U.Text(bNarrow ? TEXT("None") : TEXT("None dealt damage"), InX, RelicY + 45.f, 14.5f, InW, Feather());
+			const double Value = PartyLines[Line].Read(Rows[I].Stats);
+			const bool bBest = Best.Contains(I);
+			U.Text(Amount(Value, Rows.Num() > 4), Left + LabelW + I * ColW + 12.f + Slide, Y + LineH * 0.5f, bBest ? 21.f : 18.f, ColW - 20.f,
+				bBest ? BillLit() : Value > 0. ? Feather() : Faded(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		}
 	}
 }

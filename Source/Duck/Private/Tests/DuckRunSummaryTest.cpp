@@ -271,7 +271,7 @@ bool FDuckRunSummaryStep::Update()
 		GS->StageIndex = 5;
 		GS->StagePhase = EDuckStagePhase::StageCleared;
 		// A new map is built behind the title first
-		return Press(EKeys::Home, 3.0);
+		return Press(EKeys::Home, 5.0);
 	case 15:
 		Test->TestTrue(TEXT("Home after the finale is a victory"), GS->LastRun.bVictory && GS->LastRun.Stage == 5 && GS->LastRun.Rows.Num() == 1);
 		IsOn(TEXT("The victory shows on the title"), EDuckMenuScreen::RunSummary);
@@ -347,7 +347,7 @@ bool FDuckRunSummaryStep::Update()
 		HUD->PartyPreview.Reset();
 		Mode->RestartRun();
 		Mode->ThreatDirector->SetDirectorPaused(true);
-		// Six columns: a full party after two others left
+		// Six lines: a full party after two others left
 		for (int32 I = 0; I < 2; ++I)
 		{
 			auto* Mate = State->Mates[I].Get();
@@ -366,22 +366,24 @@ bool FDuckRunSummaryStep::Update()
 		return Next(3.0);
 	case 23:
 		return Shoot(TEXT("06-party-six"));
-	case 24:
+	case 24: return Press(EKeys::E);
+	case 25: return Shoot(TEXT("07-party-details"), 0.5);
+	case 26:
 		HUD->PartyPreview.Reset();
 		return Press(EKeys::Home, 1.2);
-	case 25:
+	case 27:
 		Test->TestTrue(TEXT("Home works from the summary"), GS->StagePhase == EDuckStagePhase::MainMenu);
 		IsOn(TEXT("And closes it"), EDuckMenuScreen::MainMenu);
 		for (const auto& Mate : State->Mates) if (Mate.IsValid()) Mate->Destroy();
 		PC->SelectedMenuClassIndex = 0;
 		PC->OpenCharacterSelect();
 		return Next(0.5);
-	case 26:
+	case 28:
 		Test->TestTrue(TEXT("The sandbox opens"), Mode->StartSandbox(0));
 		State->Serial = GS->LastRun.Serial;
 		Down();
 		return Next(3.2);
-	case 27:
+	case 29:
 		Test->TestEqual(TEXT("The sandbox never has a summary"), GS->LastRun.Serial, State->Serial);
 		IsOn(TEXT("And never shows one"), EDuckMenuScreen::None);
 		Mode->ReturnToMainMenu();

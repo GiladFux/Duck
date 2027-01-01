@@ -83,15 +83,8 @@ struct FDuckHudHoverTarget
 	const class UDuckRelicData* Relic = nullptr;
 	const class UDuckItemData* Item = nullptr;
 
-	/** Relics: the panel they sit in and its STATS column. The tooltip goes under the panel, or over the stats, never over other relics. */
-	FBox2D Panel = FBox2D(ForceInit);
-	float StatsX = 0.f;
-
 	/** Ability dock: width of the key badge on the icon's top border (0 = not in the dock) */
 	float KeyBadgeW = 0.f;
-
-	/** True for icons in the Tab menu. Their tooltip opens right under or above them. */
-	bool bInInventoryPanel = false;
 
 	/** Whose stats the Alt details use. Nobody means your own. */
 	const class ADuckPlayerState* Holder = nullptr;
@@ -339,6 +332,7 @@ protected:
 	void DrawCharacterSelectScreen(ADuckPlayerController* PC);
 	void DrawSandboxPanel(ADuckPlayerController* PC, ADuckPlayerState* PS);
 	int32 SandboxSelection = 0;
+	int32 SandboxScroll = 0;	// In rows
 
 	// --- Duck Haven (DuckHavenHud.cpp) ---
 	struct FHavenPanel;
@@ -381,6 +375,10 @@ protected:
 	void DrawOptionsMenu(ADuckPlayerController* PC);
 	void DrawOverlays();
 	void DrawInventoryDashboard(ADuckPlayerState* PS);
+	/** What the page shows: the last duck and the last thing pointed at */
+	TWeakObjectPtr<const ADuckPlayerState> InventoryHolder;
+	FName InventoryPick;
+	double InventorySeen = -10.;
 	/** The returned reference is only valid until the next call */
 	FDuckHudHoverTarget& AddHoverTarget(float X, float Y, float Size, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
 	FDuckHudHoverTarget& AddHoverTargetRect(float X, float Y, float W, float H, const FString& Title, const FString& Subtitle, const FString& Description, FLinearColor Color);
@@ -430,6 +428,9 @@ protected:
 	// --- Collection, skins and achievements (DuckHUDCollection.cpp) ---
 	struct FCollectionView;
 	void DrawCollectionScreen(ADuckPlayerController* PC);
+	/** What a relic or item does, as large as the room allows, with its damage numbers while Alt is held */
+	void DrawExplanation(const FMenuSpace& U, const FString& Words, const UDuckRelicData* Relic, const UDuckItemData* Item, const ADuckPlayerState* Holder,
+		float TX, float Top, float W, float Room, float Size);
 	void DrawSkinDetail(const FMenuSpace& U, ADuckPlayerController* PC, const FDuckSkinDef& Skin, bool bClick);
 	void DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, int32 Tab);
 	/** Column of skin cards beside the champion, in the champion screen's 720p units */
@@ -453,6 +454,8 @@ protected:
 	void DrawSoloSummary(const FMenuSpace& U, const struct FDuckRunSummaryRow& Row, float Count);
 	void DrawPartySummary(const FMenuSpace& U, const struct FDuckRunSummary& Run, int32 SelfId, float Count);
 	FVector2D SummaryMouse = FVector2D(-1.f, -1.f);
+	bool bSummaryDetails = false;	// A party's full table instead of its story
+	void DrawPartyDetails(const FMenuSpace& U, const struct FDuckRunSummary& Run, int32 SelfId);
 
 	// --- Random events (DuckHUDEvents.cpp) ---
 	void DrawStageEvent();

@@ -37,7 +37,7 @@ void ADuckHUD::DrawHavenPanel(ADuckPlayerController* PC, ADuckPlayerState* PS)
 	}
 
 	const bool bAltar = *PC->HavenPanel == EDuckHavenStation::Altar;
-	FHavenPanel Panel(*this, PC, bAltar ? 1200.f : 1000.f, bAltar ? 660.f : 500.f, 74.f);
+	FHavenPanel Panel(*this, PC, bAltar ? 1200.f : 1040.f, bAltar ? 680.f : 540.f, 74.f);
 	Panel.Label(ADuckHavenStation::GetTitle(*PC->HavenPanel), 30.f, 40.f, 520.f, 30.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	if (bAltar) DrawHavenAltar(Panel, PS);
 	else DrawHavenStats(Panel, PS);
@@ -55,16 +55,16 @@ void ADuckHUD::DrawHavenStats(FHavenPanel& Panel, ADuckPlayerState* PS)
 	const float Delta = GetWorld()->GetDeltaSeconds();
 	const float S = Panel.S;
 
-	Panel.Label(FString::Printf(TEXT("%d Duck Power"), Haven->DuckPower), Panel.W - 176.f, 40.f, 260.f, 24.f, Speculum(),
-		EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
-	Panel.Label(FString::Printf(TEXT("Each Duck Power adds %g%% of your base stat at level %d. Your percentage bonuses multiply it."),
-		DuckBalance::RewardRules().StatPercent, PS->GetRunLevel()), 30.f, 101.f, 940.f, 16.f, Feather());
+	Panel.Label(FString::Printf(TEXT("%d Duck Power"), Haven->DuckPower), Panel.W - 176.f, 39.f, 300.f, 32.f, Speculum(),
+		EDuckTextAlign::Right, EDuckTextStyle::HeroTitle);
+	Panel.Label(Haven->DuckPower > 0 ? FString(TEXT("Spend Duck Power on a stat. It lasts for the whole run."))
+		: FString::Printf(TEXT("You have no Duck Power left. When a stage ends, every %d gold you have left becomes 1."), Haven->ChestPrice), 30.f, 101.f, 980.f, 18.f, Feather());
 
 	struct FCard { const TCHAR* Name; const TCHAR* Unit; FLinearColor Color; float Value; };
 	const FCard Cards[] = {
 		{TEXT("Health"), TEXT("HP"), Leaf(), Attributes->GetMaxHealth()},
 		{TEXT("Attack Power"), TEXT("AP"), Danger(), Attributes->GetAttackPower()},
-		{TEXT("Move Speed"), TEXT("MS"), Speculum(), Attributes->GetMoveSpeed()},
+		{TEXT("Move Speed"), TEXT("speed"), Speculum(), Attributes->GetMoveSpeed()},
 	};
 	static_assert(UE_ARRAY_COUNT(Cards) == UDuckHavenComponent::NumStats);
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Cards); ++I)
@@ -91,9 +91,10 @@ void ADuckHUD::DrawHavenStats(FHavenPanel& Panel, ADuckPlayerState* PS)
 		const float Time = static_cast<float>(Now - HavenBoughtAt[I]);
 		const float Glow = Time < Duration ? 1.f - Time / Duration : 0.f;
 		const float Lift = Time < 0.24f ? 9.f * FMath::Sin(Time / 0.24f * UE_PI) : 0.f;
-		constexpr float CardW = 300.f, CardH = 334.f;
-		const float L = 30.f + I * 320.f;
-		const float T = 130.f - Lift;
+		const float In = Arrive(HashCombineFast(0xF0A7u, I), 0.24f, I * 0.03f);
+		constexpr float CardW = 314.f, CardH = 356.f;
+		const float L = 30.f + I * 333.f;
+		const float T = 128.f - Lift + (1.f - In) * 18.f;
 		Panel.Board(L, T, CardW, CardH, FMath::Lerp(BottleLit(), SlotPaint(Card.Color), 0.8f * Glow), 5.f);
 		Panel.Rect(L + 12.f, T + 2.f, CardW - 24.f, 3.f, WithAlpha(Card.Color, 0.88f));
 		if (Glow > 0.f)
@@ -108,36 +109,40 @@ void ADuckHUD::DrawHavenStats(FHavenPanel& Panel, ADuckPlayerState* PS)
 			}
 		}
 
-		const float In = L + 18.f;
-		const float InW = CardW - 36.f;
-		Panel.Label(Card.Name, In, T + 34.f, InW, 21.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		const bool bWhole = I != 1;
-		const FString Value = bWhole ? FString::Printf(TEXT("%.0f"), HavenShown[I]) : FString::Printf(TEXT("%.1f"), HavenShown[I]);
-		Panel.Label(Value, In, T + 98.f, InW, 56.f + 10.f * Glow, FMath::Lerp(Feather(), BillLit(), Glow),
+		const float TextL = L + 20.f;
+		const float TextW = CardW - 40.f;
+		Panel.Label(Card.Name, TextL, T + 32.f, TextW, 23.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const FString Number = I == 1 ? FString::Printf(TEXT("%.1f"), HavenShown[I]) : FString::Printf(TEXT("%.0f"), HavenShown[I]);
+		Panel.Label(Number, TextL, T + 92.f, TextW, 62.f + 10.f * Glow, FMath::Lerp(Feather(), BillLit(), Glow),
 			EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 		if (Glow > 0.f)
 		{
-			Panel.Label(FString::Printf(TEXT("+%.1f"), HavenGained[I]), L + CardW - 24.f, T + 96.f - 52.f * EaseOutCubic(Time / Duration), 90.f, 22.f,
+			Panel.Label(FString::Printf(TEXT("+%.1f"), HavenGained[I]), L + CardW - 24.f, T + 92.f - 52.f * EaseOutCubic(Time / Duration), 90.f, 24.f,
 				WithAlpha(BillLit(), FMath::Min(1.f, Glow * 2.f)), EDuckTextAlign::Right, EDuckTextStyle::HudNumeric);
 		}
-		Panel.Label(FString::Printf(TEXT("+%.1f %s for 1 Duck Power"), Haven->Gain[I], Card.Unit), In, T + 160.f, InW, 17.f, Feather());
-		Panel.Label(FString::Printf(TEXT("Bought so far: +%.1f %s"), Haven->Bonus[I], Card.Unit), In, T + 190.f, InW, 14.f, Reed());
+		else if (Haven->Bonus[I] > 0.05f) Panel.Label(FString::Printf(TEXT("+%.1f bought"), Haven->Bonus[I]), L + CardW - 20.f, T + 34.f, 130.f, 15.f, Leaf(), EDuckTextAlign::Right);
 
+		// Three offers: the price on the left, what you get for it on the right.
 		const auto Stat = static_cast<EDuckHavenStat>(I);
-		const float ButtonT = T + 238.f;
-		if (Panel.Button(L + 14.f, ButtonT, 84.f, 44.f, TEXT("+1"), Haven->DuckPower >= 1)) Haven->ServerBuyStat(Stat, 1);
-		if (Panel.Button(L + 108.f, ButtonT, 84.f, 44.f, TEXT("+5"), Haven->DuckPower >= 5)) Haven->ServerBuyStat(Stat, 5);
-		if (Panel.Button(L + 202.f, ButtonT, 84.f, 44.f, TEXT("All"), Haven->DuckPower >= 1)) Haven->ServerBuyStat(Stat, Haven->DuckPower);
-		if (Haven->DuckPower > 0)
+		const int32 All = FMath::Max(0, Haven->DuckPower);
+		const int32 Prices[] = {1, 5, All};
+		for (int32 Offer = 0; Offer < UE_ARRAY_COUNT(Prices); ++Offer)
 		{
-			Panel.Label(FString::Printf(TEXT("All of it gives +%.1f %s"), Haven->Gain[I] * Haven->DuckPower, Card.Unit), In, T + 304.f, InW, 13.f, Reed());
+			constexpr float OfferH = 58.f;
+			const float OL = L + 14.f, OW = CardW - 28.f;
+			const float OT = T + 146.f + Offer * 67.f;
+			const int32 Price = Prices[Offer];
+			const bool bCan = Price > 0 && All >= Price;
+			const bool bHot = Panel.Hot(OL, OT, OW, OfferH) && bCan;
+			DrawButtonBoard(Panel.X + OL * S, Panel.Y + OT * S, OW * S, OfferH * S, false, bHot, bCan);
+			const float CY = OT + OfferH * 0.46f;
+			Panel.Label(Offer == 2 ? FString::Printf(TEXT("All %d"), All) : FString::FromInt(Price), OL + 16.f, CY, 84.f, 24.f, bCan ? Speculum() : Faded(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			Panel.Label(FString::Printf(TEXT("+%.1f %s"), Haven->Gain[I] * Price, Card.Unit), OL + OW - 16.f, CY, 166.f, 24.f, bCan ? Feather() : Faded(), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
+			if (bHot && Panel.bClick) Haven->ServerBuyStat(Stat, Price);
 		}
 	}
-	if (Haven->DuckPower == 0)
-	{
-		Panel.Label(FString::Printf(TEXT("You have no Duck Power left. Leftover gold becomes 1 Duck Power per %d gold when a stage ends."), Haven->ChestPrice),
-			30.f, 480.f, 940.f, 14.f, Reed());
-	}
+	Panel.Label(FString::Printf(TEXT("One Duck Power is %g%% of your base stat at level %d. Your percentage bonuses multiply it."),
+		DuckBalance::RewardRules().StatPercent, PS->GetRunLevel()), 30.f, 509.f, 980.f, 15.f, Reed());
 }
 
 void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
@@ -150,7 +155,7 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 	const float S = Panel.S;
 
 	Panel.Label(FString::Printf(TEXT("Give %d relics of one rarity, or 1 Sacrifice, and choose %d others. Once per rarity on each visit."),
-		Rules.AltarItemsGiven, Rules.AltarItemsChosen), 30.f, 97.f, 1140.f, 16.f, Feather());
+		Rules.AltarItemsGiven, Rules.AltarItemsChosen), 30.f, 97.f, 1140.f, 17.f, Feather());
 	for (int32 I = 0; I <= static_cast<int32>(EDuckRarity::Legendary); ++I)
 	{
 		const auto Tier = static_cast<EDuckRarity>(I);
@@ -175,15 +180,17 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 
 	const UDuckRelicData* Hovered = nullptr;
 	constexpr int32 Columns = 6;
-	constexpr float Cell = 90.f, Tile = 82.f, GridT = 212.f;
+	constexpr float Cell = 92.f, Tile = 84.f, GridT = 218.f;
 	auto DrawTile = [&](const UDuckRelicData* Relic, float GridL, int32 Slot, int32 Picked, const FString& Count, bool bDim)
 	{
 		const float L = GridL + (Slot % Columns) * Cell;
 		const float T = GridT + (Slot / Columns) * Cell;
+		const uint32 Key = HashCombineFast(HashCombineFast(GetTypeHash(Relic->RelicId), 0xA17Au), GridL > 300.f);
+		const float Pop = Ease(Key, Picked ? 1.f : 0.f);
 		const bool bHot = Panel.Hot(L, T, Tile, Tile);
 		if (bHot) Panel.Focus(L, T, Tile, Tile);
-		Panel.Board(L, T, Tile, Tile, Picked ? Bill() : Hollow(0.8f));
-		DrawRelicIconOrEmblem(Relic, Panel.X + (L + 11.f) * S, Panel.Y + (T + 6.f) * S, 60.f * S);
+		Panel.Board(L, T, Tile, Tile, FMath::Lerp(Hollow(0.8f), Bill(), Pop));
+		DrawRelicIconOrEmblem(Relic, Panel.X + (L + 11.f) * S, Panel.Y + (T + 5.f) * S, 62.f * S);
 		if (bDim) Panel.Rect(L, T, Tile, Tile, PondShade(0.55f));
 		if (!Count.IsEmpty()) Panel.Label(Count, L + Tile - 6.f, T + Tile - 11.f, 60.f, 14.f, ButtonInk(Picked > 0), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
 		if (bHot) Hovered = Relic;
@@ -191,8 +198,8 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 	};
 
 	// --- Left: what the player gives ---
-	Panel.Label(FString::Printf(TEXT("Give %d of %d"), AltarGiven.Num(), Needed), 30.f, 188.f, 400.f, 18.f,
-		AltarGiven.Num() == Needed ? BillLit() : Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	Panel.Label(FString::Printf(TEXT("Give %d of %d"), AltarGiven.Num(), Needed), 30.f, 191.f, 400.f, 25.f,
+		AltarGiven.Num() == Needed ? BillLit() : Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	int32 Slot = 0;
 	auto DrawHeld = [&](const UDuckRelicData* Relic, int32 Held)
 	{
@@ -228,7 +235,7 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 	// --- Right: what the player gets ---
 	const TArray<UDuckRelicData*> Rewards = Haven->GetAltarRewards(AltarTier, AltarGiven);
 	AltarChosen.RemoveAll([&](FName Id) { return bUsed || !Rewards.ContainsByPredicate([Id](const UDuckRelicData* Relic) { return Relic->RelicId == Id; }); });
-	Panel.Label(FString::Printf(TEXT("Choose %d of %d"), AltarChosen.Num(), Rules.AltarItemsChosen), 632.f, 188.f, 400.f, 18.f,
+	Panel.Label(FString::Printf(TEXT("Choose %d of %d"), AltarChosen.Num(), Rules.AltarItemsChosen), 632.f, 191.f, 400.f, 25.f,
 		AltarChosen.Num() == Rules.AltarItemsChosen ? BillLit() : Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	for (int32 I = 0; I < Rewards.Num(); ++I)
 	{
@@ -248,24 +255,34 @@ void ADuckHUD::DrawHavenAltar(FHavenPanel& Panel, ADuckPlayerState* PS)
 	}
 
 	// --- Bottom: details and the button ---
-	Panel.Board(30.f, 576.f, 880.f, 62.f, Hollow(0.8f));
+	constexpr float FootT = 552.f, FootH = 106.f, FootW = 880.f;
+	Panel.Board(30.f, FootT, FootW, FootH, Hollow(0.8f));
 	if (Hovered)
 	{
 		const int32 Held = Relics->GetRelicStacks(Hovered);
+		DrawRelicIconOrEmblem(Hovered, Panel.X + 44.f * S, Panel.Y + (FootT + 13.f) * S, 80.f * S);
+		Panel.Label(Hovered->DisplayName.ToString(), 142.f, FootT + 23.f, 560.f, 24.f, GetRichRarityColor(Hovered->Rarity), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		if (Held) Panel.Label(FString::Printf(TEXT("You have %d"), Held), 30.f + FootW - 16.f, FootT + 23.f, 150.f, 16.f, Reed(), EDuckTextAlign::Right);
 		const TArray<FString> Details = GetDetailLines(nullptr, Hovered, nullptr);
 		const bool bDetails = !Details.IsEmpty() && WantsDetails();
-		Panel.Label(Hovered->DisplayName.ToString() + (Held ? FString::Printf(TEXT(" (you have %d)"), Held) : FString())
-			+ (Details.IsEmpty() || bDetails ? TEXT("") : TEXT(". Hold Alt for damage details")), 44.f, 590.f, 850.f, 16.f, GetRichRarityColor(Hovered->Rarity));
-		const TArray<FString> Lines = WrapStyledText(bDetails ? FString::Join(Details, TEXT("   ")) : Hovered->Description.ToString(), 850.f * S, EDuckTextStyle::BodyReadable, 14.f * S / CachedUiScale);
-		for (int32 I = 0; I < FMath::Min(2, Lines.Num()); ++I) Panel.Label(Lines[I], 44.f, (Lines.Num() > 1 ? 610.f : 616.f) + 17.f * I, 856.f, 14.f, bDetails ? BillLit() : Feather());
+		const FString Words = bDetails ? FString::Join(Details, TEXT("   ")) : Hovered->Description.ToString() + (Details.IsEmpty() ? TEXT("") : TEXT(" (Hold Alt for damage details)"));
+		constexpr float WordsW = FootW - 128.f;
+		float Size = 17.f;
+		TArray<FString> Lines;
+		for (; ; Size -= 1.f)
+		{
+			Lines = WrapStyledText(Words, WordsW * S, EDuckTextStyle::BodyReadable, Size * S / CachedUiScale);
+			if (Lines.Num() * Size * 1.28f <= FootH - 44.f || Size <= 13.f) break;
+		}
+		for (int32 I = 0; I < Lines.Num(); ++I) Panel.Label(Lines[I], 142.f, FootT + 40.f + (I + 0.5f) * Size * 1.28f, WordsW, Size, bDetails ? BillLit() : Feather());
 	}
 	else
 	{
 		Panel.Label(bUsed ? FString::Printf(TEXT("You already used the %s altar on this visit."), *DuckColors::GetRarityName(AltarTier))
-			: FString(TEXT("Click a relic to add it. Right click takes it back.")), 44.f, 607.f, 850.f, 15.f, Reed());
+			: FString(TEXT("Click a relic to add it. Right click takes it back.")), 50.f, FootT + FootH * 0.5f, FootW - 40.f, 18.f, Reed());
 	}
 	const bool bValid = !bUsed && AltarGiven.Num() == Needed && AltarChosen.Num() == Rules.AltarItemsChosen;
-	if (Panel.Button(926.f, 576.f, 244.f, 62.f, TEXT("Sacrifice"), bValid, bValid))
+	if (Panel.Button(926.f, FootT, 244.f, FootH, TEXT("Sacrifice"), bValid, bValid))
 	{
 		PlayHavenSfx(this, TEXT("/Game/Duck/Audio/SFX_ShrineActivate.SFX_ShrineActivate"), 0.7f, 1.1f);
 		Haven->ServerSacrifice(AltarTier, AltarGiven, AltarChosen);

@@ -2,6 +2,7 @@
 // Locked and undiscovered things must never reach a draw call with their name, art, rarity or effect.
 #include "UI/DuckHUDMenuSpace.h"
 #include "UI/DuckCollectionCatalog.h"
+#include "UI/DuckSandboxCatalog.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Core/DuckAchievements.h"
 #include "Core/DuckContentRegistry.h"
@@ -205,7 +206,10 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 	for (int32 I = First; I < Last; ++I)
 	{
 		const DuckCollection::FEntry& Entry = Entries[I];
-		const float X = CellAt(I).X;
+		const int32 RowHere = I / Columns - CollectionScroll;
+		const float In = Arrive(HashCombineFast(0xC011u + Tab, I), 0.22f, RowHere * 0.02f);
+		if (In <= 0.f) continue;
+		const float X = CellAt(I).X + (1.f - In) * 16.f;
 		const float Y = CellAt(I).Y;
 		const bool bFocus = I == PC->CollectionIndex;
 		const bool bOver = I == Hovered;
@@ -266,7 +270,8 @@ void ADuckHUD::DrawCollectionScreen(ADuckPlayerController* PC)
 	const float BackX = Right - 140.f;
 	const bool bBack = U.Over(BackX, 633.f, 140.f, 38.f);
 	U.Button(TEXT("Back"), BackX, 633.f, 140.f, 38.f, 17.f, false, bBack);
-	U.Text(bChampions ? TEXT("Arrows to browse, Enter to equip, Q and E to change tab, Esc to go back") : TEXT("Arrows to browse, Q and E to change tab, Esc to go back"),
+	// An achievement that just arrived takes this place for a moment, so that it covers nothing.
+	if (ToastQueue.IsEmpty()) U.Text(bChampions ? TEXT("Arrows to browse, Enter to equip, Q and E to change tab, Esc to go back") : TEXT("Arrows to browse, Q and E to change tab, Esc to go back"),
 		Left, 651.f, 14.5f, 640.f, Reed());
 #if !UE_BUILD_SHIPPING
 	const bool bShowAll = Profile->IsShowingAll();
@@ -346,33 +351,74 @@ void ADuckHUD::DrawSkinDetail(const FMenuSpace& U, ADuckPlayerController* PC, co
 
 void ADuckHUD::DrawLootDetail(const FMenuSpace& U, const FCollectionView& View, int32 Tab)
 {
-	constexpr float X = 712.f;
-	constexpr float Y = 126.f;
-	constexpr float W = 448.f;
-	constexpr float H = 480.f;
-	constexpr float Side = 116.f;
-	constexpr float InX = X + 24.f;
-	constexpr float InY = Y + 24.f;
-	constexpr float TX = InX + Side + 20.f;
-	constexpr float TW = X + W - 20.f - TX;
-	constexpr float NameY = InY + 40.f;
+	constexpr float X = 712.f, Y = 126.f, W = 448.f, H = 480.f;
+	constexpr float Side = 188.f, InX = X + 28.f, InW = W - 56.f, InY = Y + 28.f;
+	constexpr float TX = InX + Side + 22.f, TW = X + W - 24.f - TX;
+	constexpr float NameY = InY + Side + 36.f;
 	const auto& Entry = View.Shown;
+	const bool bRelics = Tab == DuckCollection::Relics;
 	U.Board(Hollow(0.8f), X, Y, W, H);
 	if (!Entry.bFound)
 	{
 		U.LockedCard(InX, InY, Side, false);
-		U.Text(TEXT("???"), TX, NameY, 30.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		U.Text(Tab == DuckCollection::Relics ? TEXT("Undiscovered relic") : TEXT("Undiscovered equipment"), TX, NameY + 32.f, 15.f, TW, Reed());
-		U.Text(TEXT("Find it in a run"), InX, InY + Side + 40.f, 18.f, W - 48.f, Feather());
+		U.Text(TEXT("???"), InX, NameY, 38.f, InW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		U.Text(bRelics ? TEXT("Undiscovered relic") : TEXT("Undiscovered equipment"), InX, NameY + 35.f, 17.f, InW, Reed());
+		U.Fill(BrassRule(0.5f), InX, NameY + 58.f, InW, 1.5f);
+		U.Text(TEXT("How to unlock"), InX, NameY + 82.f, 16.f, InW, Reed());
+		U.Paragraph(bRelics ? TEXT("Find it in a run. Chests, bosses and Duck Haven give relics.") : TEXT("Find it in a run. Equipment chests hold one each."),
+			InX, NameY + 110.f, 20.f, 27.f, InW, 3, Feather());
 		return;
 	}
 
 	const EDuckRarity Rarity = Entry.Relic ? Entry.Relic->Rarity : Entry.Item->Rarity;
-	if (Entry.Relic) DrawRelicIconOrEmblem(Entry.Relic, U.X + InX * U.S, U.Y + InY * U.S, Side * U.S);
-	else DrawItemEmblem(Entry.Item, U.X + InX * U.S, U.Y + InY * U.S, Side * U.S);
-	U.Text((Entry.Relic ? Entry.Relic->DisplayName : Entry.Item->DisplayName).ToString(), TX, NameY, 28.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	U.Text(DuckColors::GetRarityName(Rarity) + (Entry.Relic ? TEXT(" relic") : TEXT(" equipment")), TX, NameY + 32.f, 16.f, TW, GetRichRarityColor(Rarity));
-	U.Paragraph(Entry.Relic ? Entry.Relic->Description.ToString() : Entry.Item->Description.ToString(), InX, InY + Side + 36.f, 17.f, 25.f, W - 48.f, 10, Feather());
+	const FString Name = (Entry.Relic ? Entry.Relic->DisplayName : Entry.Item->DisplayName).ToString();
+	const float In = Arrive(HashCombineFast(GetTypeHash(Entry.Id), 0xDE7Bu), 0.18f);
+	const float AX = InX + (1.f - In) * 14.f;
+	if (Entry.Relic) DrawRelicIconOrEmblem(Entry.Relic, U.X + AX * U.S, U.Y + InY * U.S, Side * U.S);
+	else DrawItemEmblem(Entry.Item, U.X + AX * U.S, U.Y + InY * U.S, Side * U.S);
+
+	// Beside the picture: what kind of thing it is
+	float LineY = InY + 20.f;
+	auto Fact = [&](const TCHAR* Label, const FString& Value, FLinearColor Ink)
+	{
+		if (Value.IsEmpty()) return;
+		U.Text(Label, TX, LineY, 14.f, TW, Reed());
+		U.Paragraph(Value, TX, LineY + 23.f, 19.f, 23.f, TW, 2, Ink);
+		LineY += 64.f;
+	};
+	Fact(TEXT("Rarity"), DuckColors::GetRarityName(Rarity), GetRichRarityColor(Rarity));
+	if (Entry.Relic) Fact(TEXT("Synergy"), DuckSandbox::TagLine(DuckSandbox::TagsFor(*Entry.Relic)), Feather());
+	else Fact(TEXT("Cooldown"), FString::Printf(TEXT("%.0f s"), Entry.Item->ActiveCooldown), Feather());
+
+	U.Text(Name, InX, NameY, 38.f, InW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	U.Fill(BrassRule(0.5f), InX, NameY + 27.f, InW, 1.5f);
+	const FString Words = (Entry.Relic ? Entry.Relic->Description : Entry.Item->Description).ToString();
+	const bool bCopies = Words.Contains(TEXT("["));
+	DrawExplanation(U, Words, nullptr, nullptr, nullptr, InX, NameY + 38.f, InW, Y + H - NameY - (bCopies ? 74.f : 52.f), 21.f);
+	if (bCopies) U.Text(TEXT("[+] is for each extra copy. AP is Attack Power."), InX, Y + H - 22.f, 14.f, InW, Reed());
+}
+
+void ADuckHUD::DrawExplanation(const FMenuSpace& U, const FString& Words, const UDuckRelicData* Relic, const UDuckItemData* Item, const ADuckPlayerState* Holder,
+	float TX, float Top, float W, float Room, float Size)
+{
+	const TArray<FString> Details = Relic || Item ? GetDetailLines(nullptr, Relic, Item, Holder) : TArray<FString>();
+	const bool bDetails = !Details.IsEmpty() && WantsDetails();
+	TArray<FString> Lines;
+	int32 Plain = 0;
+	for (Size += 1.f; Size > 13.f; )
+	{
+		// The font never goes below 13 px, so wrap at the size that is really drawn.
+		Size = FMath::Max(Size - 1.f, 13.f);
+		const float Pt = FMath::Max(Size, 13.f / U.S) * U.S / CachedUiScale;
+		Lines = WrapStyledText(Words, W * U.S, EDuckTextStyle::MenuText, Pt);
+		Plain = Lines.Num();
+		if (bDetails) for (const FString& Line : Details) Lines.Append(WrapStyledText(Line, W * U.S, EDuckTextStyle::MenuText, Pt));
+		else if (!Details.IsEmpty()) Lines.Add(TEXT("Hold Alt for damage details"));
+		if (Lines.Num() * Size * 1.42f <= Room) break;
+	}
+	const float LineH = FMath::Min(Size * 1.42f, Room / FMath::Max(1, Lines.Num()));
+	for (int32 I = 0; I < Lines.Num(); ++I)
+		U.Text(Lines[I], TX, Top + (I + 0.5f) * LineH, FMath::Max(Size, 13.f / U.S), W, I < Plain ? Feather() : bDetails ? BillLit() : Reed());
 }
 
 // ============================================================================
@@ -490,17 +536,21 @@ void ADuckHUD::DrawAchievementToast(ADuckPlayerController* PC)
 		return;
 	}
 
-	constexpr float W = 392.f;
-	constexpr float H = 74.f;
-	const float S = bMenu ? Canvas->ClipY / 720.f : GetCombatHudScale();
+	// The collection's page is full: there the toast is slimmer and stands in for the key hints at its foot.
+	const bool bSlim = PC->ActiveMenuScreen == EDuckMenuScreen::Collection;
+	const float W = bSlim ? 560.f : 392.f;
+	const float H = bSlim ? 52.f : 74.f;
+	const float S = bMenu ? FMath::Min(Canvas->ClipX / 1280.f, Canvas->ClipY / 720.f) : GetCombatHudScale();
 	const float Hidden = 1.f - EaseOutCubic(ToastElapsed / 0.35f) + EaseOutCubic((ToastElapsed - (Duration - 0.35f)) / 0.35f);
 	FVector2D At;
-	if (bMenu)
+	if (bSlim)
 	{
-		// Over the screen's title. On the champion screen that is left of the dossier.
-		const float CX = Canvas->ClipX * (PC->ActiveMenuScreen == EDuckMenuScreen::CharacterSelect ? 0.31f : 0.5f)
-			// Centered cleanly between the collection's title and its completion figure
-			- (PC->ActiveMenuScreen == EDuckMenuScreen::Collection ? 82.f * S : 0.f);
+		At = FVector2D(Canvas->ClipX * 0.5f - 556.f * S, Canvas->ClipY * 0.5f + (271.f + 90.f * Hidden) * S);
+	}
+	else if (bMenu)
+	{
+		// At the top, clear of the title. On the champion screen that is left of the dossier.
+		const float CX = Canvas->ClipX * (PC->ActiveMenuScreen == EDuckMenuScreen::CharacterSelect ? 0.31f : 0.5f);
 		At = FVector2D(CX - W * 0.5f * S, FMath::Lerp(9.f, -H - 12.f, Hidden) * S);
 	}
 	else
@@ -513,13 +563,22 @@ void ADuckHUD::DrawAchievementToast(ADuckPlayerController* PC)
 	const FMenuSpace U(*this, At.X, At.Y, S);
 	const FDuckSkinDef* Skin = DuckSkins::Find(Def->SkinId);
 	const FLinearColor Tint = Skin ? GetRichRarityColor(Skin->Rarity) : BillLit();
-	U.Board(BottleLit(0.97f), 0.f, 0.f, W, H, 4.f);
+	U.Board(bSlim ? Plank() : BottleLit(0.97f), 0.f, 0.f, W, H, 4.f);
 	U.Fill(BillLit(), 3.f, 8.f, 4.f, H - 20.f);
-	if (Skin) U.Portrait(GetPortraitForSkin(Skin), 14.f, 8.f, 54.f, Tint);
-	else U.Disc(Bill(), 41.f, 35.f, 22.f, 22.f, 36);
-	constexpr float TX = 80.f;
-	constexpr float TW = W - TX - 14.f;
+	const float Face = H - 20.f;
+	if (Skin) U.Portrait(GetPortraitForSkin(Skin), 14.f, 8.f, Face, Tint);
+	else U.Disc(Bill(), 14.f + Face * 0.5f, H * 0.5f - 2.f, Face * 0.4f, Face * 0.4f, 36);
+	const float TX = Face + 28.f;
+	const float TW = W - TX - 14.f;
+	const FString Words = Skin ? FString::Printf(TEXT("New skin: %s for %s"), *Skin->DisplayName, *ChampionName(Skin->ClassId)) : Def->Description;
+	if (bSlim)
+	{
+		U.Text(Def->Name, TX, 15.f, 19.f, TW - 110.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Text(TEXT("Achievement"), TX + TW, 15.f, 14.f, 104.f, BillLit(), EDuckTextAlign::Right);
+		U.Text(Words, TX, 36.f, 14.5f, TW, Reed());
+		return;
+	}
 	U.Text(TEXT("Achievement"), TX, 13.f, 13.f, TW, BillLit());
 	U.Text(Def->Name, TX, 35.f, 21.f, TW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-	U.Text(Skin ? FString::Printf(TEXT("New skin: %s for %s"), *Skin->DisplayName, *ChampionName(Skin->ClassId)) : Def->Description, TX, 58.f, 15.f, TW, Reed());
+	U.Text(Words, TX, 58.f, 15.f, TW, Reed());
 }
