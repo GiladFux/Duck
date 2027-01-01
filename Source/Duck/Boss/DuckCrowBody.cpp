@@ -1,5 +1,6 @@
 #include "Boss/DuckCrowKing.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -149,9 +150,27 @@ void UDuckCrowBody::BeginPlay()
 	for (int32 I = 0; I < Total; ++I) if (UStaticMeshComponent* Part = GetPart(I)) for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
 	{
 		auto* Skin = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot));
-		float Light = 0.f;
-		if (Skin && Skin->GetScalarParameterValue(TEXT("EmissiveIntensity"), Light) && Light > 0.f) Lights.Emplace(Skin, Light);
+		if (!Skin) continue;
+		FSkin Look{Skin, FLinearColor::Black, FLinearColor::Black, FLinearColor::Black, 0.f};
+		Skin->GetVectorParameterValue(TEXT("BaseColor"), Look.Base);
+		Skin->GetVectorParameterValue(TEXT("AccentColor"), Look.Accent);
+		Skin->GetVectorParameterValue(TEXT("EmissiveColor"), Look.Shine);
+		Skin->GetScalarParameterValue(TEXT("EmissiveIntensity"), Look.Light);
+		Looks.Add(Look);
 	}
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		// The light of his crown
+		Halo = NewObject<UPointLightComponent>(GetOwner(), NAME_None, RF_Transient);
+		Halo->SetMobility(EComponentMobility::Movable);
+		Halo->SetupAttachment(this);
+		Halo->SetCastShadows(false);
+		Halo->SetAttenuationRadius(900.f);
+		Halo->SetIntensityUnits(ELightUnits::Candelas);
+		Halo->SetIntensity(0.f);
+		Halo->RegisterComponent();
+	}
+	Paint();
 }
 
 void UDuckCrowBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -159,7 +178,39 @@ void UDuckCrowBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	ClearView();
 	// Eyes, crown, heart and blade light up with an attack.
-	for (const auto& Light : Lights) if (Light.Key.IsValid()) Light.Key->SetScalarParameterValue(TEXT("EmissiveIntensity"), Light.Value * FMath::Max(.1f, .6f + 1.2f * Shine));
+	const float Level = IsBare() ? .12f : FMath::Max(.1f, .6f + 1.2f * Shine);
+	for (const FSkin& Look : Looks) if (Look.Light > 0.f && Look.Skin.IsValid()) Look.Skin->SetScalarParameterValue(TEXT("EmissiveIntensity"), Look.Light * Level);
+	if (Halo)
+	{
+		const float Want = IsGone() || IsBare() ? 0.f : GetPhase() == 3 ? 60.f : 0.f;
+		Halo->SetIntensity(FMath::FInterpTo(Halo->Intensity, Want, DeltaTime, 6.f));
+		Halo->SetWorldLocation(GetJoint(DuckCrow::Crown).TransformPosition(FVector(60., 0., 70.)));
+	}
+}
+
+void UDuckCrowBody::OnStage(uint8 InStage)
+{
+	Stage = InStage;
+	Paint();
+}
+
+/** Without the crown he is a shadow of himself. */
+void UDuckCrowBody::Paint()
+{
+	for (const FSkin& Look : Looks) if (UMaterialInstanceDynamic* Skin = Look.Skin.Get())
+	{
+		FLinearColor Base = Look.Base, Accent = Look.Accent, Glare = Look.Shine;
+		if (IsBare())
+		{
+			const float Grey = .03f + .22f * Base.GetLuminance();
+			Base = FLinearColor(Grey * .85f, Grey * .85f, Grey * 1.35f);
+			Accent = FLinearColor(.10f, .09f, .20f);
+		}
+		Skin->SetVectorParameterValue(TEXT("BaseColor"), Base);
+		Skin->SetVectorParameterValue(TEXT("AccentColor"), Accent);
+		Skin->SetVectorParameterValue(TEXT("EmissiveColor"), Glare);
+	}
+	if (Halo) Halo->SetLightColor(FLinearColor(1.f, .72f, .25f));
 }
 
 /** A part that the camera is in would fill the whole picture. */
@@ -403,6 +454,20 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		});
 		return Play(Time, {{0.f, FS()}, {D * .6f, Deep}, {D, Call, 2.f}, {D + 30.f, Call}});
 	}
+	case ECrowPose::Toss:
+	{
+		// Takes the crown from his head and hurls it
+		const FS Grab = With(FS(), [](FS& S) { S.Free = FVector(6., -12., 138.); S.Hips.Z = -40.; S.Chest = FRotator(8.f, -34.f, 0.f); S.FootL = FVector(-28., -30., 0.); S.FootR = FVector(26., 30., 0.); S.Glow = 1.f; S.Wings = .3f; });
+		const FS Away = With(FS(), [](FS& S) { S.Free = FVector(84., -34., 124.); S.Hips = FVector(14., 0., -18.); S.Chest = FRotator(-12.f, 38.f, 0.f); S.Wings = .7f; S.Lift = 10.f; S.Jaw = 1.f; S.Head.Pitch = 18.f; S.Cape = 30.f; });
+		return Play(Time, {{0.f, FS()}, {D * .6f, Grab}, {D - .07f, Grab}, {D + .03f, Away, 2.f}, {D + .5f, Away}, {D + .9f, FS()}});
+	}
+	case ECrowPose::Catch:
+	{
+		// Both arms up for it, then proud
+		const FS Reach = With(FS(), [this](FS& S) { S.Free = FVector(30., -44., 142.); S.Hand = FVector(0., 92., 92.); S.Blade = FVector(-.1, .7, .7); S.Chest = FRotator(16.f, 0.f, 0.f); S.Head.Pitch = 30.f; S.Hips.Z = -4.; S.Wings = .6f; S.Lift = 20.f + 6.f * Wave(Clock * 15.f); S.Jaw = 1.f; });
+		const FS Proud = With(FS(), [](FS& S) { S.Free = FVector(26., -92., 8.); S.Chest = FRotator(14.f, 0.f, 0.f); S.Head.Pitch = 8.f; S.Hips.Z = -2.; S.Wings = 1.f; S.Lift = 22.f; S.Glow = 1.f; S.Jaw = .7f; });
+		return Play(Time, {{0.f, FS()}, {D * .5f, Reach}, {D, Reach}, {D + .15f, Proud, 1.6f}, {D + .55f, Proud}, {D + .9f, FS()}});
+	}
 	case ECrowPose::Dive:
 	{
 		const FS Rear = With(FS(), [](FS& S)
@@ -468,6 +533,8 @@ void UDuckCrowBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float D
 	using namespace DuckCrow;
 	const ECrowPose Pose = ECrowPose(InPose);
 	Apply(StanceAt(Pose, Time, Duration), Key);
+
+	Key[Crown].Size = FVector(IsBare() ? .001 : GetPhase() == 3 ? 1.75 : 1.);
 
 	// The light that the blade leaves behind
 	FDuckJointPose& Arc = Key[Slash];

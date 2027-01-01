@@ -1729,7 +1729,7 @@ AActor* ADuckHUD::FindCompassTarget(const UWorld* World)
 		if (!GS->bBossActive || GS->bBossMasked) return nullptr;
 		for (TActorIterator<ADuckBossCharacter> It(World); It; ++It)
 		{
-			if (!It->IsDead()) return *It;
+			if (!It->IsDead()) return const_cast<AActor*>(It->GetCompassPoint());
 		}
 		return nullptr;
 	}

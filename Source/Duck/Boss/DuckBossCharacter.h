@@ -61,6 +61,8 @@ public:
 	virtual void Landed(const FHitResult& Hit) override;
 
 	static TSubclassOf<ADuckBossCharacter> GetStageBossClass(int32 StageIndex);
+	/** Where the compass of the heroes points during the fight */
+	virtual const AActor* GetCompassPoint() const { return this; }
 	static FString GetStageBossTitle(int32 StageIndex);
 	static FString GetStageBossHint(int32 StageIndex);
 

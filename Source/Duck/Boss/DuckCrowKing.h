@@ -6,13 +6,14 @@
 #include "DuckCrowKing.generated.h"
 
 class ADuckCrowKing;
+class UPointLightComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
 enum class ECrowPose : uint8
 {
-	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Worn, Tumble, Death, Count
+	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Toss, Catch, Worn, Tumble, Death, Count
 };
 
 /** Where his hands, blade, feet and wings are. Hands are in the space of the chest, feet in that of the body. */
@@ -48,6 +49,8 @@ class DUCK_API UDuckCrowBody : public UDuckBossBody
 public:
 	static constexpr float Radius = 95.f;
 	static constexpr float HalfHeight = 205.f;
+	/** Added to the stage of whoever does not wear the crown: a dull body without a light */
+	static constexpr uint8 Bare = 16;
 
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -58,18 +61,24 @@ protected:
 	virtual void Describe(TArray<FDuckJoint>& Out) const override;
 	virtual void Compose(FDuckBossKey& Key, uint8 Pose, float Time, float Duration) const override;
 	virtual float BlendInto(uint8 Pose) const override;
-	virtual void OnStage(uint8 InStage) override { Stage = InStage; }
+	virtual void OnStage(uint8 InStage) override;
 
 	FCrowStance Roam() const;
 	FCrowStance StanceAt(ECrowPose Pose, float Time, float Duration) const;
 	void Apply(const FCrowStance& Stance, FDuckBossKey& Key) const;
 
 	void ClearView();
+	void Paint();
+	bool IsBare() const { return (Stage & Bare) != 0; }
+	int32 GetPhase() const { return Stage & 15; }
 
 	uint8 Stage = 1;
 	bool bCleared = false;
 	mutable float Shine = 0.f;
-	TArray<TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>> Lights;
+	/** What a material looked like before a phase painted it */
+	struct FSkin { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Base, Accent, Shine; float Light; };
+	TArray<FSkin> Looks;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Halo;
 };
 
 UENUM()
@@ -77,6 +86,7 @@ enum class EDuckCrowSwarm : uint8
 {
 	Darts,		// Feathers on their way from his hand into the floor
 	Stream,		// The crows he turns into, on their way to a feather
+	Crown,		// The crown, from one head to the other
 	Row			// A front of crows with gaps, from one side of the hall to the other
 };
 
@@ -163,6 +173,31 @@ protected:
 	virtual void HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage) override { Break(); }
 };
 
+/** His second self, torn from his cloak. Whoever of the two wears the crown can be hurt; what hits this one counts for him. */
+UCLASS()
+class DUCK_API ADuckCrowShade : public ADuckEnemyCharacter
+{
+	GENERATED_BODY()
+
+public:
+	ADuckCrowShade();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsBurrowed() const override { return Body->IsGone() || Super::IsBurrowed(); }
+	virtual bool IsIllusion() const override { return !bCrowned; }
+	virtual void PlayHitFlash(FLinearColor FlashColor) override { Body->FlashHit(FlashColor); }
+
+	static ADuckCrowShade* Tear(ADuckCrowKing& King, const FVector& Floor);
+	UDuckCrowBody* GetBody() const { return Body; }
+	void SetCrowned(bool bNow);
+
+protected:
+	UPROPERTY(VisibleAnywhere, Category = "Crow") TObjectPtr<UDuckCrowBody> Body;
+	bool bCrowned = false;		// Server only
+	virtual void HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation) override;
+	virtual void HandleEnemyDeath(AActor* KillerActor, AActor* Causer, float KillingDamage) override {}
+};
+
 enum class ECrowAttack : int32
 {
 	None,
@@ -172,7 +207,11 @@ enum class ECrowAttack : int32
 	Lunge,
 	Clap,		// Both wings, for whoever hugs him
 	Dive,		// Takes off and swoops along two lanes
-	Rows		// Calls rows of crows from high up, then swoops
+	Rows,		// Calls rows of crows from high up, then swoops
+	Pincer,		// Both selves cut from two sides
+	Scissors,	// Both lunge, their lanes cross
+	Carousel,	// Both circle and throw feathers inward
+	Swap		// The crown flies to the other head
 };
 
 enum class ECrowGlide : uint8
@@ -200,6 +239,13 @@ public:
 	ECrowAttack GetCrowAttack() const { return ECrowAttack(Attack); }
 	TArray<ADuckCrowRoad*> GetRoads() const;
 	static constexpr int32 MostRoads = 6;
+	ADuckCrowShade* GetShade() const { return Shade.Get(); }
+	/** Whoever can be hurt: he, or in the third phase the self that wears the crown. Nobody while it flies. */
+	ADuckEnemyCharacter* GetCrowned() const { return Crowned; }
+	virtual const AActor* GetCompassPoint() const override { return Crowned ? static_cast<const AActor*>(Crowned.Get()) : this; }
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	/** What hits his crowned second self hurts him. */
+	void TakeForShade(AActor* InstigatorActor, float Damage, bool bWasCrit, const FVector& HitLocation);
 	/** For tests and pictures: plants one feather and begins to step out of it */
 	bool ForceRoad(const FVector& Floor);
 
@@ -233,6 +279,13 @@ private:
 	float TakeOff(float At);
 	float Swoop(float At, bool bLand);
 	float Row(float At, float Shift);
+	float Flank(float At, double Gap, double Turn, double Apart = 180.);
+	float CutBoth(float At, bool bKingRight, float Windup);
+	float ChopBoth(float At, float Windup);
+	float Cross(float At, float Windup);
+	float Circles(float At);
+	float ThrowCrown(float At);
+	void EndDuet(float Rest);
 
 	ADuckCrowRoad* FindRoad(const ADuckPlayerCharacter& Target) const;
 
@@ -253,6 +306,12 @@ private:
 		TSet<TWeakObjectPtr<AActor>> Passed;
 	};
 	TArray<FGlide> Glides;
+
+	void SetCrowned(ADuckEnemyCharacter* Who);
+	void TickShade(float DeltaTime);
+	TWeakObjectPtr<ADuckCrowShade> Shade;
+	UPROPERTY(Replicated) TObjectPtr<ADuckEnemyCharacter> Crowned;
+	int32 SinceSwap = 0;
 	bool bAloft = false;
 	ECrowAttack Opening = ECrowAttack::None;	// What a phase begins with
 	FVector SwoopEnd = FVector::ZeroVector;

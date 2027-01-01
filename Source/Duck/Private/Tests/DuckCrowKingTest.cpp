@@ -220,6 +220,13 @@ namespace
 		float SinceDash = 9.f;
 		int32 Dashes = 0;
 
+		/** Out to the nearer side. In the very middle always to the same hand, or two mirrored marks would hold a hero in place. */
+		static FVector Aside(const FVector& Side, double Off)
+		{
+			const double Hand = FMath::Abs(Off) > 25. ? Off : FVector::DotProduct(Side, FVector(.37, .93, 0.));
+			return Side * (Hand >= 0. ? 1. : -1.);
+		}
+
 		void Think(ADuckPlayerCharacter& Hero, float DeltaTime)
 		{
 			const FVector Me = Hero.GetCharacterMovement()->GetActorFeetLocation();
@@ -237,13 +244,22 @@ namespace
 					const FVector Side(-Ahead.Y, Ahead.X, 0.);
 					const double Off = FVector::DotProduct(To, Side), Along = FVector::DotProduct(To, Ahead), Need = It->Width + 70.;
 					if (Along < -100. || Along > It->Length + 100. || FMath::Abs(Off) > Need) continue;
-					Way += Side * (Off >= 0. ? 1. : -1.);
+					Way += Aside(Side, Off);
 					bHurry |= Need - FMath::Abs(Off) > Left * Walk;
 				}
 				else if (It->Shape == EDuckFoxMarkShape::Fan)
 				{
 					if (To.Size2D() > It->Length + 50.) continue;
 					if (It->Width < 180.f && To.Size2D() > 90. && FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < FMath::Cos(FMath::DegreesToRadians(It->Width + 6.f))) continue;
+					if (It->Width < 60.f)
+					{
+						// A narrow one is left sideways.
+						const FVector Side(-Ahead.Y, Ahead.X, 0.);
+						const double Off = FVector::DotProduct(To, Side);
+						Way += Aside(Side, Off);
+						bHurry |= To.Size2D() * FMath::Tan(FMath::DegreesToRadians(It->Width + 6.f)) - FMath::Abs(Off) > Left * Walk;
+						continue;
+					}
 					Way += To.GetSafeNormal2D();
 					bHurry |= It->Length + 50. - To.Size2D() > Left * Walk;
 				}
@@ -357,7 +373,9 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 	Step(.3f, []() {});
 
 	static const FCrowCase Later[3][8] = {
-		{{TEXT("Dive"), C::Dive, 1000., false}, {TEXT("Dive"), C::Dive, 1000., true}, {TEXT("Rows"), C::Rows, 1200., false}, {TEXT("Rows"), C::Rows, 1200., true}}, {}, {}};
+		{{TEXT("Dive"), C::Dive, 1000., false}, {TEXT("Dive"), C::Dive, 1000., true}, {TEXT("Rows"), C::Rows, 1200., false}, {TEXT("Rows"), C::Rows, 1200., true}},
+		{{TEXT("Pincer"), C::Pincer, 800., false}, {TEXT("Pincer"), C::Pincer, 800., true}, {TEXT("Scissors"), C::Scissors, 900., false}, {TEXT("Scissors"), C::Scissors, 900., true},
+			{TEXT("Carousel"), C::Carousel, 900., false}, {TEXT("Carousel"), C::Carousel, 900., true}}, {}};
 	static const FCrowCase Cases[] = {
 		{TEXT("Chain"), C::Chain, 700., false}, {TEXT("Chain"), C::Chain, 700., true}, {TEXT("Chain"), C::Chain, 300., true},
 		{TEXT("Plant"), C::Plant, 900., false}, {TEXT("Plant"), C::Plant, 900., true},
@@ -402,7 +420,9 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 		{
 			ADuckCrowKing* King = FindKing(World);
 			if (!King) return;
-			for (int32 I = 0; I < 3; ++I) Hit(King, 1.e7f);
+			// In the third phase the crown decides who can be hurt.
+			ADuckEnemyCharacter* Crowned = King->GetCrowned();
+			for (int32 I = 0; I < 3; ++I) Hit(Crowned ? Crowned : King, 1.e7f);
 			static const float Starts[] = {.70f, .45f, .18f};
 			TestFalse(TEXT("A huge blow does not end it"), King->IsDead());
 			TestEqual(TEXT("It stops where the next phase starts"), King->GetHealthPercent(), Starts[Phase - 2], .002f);
@@ -412,7 +432,7 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 			if (ADuckCrowKing* King = FindKing(World))
 			{
 				TestEqual(TEXT("Phases come in order"), King->BossPhase, Phase);
-				TestEqual(TEXT("Nothing of the last phase is left"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World), 0);
+				TestEqual(TEXT("Nothing of the last phase is left"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowShade>(World), 0);
 			}
 		});
 		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.8f, [=]()
@@ -425,7 +445,40 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 			World->GetFirstPlayerController()->SetControlRotation((-Back).Rotation());
 		});
 		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.15f, [=]() { FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Entrance-%d.png"), Phase), true, false); });
-		Step(.9f, []() {});
+		// Nothing hurts him during an entrance. It has to end by itself.
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=]()
+		{
+			const ADuckCrowKing* King = FindKing(World);
+			return !King || !King->GetAbilitySystemComponent()->HasMatchingGameplayTag(DuckTags::State_Invulnerable);
+		}, [=, this]() { AddError(FString::Printf(TEXT("He stays untouchable in phase %d"), Phase)); return true; }, 6.f));
+		Step(.1f, []() {});
+		if (Phase == 3)
+		{
+			// Only blows on the crowned one count, before and after the crown has flown.
+			TSharedRef<float> Health = MakeShared<float>(0.f);
+			auto TryBoth = [=, this](bool bShadeCrowned)
+			{
+				ADuckCrowKing* King = FindKing(World);
+				ADuckCrowShade* Shade = King ? King->GetShade() : nullptr;
+				if (!TestNotNull(TEXT("He has a second self"), Shade)) return;
+				ADuckEnemyCharacter* Crowned = bShadeCrowned ? static_cast<ADuckEnemyCharacter*>(Shade) : King;
+				ADuckEnemyCharacter* Other = bShadeCrowned ? static_cast<ADuckEnemyCharacter*>(King) : Shade;
+				TestTrue(TEXT("The right one wears the crown"), King->GetCrowned() == Crowned);
+				*Health = King->AttributeSet->GetHealth();
+				Hit(Other, 40.f);
+				TestEqual(TEXT("A blow on the other does nothing"), King->AttributeSet->GetHealth(), *Health);
+				Hit(Crowned, 40.f);
+				TestTrue(TEXT("A blow on the crowned one counts"), King->AttributeSet->GetHealth() < *Health);
+			};
+			Step(.1f, [=]() { TryBoth(false); });
+			Step(.1f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("He throws the crown"), King->ForceAttack(int32(C::Swap))); });
+			for (int32 I = 0; I < 3; ++I) Step(.3f, [=]() { if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Swap-%d.png"), I), true, false); });
+			Step(.7f, [=]()
+			{
+				TryBoth(true);
+				if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Swap-3.png"), true, false);
+			});
+		}
 		for (const FCrowCase& Case : Later[Phase - 2]) if (Case.Name) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
 	}
 	Step(.2f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("Something to clean up"), King->ForceAttack(int32(C::Plant))); });
@@ -439,7 +492,7 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 	});
 	Step(.3f, [=, this]()
 	{
-		TestEqual(TEXT("Nothing is left behind"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckHazardZone>(World), 0);
+		TestEqual(TEXT("Nothing is left behind"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowShade>(World) + CountOf<ADuckHazardZone>(World), 0);
 	});
 	Step(3.2f, [=, this]() { TestEqual(TEXT("His body is gone"), CountOf<ADuckCrowKing>(World), 0); });
 	return true;
