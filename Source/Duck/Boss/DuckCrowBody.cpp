@@ -87,10 +87,10 @@ namespace DuckCrow
 	template <typename F> FCrowStance With(FCrowStance S, F Change) { Change(S); return S; }
 }
 
-using namespace DuckCrow;
 
 void UDuckCrowBody::Describe(TArray<FDuckJoint>& Out) const
 {
+	using namespace DuckCrow;
 	auto Add = [&Out](const TCHAR* Name, int32 Parent, const TCHAR* Mesh, const FVector& Pivot, FRotator Rest = FRotator::ZeroRotator, FVector Scale = FVector::OneVector, float Whip = 0.f)
 	{
 		FDuckJoint Joint;
@@ -144,6 +144,7 @@ void UDuckCrowBody::Describe(TArray<FDuckJoint>& Out) const
 
 void UDuckCrowBody::BeginPlay()
 {
+	using namespace DuckCrow;
 	Super::BeginPlay();
 	for (int32 I = 0; I < Total; ++I) if (UStaticMeshComponent* Part = GetPart(I)) for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
 	{
@@ -164,6 +165,7 @@ void UDuckCrowBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
 /** A part that the camera is in would fill the whole picture. */
 void UDuckCrowBody::ClearView()
 {
+	using namespace DuckCrow;
 	const APlayerController* Viewer = GetWorld()->GetFirstPlayerController();
 	if (!Viewer || !Viewer->PlayerCameraManager || IsGone()) return;
 	const FVector Eye = Viewer->PlayerCameraManager->GetCameraLocation();
@@ -178,7 +180,7 @@ void UDuckCrowBody::ClearView()
 	}
 }
 
-FVector UDuckCrowBody::GetHandPlace() const { return GetJoint(HandL).GetLocation(); }
+FVector UDuckCrowBody::GetHandPlace() const { return GetJoint(DuckCrow::HandL).GetLocation(); }
 
 float UDuckCrowBody::BlendInto(uint8 Pose) const
 {
@@ -197,6 +199,7 @@ float UDuckCrowBody::BlendInto(uint8 Pose) const
 /** Stands, walks or runs, whatever the ground under him does. */
 FCrowStance UDuckCrowBody::Roam() const
 {
+	using namespace DuckCrow;
 	FCrowStance S;
 	const float Breath = Wave(Clock * 1.7f);
 	const float Walk = FMath::Clamp(Speed / 130.f, 0.f, 1.f);
@@ -229,6 +232,7 @@ FCrowStance UDuckCrowBody::Roam() const
 
 FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 {
+	using namespace DuckCrow;
 	using FS = FCrowStance;
 	D = FMath::Max(D, .01f);
 
@@ -387,6 +391,18 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 			S.FootL = FVector(18., -24., 0.); S.FootR = FVector(8., 24., 0.); S.Free = FVector(40., -26., -58.); S.Hand = FVector(0., 66., 20.); S.Blade = FVector(-.5, .5, .7);
 			S.Head = FRotator(-14.f, 16.f * Wave(Clock * .9f), 14.f * Wave(Clock * 1.3f)); S.Glow = .5f;
 		});
+	case ECrowPose::Summon:
+	{
+		// High on his toes, the blade up, calling
+		const FS Deep = With(FS(), [](FS& S) { S.Hips.Z = -60.; S.Chest = FRotator(-36.f, 0.f, 0.f); S.Wings = .8f; S.Lift = -50.f; S.Sweep = -40.f; S.Hand = FVector(40., 40., -10.); S.Blade = FVector(.6, .4, .5); S.Free = FVector(40., -40., -10.); });
+		const FS Call = With(FS(), [this](FS& S)
+		{
+			const float Shake = Wave(Clock * 27.f);
+			S.Hips.Z = -4.; S.Chest = FRotator(20.f, 0.f, 0.f); S.Wings = 1.f; S.Lift = 34.f + 6.f * Wave(Clock * 9.f); S.Hand = FVector(10., 74., 134.); S.Blade = FVector(.25, .2, 1.); S.Free = FVector(34., -96., 96.);
+			S.Jaw = .8f + .2f * Shake; S.Head = FRotator(14.f, 6.f * Shake, 0.f); S.Glow = 1.f; S.Cape = 20.f;
+		});
+		return Play(Time, {{0.f, FS()}, {D * .6f, Deep}, {D, Call, 2.f}, {D + 30.f, Call}});
+	}
 	case ECrowPose::Dive:
 	{
 		const FS Rear = With(FS(), [](FS& S)
@@ -449,6 +465,7 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 
 void UDuckCrowBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float Duration) const
 {
+	using namespace DuckCrow;
 	const ECrowPose Pose = ECrowPose(InPose);
 	Apply(StanceAt(Pose, Time, Duration), Key);
 
@@ -468,6 +485,7 @@ void UDuckCrowBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float D
 
 void UDuckCrowBody::Apply(const FCrowStance& S, FDuckBossKey& Key) const
 {
+	using namespace DuckCrow;
 	Key.Glow = Shine = S.Glow;
 	Key.Root.Turn = S.Turn;
 	Key.Root.Size = FVector(Size);

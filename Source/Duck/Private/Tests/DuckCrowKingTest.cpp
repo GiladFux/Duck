@@ -294,7 +294,7 @@ namespace
 			if (Case.bAnswer) Dodger.Think(*Hero, DeltaTime);
 			bHint |= World->GetGameState<ADuckGameState>()->BossGimmickPrompt.Contains(TEXT("·"));
 			Most = FMath::Max(Most, King->GetRoads().Num());
-			static const float Times[] = {.45f, .9f, 1.35f, 1.9f, 2.5f};
+			static const float Times[] = {.45f, .9f, 1.35f, 1.9f, 2.5f, 3.2f, 4.f, 5.f};
 			if (!Case.bAnswer && FParse::Param(FCommandLine::Get(), TEXT("DuckShots")) && Shot < UE_ARRAY_COUNT(Times) && Age > Times[Shot])
 				FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-%s-%d.png"), Case.Name, Shot++), true, false);
 			if (King->GetCrowAttack() == Case.Attack && Age < 15.f) return false;
@@ -356,6 +356,8 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 		[this]() { AddError(TEXT("The king never came")); return true; }, 15.f));
 	Step(.3f, []() {});
 
+	static const FCrowCase Later[3][8] = {
+		{{TEXT("Dive"), C::Dive, 1000., false}, {TEXT("Dive"), C::Dive, 1000., true}, {TEXT("Rows"), C::Rows, 1200., false}, {TEXT("Rows"), C::Rows, 1200., true}}, {}, {}};
 	static const FCrowCase Cases[] = {
 		{TEXT("Chain"), C::Chain, 700., false}, {TEXT("Chain"), C::Chain, 700., true}, {TEXT("Chain"), C::Chain, 300., true},
 		{TEXT("Plant"), C::Plant, 900., false}, {TEXT("Plant"), C::Plant, 900., true},
@@ -413,7 +415,18 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("Nothing of the last phase is left"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World), 0);
 			}
 		});
-		Step(1.7f, []() {});
+		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.8f, [=]()
+		{
+			ADuckCrowKing* King = FindKing(World);
+			if (!King) return;
+			// Seen from a few steps away
+			const FVector Back = (GetHero()->GetActorLocation() - King->GetActorLocation()).GetSafeNormal2D() * 900.;
+			GetHero()->SetActorLocation(King->GetActorLocation() + Back, false, nullptr, ETeleportType::TeleportPhysics);
+			World->GetFirstPlayerController()->SetControlRotation((-Back).Rotation());
+		});
+		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.15f, [=]() { FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Entrance-%d.png"), Phase), true, false); });
+		Step(.9f, []() {});
+		for (const FCrowCase& Case : Later[Phase - 2]) if (Case.Name) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
 	}
 	Step(.2f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("Something to clean up"), King->ForceAttack(int32(C::Plant))); });
 	Step(.5f, [=, this]()

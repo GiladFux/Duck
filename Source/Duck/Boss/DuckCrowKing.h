@@ -12,7 +12,7 @@ class UStaticMeshComponent;
 
 enum class ECrowPose : uint8
 {
-	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Worn, Tumble, Death, Count
+	Roam, CutRight, CutLeft, Chop, Thrust, Throw, Hop, Clap, Gather, Emerge, Roar, TakeOff, Fly, Perch, Dive, DiveLand, Summon, Worn, Tumble, Death, Count
 };
 
 /** Where his hands, blade, feet and wings are. Hands are in the space of the chest, feet in that of the body. */
@@ -76,7 +76,8 @@ UENUM()
 enum class EDuckCrowSwarm : uint8
 {
 	Darts,		// Feathers on their way from his hand into the floor
-	Stream		// The crows he turns into, on their way to a feather
+	Stream,		// The crows he turns into, on their way to a feather
+	Row			// A front of crows with gaps, from one side of the hall to the other
 };
 
 /** What he lets fly. All of it follows from the time it began, so each machine draws it alone. He deals the damage. */
@@ -95,8 +96,16 @@ public:
 	UPROPERTY(Replicated) double StartTime = 0.;
 	UPROPERTY(Replicated) TArray<FVector_NetQuantize> Goals;
 	UPROPERTY(Replicated) float Speed = 3800.f;
+	UPROPERTY(Replicated) float Delay = 0.f;		// They gather for this long before they set out
+	UPROPERTY(Replicated) float Shift = 0.f;		// Moves the gaps of a row sideways
 
-	static ADuckCrowSwarm* Begin(ADuckCrowKing& King, EDuckCrowSwarm Kind, const FVector& From, const TArray<FVector>& Goals, float Speed);
+	// A row: blocks of crows with gaps between them, seen from its middle line
+	static constexpr int32 RowBlocks = 5;
+	static constexpr float RowPeriod = 1100.f;
+	static constexpr float RowHalf = 330.f;
+	static double RowBlock(int32 Index, float Shift) { return (Index - RowBlocks / 2) * RowPeriod + Shift; }
+
+	static ADuckCrowSwarm* Begin(ADuckCrowKing& King, EDuckCrowSwarm Kind, const FVector& From, const TArray<FVector>& Goals, float Speed, float Delay = 0.f, float Shift = 0.f);
 	float GetAge() const;
 	/** True once for each player that a feather touches between the last frame and this one */
 	bool Touches(const ADuckPlayerCharacter& Player, float DeltaTime);
@@ -104,6 +113,7 @@ public:
 protected:
 	FVector GetPlace(int32 Index, float Age) const;
 	void Draw();
+	static void AddBird(TArray<FTransform>& Birds, TArray<FTransform>& Feathers, const FTransform& Bird, float Beat);
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Bodies;
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Wings;
 	TSet<TWeakObjectPtr<const AActor>> Touched;
@@ -160,7 +170,17 @@ enum class ECrowAttack : int32
 	Plant,		// Throws feathers that stay in the floor
 	Road,		// Bursts into crows and steps out of a feather
 	Lunge,
-	Clap		// Both wings, for whoever hugs him
+	Clap,		// Both wings, for whoever hugs him
+	Dive,		// Takes off and swoops along two lanes
+	Rows		// Calls rows of crows from high up, then swoops
+};
+
+enum class ECrowGlide : uint8
+{
+	Floor,		// Along the ground
+	Air,		// Straight through the air, and stays up there
+	Swoop,		// Down to the ground and along it
+	SwoopUp		// The same, and up again at the end
 };
 
 /**
@@ -210,12 +230,37 @@ private:
 	float Stab(float At, float Windup);
 	float Throw(float At, int32 Count);
 	float StepOut(float At, bool bRight);
+	float TakeOff(float At);
+	float Swoop(float At, bool bLand);
+	float Row(float At, float Shift);
 
 	ADuckCrowRoad* FindRoad(const ADuckPlayerCharacter& Target) const;
 
+	/** Carries him, or his second self, in this many seconds to a place for his feet. Width above 0 hurts whoever is touched. */
+	void Glide(ADuckEnemyCharacter& Who, const FVector& To, float Seconds, ECrowGlide Way, float Width = 0.f, float Damage = 0.f);
+	void TickGlides(float DeltaTime);
+	void Land();
+	void PlantRow(const FVector& Floor);
+	bool IsSupported() const;
+
+	struct FGlide
+	{
+		TWeakObjectPtr<ADuckEnemyCharacter> Who;
+		FVector From, To;
+		float Age, Seconds;
+		ECrowGlide Way;
+		float Width, Damage;
+		TSet<TWeakObjectPtr<AActor>> Passed;
+	};
+	TArray<FGlide> Glides;
+	bool bAloft = false;
+	ECrowAttack Opening = ECrowAttack::None;	// What a phase begins with
+	FVector SwoopEnd = FVector::ZeroVector;
+	FVector RowWay = FVector::ForwardVector;
+
 	TArray<TWeakObjectPtr<ADuckCrowRoad>> Roads;
 	TArray<TWeakObjectPtr<ADuckCrowSwarm>> Swarms;
-	TWeakObjectPtr<ADuckCrowRoad> Way;		// The feather he is on his way to
+	TWeakObjectPtr<ADuckCrowRoad> Door;		// The feather he is on his way to
 	FVector WayOut = FVector::ZeroVector;
 	float Circle = 1.f;
 	float CircleLeft = 0.f;
