@@ -1215,16 +1215,49 @@ void ADuckHUD::DrawBoard(float X, float Y, float W, float H, FLinearColor Paint,
 	DuckHudGeom::DrawChamferedBoard(Canvas, X, Y, W, H, Paint, Depth, Chamfer, Chamfer, bShadow);
 }
 
+ADuckHUD::FUiMotion& ADuckHUD::TouchMotion(uint32 Key, float Start, float& OutDelta)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Motions.Num() > 512) for (auto It = Motions.CreateIterator(); It; ++It) if (Now - It->Value.Seen > 2.) It.RemoveCurrent();
+	FUiMotion* Found = Motions.Find(Key);
+	if (!Found || Now - Found->Seen > .25)
+	{
+		Found = &Motions.Add(Key);
+		*Found = {Start, Now, Now};
+	}
+	OutDelta = float(Now - Found->Seen);
+	Found->Seen = Now;
+	return *Found;
+}
+
+float ADuckHUD::Ease(uint32 Key, float Target, float Seconds)
+{
+	float Delta = 0.f;
+	FUiMotion& Motion = TouchMotion(Key, Target, Delta);
+	Motion.Value = FMath::Lerp(Target, Motion.Value, FMath::Exp(-3.f * Delta / FMath::Max(Seconds, .001f)));
+	if (FMath::Abs(Motion.Value - Target) < .002f) Motion.Value = Target;
+	return Motion.Value;
+}
+
+float ADuckHUD::Arrive(uint32 Key, float Seconds, float Delay)
+{
+	float Delta = 0.f;
+	const FUiMotion& Motion = TouchMotion(HashCombineFast(Key, 0xA771Fu), 0.f, Delta);
+	return EaseOutCubic((float(Motion.Seen - Motion.Since) - Delay) / FMath::Max(Seconds, .001f));
+}
+
 void ADuckHUD::DrawButtonBoard(float X, float Y, float W, float H, bool bLit, bool bFocus, bool bEnabled)
 {
+	const uint32 Key = HashCombineFast(HashCombineFast(GetTypeHash(FMath::RoundToInt(X)), GetTypeHash(FMath::RoundToInt(Y))), GetTypeHash(FMath::RoundToInt(W)));
+	const float Focus = Ease(Key, bFocus && bEnabled ? 1.f : 0.f);
 	if (bFocus && bEnabled) DrawFocusRim(X, Y, W, H);
 	const float Scale = Canvas ? FMath::Max(1.f, Canvas->ClipY / 900.f) : 1.f;
 	const float Depth = bEnabled ? FMath::Clamp(H * 0.10f, 3.f, 5.f * Scale) : 0.f;
 	const FLinearColor Paint = !bEnabled
 		? Hollow(0.85f)
 		: bLit
-			? (bFocus ? FMath::Lerp(Bill(), BillLit(), 0.24f) : Bill())
-			: (bFocus ? ScaleRGB(Plank(), 1.18f, 1.f) : Plank());
+			? FMath::Lerp(Bill(), BillLit(), 0.24f * Focus)
+			: ScaleRGB(Plank(), 1.f + 0.45f * Focus, 1.f);
 	DrawBoard(X, Y, W, H, Paint, Depth);
 }
 

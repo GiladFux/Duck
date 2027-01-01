@@ -244,6 +244,13 @@ protected:
 	 *  Focus puts a white rim around it: that is where the mouse or the gamepad is. */
 	void DrawButtonBoard(float X, float Y, float W, float H, bool bLit, bool bFocus = false, bool bEnabled = true);
 	void DrawFocusRim(float X, float Y, float W, float H);
+	/** Goes smoothly toward the target, also while the game is paused. A key that was not drawn for a moment starts at the target. */
+	float Ease(uint32 Key, float Target, float Seconds = .12f);
+	/** 0 to 1 while something that just came on screen arrives. Call it every frame the thing is drawn. */
+	float Arrive(uint32 Key, float Seconds = .24f, float Delay = 0.f);
+	struct FUiMotion { float Value = 0.f; double Since = 0., Seen = 0.; };
+	TMap<uint32, FUiMotion> Motions;
+	FUiMotion& TouchMotion(uint32 Key, float Start, float& OutDelta);
 	static FLinearColor ButtonInk(bool bLit, bool bEnabled = true);
 
 	/** Window or card painted like a mallard: green head, white neck ring, darker body */
