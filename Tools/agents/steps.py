@@ -215,9 +215,9 @@ def words(content):
     return "\n".join(b["text"] for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
 
 
-def claude_row(row, add, tools):
+def claude_row(row, add, tools, helper=False):
     message = row.get("message")
-    if row.get("isSidechain") or row.get("isMeta") or not isinstance(message, dict):
+    if bool(row.get("isSidechain")) != helper or row.get("isMeta") or not isinstance(message, dict):
         return
     content = message.get("content")
     if row["type"] == "assistant":
@@ -242,6 +242,10 @@ def claude_row(row, add, tools):
     text = words(content).strip()
     if text and not text.startswith(("<", "[Request interrupted", "[SYSTEM", "Caveat:", "This session is being continued")):
         add({"kind": "user", "text": text, "at": stamp(row.get("timestamp"))})
+
+
+def claude_helper_row(row, add, tools):
+    claude_row(row, add, tools, helper=True)
 
 
 def codex_row(row, add, tools):
@@ -298,7 +302,8 @@ def gemini_row(row, add, tools):
             add({"kind": "error", "text": ""})
 
 
-ROWS = {"claude": (claude_row, (b'"type":"assistant"', b'"type":"user"')), "codex": (codex_row, (b'"item_completed"',)),
+ROWS = {"claude": (claude_row, (b'"type":"assistant"', b'"type":"user"')), "claude-helper": (claude_helper_row, (b'"type":"assistant"', b'"type":"user"')),
+        "codex": (codex_row, (b'"item_completed"',)),
         "gemini": (gemini_row, (b'"USER_INPUT"', b'"PLANNER_RESPONSE"', b'"GENERIC"'))}
 
 
@@ -324,7 +329,7 @@ class Sessions:
                     continue
                 try:
                     row = json.loads(line)
-                    if provider != "claude" or row.get("type") in ("assistant", "user"):
+                    if not provider.startswith("claude") or row.get("type") in ("assistant", "user"):
                         read(row, known["events"].append, known["tools"])
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
