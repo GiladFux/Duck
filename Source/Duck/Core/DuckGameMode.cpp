@@ -510,6 +510,7 @@ bool ADuckGameMode::GoToSandboxStage(int32 Stage)
 	const auto* Registry = UDuckContentRegistry::Get(GetWorld());
 	auto* Theme = Registry ? Registry->GetThemeForStage(Stage) : nullptr;
 	if (!bSandbox || !GS || !Theme || !WorldBuilder || Stage < 1 || Stage > DuckCampaign::Length) return false;
+	EndSandboxBoss();
 
 	GS->StageIndex = Stage;
 	GS->StagePhase = EDuckStagePhase::Exploring;
@@ -524,6 +525,31 @@ bool ADuckGameMode::GoToSandboxStage(int32 Stage)
 	WorldBuilder->CloseStageRifts();
 	TeleportPartyToStageStart();
 	return true;
+}
+
+bool ADuckGameMode::FightSandboxBoss()
+{
+	const auto* GS = GetGameState<ADuckGameState>();
+	if (!bSandbox || !GS || !WorldBuilder || GS->StagePhase == EDuckStagePhase::TeamWipe) return false;
+	EndSandboxBoss();
+	bSandboxBoss = true;
+	TeleportPartyToBossArena();
+	return ActiveBoss.IsValid();
+}
+
+void ADuckGameMode::EndSandboxBoss()
+{
+	auto* GS = GetGameState<ADuckGameState>();
+	if (!bSandboxBoss || !GS) return;
+	bSandboxBoss = false;
+	GetWorldTimerManager().ClearTimer(PortalCountdownHandle);
+	// It takes its marks, blocks and helpers along.
+	if (ActiveBoss.IsValid()) ActiveBoss->Destroy();
+	ActiveBoss.Reset();
+	GS->UpdateBossHudState(false, TEXT(""), TEXT(""), 0.f, false);
+	GS->StagePhase = EDuckStagePhase::Exploring;
+	GS->OnRep_StageLighting();
+	TeleportPartyToStageStart();
 }
 
 void ADuckGameMode::ReturnToMainMenu()
@@ -690,7 +716,11 @@ void ADuckGameMode::RemoveTotemPole()
 
 void ADuckGameMode::ActivateBossPortal()
 {
-	if (bSandbox) return;
+	if (bSandbox)
+	{
+		FightSandboxBoss();
+		return;
+	}
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	if (!GS || GS->StagePhase != EDuckStagePhase::Exploring || GetWorldTimerManager().IsTimerActive(PortalCountdownHandle)) return;
 	StageEvents->EndStage();
@@ -808,7 +838,7 @@ void ADuckGameMode::TeleportPartyToBossArena()
 		Boss->InitBossForStage(GS->StageIndex, GS->ThreatLevel, ArenaCenter);
 		ActiveBoss = Boss;
 	}
-	NoteArrival(false);
+	if (!bSandbox) NoteArrival(false);
 }
 
 void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
@@ -816,6 +846,13 @@ void ADuckGameMode::OnBossDefeated(const FVector& BossDeathLocation)
 	ADuckGameState* GS = GetGameState<ADuckGameState>();
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
 	if (!GS || !Reg || GS->StagePhase != EDuckStagePhase::BossFight) return;
+	if (bSandbox)
+	{
+		// The stage is not cleared and nothing is won. He falls, then the hero goes back.
+		GS->SetStageBanner(TEXT("You beat ") + ADuckBossCharacter::GetStageBossTitle(GS->StageIndex), TEXT("Back to the sandbox in a moment"), 4.f);
+		GetWorldTimerManager().SetTimer(PortalCountdownHandle, this, &ADuckGameMode::EndSandboxBoss, 4.f, false);
+		return;
+	}
 
 	GS->StagePhase = EDuckStagePhase::StageCleared;
 	const bool bFinale = DuckCampaign::IsFinale(GS->StageIndex);

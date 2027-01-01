@@ -60,6 +60,11 @@ public:
 	/** Loads a fresh map of a campaign stage (1-5) into the sandbox. The build is kept, and enemies stay at starting strength. */
 	bool GoToSandboxStage(int32 Stage);
 	bool IsSandbox() const { return bSandbox; }
+	/** Fights the boss of the stage the sandbox is on. Nothing is won, and it can be fought again and again. */
+	bool FightSandboxBoss();
+	/** Clears that fight, won or not, and brings the hero back to the stage. Does nothing without one. */
+	void EndSandboxBoss();
+	bool IsSandboxBossFight() const { return bSandboxBoss; }
 	/** Debug keys were used: nothing counts for achievements until the next run. */
 	void MarkAssistedRun() { bAssistedRun = true; }
 	bool IsAssistedRun() const { return bAssistedRun; }
@@ -117,6 +122,7 @@ protected:
 	void LeaveWithoutBoss();
 	bool bHasFreshMenuWorld = false;
 	bool bSandbox = false;
+	bool bSandboxBoss = false;
 	/** The sandbox always plays on Normal. */
 	EDuckDifficulty DifficultyBeforeSandbox = EDuckDifficulty::Normal;
 	bool bAssistedRun = false;

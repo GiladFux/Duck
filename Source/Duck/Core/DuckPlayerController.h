@@ -123,6 +123,7 @@ public:
 	void ClearSandboxRelics();
 	void ResetSandboxCombat();
 	void GoToSandboxStage(int32 Stage);
+	void FightSandboxBoss();
 	void SpawnSandboxPack();
 	/** One after another, each press brings the next kind. */
 	void SpawnSandboxMiniboss();

@@ -179,6 +179,7 @@ void ADuckPlayerController::ResetSandboxCombat()
 	auto* GS = GetWorld()->GetGameState<ADuckGameState>();
 	if (!PS || !Hero || !GS || !PS->GetSelectedClass()) return;
 
+	Mode->EndSandboxBoss();
 	Mode->ThreatDirector->ClearAllNonBossEnemies();
 	Mode->ThreatDirector->SetDirectorPaused(false);
 	for (TActorIterator<ADuckProjectile> It(GetWorld()); It; ++It) It->Destroy();
@@ -215,6 +216,14 @@ void ADuckPlayerController::GoToSandboxStage(int32 Stage)
 	// Resume first: the new map settles while the game runs.
 	ToggleSandboxPanel();
 	GetWorld()->GetAuthGameMode<ADuckGameMode>()->GoToSandboxStage(Stage);
+}
+
+void ADuckPlayerController::FightSandboxBoss()
+{
+	if (!IsSandbox() || !bSandboxPanelOpen) return;
+	ResetSandboxCombat();
+	ToggleSandboxPanel();
+	GetWorld()->GetAuthGameMode<ADuckGameMode>()->FightSandboxBoss();
 }
 
 void ADuckPlayerController::SpawnSandboxPack()
