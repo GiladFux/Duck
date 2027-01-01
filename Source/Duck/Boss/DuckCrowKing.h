@@ -429,6 +429,7 @@ private:
 	bool BeginMaelstrom();
 	bool BeginNightfall();
 	void Rake(float At);
+	void Pound(float At);
 	void Ascend();
 	float Crash(float At, float Hunt, float Notice, bool bLast);
 	float Scatter(float At);

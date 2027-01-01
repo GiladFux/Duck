@@ -15,10 +15,10 @@ namespace DuckShadow
 {
 	constexpr float RoundSlide = .38f;
 	constexpr double RoundRadius = 900.;
-	constexpr int32 Throws = 4;
-	constexpr float ThrowWindup[Throws] = {.90f, .62f, .52f, .44f};
-	constexpr float ThrowFlight[Throws] = {.74f, .62f, .52f, .44f};
-	constexpr double TurnRate[Throws] = {26., 36., 44., 52.};
+	constexpr int32 Throws = 5;
+	constexpr float ThrowWindup[Throws] = {.80f, .52f, .44f, .38f, .34f};
+	constexpr float ThrowFlight[Throws] = {.60f, .48f, .40f, .35f, .32f};
+	constexpr double TurnRate[Throws] = {34., 48., 60., 70., 80.};
 	constexpr float ThrowDamage = .6f;
 
 	constexpr float MirrorRadius = 660.f, MirrorSide = 67.5f, MirrorStand = 590.f;
@@ -170,6 +170,10 @@ void ADuckCrowKing::BeginJuggle()
 			const FVector Hand = (I % 2 ? GetActorLocation() : Shade->GetActorLocation()) + FVector(0., 0., 40.);
 			MulticastSpawnVfx(Hand, DuckShadow::EchoRed, 40.f, 260.f, .22f, EDuckVfxShape::SphereBurst);
 			MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_ScytheCut.SFX_ScytheCut"), Hand, 1.f, .7f + .1f * I);
+			if (I % 2 == 0) return;
+			// Malcor rams it into the floor as he catches it. Leaving the line is not enough any more.
+			Cry(TEXT("SFX_StoneSlam"), 1.05f, .9f);
+			Shockwave(Feet(), 180.f, 2000.f, 1150.f, .5f);
 		});
 		At += .06f;
 	}
@@ -190,7 +194,7 @@ void ADuckCrowKing::TickRound(float DeltaTime)
 	double Radius;
 	const FVector Want = RoundHub(Radius);
 	// The middle creeps after its prey, slower than anyone walks.
-	FVector Step = (Want - Circuit.Hub).GetClampedToMaxSize2D(210. * DeltaTime);
+	FVector Step = (Want - Circuit.Hub).GetClampedToMaxSize2D(290. * DeltaTime);
 	Step.Z = 0.;
 	Circuit.Hub += Step;
 	Circuit.Radius = FMath::FInterpConstantTo(Circuit.Radius, Radius, DeltaTime, 260.);

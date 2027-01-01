@@ -396,7 +396,7 @@ namespace
 	struct FShadowDodger
 	{
 		TMap<TWeakObjectPtr<AActor>, float> Seen;
-		float SinceDash = 9.f;
+		float SinceDash = 9.f, SinceJump = 9.f;
 		int32 Dashes = 0;
 
 		void Think(ADuckPlayerCharacter& Hero, float DeltaTime)
@@ -405,9 +405,17 @@ namespace
 			const FVector Me = Hero.GetCharacterMovement()->GetActorFeetLocation();
 			const double Walk = Hero.GetCharacterMovement()->MaxWalkSpeed * .85;
 			SinceDash += DeltaTime;
+			SinceJump += DeltaTime;
+			// Over a wave just before it arrives, wherever he walks
+			for (TActorIterator<ADuckFoxMark> It(World); It; ++It) if (It->Shape == EDuckFoxMarkShape::Wave)
+			{
+				const double Gap = FVector::Dist2D(Me, It->GetCenter()) - It->GetRadius();
+				const double Closing = (It->Length - It->Width) / FMath::Max(.1f, It->Duration) - FVector::DotProduct(Hero.GetVelocity(), (Me - It->GetCenter()).GetSafeNormal2D());
+				if (Gap > 0. && Gap < .274 * Closing && SinceJump > .5f) { Hero.Jump(); SinceJump = 0.f; }
+			}
 			TArray<const ADuckFoxMark*> Marks;
 			double Left = 9.;
-			for (TActorIterator<ADuckFoxMark> It(World); It; ++It) if ((Seen.FindOrAdd(*It) += DeltaTime) > .25f && It->GetAge() < It->Duration + .03f) Marks.Add(*It);		// What has struck only fades.
+			for (TActorIterator<ADuckFoxMark> It(World); It; ++It) if (It->Shape != EDuckFoxMarkShape::Wave && (Seen.FindOrAdd(*It) += DeltaTime) > .25f && It->GetAge() < It->Duration + .03f) Marks.Add(*It);		// What has struck only fades.
 			TActorIterator<ADuckCrowScythe> Scythe(World);
 			TActorIterator<ADuckCrowGloom> Gloom(World);
 			const bool bScythe = Scythe && (Seen.FindOrAdd(*Scythe) += DeltaTime) > .25f, bGloom = Gloom && (Seen.FindOrAdd(*Gloom) += DeltaTime) > .25f;

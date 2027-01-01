@@ -77,7 +77,7 @@ static TArray<FVector> Through(const FVector& From, const FVector& Middle, const
 
 bool ADuckCrowKing::BeginReaper()
 {
-	constexpr float Windup = .85f;
+	constexpr float Windup = .72f;
 	// Whoever is too close gets some room first.
 	After(0.f, [this]()
 	{
@@ -106,7 +106,7 @@ bool ADuckCrowKing::BeginReaper()
 		{
 			for (const FVector& Point : Curve) It.Points.Add(Point);
 			It.Delay = Windup;
-			It.Pace = BossPhase == 1 ? 1650.f : 1900.f;
+			It.Pace = BossPhase == 1 ? 2300.f : 2650.f;
 			It.Hand = float(Hand);
 		});
 		const float Turns = Windup + Scythe->OutSeconds(), Returns = Scythe->ReturnTime();
@@ -116,8 +116,8 @@ bool ADuckCrowKing::BeginReaper()
 			SetArmed(false);
 			Cry(TEXT("SFX_ScytheThrow"), .6f, 1.2f);
 		});
-		// He claws at whoever uses the moment. Not right after the throw, and not when he has to catch.
-		for (float At = Start + Windup + .55f; At < Start + Returns - .2f; At += .85f) Rake(At);
+		// His blade is busy, he is not: waves to jump while it circles. Not when he has to catch.
+		for (float At = Start + Windup + .22f; At < Start + Returns - .1f; At += BossPhase == 1 ? 1.25f : 1.05f) Pound(At);
 		After(Start + Turns, [this, Hand]()
 		{
 			if (!Spell.IsValid()) return;
@@ -153,6 +153,25 @@ bool ADuckCrowKing::BeginReaper()
 		});
 	});
 	return true;
+}
+
+/** Both wings into the floor: whoever hugs him is thrown back, everyone else has to jump what runs out from there. */
+void ADuckCrowKing::Pound(float At)
+{
+	constexpr float Windup = .5f, Reach = 330.f;
+	After(At, [=, this]()
+	{
+		if (!Aim()) return;
+		Strike(ECrowPose::Clap, Windup);
+		WarnFan(Feet(), GetActorForwardVector(), Reach, 180.f, Windup);
+		Cry(TEXT("SFX_DuckQuack"), .5f, .8f);
+	});
+	After(At + Windup, [=, this]()
+	{
+		Cry(TEXT("SFX_StoneSlam"), 1.f, .9f);
+		HitFan(Feet(), GetActorForwardVector(), Reach, 180.f, 190.f, .55f, 750.f);
+		Shockwave(Feet(), Reach, 2000.f, 1050.f, .5f);
+	});
 }
 
 /** A claw for whoever hugs him */
