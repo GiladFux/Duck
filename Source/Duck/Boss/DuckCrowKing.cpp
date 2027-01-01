@@ -601,10 +601,7 @@ int32 ADuckCrowKing::PickAttack(ADuckPlayerCharacter& Target, double Distance)
 	if (BossPhase == 3 && Shade.IsValid())
 	{
 		if (SinceSwap >= 2) return int32(ECrowAttack::Swap);
-		const ECrowAttack Duets[] = {ECrowAttack::Pincer, ECrowAttack::Scissors, ECrowAttack::Carousel};
-		ECrowAttack Next = Duets[FMath::RandRange(0, 2)];
-		for (int32 I = 0; I < 3 && int32(Next) == LastAttack; ++I) Next = Duets[(int32(Next) - int32(ECrowAttack::Pincer) + 1) % 3];
-		return int32(Next);
+		return int32(PickShadow());
 	}
 	const int32 Standing = GetRoads().Num();
 	TArray<TPair<ECrowAttack, float>, TInlineAllocator<8>> Options;
@@ -716,9 +713,10 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		}
 		else if (ECrowAttack(Next) == ECrowAttack::Scissors)
 		{
-			Dart(Perch(0.f, -Turn), .6f, true);
-			End = Chop(Close(SideStep(.53f), 420.), .75f);
-			End = Dart(Perch(End - .35f, Turn), .65f, true) + .5f;
+			// Two blades close over the same spot, then from the other side. A feather covers the shade's way out.
+			End = BothChop(0.f, .82f, FMath::Sign(Turn));
+			End = BothChop(End + .3f, .7f, -FMath::Sign(Turn));
+			End = Dart(Perch(End + .2f, Turn), .6f, true) + .5f;
 		}
 		else
 		{
@@ -813,6 +811,7 @@ float ADuckCrowKing::Cut(float At, bool bRight, float Windup, float Damage)
 	After(At + Windup, [=, this]()
 	{
 		Cry(TEXT("SFX_ScytheCut"), .7f);
+		EchoFan(bRight ? ECrowPose::CutRight : ECrowPose::CutLeft, CutReach, CutAngle, .45f);
 		// The first one must not push anyone out of reach of the second.
 		HitFan(Feet(), GetActorForwardVector(), CutReach, CutAngle, 190.f, Damage, bRight ? 0.f : 300.f);
 	});
@@ -833,6 +832,7 @@ float ADuckCrowKing::Chop(float At, float Windup)
 	After(At + Windup, [this]()
 	{
 		const FVector Tip = Feet() + GetActorForwardVector() * 380.;
+		EchoLane(ECrowPose::Chop, ChopLength, ChopWidth, .55f);
 		Cry(TEXT("SFX_StoneSlam"), 1.1f);
 		MulticastSpawnVfx(Tip, GetSpellColor(), 60.f, 330.f, .35f, EDuckVfxShape::ShockwaveRing);
 		HitLane(Feet(), Feet() + GetActorForwardVector() * ChopLength, ChopWidth, 190.f, 1.1f, 700.f);
@@ -971,10 +971,11 @@ float ADuckCrowKing::StepOut(float At, bool bRight)
 		Strike(bRight ? ECrowPose::CutRight : ECrowPose::CutLeft, Windup);
 		WarnFan(Feet(), GetActorForwardVector(), CutReach, CutAngle, Windup);
 	});
-	After(At + GatherTime + TravelTime + .02f + Windup, [this]()
+	After(At + GatherTime + TravelTime + .02f + Windup, [this, bRight]()
 	{
 		if (!Door.IsValid()) return;
 		Cry(TEXT("SFX_ScytheCut"), .7f);
+		EchoFan(bRight ? ECrowPose::CutRight : ECrowPose::CutLeft, CutReach, CutAngle, .45f);
 		HitFan(Feet(), GetActorForwardVector(), CutReach, CutAngle, 190.f, .9f);
 		Door.Reset();
 	});
@@ -1423,17 +1424,20 @@ float ADuckCrowKing::Burst(float At, double Turn)
 }
 
 /** He turns his back on the heroes and opens his arms to the cage. One ray after the other finds him. */
-float ADuckCrowKing::DrinkDawn()
+float ADuckCrowKing::DrinkDawn(float At)
 {
 	FVector Cage = ArenaCenter + ADuckWorldBuilder::GetCagePlace();
-	FaceNow(Cage);
-	Strike(ECrowPose::Drink);
-	Cry(TEXT("SFX_GaleCast"), .5f);
+	After(At, [this, Cage]()
+	{
+		FaceNow(Cage);
+		Strike(ECrowPose::Drink);
+		Cry(TEXT("SFX_GaleCast"), .5f);
+	});
 	FActorSpawnParameters Params;
 	Params.Owner = this;
 	Dawn = GetWorld()->SpawnActor<ADuckCrowDawn>(Cage, FRotator::ZeroRotator, Params);
 	Dawn->King = this;
-	for (int32 I = 1; I <= ADuckCrowDawn::MostRays; ++I) After(.32f + .22f * I, [this, I]()
+	for (int32 I = 1; I <= ADuckCrowDawn::MostRays; ++I) After(At + .32f + .22f * I, [this, I]()
 	{
 		if (!Dawn.IsValid()) return;
 		Dawn->Lit = I;
@@ -1441,17 +1445,17 @@ float ADuckCrowKing::DrinkDawn()
 		Cry(TEXT("SFX_ShadowCast"), .9f + .2f * I, .8f);
 		MulticastSpawnVfx(GetActorLocation(), GetSpellColor(), 60.f, 220.f + 60.f * I, .3f, EDuckVfxShape::SphereBurst);
 	});
-	After(1.35f, [this]()
+	After(At + 1.35f, [this]()
 	{
 		if (const ADuckPlayerCharacter* Target = GetFocusTarget()) FaceNow(Target->GetActorLocation());
 		Strike(ECrowPose::Roar, .45f);
 	});
-	After(1.8f, [this]()
+	After(At + 1.8f, [this]()
 	{
 		Cry(TEXT("SFX_DuckQuack"), .34f, 1.5f);
 		MulticastSpawnVfx(GetActorLocation(), GetSpellColor(), 100.f, 1100.f, .7f, EDuckVfxShape::ShockwaveRing);
 	});
-	return 2.05f;
+	return At + 2.05f;
 }
 
 TArray<ADuckCrowSpark*> ADuckCrowKing::GetSparks() const
@@ -1516,9 +1520,10 @@ float ADuckCrowKing::BeginPhase(int32 Phase)
 	SetArena(uint8(Phase - 1));
 	if (ADuckPlayerCharacter* Target = GetFocusTarget()) FaceNow(Target->GetActorLocation());
 	Strike(ECrowPose::Roar, .7f);
-	Opening = Phase == 2 ? ECrowAttack::Rows : Phase == 3 ? ECrowAttack::Pincer : ECrowAttack::Sunburst;
+	Opening = Phase == 2 ? ECrowAttack::Rows : Phase == 3 ? (LivingPlayers().Num() > 1 ? ECrowAttack::Pincer : ECrowAttack::Juggle) : ECrowAttack::Sunburst;
 	SinceSwap = 0;
-	if (Phase == 4) return DrinkDawn();
+	DuetsShown = 0;
+	if (Phase == 4) return DrinkDawn(Swallow());
 	After(.7f, [this]()
 	{
 		Cry(TEXT("SFX_DuckQuack"), .38f, 1.3f);
