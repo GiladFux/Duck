@@ -135,8 +135,8 @@ void UDuckCrowBody::Describe(TArray<FDuckJoint>& Out) const
 		const int32 First = Out.Num();
 		Add(TEXT("Wing"), Chest, TEXT("WingArm"), FVector(-36., 30. * S, 76.));
 		Add(TEXT("WingTip"), First, TEXT("WingArm"), FVector(-3., 0., -94.), FRotator::ZeroRotator, FVector(.85, .85, 1.));
-		for (int32 K = 0; K < 3; ++K) Add(TEXT("Quill"), First, TEXT("Quill"), FVector(-4. - 2. * K, 0., -22. - 30. * K), FRotator::ZeroRotator, FVector(1., 1., .72 + .06 * K), .05f);
-		for (int32 K = 0; K < 4; ++K) Add(TEXT("Quill"), First + 1, TEXT("Quill"), FVector(-10. - 2. * K, 0., -12. - 27. * K), FRotator::ZeroRotator, FVector(1., 1., .84 + .08 * K), .06f);
+		for (int32 K = 0; K < 3; ++K) Add(TEXT("Quill"), First, TEXT("Quill"), FVector(-4. - 2. * K, 0., -22. - 30. * K), FRotator::ZeroRotator, FVector(1., 1., .72 + .06 * K), .05f), Out.Last().bShadow = K % 2 == 0;
+		for (int32 K = 0; K < 4; ++K) Add(TEXT("Quill"), First + 1, TEXT("Quill"), FVector(-10. - 2. * K, 0., -12. - 27. * K), FRotator::ZeroRotator, FVector(1., 1., .84 + .08 * K), .06f), Out.Last().bShadow = K % 2 == 0;
 	}
 	Add(TEXT("Slash"), INDEX_NONE, TEXT("Slash"), FVector(0., 0., 130.));
 	Out.Last().bShadow = false;
@@ -178,11 +178,17 @@ void UDuckCrowBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	ClearView();
 	// Eyes, crown, heart and blade light up with an attack.
+	const float Full = GetPhase() == 4 ? 1.f : 0.f;
+	if (Gilt != Full)
+	{
+		Gilt = FMath::FInterpConstantTo(Gilt, Full, DeltaTime, .55f);
+		Paint();
+	}
 	const float Level = IsBare() ? .12f : FMath::Max(.1f, .6f + 1.2f * Shine);
 	for (const FSkin& Look : Looks) if (Look.Light > 0.f && Look.Skin.IsValid()) Look.Skin->SetScalarParameterValue(TEXT("EmissiveIntensity"), Look.Light * Level);
 	if (Halo)
 	{
-		const float Want = IsGone() || IsBare() ? 0.f : GetPhase() == 3 ? 60.f : 0.f;
+		const float Want = IsGone() || IsBare() ? 0.f : GetPhase() == 3 ? 60.f : 28.f * Gilt;
 		Halo->SetIntensity(FMath::FInterpTo(Halo->Intensity, Want, DeltaTime, 6.f));
 		Halo->SetWorldLocation(GetJoint(DuckCrow::Crown).TransformPosition(FVector(60., 0., 70.)));
 	}
@@ -197,6 +203,9 @@ void UDuckCrowBody::OnStage(uint8 InStage)
 /** Without the crown he is a shadow of himself. */
 void UDuckCrowBody::Paint()
 {
+	// His second self is a shadow without one.
+	const bool bShade = Cast<ADuckCrowShade>(GetOwner()) != nullptr;
+	if (bShade) for (int32 I = 0; I < DuckCrow::Total; ++I) if (UStaticMeshComponent* Part = GetPart(I)) Part->SetCastShadow(false);
 	for (const FSkin& Look : Looks) if (UMaterialInstanceDynamic* Skin = Look.Skin.Get())
 	{
 		FLinearColor Base = Look.Base, Accent = Look.Accent, Glare = Look.Shine;
@@ -205,6 +214,14 @@ void UDuckCrowBody::Paint()
 			const float Grey = .03f + .22f * Base.GetLuminance();
 			Base = FLinearColor(Grey * .85f, Grey * .85f, Grey * 1.35f);
 			Accent = FLinearColor(.10f, .09f, .20f);
+		}
+		if (Gilt > 0.f)
+		{
+			// Embers below, gold on the edges: his shape has to be read against a bright sky too.
+			const FLinearColor Ember = FMath::Lerp(FLinearColor(.20f, .025f, .06f), FLinearColor(1.f, .50f, .06f), Ease(.10f, .62f, Base.GetLuminance()));
+			Base = FMath::Lerp(Base, Ember, .92f * Gilt);
+			Accent = FMath::Lerp(Accent, FLinearColor(1.f, .62f, .16f), Gilt);
+			Glare = FMath::Lerp(Glare, FLinearColor(1.f, .55f, .08f), Gilt);
 		}
 		Skin->SetVectorParameterValue(TEXT("BaseColor"), Base);
 		Skin->SetVectorParameterValue(TEXT("AccentColor"), Accent);
@@ -468,6 +485,18 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 		const FS Proud = With(FS(), [](FS& S) { S.Free = FVector(26., -92., 8.); S.Chest = FRotator(14.f, 0.f, 0.f); S.Head.Pitch = 8.f; S.Hips.Z = -2.; S.Wings = 1.f; S.Lift = 22.f; S.Glow = 1.f; S.Jaw = .7f; });
 		return Play(Time, {{0.f, FS()}, {D * .5f, Reach}, {D, Reach}, {D + .15f, Proud, 1.6f}, {D + .55f, Proud}, {D + .9f, FS()}});
 	}
+	case ECrowPose::Drink:
+	{
+		// Head back, arms and wings wide open to the light. He rises on his toes as it fills him.
+		const FS Bow = With(FS(), [](FS& S) { S.Hips.Z = -70.; S.Chest = FRotator(-36.f, 0.f, 0.f); S.Free = FVector(40., -24., -40.); S.Hand = FVector(30., 46., -10.); S.Blade = FVector(.2, .8, .5); });
+		const FS Open = With(FS(), [this](FS& S)
+		{
+			const float Shake = Wave(Clock * 23.f);
+			S.Hips.Z = 2. + 1.5 * Shake; S.Chest = FRotator(26.f + 1.5f * Shake, 0.f, 0.f); S.Head.Pitch = 24.f; S.Jaw = 1.f; S.Free = FVector(4., -112., 60.); S.Hand = FVector(4., 112., 60.); S.Blade = FVector(-.1, .9, .5);
+			S.Wings = 1.f; S.Lift = 12.f + 3.f * Shake; S.Glow = 1.f; S.Cape = 12.f + 4.f * Shake;
+		});
+		return Play(Time, {{0.f, FS()}, {.45f, Bow}, {1.1f, Open}, {30.f, Open}});
+	}
 	case ECrowPose::Dive:
 	{
 		const FS Rear = With(FS(), [](FS& S)
@@ -521,7 +550,8 @@ FCrowStance UDuckCrowBody::StanceAt(ECrowPose Pose, float Time, float D) const
 			S.FootL = FVector(-58., -24., 8.); S.FootR = FVector(-66., 26., 8.); S.Head.Pitch = 14.f; S.Glow = 0.f;
 		});
 		const FS Fallen = With(Knees, [](FS& S) { S.Turn.Pitch = -78.f; S.Move = FVector(40., 0., -66.); S.Hips.Z = -20.; S.Chest.Pitch = -10.f; S.Wings = .95f; S.Lift = -6.f; S.Head.Pitch = -6.f; S.Jaw = .2f; S.Glow = -.6f; });
-		return Play(Time, {{0.f, Hurt}, {.5f, Hurt}, {.95f, Knees}, {1.35f, Knees}, {1.75f, Fallen, 2.2f}, {3.f, Fallen}});
+		// The ending takes it slower.
+		return Play(Time * 2.1f / D, {{0.f, Hurt}, {.5f, Hurt}, {.95f, Knees}, {1.35f, Knees}, {1.75f, Fallen, 2.2f}, {3.f, Fallen}});
 	}
 	default:
 		return Roam();
@@ -534,7 +564,7 @@ void UDuckCrowBody::Compose(FDuckBossKey& Key, uint8 InPose, float Time, float D
 	const ECrowPose Pose = ECrowPose(InPose);
 	Apply(StanceAt(Pose, Time, Duration), Key);
 
-	Key[Crown].Size = FVector(IsBare() ? .001 : GetPhase() == 3 ? 1.75 : 1.);
+	Key[Crown].Size = FVector(IsBare() ? .001 : GetPhase() == 3 ? 1.75 : GetPhase() == 4 ? 1.35 : 1.);
 
 	// The light that the blade leaves behind
 	FDuckJointPose& Arc = Key[Slash];

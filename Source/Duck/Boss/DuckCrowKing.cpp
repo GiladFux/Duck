@@ -2,6 +2,7 @@
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckVfxBurst.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -65,6 +66,7 @@ void ADuckCrowSwarm::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME_CONDITION(ADuckCrowSwarm, Speed, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ADuckCrowSwarm, Delay, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ADuckCrowSwarm, Shift, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckCrowSwarm, bGolden, COND_InitialOnly);
 }
 
 ADuckCrowSwarm* ADuckCrowSwarm::Begin(ADuckCrowKing& King, EDuckCrowSwarm InKind, const FVector& From, const TArray<FVector>& InGoals, float InSpeed, float InDelay, float InShift)
@@ -82,6 +84,7 @@ ADuckCrowSwarm* ADuckCrowSwarm::Begin(ADuckCrowKing& King, EDuckCrowSwarm InKind
 	Swarm->Speed = InSpeed;
 	Swarm->Delay = InDelay;
 	Swarm->Shift = InShift;
+	Swarm->bGolden = King.BossPhase >= 4;
 	Swarm->SetLifeSpan(InDelay + float(Longest) / InSpeed + (InKind == EDuckCrowSwarm::Darts ? .05f : .35f));
 	Swarm->FinishSpawning(Place);
 	return Swarm;
@@ -99,6 +102,8 @@ void ADuckCrowSwarm::BeginPlay()
 	Super::BeginPlay();
 	if (GetNetMode() == NM_DedicatedServer) return;
 	Bodies->SetStaticMesh(LoadPart(Kind == EDuckCrowSwarm::Darts ? TEXT("Dart") : Kind == EDuckCrowSwarm::Crown ? TEXT("Crown") : TEXT("Bird")));
+	if (bGolden) for (int32 Slot = 0; Slot < Bodies->GetNumMaterials(); ++Slot)
+		Bodies->SetMaterial(Slot, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Duck/Materials/Instances/MI_CrowDawn.MI_CrowDawn")));
 	if (Kind == EDuckCrowSwarm::Stream || Kind == EDuckCrowSwarm::Row) Wings->SetStaticMesh(LoadPart(TEXT("BirdWing")));
 	Draw();
 }
@@ -389,6 +394,133 @@ void ADuckCrowShade::HandleDamageTaken(AActor* InstigatorActor, float Damage, bo
 	if (auto* King = Cast<ADuckCrowKing>(GetOwner()); King && bCrowned) King->TakeForShade(InstigatorActor, Damage, bWasCrit, HitLocation);
 }
 
+// ---------------------------------------------------------------- The light of the egg
+
+ADuckCrowSpark::ADuckCrowSpark()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Core = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Core"));
+	Core->SetupAttachment(RootComponent);
+	Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Core->SetCastShadow(false);
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(Core);
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetIntensity(30.f);
+	Light->SetAttenuationRadius(650.f);
+	Light->SetLightColor(DuckCrow::Gold);
+	Light->SetCastShadows(false);
+}
+
+void ADuckCrowSpark::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ADuckCrowSpark, Carrier);
+	DOREPLIFETIME_CONDITION(ADuckCrowSpark, From, COND_InitialOnly);
+}
+
+ADuckCrowSpark* ADuckCrowSpark::Shake(ADuckCrowKing& King, const FVector& Floor)
+{
+	const FTransform Place(Floor);
+	auto* Spark = King.GetWorld()->SpawnActorDeferred<ADuckCrowSpark>(StaticClass(), Place, &King, &King, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	Spark->From = King.GetActorLocation() + FVector(0., 0., 60.);
+	Spark->FinishSpawning(Place);
+	return Spark;
+}
+
+void ADuckCrowSpark::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Age += DeltaTime;
+	if (Carrier) CarryAge += DeltaTime;
+	if (HasAuthority())
+	{
+		const auto* King = Cast<ADuckCrowKing>(GetOwner());
+		const auto* Holder = Cast<ADuckPlayerCharacter>(Carrier);
+		// Gone with him, with whoever carries it, or after a while
+		if (!King || King->IsDead() || (Carrier && (!Holder || Holder->IsDead())) || (Carrier ? CarryAge > CarrySeconds : Age > LieSeconds)) { Destroy(); return; }
+		if (!Carrier && Age > .55f) for (TActorIterator<ADuckPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			const FVector To = It->GetCharacterMovement()->GetActorFeetLocation() - GetActorLocation();
+			if (It->IsDead() || To.Size2D() > 150. || FMath::Abs(To.Z) > 220.) continue;
+			// One for each hero, so that a party shares them
+			const bool bHas = King->GetSparks().ContainsByPredicate([Player = *It](const ADuckCrowSpark* Other) { return Other->Carrier == Player; });
+			if (bHas) continue;
+			Carrier = *It;
+			It->MulticastSpawnVfx(It->GetActorLocation(), DuckCrow::Gold, 40.f, 260.f, .35f, EDuckVfxShape::SphereBurst);
+			It->MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_ObsidianShatter.SFX_ObsidianShatter"), It->GetActorLocation(), .8f, 1.9f);
+			ForceNetUpdate();
+			break;
+		}
+	}
+	if (GetNetMode() == NM_DedicatedServer) return;
+	if (!Core->GetStaticMesh()) Core->SetStaticMesh(DuckCrow::LoadPart(TEXT("Spark")));
+	FVector Place;
+	if (Carrier) Place = Carrier->GetActorLocation() + FRotator(0., Age * 260., 0.).Vector() * 62. + FVector(0., 0., 75. + 12. * FMath::Sin(Age * 5.f));
+	else
+	{
+		const double X = FMath::Min(1., double(Age) / .55);
+		Place = FMath::Lerp(FVector(From), GetActorLocation() + FVector(0., 0., 75. + 12. * FMath::Sin(Age * 3.f)), X) + FVector(0., 0., 4. * X * (1. - X) * 210.);
+	}
+	const float Left = (Carrier ? CarrySeconds - CarryAge : LieSeconds - Age);
+	// It flickers before it goes out.
+	const float Size = (Carrier ? .8f : 1.35f) * (Left < 2.5f ? .65f + .35f * FMath::Sin(Left * 18.f) : 1.f + .1f * FMath::Sin(Age * 6.f));
+	Core->SetWorldLocationAndRotation(Place, FRotator(0.f, Age * 140.f, 0.f));
+	Core->SetWorldScale3D(FVector(Size));
+}
+
+ADuckCrowDawn::ADuckCrowDawn()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void ADuckCrowDawn::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ADuckCrowDawn, Lit);
+	DOREPLIFETIME(ADuckCrowDawn, King);
+}
+
+void ADuckCrowDawn::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Age += DeltaTime;
+	const bool bOver = !King || King->IsDead();
+	if (HasAuthority() && bOver) { Destroy(); return; }
+	if (GetNetMode() == NM_DedicatedServer) return;
+	for (int32 I = Rays.Num(); I < MostRays; ++I)
+	{
+		auto* Ray = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Ray->SetStaticMesh(DuckCrow::LoadPart(TEXT("Ray")));
+		Ray->SetMobility(EComponentMobility::Movable);
+		Ray->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Ray->SetCastShadow(false);
+		Ray->SetupAttachment(RootComponent);
+		Ray->RegisterComponent();
+		Rays.Add(Ray);
+	}
+	// From the corners of the cage into his back. They thin out over the heads of the heroes and never hurt.
+	const FVector Cage = GetActorLocation();
+	for (int32 I = 0; I < MostRays; ++I)
+	{
+		Thick[I] = FMath::FInterpTo(Thick[I], !bOver && I < Lit ? 1.f : 0.f, DeltaTime, 5.f);
+		Rays[I]->SetVisibility(Thick[I] > .02f && King && !King->IsBurrowed());
+		if (!Rays[I]->IsVisible()) continue;
+		const double Side = I % 2 ? 1. : -1., Up = I < 2 ? 1. : -1.;
+		const FVector From = Cage + FVector(0., 170. * Side, 150. * Up);
+		const FVector To = King->GetActorLocation() - King->GetActorForwardVector() * 45. + King->GetActorRightVector() * 55. * Side + FVector(0., 0., 60. + 40. * Up);
+		const float Wide = Thick[I] * (.75f + .2f * FMath::Sin(Age * 9.f + I * 1.7f));
+		Rays[I]->SetWorldTransform(FTransform((To - From).Rotation(), From, FVector(FVector::Dist(From, To) / 100., Wide, Wide)));
+	}
+}
+
 // ---------------------------------------------------------------- Malcor
 
 ADuckCrowKing::ADuckCrowKing()
@@ -462,7 +594,8 @@ int32 ADuckCrowKing::PickAttack(ADuckPlayerCharacter& Target, double Distance)
 	TArray<TPair<ECrowAttack, float>, TInlineAllocator<8>> Options;
 	auto Offer = [&](ECrowAttack Option, float Weight) { if (Weight > 0.f && int32(Option) != LastAttack) Options.Emplace(Option, Weight); };
 	Offer(ECrowAttack::Chain, Distance < 1100. ? 4.f : 0.f);
-	Offer(ECrowAttack::Dive, BossPhase >= 2 ? 7.f : 0.f);
+	Offer(ECrowAttack::Dive, BossPhase == 2 ? 7.f : BossPhase > 2 ? 2.f : 0.f);
+	Offer(ECrowAttack::Sunburst, BossPhase == 4 ? 5.f : 0.f);
 	Offer(ECrowAttack::Rows, BossPhase == 2 ? 3.f : 0.f);
 	// Later on each swoop leaves a row of them.
 	if (BossPhase == 1) Offer(ECrowAttack::Plant, Standing == 0 ? 5.f : Standing < 4 ? 2.f : 0.f);
@@ -489,6 +622,11 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		End = Cut(Close(End, 330.), true, .5f, .8f);
 		End = Cut(Close(End + .08f, 330.), false, .48f, .8f);
 		End = Chop(Close(End + .08f, 290.), .95f);
+		if (BossPhase == 4) After(End, [this]()
+		{
+			// Full of light, the blow goes on along the floor.
+			Shockwave(Feet(), 180.f, 1700.f, 950.f, .6f, .4f);
+		});
 		After(End + .25f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.15f); });
 		return true;
 	case ECrowAttack::Plant:
@@ -505,6 +643,7 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 	case ECrowAttack::Lunge:
 		End = Stab(0.f, .6f * Haste);
 		End = Stab(End, .5f * Haste);
+		if (BossPhase == 4) End = Stab(End, .5f);
 		After(End + .1f, [this]() { Strike(ECrowPose::Worn); FinishAttack(.9f); });
 		return true;
 	case ECrowAttack::Clap:
@@ -517,7 +656,7 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		After(.6f, [this]()
 		{
 			Cry(TEXT("SFX_GaleCast"), .9f);
-			MulticastSpawnVfx(Feet() + FVector(0., 0., 60.), Violet, 120.f, 420.f, .3f, EDuckVfxShape::ShockwaveRing);
+			MulticastSpawnVfx(Feet() + FVector(0., 0., 60.), GetSpellColor(), 120.f, 420.f, .3f, EDuckVfxShape::ShockwaveRing);
 			HitFan(Feet(), GetActorForwardVector(), 430.f, 180.f, 190.f, .7f, 1000.f);
 		});
 		After(1.15f, [this]() { FinishAttack(); });
@@ -567,6 +706,18 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		SinceSwap = 0;
 		End = ThrowCrown(End);
 		After(End, [this]() { FinishAttack(); });
+		return true;
+	case ECrowAttack::Sunburst:
+		After(0.f, [this]()
+		{
+			Aim();
+			Strike(ECrowPose::Summon, .7f);
+			Cry(TEXT("SFX_DuckQuack"), .6f, 1.2f);
+		});
+		End = Burst(.15f, 0.);
+		End = Burst(End + .1f, 22.5);
+		End = Burst(End + .1f, 0.);
+		After(End + .2f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.3f); });
 		return true;
 	default:
 		return false;
@@ -649,7 +800,7 @@ float ADuckCrowKing::Chop(float At, float Windup)
 	{
 		const FVector Tip = Feet() + GetActorForwardVector() * 380.;
 		Cry(TEXT("SFX_StoneSlam"), 1.1f);
-		MulticastSpawnVfx(Tip, Violet, 60.f, 330.f, .35f, EDuckVfxShape::ShockwaveRing);
+		MulticastSpawnVfx(Tip, GetSpellColor(), 60.f, 330.f, .35f, EDuckVfxShape::ShockwaveRing);
 		HitLane(Feet(), Feet() + GetActorForwardVector() * ChopLength, ChopWidth, 190.f, 1.1f, 700.f);
 	});
 	return At + Windup;
@@ -749,7 +900,7 @@ float ADuckCrowKing::StepOut(float At, bool bRight)
 		const FVector To = WayOut + FVector(0., 0., UDuckCrowBody::HalfHeight);
 		Body->SetGone(true);
 		Swarms.Add(ADuckCrowSwarm::Begin(*this, EDuckCrowSwarm::Stream, From, {To}, float(FMath::Max(200., FVector::Dist(From, To))) / TravelTime));
-		MulticastSpawnVfx(From, Violet, 60.f, 260.f, .3f, EDuckVfxShape::SphereBurst);
+		MulticastSpawnVfx(From, GetSpellColor(), 60.f, 260.f, .3f, EDuckVfxShape::SphereBurst);
 		Cry(TEXT("SFX_PhantomStep"), .8f);
 	});
 	After(At + GatherTime + TravelTime, [this]()
@@ -759,7 +910,7 @@ float ADuckCrowKing::StepOut(float At, bool bRight)
 		Blink(WayOut);
 		Body->SetGone(false);
 		Aim();
-		MulticastSpawnVfx(GetActorLocation(), Violet, 60.f, 300.f, .3f, EDuckVfxShape::SphereBurst);
+		MulticastSpawnVfx(GetActorLocation(), GetSpellColor(), 60.f, 300.f, .3f, EDuckVfxShape::SphereBurst);
 		if (!bBroken) return;
 		// The road ended under his feet.
 		Strike(ECrowPose::Tumble);
@@ -874,7 +1025,7 @@ float ADuckCrowKing::TakeOff(float At)
 		ADuckPlayerCharacter* Target = GetFocusTarget();
 		if (!Target) return;
 		Cry(TEXT("SFX_GaleCast"), 1.1f, .8f);
-		MulticastSpawnVfx(Feet() + FVector(0., 0., 20.), Violet, 60.f, 380.f, .35f, EDuckVfxShape::ShockwaveRing);
+		MulticastSpawnVfx(Feet() + FVector(0., 0., 20.), GetSpellColor(), 60.f, 380.f, .35f, EDuckVfxShape::ShockwaveRing);
 		TArray<FVector> Spots;
 		for (TActorIterator<ADuckWorldBuilder> It(GetWorld()); It; ++It) Spots = It->GetPerches();
 		const FVector Prey = Target->GetActorLocation();
@@ -940,7 +1091,7 @@ float ADuckCrowKing::Swoop(float At, bool bLand)
 		Land();
 		Strike(ECrowPose::DiveLand);
 		Cry(TEXT("SFX_StoneSlam"), 1.1f);
-		MulticastSpawnVfx(Feet() + FVector(0., 0., 20.), Violet, 60.f, 340.f, .35f, EDuckVfxShape::ShockwaveRing);
+		MulticastSpawnVfx(Feet() + FVector(0., 0., 20.), GetSpellColor(), 60.f, 340.f, .35f, EDuckVfxShape::ShockwaveRing);
 		PlantRow(Feet());
 	});
 	return At + SwoopWindup + SwoopTime + (bLand ? .5f : .1f);
@@ -1216,19 +1367,134 @@ float ADuckCrowKing::ThrowCrown(float At)
 	return At + DuckCrow::TossTime + DuckCrow::CrownTime + .25f;
 }
 
+// ---------------------------------------------------------------- Dawn
+
+/** Eight golden feathers to all sides. The next ones come through the gaps of these. */
+float ADuckCrowKing::Burst(float At, double Turn)
+{
+	constexpr int32 Count = 8;
+	constexpr float Windup = .7f, Length = 1900.f;
+	After(At, [=, this]()
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const FVector Way = GetActorForwardVector().RotateAngleAxis(Turn + I * 360. / Count, FVector::UpVector);
+			WarnLane(Feet() + Way * 130., Feet() + Way * Length, 50.f, Windup);
+		}
+	});
+	After(At + Windup, [=, this]()
+	{
+		TArray<FVector> Goals;
+		const FVector Chest = Feet() + FVector(0., 0., 95.);
+		for (int32 I = 0; I < Count; ++I) Goals.Add(Chest + GetActorForwardVector().RotateAngleAxis(Turn + I * 360. / Count, FVector::UpVector) * Length);
+		Swarms.Add(ADuckCrowSwarm::Begin(*this, EDuckCrowSwarm::Darts, Chest, Goals, DuckCrow::DartSpeed));
+		Cry(TEXT("SFX_ShardFan"), .75f);
+		MulticastSpawnVfx(Chest, GetSpellColor(), 60.f, 300.f, .25f, EDuckVfxShape::SphereBurst);
+	});
+	return At + Windup;
+}
+
+/** He turns his back on the heroes and opens his arms to the cage. One ray after the other finds him. */
+float ADuckCrowKing::DrinkDawn()
+{
+	FVector Cage = ArenaCenter + ADuckWorldBuilder::GetCagePlace();
+	FaceNow(Cage);
+	Strike(ECrowPose::Drink);
+	Cry(TEXT("SFX_GaleCast"), .5f);
+	FActorSpawnParameters Params;
+	Params.Owner = this;
+	Dawn = GetWorld()->SpawnActor<ADuckCrowDawn>(Cage, FRotator::ZeroRotator, Params);
+	Dawn->King = this;
+	for (int32 I = 1; I <= ADuckCrowDawn::MostRays; ++I) After(.5f + .3f * I, [this, I]()
+	{
+		if (!Dawn.IsValid()) return;
+		Dawn->Lit = I;
+		Dawn->ForceNetUpdate();
+		Cry(TEXT("SFX_ShadowCast"), .9f + .2f * I, .8f);
+		MulticastSpawnVfx(GetActorLocation(), GetSpellColor(), 60.f, 220.f + 60.f * I, .3f, EDuckVfxShape::SphereBurst);
+	});
+	After(2.1f, [this]()
+	{
+		if (const ADuckPlayerCharacter* Target = GetFocusTarget()) FaceNow(Target->GetActorLocation());
+		Strike(ECrowPose::Roar, .45f);
+	});
+	After(2.55f, [this]()
+	{
+		Cry(TEXT("SFX_DuckQuack"), .34f, 1.5f);
+		MulticastSpawnVfx(GetActorLocation(), GetSpellColor(), 100.f, 1100.f, .7f, EDuckVfxShape::ShockwaveRing);
+	});
+	return 3.1f;
+}
+
+TArray<ADuckCrowSpark*> ADuckCrowKing::GetSparks() const
+{
+	TArray<ADuckCrowSpark*> Left;
+	for (const auto& Spark : Sparks) if (Spark.IsValid() && !Spark->IsActorBeingDestroyed()) Left.Add(Spark.Get());
+	return Left;
+}
+
+void ADuckCrowKing::HandleDamageTaken(AActor* InstigatorActor, float Damage, bool bWasCrit, FVector HitLocation)
+{
+	Super::HandleDamageTaken(InstigatorActor, Damage, bWasCrit, HitLocation);
+	if (!HasAuthority() || IsDead() || BossPhase != 4 || GetRays() == 0) return;
+	// Blows come at any moment, even out of his own attacks. He falls on the next frame.
+	for (ADuckCrowSpark* Spark : GetSparks()) if (Spark->Carrier && Spark->Carrier == InstigatorActor)
+	{
+		Felled = Cast<ADuckPlayerCharacter>(InstigatorActor);
+		Spark->Destroy();
+		return;
+	}
+	Shaken += Damage;
+	const int32 Lying = GetSparks().Num();
+	if (Shaken < AttributeSet->GetMaxHealth() * .018f || Lying >= GetRays() || Lying >= 3) return;
+	Shaken = 0.f;
+	// Toward whoever hit him, but never under their feet
+	const FVector Out = InstigatorActor ? (InstigatorActor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : GetActorForwardVector();
+	FVector Floor;
+	if (FindRoom(Feet() + Out.RotateAngleAxis(FMath::FRandRange(-75., 75.), FVector::UpVector) * FMath::FRandRange(420., 640.), Floor)) Sparks.Add(ADuckCrowSpark::Shake(*this, Floor));
+}
+
+/** His own light strikes him down, and one ray goes out. */
+void ADuckCrowKing::TickDawn()
+{
+	Sparks.RemoveAll([](const auto& Spark) { return !Spark.IsValid(); });
+	ADuckPlayerCharacter* Hero = Felled.Get();
+	if (!Hero) return;
+	Felled.Reset();
+	if (BossPhase != 4 || !Dawn.IsValid()) return;
+	Dawn->Lit = FMath::Max(0, Dawn->Lit - 1);
+	Dawn->ForceNetUpdate();
+	MulticastSpawnVfx(GetActorLocation(), DuckCrow::Gold, 80.f, 620.f, .5f, EDuckVfxShape::SphereBurst);
+	Cry(TEXT("SFX_ObsidianShatter"), .7f, 1.4f);
+	Cry(TEXT("SFX_DuckQuack"), .7f, 1.3f);
+	ResetMove(.1f);
+	Strike(ECrowPose::Worn);
+	FinishAttack(2.2f);
+	if (auto* ASC = Hero->GetDuckASC()) ASC->ApplyDamageToTarget(this, AttributeSet->GetMaxHealth() * .012f, 0.f, DuckTags::Damage_Physical, 0.f, Hero);
+}
+
+FString ADuckCrowKing::GetTell() const
+{
+	const FString Tell = Super::GetTell();
+	if (!Tell.IsEmpty() || BossPhase != 4) return Tell;
+	for (const ADuckCrowSpark* Spark : GetSparks()) if (Spark->Carrier) return TEXT("LIGHT IN HAND  ·  STRIKE HIM WITH IT");
+	return GetSparks().IsEmpty() ? FString() : TEXT("SPARKS  ·  PICK UP HIS LIGHT");
+}
+
 float ADuckCrowKing::BeginPhase(int32 Phase)
 {
 	using namespace DuckCrow;
 	SetArena(uint8(Phase - 1));
 	if (ADuckPlayerCharacter* Target = GetFocusTarget()) FaceNow(Target->GetActorLocation());
 	Strike(ECrowPose::Roar, .7f);
-	Opening = Phase == 2 ? ECrowAttack::Rows : Phase == 3 ? ECrowAttack::Pincer : ECrowAttack::None;
+	Opening = Phase == 2 ? ECrowAttack::Rows : Phase == 3 ? ECrowAttack::Pincer : ECrowAttack::Sunburst;
 	SinceSwap = 0;
+	if (Phase == 4) return DrinkDawn();
 	After(.7f, [this]()
 	{
 		Cry(TEXT("SFX_DuckQuack"), .38f, 1.3f);
 		Cry(TEXT("SFX_GaleCast"), .6f);
-		MulticastSpawnVfx(GetActorLocation(), Violet, 100.f, 900.f, .6f, EDuckVfxShape::ShockwaveRing);
+		MulticastSpawnVfx(GetActorLocation(), GetSpellColor(), 100.f, 900.f, .6f, EDuckVfxShape::ShockwaveRing);
 	});
 	if (Phase != 3) return 1.6f;
 	// The cloak tears, and half of it stands up.
@@ -1273,6 +1539,8 @@ void ADuckCrowKing::TickKind(float DeltaTime)
 {
 	TickGlides(DeltaTime);
 	TickShade(DeltaTime);
+	TickDawn();
+	if (IsDead()) return;
 	if (IsDead()) return;
 	Swarms.RemoveAll([](const auto& Swarm) { return !Swarm.IsValid(); });
 	for (int32 I = 0; I < Swarms.Num(); ++I) for (ADuckPlayerCharacter* Player : LivingPlayers())
@@ -1297,6 +1565,15 @@ void ADuckCrowKing::ClearKind()
 		if (Crowned != this && !IsDead() && !IsActorBeingDestroyed()) SetCrowned(this);
 	}
 	else if (!Crowned) SetCrowned(this);
+	// So does the dawn. Sparks and rays also end by themselves with him.
+	if (BossPhase != 4 || IsActorBeingDestroyed())
+	{
+		if (Dawn.IsValid()) Dawn->Destroy();
+		for (const auto& Spark : Sparks) if (Spark.IsValid()) Spark->Destroy();
+		Sparks.Reset();
+		Dawn.Reset();
+		Shaken = 0.f;
+	}
 	if (!bKeepRoads)
 	{
 		for (const auto& Road : Roads) if (Road.IsValid()) Road->Destroy();
@@ -1309,7 +1586,7 @@ FString ADuckCrowKing::DescribeAttack() const
 {
 	switch (GetCrowAttack())
 	{
-	case ECrowAttack::Chain: return TEXT("THREE CUTS  ·  THE LAST ONE COMES LATE");
+	case ECrowAttack::Chain: return BossPhase == 4 ? TEXT("THREE CUTS  ·  JUMP THE WAVE OF THE LAST") : TEXT("THREE CUTS  ·  THE LAST ONE COMES LATE");
 	case ECrowAttack::Plant: return TEXT("FEATHER THROW  ·  BREAK THEM WHERE THEY STAND");
 	case ECrowAttack::Road: return TEXT("FEATHER ROAD  ·  BREAK THE GLOWING FEATHER");
 	case ECrowAttack::Lunge: return TEXT("LUNGE  ·  STEP ASIDE");
@@ -1319,6 +1596,7 @@ FString ADuckCrowKing::DescribeAttack() const
 	case ECrowAttack::Scissors: return TEXT("CROSSED LUNGES  ·  LEAVE BOTH LANES");
 	case ECrowAttack::Carousel: return TEXT("FEATHER CIRCLE  ·  KEEP MOVING");
 	case ECrowAttack::Swap: return TEXT("THE CROWN FLIES  ·  STRIKE WHO WEARS IT");
+	case ECrowAttack::Sunburst: return TEXT("SUNBURST  ·  STAND BETWEEN THE FEATHERS");
 	case ECrowAttack::Clap: return TEXT("WING CLAP  ·  BACK OFF");
 	default: return FString();
 	}

@@ -217,7 +217,7 @@ namespace
 	struct FCrowDodger
 	{
 		TMap<TWeakObjectPtr<ADuckFoxMark>, float> Seen;
-		float SinceDash = 9.f;
+		float SinceDash = 9.f, SinceJump = 9.f;
 		int32 Dashes = 0;
 
 		/** Out to the nearer side. In the very middle always to the same hand, or two mirrored marks would hold a hero in place. */
@@ -234,8 +234,16 @@ namespace
 			FVector Way = FVector::ZeroVector;
 			bool bHurry = false;
 			SinceDash += DeltaTime;
+			SinceJump += DeltaTime;
 			for (TActorIterator<ADuckFoxMark> It(Hero.GetWorld()); It; ++It)
 			{
+				if (It->Shape == EDuckFoxMarkShape::Wave)
+				{
+					// Over the wave just before it arrives
+					const double Gap = FVector::Dist2D(Me, It->GetCenter()) - It->GetRadius();
+					if (Gap > 0. && Gap < 260. && SinceJump > .5f) { Hero.Jump(); SinceJump = 0.f; }
+					continue;
+				}
 				if ((Seen.FindOrAdd(*It) += DeltaTime) < .25f) continue;
 				const FVector Ahead = It->GetActorForwardVector(), To = Me - It->GetActorLocation();
 				const double Left = FMath::Max(0.f, It->Duration - It->GetAge());
@@ -375,7 +383,8 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 	static const FCrowCase Later[3][8] = {
 		{{TEXT("Dive"), C::Dive, 1000., false}, {TEXT("Dive"), C::Dive, 1000., true}, {TEXT("Rows"), C::Rows, 1200., false}, {TEXT("Rows"), C::Rows, 1200., true}},
 		{{TEXT("Pincer"), C::Pincer, 800., false}, {TEXT("Pincer"), C::Pincer, 800., true}, {TEXT("Scissors"), C::Scissors, 900., false}, {TEXT("Scissors"), C::Scissors, 900., true},
-			{TEXT("Carousel"), C::Carousel, 900., false}, {TEXT("Carousel"), C::Carousel, 900., true}}, {}};
+			{TEXT("Carousel"), C::Carousel, 900., false}, {TEXT("Carousel"), C::Carousel, 900., true}},
+		{{TEXT("Sunburst"), C::Sunburst, 700., false}, {TEXT("Sunburst"), C::Sunburst, 700., true}, {TEXT("DawnChain"), C::Chain, 700., false}, {TEXT("DawnChain"), C::Chain, 700., true}}};
 	static const FCrowCase Cases[] = {
 		{TEXT("Chain"), C::Chain, 700., false}, {TEXT("Chain"), C::Chain, 700., true}, {TEXT("Chain"), C::Chain, 300., true},
 		{TEXT("Plant"), C::Plant, 900., false}, {TEXT("Plant"), C::Plant, 900., true},
@@ -479,6 +488,50 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 				if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Swap-3.png"), true, false);
 			});
 		}
+		if (Phase == 4)
+		{
+			// Blows shake a spark out of him. Whoever picks it up fells him with the next blow, and one ray goes out.
+			TSharedRef<float> Health = MakeShared<float>(0.f);
+			Step(.1f, [=, this]()
+			{
+				ADuckCrowKing* King = FindKing(World);
+				if (!King) return;
+				TestEqual(TEXT("Four rays feed him"), King->GetRays(), ADuckCrowDawn::MostRays);
+				TestTrue(TEXT("He attacks"), King->ForceAttack(int32(C::Sunburst)));
+				Hit(King, King->AttributeSet->GetMaxHealth() * .02f);
+				TestEqual(TEXT("A spark falls"), King->GetSparks().Num(), 1);
+			});
+			Step(.7f, [=]()
+			{
+				ADuckCrowKing* King = FindKing(World);
+				if (!King || King->GetSparks().IsEmpty()) return;
+				if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Spark-0.png"), true, false);
+			});
+			Step(.1f, [=]()
+			{
+				ADuckCrowKing* King = FindKing(World);
+				if (King && !King->GetSparks().IsEmpty()) GetHero()->SetActorLocation(King->GetSparks()[0]->GetActorLocation() + FVector(0., 0., 96.), false, nullptr, ETeleportType::TeleportPhysics);
+			});
+			Step(.2f, [=, this]()
+			{
+				ADuckCrowKing* King = FindKing(World);
+				if (!King || !TestEqual(TEXT("The spark is still there"), King->GetSparks().Num(), 1)) return;
+				TestTrue(TEXT("The hero carries it"), King->GetSparks()[0]->Carrier == GetHero());
+				if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Spark-1.png"), true, false);
+				*Health = King->AttributeSet->GetHealth();
+			});
+			Step(.1f, [=]() { if (ADuckCrowKing* King = FindKing(World)) Hit(King, 10.f); });
+			Step(.25f, [=, this]()
+			{
+				ADuckCrowKing* King = FindKing(World);
+				if (!King) return;
+				TestEqual(TEXT("One ray went out"), King->GetRays(), ADuckCrowDawn::MostRays - 1);
+				TestEqual(TEXT("The spark is spent"), King->GetSparks().Num(), 0);
+				TestTrue(TEXT("He is down"), King->GetAttack() == 0 && King->GetBody()->GetPose() == uint8(ECrowPose::Worn));
+				TestTrue(TEXT("It hurt"), King->AttributeSet->GetHealth() < *Health - King->AttributeSet->GetMaxHealth() * .01f);
+				if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Spark-2.png"), true, false);
+			});
+		}
 		for (const FCrowCase& Case : Later[Phase - 2]) if (Case.Name) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
 	}
 	Step(.2f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("Something to clean up"), King->ForceAttack(int32(C::Plant))); });
@@ -492,7 +545,7 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 	});
 	Step(.3f, [=, this]()
 	{
-		TestEqual(TEXT("Nothing is left behind"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowShade>(World) + CountOf<ADuckHazardZone>(World), 0);
+		TestEqual(TEXT("Nothing is left behind"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckCrowShade>(World) + CountOf<ADuckCrowSpark>(World) + CountOf<ADuckCrowDawn>(World) + CountOf<ADuckHazardZone>(World), 0);
 	});
 	Step(3.2f, [=, this]() { TestEqual(TEXT("His body is gone"), CountOf<ADuckCrowKing>(World), 0); });
 	return true;
