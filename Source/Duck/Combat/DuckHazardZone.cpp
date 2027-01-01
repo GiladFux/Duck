@@ -25,6 +25,7 @@ namespace
 		{
 		case EDuckHazardVisualStyle::GravitySingularity: return TEXT("/Game/Duck/VFX/M_VfxGravityWell.M_VfxGravityWell");
 		case EDuckHazardVisualStyle::SporeCausticPool:   return TEXT("/Game/Duck/VFX/M_VfxSporePool.M_VfxSporePool");
+		case EDuckHazardVisualStyle::AcidPool:           return TEXT("/Game/Duck/VFX/M_VfxAcidPool.M_VfxAcidPool");
 		case EDuckHazardVisualStyle::SkyStrike:          return TEXT("/Game/Duck/VFX/M_VfxSkyTarget.M_VfxSkyTarget");
 		case EDuckHazardVisualStyle::SkyLightningStrike: return TEXT("/Game/Duck/VFX/M_VfxLightningSigil.M_VfxLightningSigil");
 		case EDuckHazardVisualStyle::FrostCrystalField:  return TEXT("/Game/Duck/VFX/M_VfxFrostShatter.M_VfxFrostShatter");
@@ -47,6 +48,7 @@ namespace
 		case EDuckHazardVisualStyle::FrostCrystalField:  return TEXT("/Game/Duck/Meshes/SM_VfxIceSpikes.SM_VfxIceSpikes");
 		case EDuckHazardVisualStyle::VoidStarSeal:       return TEXT("/Game/Duck/Meshes/SM_VfxVoidSpire.SM_VfxVoidSpire");
 		case EDuckHazardVisualStyle::HealingLotus:       return TEXT("/Game/Duck/Meshes/SM_Loot_LotusWard.SM_Loot_LotusWard");
+		case EDuckHazardVisualStyle::AcidPool:           return TEXT("");
 		case EDuckHazardVisualStyle::GroundSpike:
 		case EDuckHazardVisualStyle::BlazingMagmaPool:
 		default:                                         return TEXT("/Game/Duck/Meshes/SM_VfxEarthSpikes.SM_VfxEarthSpikes");
@@ -69,6 +71,8 @@ namespace
 			return FLinearColor(0.84f, 0.97f, 1.0f, 1.f); // Crisp glacial ice white
 		case EDuckHazardVisualStyle::VoidStarSeal:
 			return FLinearColor(0.95f, 0.80f, 1.0f, 1.f); // Pale astral lavender-silver
+		case EDuckHazardVisualStyle::AcidPool:
+			return FLinearColor(0.93f, 1.0f, 0.42f, 1.f); // Pale froth
 		case EDuckHazardVisualStyle::HealingLotus:
 			return FLinearColor(1.0f, 0.62f, 0.78f, 1.f); // Petal pink
 		case EDuckHazardVisualStyle::BlazingMagmaPool:
@@ -446,7 +450,8 @@ void ADuckHazardZone::SetupPropVfxForStyle(EDuckHazardVisualStyle EffectiveStyle
 	PropMIDs.Reset();
 	PropVfxMesh->EmptyOverrideMaterials();
 
-	UStaticMesh* PropMesh = LoadObject<UStaticMesh>(nullptr, GetHazardPropMeshPath(EffectiveStyle));
+	const TCHAR* PropPath = GetHazardPropMeshPath(EffectiveStyle);
+	UStaticMesh* PropMesh = *PropPath ? LoadObject<UStaticMesh>(nullptr, PropPath) : nullptr;
 	if (!PropMesh)
 	{
 		PropVfxMesh->SetStaticMesh(nullptr);
@@ -650,6 +655,17 @@ void ADuckHazardZone::UpdateAnimatedVisuals(float DeltaTime, EDuckHazardVisualSt
 					ADuckVfxBurst::SpawnBurst(GetWorld(), Origin + FVector(0.f, 0.f, 16.f), ZoneColor, 30.f, Radius * 0.95f, 0.45f, EDuckVfxShape::ShockwaveRing);
 					ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_ItemReceive.NS_ItemReceive"),
 						Origin + FVector(0.f, 0.f, 60.f), FRotator::ZeroRotator, FVector(0.55f), ZoneColor);
+				}
+				break;
+
+			case EDuckHazardVisualStyle::AcidPool:
+				if (PoolPulseTimer >= 0.34f)
+				{
+					// A bubble bursts somewhere in the pool.
+					PoolPulseTimer -= 0.34f;
+					const FVector Out = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+					ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact"),
+						Origin + Out * (FMath::FRandRange(0.1f, 0.7f) * Radius) + FVector(0.f, 0.f, 12.f), FRotator(90.f, 0.f, 0.f), FVector(0.5f), ZoneColor);
 				}
 				break;
 
@@ -1470,6 +1486,19 @@ void ADuckHazardZone::MulticastDetonateVfx_Implementation(FName Sound, float Vol
 			ZoneColor,
 			TEXT("/Game/Duck/VFX/NS_ArcaneBoltBurst.NS_ArcaneBoltBurst"));
 		ADuckVfxBurst::SpawnBurst(GetWorld(), ImpactLoc, ZoneColor, 22.f, Radius * 1.10f, 0.36f, EDuckVfxShape::ShockwaveRing);
+		break;
+	}
+	case EDuckHazardVisualStyle::AcidPool:
+	{
+		// A wet splash: drops fly out low, no fire
+		ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_FrostShatterBurst.NS_FrostShatterBurst"),
+			ImpactLoc + FVector(0.f, 0.f, 18.f), FRotator::ZeroRotator, FVector(1.1f), ZoneColor);
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const FVector Out = FRotator(0.f, I * 60.f + FMath::FRandRange(-20.f, 20.f), 0.f).Vector();
+			ADuckVfxBurst::SpawnColoredNiagaraEffect(GetWorld(), TEXT("/Game/Duck/VFX/NS_HitImpact.NS_HitImpact"),
+				ImpactLoc + Out * (Radius * FMath::FRandRange(0.35f, 0.8f)), Out.Rotation(), FVector(0.8f), ZoneColor);
+		}
 		break;
 	}
 	case EDuckHazardVisualStyle::BlazingMagmaPool:

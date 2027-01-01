@@ -1,4 +1,5 @@
 #include "Combat/DuckVfxBurst.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Character/DuckCharacterBase.h"
 #include "GAS/DuckAbilitySystemComponent.h"
 #include "GAS/DuckGameplayTags.h"
@@ -593,6 +594,13 @@ void ADuckVfxBurst::Tick(float DeltaTime)
 		{
 			Destroy();
 			return;
+		}
+		if (FollowRadius > 0.f)
+		{
+			FVector Place;
+			FRotator Slope;
+			FitToGround(GetWorld(), Attacker->GetCharacterMovement()->GetActorFeetLocation(), FollowRadius, Place, Slope);
+			SetActorLocationAndRotation(Place, Slope);
 		}
 	}
 

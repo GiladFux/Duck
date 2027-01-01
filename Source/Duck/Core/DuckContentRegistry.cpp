@@ -926,11 +926,11 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Swarmer->MinThreatLevel = 1.0f;
 		Swarmer->DirectorCreditCost = 10.f;
 		Swarmer->SpawnWeight = 1.20f;
-		Swarmer->BaseHealth = 70.f;
+		Swarmer->BaseHealth = 63.f;
 		Swarmer->BaseAttackPower = 12.f;
 		Swarmer->MoveSpeed = 520.f;
 		Swarmer->AttackRange = 220.f;
-		Swarmer->AttackCooldown = 1.15f;
+		Swarmer->AttackCooldown = 1.05f;
 		Swarmer->GoldReward = 12;
 		Swarmer->PrimaryColor = FLinearColor(0.82f, 0.18f, 0.24f, 1.f);
 		Swarmer->AccentColor = FLinearColor(1.0f, 0.52f, 0.12f, 1.f);
@@ -951,7 +951,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Spitter->BaseAttackPower = 15.f;
 		Spitter->MoveSpeed = 420.f;
 		Spitter->AttackRange = 1350.f;
-		Spitter->AttackCooldown = 1.85f;
+		Spitter->AttackCooldown = 1.61f;
 		Spitter->GoldReward = 16;
 		Spitter->PrimaryColor = FLinearColor(0.22f, 0.65f, 0.35f, 1.f);
 		Spitter->AccentColor = FLinearColor(0.55f, 1.0f, 0.25f, 1.f);
@@ -1120,7 +1120,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Borer->MinThreatLevel = 1.35f;
 		Borer->DirectorCreditCost = 21.f;
 		Borer->SpawnWeight = .85f;
-		Borer->BaseHealth = 125.f;
+		Borer->BaseHealth = 137.5f;
 		Borer->BaseAttackPower = 17.f;
 		Borer->MoveSpeed = 395.f;
 		Borer->AttackRange = 1450.f;
@@ -1166,7 +1166,7 @@ void UDuckContentRegistry::PopulateBuiltInFallbacks()
 		Bell->BaseHealth = 205.f;
 		Bell->BaseAttackPower = 34.f;
 		Bell->MoveSpeed = 430.f;
-		Bell->AttackRange = 470.f;
+		Bell->AttackRange = 800.f;
 		Bell->AttackCooldown = 4.2f;
 		Bell->GoldReward = 30;
 		Bell->RelicDropChance = 0.f;

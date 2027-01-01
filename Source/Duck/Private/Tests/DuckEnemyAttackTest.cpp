@@ -356,26 +356,27 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	Cases.Add({TEXT("jackal-pounce"), TEXT("EmberJackal"), 0, 560.f, 1.6f, nullptr, [=](FAutomationTestBase& T, FRun& R)
 	{
 		OneHit(T, R, TEXT("The pounce hits once"));
-		T.TestTrue(TEXT("The pounce lands within 0.8 s instead of 1.1"), R.Hits.Num() && R.Hits[0] < .8f);
-	}, {.3f, .5f, .72f}});
-	Cases.Add({TEXT("jackal-embers"), TEXT("EmberJackal"), 1, 430.f, 1.7f, nullptr, [](FAutomationTestBase& T, FRun& R)
+		T.TestTrue(TEXT("The jump takes about 0.15 s after its crouch of 0.26"), R.Hits.Num() && R.Hits[0] > .36f && R.Hits[0] < .5f);
+	}, {.2f, .34f, .5f}});
+	Cases.Add({TEXT("jackal-embers"), TEXT("EmberJackal"), 1, 430.f, 1.7f, [](FRun& R) { if (R.Shots.Num() && R.SlashAngle < 0.f) R.SlashAngle = R.Shots.Num(); }, [](FAutomationTestBase& T, FRun& R)
 	{
 		T.TestEqual(TEXT("Seven embers"), R.Shots.Num(), 7);
-		T.TestTrue(TEXT("The sweep hits a standing player once or twice"), R.Hits.Num() >= 1 && R.Hits.Num() <= 2);
-	}, {.25f, .55f, .7f}});
+		T.TestTrue(TEXT("All in the same moment"), R.SlashAngle > 6.5f);
+		T.TestTrue(TEXT("The fan hits a standing player once or twice"), R.Hits.Num() >= 1 && R.Hits.Num() <= 2);
+	}, {.25f, .46f, .58f}});
 	Cases.Add({TEXT("weaver"), TEXT("HexWeaver"), 0, 900.f, 2.2f, nullptr, [=](FAutomationTestBase& T, FRun& R)
 	{
-		if (!T.TestEqual(TEXT("Three eruptions"), R.ZonePlaces.Num(), 3)) return;
+		if (!T.TestEqual(TEXT("Four eruptions"), R.ZonePlaces.Num(), 4)) return;
 		T.TestTrue(TEXT("The first is on the player"), FVector::Dist2D(R.ZonePlaces[0], R.Home) < 15.);
-		for (int32 I = 1; I < 3; ++I)
+		for (int32 I = 1; I < 4; ++I)
 		{
 			const double Away = FVector::Dist2D(R.ZonePlaces[I], R.Home);
-			T.TestTrue(TEXT("The others are near the player"), Away > 320. && Away < 650.);
+			T.TestTrue(TEXT("The others are near the player"), Away > 415. && Away < 845.);
 		}
-		T.TestTrue(TEXT("The others keep apart"), FVector::Dist2D(R.ZonePlaces[1], R.ZonePlaces[2]) > 320.);
+		for (int32 I = 1; I < 4; ++I) for (int32 J = 0; J < I; ++J) T.TestTrue(TEXT("They keep apart"), FVector::Dist2D(R.ZonePlaces[J], R.ZonePlaces[I]) > 380.);
 		OneHit(T, R, TEXT("A standing player is hit once"));
-		T.TestTrue(TEXT("It falls within 0.9 s instead of 1.05"), R.Hits.Num() && R.Hits[0] < .9f);
-	}, {.5f, .84f, 1.1f}});
+		T.TestTrue(TEXT("The first falls after 0.97 s"), R.Hits.Num() && R.Hits[0] > .9f && R.Hits[0] < 1.06f);
+	}, {.5f, 1.02f, 1.35f}});
 	Cases.Add({TEXT("moth"), TEXT("MoonMoth"), 0, 900.f, 7.f, [](FRun& R)
 	{
 		if (R.Shots.Num() != 3 || R.Paces.Num()) return;
@@ -384,8 +385,8 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	}, [](FAutomationTestBase& T, FRun& R)
 	{
 		T.TestEqual(TEXT("Three mothlings"), R.Shots.Num(), 3);
-		T.TestTrue(TEXT("One slow, one normal, one fast"), R.Paces.Num() == 3 && FMath::IsNearlyEqual(R.Paces[0], 518.f, 1.f) &&
-			FMath::IsNearlyEqual(R.Paces[1], 740.f, 1.f) && FMath::IsNearlyEqual(R.Paces[2], 962.f, 1.f));
+		T.TestTrue(TEXT("One slow, one normal, one fast"), R.Paces.Num() == 3 && FMath::IsNearlyEqual(R.Paces[0], 444.f, 1.f) &&
+			FMath::IsNearlyEqual(R.Paces[1], 740.f, 1.f) && FMath::IsNearlyEqual(R.Paces[2], 1051.f, 1.f));
 		T.TestTrue(TEXT("Mothlings find a standing player"), R.Hits.Num() >= 2 && R.Hits.Num() <= 3);
 	}, {.4f, 1.1f, 1.6f, 2.1f}});
 	Cases.Add({TEXT("moth-outrun"), TEXT("MoonMoth"), 0, 900.f, 7.f, [](FRun& R) { R.Hero->AddMovementInput(-R.Forward, 1.f); }, [](FAutomationTestBase& T, FRun& R)
@@ -464,16 +465,43 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 		OneHit(T, R, TEXT("One splinter hits a standing player"));
 		T.TestTrue(TEXT("The open shell takes extra damage"), HealthOf(R.Enemy) < R.Health - 24.f);
 	}, {.4f, .7f, .86f, 1.f}});
+	Cases.Add({TEXT("mirror-ray"), TEXT("MirrorbackBeetle"), 1, 800.f, 2.4f, [](FRun& R)
+	{
+		if (R.Age < .15f || R.bMark) return;
+		R.bMark = true;
+		R.SlashAngle = R.Enemy->GetDamageTakenScale(R.Hero, nullptr);
+	}, [=](FAutomationTestBase& T, FRun& R)
+	{
+		OneHit(T, R, TEXT("The ray hits a standing player once"));
+		T.TestTrue(TEXT("It comes after its line of 0.8 s"), R.Hits.Num() && FMath::IsNearlyEqual(R.Hits[0], .8f, .08f));
+		T.TestTrue(TEXT("The mirror still protects it while it gathers light"), R.SlashAngle < .3f);
+	}, {.4f, .74f, .84f, .98f, 1.3f}});
+	Cases.Add({TEXT("mirror-ray-lead"), TEXT("MirrorbackBeetle"), 1, 800.f, 1.6f, RunSideways, [=](FAutomationTestBase& T, FRun& R)
+	{
+		OneHit(T, R, TEXT("It points where a running player will be"));
+	}, {}, [](FRun& R) { R.Hero->AddMovementInput(-R.Right, 1.f); }});
+	Cases.Add({TEXT("mirror-ray-dodge"), TEXT("MirrorbackBeetle"), 1, 800.f, 1.6f, [](FRun& R) { if (R.Age > .3f) R.Hero->AddMovementInput(R.Right, 1.f); }, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestEqual(TEXT("A step to the side avoids the ray"), R.Hits.Num(), 0);
+	}, {}});
 	Cases.Add({TEXT("mirror-thinks"), TEXT("MirrorbackBeetle"), Thinking, 1500.f, 6.f, nullptr, [](FAutomationTestBase& T, FRun& R)
 	{
-		T.TestTrue(TEXT("It walks up and fires"), R.Shots.Num() >= 5);
-	}, {1.f}});
+		T.TestTrue(TEXT("It walks up and attacks"), R.Shots.Num() >= 5 || R.Hits.Num() >= 1);
+	}, {1.f}, nullptr, false, 300.});
 	Cases.Add({TEXT("bell-toll"), TEXT("BellKeeper"), 0, 380.f, 2.4f, nullptr, [=](FAutomationTestBase& T, FRun& R)
 	{
 		OneHit(T, R, TEXT("The toll hits once"));
 		T.TestTrue(TEXT("It rings after its warning"), R.Hits.Num() && R.Hits[0] > 1.1f && R.Hits[0] < 1.35f);
 		T.TestTrue(TEXT("It pushes the player away"), FVector::Dist2D(R.Hero->GetActorLocation(), R.Home) > 150.);
 	}, {.6f, 1.f, 1.2f, 1.3f}});
+	Cases.Add({TEXT("bell-toll-far"), TEXT("BellKeeper"), 0, 980.f, 2.f, nullptr, [=](FAutomationTestBase& T, FRun& R)
+	{
+		OneHit(T, R, TEXT("The toll reaches almost 10.4 m"));
+	}, {.9f, 1.25f, 1.4f}});
+	Cases.Add({TEXT("bell-toll-outside"), TEXT("BellKeeper"), 0, 1120.f, 2.f, nullptr, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestEqual(TEXT("And no further"), R.Hits.Num(), 0);
+	}, {}, nullptr, false, 300.});
 	Cases.Add({TEXT("bell-wards"), TEXT("BellKeeper"), Idle, 900.f, 2.6f, [](FRun& R)
 	{
 		if (R.Age < .8f || R.bMark) return;
@@ -492,7 +520,7 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	{
 		T.TestTrue(TEXT("It reaches the player and explodes"), R.bDied);
 		OneHit(T, R, TEXT("The explosion hits once"));
-	}, {.4f, 1.f, 1.6f, 2.f}, nullptr, true});
+	}, {.4f, 1.f, 1.6f, 2.f}, nullptr, true, 300.});
 	Cases.Add({TEXT("puffer-escape"), TEXT("CinderPuffer"), 0, 210.f, 2.2f, [](FRun& R) { R.Hero->AddMovementInput(-R.Forward, 1.f); }, [](FAutomationTestBase& T, FRun& R)
 	{
 		T.TestTrue(TEXT("It explodes"), R.bDied);
@@ -537,13 +565,48 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	{
 		T.TestEqual(TEXT("A normal jump clears the ring"), R.Hits.Num(), 0);
 	}, {2.3f}});
-	Cases.Add({TEXT("borer-magma"), TEXT("RiftBorer"), 1, 1000.f, 5.6f, nullptr, [](FAutomationTestBase& T, FRun& R)
+	Cases.Add({TEXT("borer-acid"), TEXT("RiftBorer"), 1, 1000.f, 5.6f, nullptr, [](FAutomationTestBase& T, FRun& R)
 	{
 		T.TestEqual(TEXT("One pool"), R.Zones.Num(), 1);
 		T.TestEqual(TEXT("One glob"), R.Shots.Num(), 1);
 		T.TestTrue(TEXT("The pool keeps burning"), R.Hits.Num() >= 4 && R.Hits.Num() <= 8);
 		T.TestTrue(TEXT("Nothing hurts before the glob lands"), R.Hits.Num() && R.Hits[0] > 1.1f);
-	}, {.8f, 1.1f, 1.5f, 2.5f}});
+	}, {.45f, .8f, 1.16f, 1.5f, 2.5f}, nullptr, false, 300.});
+	Cases.Add({TEXT("borer-ball"), TEXT("RiftBorer"), 2, 1000.f, 5.f, [](FRun& R)
+	{
+		// Count its jumps.
+		const bool bUp = R.Enemy->GetCharacterMovement()->IsFalling();
+		if (bUp && !R.bMark) R.Paces.Add(R.Age);
+		R.bMark = bUp;
+		R.Peak = FMath::Max(R.Peak, float(R.Enemy->GetActorLocation().Z - R.Start.Z));
+	}, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.AddInfo(FString::Printf(TEXT("%d jumps, %.0f high"), R.Paces.Num(), R.Peak));
+		T.TestEqual(TEXT("Four jumps"), R.Paces.Num(), 4);
+		T.TestTrue(TEXT("It starts after rolling up"), R.Paces.Num() && FMath::IsNearlyEqual(R.Paces[0], .5f, .08f));
+		T.TestTrue(TEXT("It reaches a standing player"), R.Hits.Num() >= 1 && R.Hits.Num() <= 3);
+		T.TestFalse(TEXT("It unrolls again"), R.Enemy->IsAttackCommitted());
+		T.TestEqual(TEXT("It falls normally again"), R.Enemy->GetCharacterMovement()->GravityScale, 1.f);
+	}, {.3f, .8f, 1.1f, 1.6f, 2.3f, 3.1f, 3.5f, 3.9f}, nullptr, false, 300.});
+	Cases.Add({TEXT("borer-ball-stun"), TEXT("RiftBorer"), 2, 900.f, 3.f, [](FRun& R)
+	{
+		if (R.Age < .8f || R.bMark) return;
+		R.bMark = true;
+		R.Enemy->GetDuckASC()->ApplyTimedTagEffect(DuckTags::State_Stunned, .6f, .1f);
+	}, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestEqual(TEXT("A stun ends the jumps"), R.Hits.Num(), 0);
+		T.TestFalse(TEXT("It is free again"), R.Enemy->IsAttackCommitted());
+	}, {1.2f}, nullptr, false, 300.});
+	Cases.Add({TEXT("sentinel-clap"), TEXT("StoneSentinel"), 1, 260.f, 1.8f, nullptr, [=](FAutomationTestBase& T, FRun& R)
+	{
+		OneHit(T, R, TEXT("The clap hits once"));
+		T.TestTrue(TEXT("After its warning"), R.Hits.Num() && FMath::IsNearlyEqual(R.Hits[0], .5f, .07f));
+	}, {.3f, .46f, .54f, .64f, .8f}});
+	Cases.Add({TEXT("sentinel-clap-dodge"), TEXT("StoneSentinel"), 1, 260.f, 1.8f, [](FRun& R) { R.Hero->AddMovementInput(-R.Forward, 1.f); }, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestEqual(TEXT("Backing off at once avoids it"), R.Hits.Num(), 0);
+	}, {}});
 	Cases.Add({TEXT("sentinel"), TEXT("StoneSentinel"), 0, 900.f, 2.4f, nullptr, [=](FAutomationTestBase& T, FRun& R)
 	{
 		OneHit(T, R, TEXT("The wave hits once"));
@@ -563,7 +626,7 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	{
 		OneHit(T, R, TEXT("The far leap hits once"));
 		T.TestTrue(TEXT("It crosses the whole distance"), FVector::Dist2D(R.Start, R.Enemy->GetActorLocation()) > 2600.);
-	}, {.9f, 1.3f, 1.7f}});
+	}, {.9f, 1.3f, 1.7f}, nullptr, false, 300.});
 	// Trees between the two, or right in front of the player, do not stop it.
 	for (const bool bClose : {false, true})
 	{
@@ -586,7 +649,7 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 				if (bAlone && !bClose) for (const float Side : {-630.f, -420.f, 420.f, 630.f}) R.PlantTree(480.f, Side, 1.6f);
 			};
 			Cases.Add({bClose ? bAlone ? TEXT("sentinel-tree-close-ai") : TEXT("sentinel-tree-close") : bAlone ? TEXT("sentinel-trees-ai") : TEXT("sentinel-trees"),
-				TEXT("StoneSentinel"), bAlone ? Thinking : 0, 950.f, bAlone ? 4.5f : 2.8f, Watch, [=](FAutomationTestBase& T, FRun& R)
+				TEXT("StoneSentinel"), bAlone ? Thinking : 0, bAlone && bClose ? 1600.f : 950.f, bAlone ? 4.5f : 2.8f, Watch, [=](FAutomationTestBase& T, FRun& R)
 			{
 				T.TestTrue(FString::Printf(TEXT("It leaps over the trees (%.0f high, %.0f away)"), R.Peak, R.PeakAt), R.Peak > 300.f);
 				T.TestTrue(FString::Printf(TEXT("It comes down at the player (%.0f away)"), R.Landed), R.Landed >= 0.f && R.Landed < 260.f);
@@ -599,7 +662,7 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 					T.TestTrue(TEXT("The trunk is solid"), Found.ContainsByPredicate([Tree](const FOverlapResult& Hit) { return Hit.GetActor() == Tree; }));
 					Tree->Destroy();
 				}
-			}, {.5f, .9f, 1.2f, 1.6f}, Plant});
+			}, {.5f, .9f, 1.2f, 1.6f}, Plant, false, bAlone && bClose ? 300. : 0.});
 		}
 	}
 	Cases.Add({TEXT("sentinel-jump"), TEXT("StoneSentinel"), 0, 900.f, 2.4f, [](FRun& R)
@@ -613,6 +676,15 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	{
 		T.TestEqual(TEXT("A normal jump clears the wave"), R.Hits.Num(), 0);
 	}, {1.32f}});
+	Cases.Add({TEXT("tengu-thunder"), TEXT("StormTengu"), 1, 700.f, 2.6f, nullptr, [=](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestEqual(TEXT("Seven bolts"), R.Zones.Num(), 7);
+		OneHit(T, R, TEXT("One bolt hits a standing player"));
+	}, {.3f, .7f, .95f, 1.1f, 1.25f, 1.45f}});
+	Cases.Add({TEXT("tengu-thunder-dodge"), TEXT("StormTengu"), 1, 700.f, 2.4f, [](FRun& R) { if (R.Age > .45f) R.Hero->AddMovementInput(-R.Right, 1.f); }, [](FAutomationTestBase& T, FRun& R)
+	{
+		T.TestEqual(TEXT("A step out of the line avoids it"), R.Hits.Num(), 0);
+	}, {}});
 	// The side it picks is random, so look at a few.
 	for (int32 I = 0; I < 4; ++I)
 	{
@@ -627,7 +699,7 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 			T.TestEqual(TEXT("Two dashes"), R.Rushes, 2);
 			T.TestTrue(TEXT("The first hits a player who stands still"), R.Hits.Num() >= 1 && R.Hits.Num() <= 2);
 			// The first hit is still pushing the player, which adds a little.
-			T.TestTrue(TEXT("The second stays near the player"), R.SlashAngle >= 0.f && R.SlashAngle < 30.f);
+			T.TestTrue(TEXT("The second stays near the player"), R.SlashAngle >= 0.f && R.SlashAngle < 38.f);
 		}, {.4f, .85f, 1.2f, 1.4f, 1.52f}});
 	}
 
@@ -822,7 +894,7 @@ bool FDuckEnemyAttackTest::RunTest(const FString& Parameters)
 	{
 		T.TestEqual(TEXT("A far shooter gets one blade"), R.Shots.Num(), 1);
 		OneHit(T, R, TEXT("The blade hits a standing player"));
-	}, {1.3f, 1.5f}});
+	}, {1.3f, 1.5f}, nullptr, false, 300.});
 	Cases.Add({TEXT("mantis-parry-wait"), TEXT("MoonbladeMantis"), 2, 420.f, 4.4f, [](FRun& R)
 	{
 		const auto* Mantis = Cast<ADuckMiniboss>(R.Enemy);

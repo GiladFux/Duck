@@ -1034,10 +1034,10 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 		}
 		case EDuckLocomotionGait::BallRoll:
 		{
-			// Rolls over its own middle. It comes to rest face up front before the fuse burns down.
+			// Rolls over its own middle. It settles face up front only when it stands.
 			constexpr float Radius = 50.f;
 			WalkBobPhase += Speed2D * DeltaTime / (Radius * FMath::Max(.1, GetActorScale3D().X));
-			if (Speed2D < 40.f || bSurging)
+			if (Speed2D < 40.f)
 			{
 				WalkBobPhase = FMath::FInterpTo(WalkBobPhase, 2.f * PI * FMath::RoundToFloat(WalkBobPhase / (2.f * PI)), DeltaTime, 13.f);
 			}
@@ -1452,7 +1452,8 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 			else if (LocomotionGait == EDuckLocomotionGait::BallRoll)
 			{
 				// The gait already swells it. Only the shiver is left over.
-				RigLoc += FVector(0.f, 2.f * Tremor, 14.f * Charge);
+				RigLoc.Y += 2.f * Tremor;
+				RigLoc.Z += 14.f * Charge;
 				RigRot.Pitch -= 18.f * Charge;
 			}
 			break;
@@ -1469,6 +1470,14 @@ void ADuckCharacterBase::Tick(float DeltaTime)
 				PartR1Loc.Z += 46.f * Rear;
 				PartR1Rot.Yaw += 150.f * Alpha;
 				PartR1Scale = FVector(PartR1BaseScale * FMath::InterpEaseOut(0.f, 1.f, FMath::Min(1.f, Alpha / .6f), 2.f));
+			}
+			else if (LocomotionGait == EDuckLocomotionGait::BeetleCrawl)
+			{
+				// Braces itself behind the raised mirror, which trembles with light.
+				RigLoc += FVector(-16.f, 0.f, -6.f) * Rear;
+				RigRot.Roll += 1.6f * Shake;
+				PartL2Loc.X += 9.f * Rear;
+				PartL2Rot.Pitch += 2.5f * Shake;
 			}
 			else
 			{
@@ -1867,12 +1876,15 @@ void ADuckCharacterBase::MulticastSpawnThemedWarning_Implementation(
 	FLinearColor Color,
 	float Radius,
 	float Duration,
-	EDuckVfxGroundTheme Theme)
+	EDuckVfxGroundTheme Theme,
+	bool bFollow)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 	ADuckVfxBurst* Burst = ADuckVfxBurst::SpawnBurst(GetWorld(), Location, Color, Radius, Radius, Duration, EDuckVfxShape::GroundWarning, Theme);
 	// Tied to the attacker, so a cancelled attack does not leave its warning behind.
-	if (Burst) Burst->SetOwner(this);
+	if (!Burst) return;
+	Burst->SetOwner(this);
+	if (bFollow) Burst->FollowOwner(Radius);
 }
 
 void ADuckCharacterBase::MulticastSpawnSlashArc_Implementation(

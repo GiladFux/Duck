@@ -302,6 +302,39 @@ def flame(name, face):
 flame("SM_Shot_Wisp", True)
 flame("SM_Shot_Ember", False)
 
+
+def blob(center, radii, mat, wobble=0., seed=0, sides=10, rows=6):
+    """A smooth drop of slime"""
+    rng = random.Random(seed)
+    base, ring = len(verts), []
+    for i in range(1, rows):
+        b = math.pi * i / rows
+        for j in range(sides):
+            a = math.tau * j / sides
+            r = 1 + wobble * math.sin(3*a + seed) * math.sin(2*b + seed*1.7) + rng.uniform(-.02, .02)
+            ring.append((center[0] + radii[0]*r*math.cos(b), center[1] + radii[1]*r*math.sin(b)*math.cos(a), center[2] + radii[2]*r*math.sin(b)*math.sin(a)))
+    polys = [(i*sides+j, i*sides+(j+1) % sides, (i+1)*sides+(j+1) % sides, (i+1)*sides+j) for i in range(rows-2) for j in range(sides)]
+    ring += [(center[0]+radii[0], center[1], center[2]), (center[0]-radii[0], center[1], center[2])]
+    top, end = len(ring)-2, len(ring)-1
+    for j in range(sides):
+        polys.append((top, (j+1) % sides, j))
+        polys.append((end, (rows-2)*sides+j, (rows-2)*sides+(j+1) % sides))
+    add(ring, polys, mat)
+
+
+# What the borer spits: a wobbling glob of acid that drags strings and drops behind it
+blob((4, 0, 0), (27, 24, 24), acid, .10, 3)
+blob((-20, 5, 5), (18, 13, 13), acid, .08, 5)
+blob((-38, 8, 7), (13, 6, 6), acid, 0, 2, 7, 5)
+blob((-60, 10, 8), (7, 5, 5), acid, 0, 1, 7, 5)
+blob((-26, -13, -9), (12, 7, 7), acid, 0, 4, 7, 5)
+blob((-47, -18, -13), (6, 4.5, 4.5), acid, 0, 6, 7, 5)
+blob((-76, 4, 1), (4.5, 3.5, 3.5), acid, 0, 8, 6, 4)
+# Bubbles of its dark skin on the surface
+for i, (x, y, z, size) in enumerate(((20, 10, 12, 6), (12, -15, 12, 7), (16, 4, -18, 6), (-4, 19, -10, 6), (-6, -4, 22, 7))):
+    blob((x, y, z), (size, size, size), jade, 0, i, 7, 5)
+export("SM_Shot_Acid")
+
 # --- Preview -----------------------------------------------------------------
 if "--" in sys.argv:
     spots = {"SM_EnemyBeetle": (0, 2.6), "SM_Beetle_WingL": (0, 2.6), "SM_Beetle_WingR": (0, 2.6), "SM_Beetle_Mirror": (0, 2.6),

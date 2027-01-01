@@ -138,3 +138,39 @@ for side, s in (("L",1), ("R",-1)):
         carve([(x-9,y,56,8,11),(x,y,44,10,11),(x+8,y,26,7,7),
                (x+7,y,6+abs(j)*6,1,1)], [brass,bone,bone], 5)
     export("SM_Borer_Claw"+side, (30,s*46,72))
+
+# Curled up: overlapping plates around a ball, with its claws and horn tucked in as spikes.
+# It rolls around its middle, 50 cm above the ground.
+def band(half, radius, width, palette):
+    """One armour plate that goes all the way around, across the way it rolls"""
+    base = len(verts)
+    sides = 14
+    rows = [(half-width, radius*.90), (half-width*.8, radius), (half+width*.55, radius*.985), (half+width, radius*.86)]
+    for y, r in rows:
+        for j in range(sides):
+            a = math.tau * j / sides
+            bump = 1.05 if j % 2 else .96
+            verts.append(Vector((r*bump*math.cos(a), y, 50 + r*bump*math.sin(a))) * .01)
+    for i in range(len(rows)-1):
+        for j in range(sides):
+            u, v = base+i*sides+j, base+i*sides+(j+1) % sides
+            faces.append((u, v, v+sides, u+sides))
+            slots.append(palette[i])
+    faces.extend((tuple(range(base, base+sides)), tuple(range(base+3*sides, base+4*sides))))
+    slots.extend((palette[0], palette[-1]))
+
+
+for y, width in ((0, 12), (-22, 11), (22, 11), (-40, 8), (40, 8)):
+    band(y, math.sqrt(max(0, 53**2 - y*y)), width, [brass, blue if y else dark, dark])
+# The furnace between the plates
+for y in (-11, 11, -32, 32):
+    band(y, math.sqrt(53**2 - y*y)*.955, 4, [fire, fire, fire])
+for s in (-1, 1):
+    carve([(0,44*s,50,20,20),(0,52*s,50,15,15),(0,58*s,50,4,4)], [brass, fire], 8, (0,0,1))
+for i in range(7):
+    a = math.tau * i / 7
+    for y in ((0,) if i % 2 else (-20, 20)):
+        r = math.sqrt(53**2 - y*y)
+        c, n = math.cos(a), math.sin(a)
+        carve([(c*(r-6),y,50+n*(r-6),8,8),(c*(r+4),y*1.05,50+n*(r+4),6,6),(c*(r+15),y*1.15,50+n*(r+15),.6,.6)], [brass,bone], 5)
+export("SM_Borer_Ball")

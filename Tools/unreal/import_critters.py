@@ -13,11 +13,12 @@ sys.path.insert(0, str(PROJECT / "Tools" / "unreal"))
 from import_sanctum import import_mesh  # noqa: E402
 
 MESHES = ("EnemyBeetle", "Beetle_WingL", "Beetle_WingR", "Beetle_Mirror", "EnemyBell", "Bell_Chime", "EnemyPuffer",
-          "Shot_Obsidian", "Shot_Rubble", "Shot_Magma", "Shot_Prism", "Shot_Wisp", "Shot_Ember")
+          "Shot_Obsidian", "Shot_Rubble", "Shot_Magma", "Shot_Prism", "Shot_Wisp", "Shot_Ember", "Shot_Acid", "Borer_Ball")
 SOUNDS = """PunchHit DiveFlip DiveLand HookFire PunchCharge PunchHum PunchFull PunchThrow RiftLeave RealmFall RealmLand RevolverShot RevolverReload DeadeyeShot StarSalvo SunBolt
 ScytheCut ScytheThrow PhantomStep SporeSpit FlaskThrow FlaskBreak EpidemicBloom ChargerSnort ChargerRush BoulderHeave BoulderThrow
 ObsidianShatter RubbleHit PrismShot PrismHit LanternCast ClawSwipe JackalBark EmberBreath FrostBreath PounceLand MothlingCall HexRitual
 MagmaSpit MagmaSplash BorerDig BorerErupt TenguDive SentinelLeap MirrorReflect ShellOpen ShardFan BellSwing BellToll BellBreak WardChime
+AcidSpit AcidSplash BorerCurl BorerBounce MirrorCharge MirrorRay ShieldClap TenguScreech ThunderStrike
 PufferFuse PufferBoom ChestUnlock BigChestOpen LargeChestOpen LootFallCommon LootFallRare LootFallEpic LootFallLegendary LootCommon LootRare LootEpic LootLegendary ChestEmpty SacrificeRise SacrificeClaim""".split()
 LOOPS = ("PunchHum",)
 

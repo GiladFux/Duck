@@ -2,6 +2,45 @@
 
 Older entries (2026-12-14 to 2026-12-25) live in [IMPROVEMENTS_ARCHIVE.md](IMPROVEMENTS_ARCHIVE.md).
 
+## 2027-01-01 New enemy attacks, each with its own look and sound
+
+Owner's request.
+
+| Enemy | Before | After |
+|---|---|---|
+| Bell Keeper | toll radius 520, used from 470 | 1040, used from 800; three waves of sound |
+| Cinder Puffer | stood still during its fuse | keeps rolling at 60% speed, the warning circle moves along |
+| Ember Jackal | jump 0.38 s; 7 embers one after another | jump 0.152 s after the same crouch (0.26 s); all 7 at once |
+| Hex Weaver | 3 marks (1 + 2), radius 230, delay 0.81 s, 330-640 away | 4 marks (1 + 3), radius 276, delay 0.97 s, 429-832 away |
+| Mirrorback Beetle | splinters | also a ray of light after a thin line of 0.8 s |
+| Moonsilk Moth | paces 0.7 / 1 / 1.3, homing 2.1 | 0.6 / 1 / 1.42, homing 2.6 |
+| Prism Spitter | cooldown 1.25 s | 1.087 s |
+| Rift Borer | 191 health; burrow, magma | 210 health; burrow, green acid, four hops as a ball |
+| Rift Swarmer | 114 health, cooldown 0.95 s, windup 0.40 s | 103 health, 0.864 s, 0.36 s, lunge 10% faster |
+| Stone Sentinel | leap | claps its shields under 4 m |
+| Storm Tengu | dive, second dash up to 20 degrees aside | up to 28 degrees; also a row of 7 lightning bolts |
+| Chests | overlapping faces flickered on four models | faces moved apart |
+
+Also fixed: the sentinel's leap now avoids everything solid. It only saw fixed scenery, slid along the portal and landed 5 m short.
+
+**Checks.** `Duck.Enemies`: every case passes except `miniboss-lasts`. There a level 1 hero no longer kills the Thunder Toad within 24 s (320 health left). This change does not touch minibosses; lower crits are the likely cause, not verified. Not checked: sounds by ear, chests in the game, co-op with several machines, Linux.
+**Rollback.** Enemies/DuckEnemyCharacter, Combat/DuckHazardZone, DuckProjectile, DuckVfxBurst, Character/DuckCharacterBase, DuckTypes.h, Config/Balance/Enemies.ini and the new SM_Borer_Ball, SM_Shot_Acid, M_VfxAcidPool and SFX assets.
+
+## 2027-01-01 Later levels come slower
+
+Owner's request: about the same start, slower levels afterwards, above all in co-op.
+
+| Area | Before | After |
+|---|---|---|
+| XP per kill (enemy / elite / boss) | 2 / 5 / 40 x threat^2.5 | 3 / 8 / 60 x threat^1.75 |
+| Estimated level at 8, 20, 30, 40 min, solo | 5, 11, 15, 18 | 5, 10, 13, 16 |
+| The same with three players | 7, 14, 18, 21 | 8, 13, 16, 19 |
+
+The levels are calculated for a steady 14 kills a minute at the start, not measured in a run.
+
+**Checks.** `Duck.Scaling` and `Duck.Highlands.Opening` pass with the new numbers.
+**Rollback.** [Experience] in Config/Balance/Progression.ini and the same defaults in Core/DuckProgression.h.
+
 ## 2027-01-01 Hits with a proc coefficient of 0 cannot crit
 
 Owner's request.
