@@ -105,6 +105,7 @@ protected:
 	TArray<ADuckPlayerCharacter*> LivingPlayers() const;
 	/** Where the player will be, if they keep running */
 	FVector Lead(const ADuckPlayerCharacter& Player, float Seconds) const;
+	void PutOnFloor(const FVector& Floor);
 	/** Tells the arena to change. 0 is how it looks at the start. */
 	void SetArena(uint8 Act);
 	void Cry(const TCHAR* Sound, float Pitch = 1.f, float Volume = 1.f);
@@ -129,7 +130,6 @@ private:
 	void TickLeap(float DeltaTime);
 	void TickWaves(float DeltaTime);
 	void TickArena(float DeltaTime);
-	void PutOnFloor(const FVector& Floor);
 
 	struct FStep { float At; TFunction<void()> Work; };
 	TArray<FStep> Steps;

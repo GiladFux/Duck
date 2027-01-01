@@ -1,0 +1,447 @@
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Boss/DuckCrowKing.h"
+#include "Boss/DuckFoxMark.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Character/DuckCharacterClassData.h"
+#include "Character/DuckPlayerCharacter.h"
+#include "Combat/DuckHazardZone.h"
+#include "Combat/DuckProjectile.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/DuckContentRegistry.h"
+#include "Core/DuckGameMode.h"
+#include "Core/DuckGameState.h"
+#include "Core/DuckPlayerController.h"
+#include "Core/DuckPlayerState.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/StaticMesh.h"
+#include "Enemies/DuckEnemyData.h"
+#include "Enemies/DuckMiniboss.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GAS/DuckAbilitySystemComponent.h"
+#include "GAS/DuckAttributeSet.h"
+#include "GAS/DuckGameplayAbility.h"
+#include "GAS/DuckGameplayTags.h"
+#include "Stage/DuckThreatDirectorComponent.h"
+#include "Stage/DuckWorldBuilder.h"
+#include "UI/DuckHUD.h"
+#include "UnrealClient.h"
+
+namespace
+{
+	struct FCrowSet
+	{
+		TWeakObjectPtr<UDuckCrowBody> Crow;
+		TWeakObjectPtr<ACameraActor> Camera;
+		TWeakObjectPtr<AActor> Other;
+		FVector Floor = FVector::ZeroVector;
+	};
+
+	UWorld* CrowWorld(FAutomationTestBase& Test, FString& Output)
+	{
+		UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+		const auto* State = World ? World->GetGameState<ADuckGameState>() : nullptr;
+		FString Run;
+		FGuid Id;
+		if (GIsEditor || !World || World->GetNetMode() != NM_Standalone || !State || State->StagePhase != EDuckStagePhase::MainMenu ||
+			!FParse::Value(FCommandLine::Get(), TEXT("DuckQA="), Run) || !FGuid::ParseExact(Run, EGuidFormats::Digits, Id))
+		{
+			Test.AddError(TEXT("Run in an isolated arena game with -DuckQA=<32 hex digits>"));
+			return nullptr;
+		}
+		Output = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DuckQA") / Run);
+		IFileManager::Get().MakeDirectory(*Output, true);
+		return World;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckCrowLooksTest, "Duck.Boss.LooksCrow",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+
+/** Checks that every part of Malcor is there, and takes pictures: four sides beside a hero and a miniboss, then every pose. */
+bool FDuckCrowLooksTest::RunTest(const FString& Parameters)
+{
+	FString Output;
+	UWorld* World = CrowWorld(*this, Output);
+	if (!World) return false;
+	auto* Mode = World->GetAuthGameMode<ADuckGameMode>();
+	auto* PC = Cast<ADuckPlayerController>(World->GetFirstPlayerController());
+	TSharedRef<FCrowSet> Set = MakeShared<FCrowSet>();
+	auto Step = [](float Delay, TFunction<void()> Work)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Work = MoveTemp(Work)]() { Work(); }, Delay));
+	};
+	auto Look = [=](const FVector& From, const FVector& At, float Fov)
+	{
+		if (!Set->Camera.IsValid()) return;
+		Set->Camera->SetActorLocationAndRotation(Set->Floor + From, (At - From).Rotation());
+		Set->Camera->GetCameraComponent()->SetFieldOfView(Fov);
+	};
+	auto Shoot = [=](const FString& Name) { FScreenshotRequest::RequestScreenshot(Output / Name + TEXT(".png"), false, false); };
+
+	Mode->StartSinglePlayerRun(0);
+	Step(1.f, [=]() { Mode->StartStage(5); });
+	Step(1.5f, [=]()
+	{
+		Mode->ThreatDirector->SetDirectorPaused(true);
+		Mode->ThreatDirector->ClearAllNonBossEnemies();
+		Mode->ActivateBossPortal();
+	});
+	Step(4.f, [=, this]()
+	{
+		for (TActorIterator<ADuckBossCharacter> It(World); It; ++It) It->Destroy();
+		const FVector Center = Mode->GetWorldBuilder()->BossArenaCenter;
+		FHitResult Hit;
+		if (!TestTrue(TEXT("The arena has a floor"), World->LineTraceSingleByObjectType(Hit, Center, Center - FVector(0., 0., 900.), FCollisionObjectQueryParams(ECC_WorldStatic)))) return;
+		Set->Floor = Hit.ImpactPoint;
+		auto* Actor = World->SpawnActor<AActor>();
+		auto* Crow = NewObject<UDuckCrowBody>(Actor);
+		Crow->SetMobility(EComponentMobility::Movable);
+		Actor->SetRootComponent(Crow);
+		Crow->RegisterComponent();
+		Actor->SetActorLocation(Set->Floor);
+		Set->Crow = Crow;
+		int32 Triangles = 0;
+		for (const USceneComponent* Child : Crow->GetAttachChildren()) if (const auto* Part = Cast<UStaticMeshComponent>(Child))
+		{
+			if (!TestNotNull(TEXT("A part has its mesh"), Part->GetStaticMesh().Get())) continue;
+			Triangles += Part->GetStaticMesh()->GetNumTriangles(0);
+			TestFalse(Part->GetStaticMesh()->GetName() + TEXT(" has no collision"), Part->IsCollisionEnabled());
+		}
+		UE_LOG(LogTemp, Display, TEXT("CROW body: %d triangles"), Triangles);
+		TestTrue(TEXT("Triangles of a boss"), Triangles > 3000 && Triangles < 20000);
+
+		UDuckEnemyData* const* Found = UDuckContentRegistry::Get(World)->GetAllEnemies().FindByPredicate([](const UDuckEnemyData* Enemy) { return Enemy && Enemy->BehaviorType == EDuckEnemyBehavior::MoonbladeMantis; });
+		if (UDuckEnemyData* Data = Found ? *Found : nullptr)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			auto* Other = World->SpawnActorDeferred<ADuckEnemyCharacter>(ADuckMiniboss::ClassFor(Data), FTransform(Set->Floor + FVector(0., 400., 110.)), nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			Other->AutoPossessAI = EAutoPossessAI::Disabled;
+			Other->InitializeEnemy(Data, 1.f);
+			Other->FinishSpawning(FTransform(Set->Floor + FVector(0., 400., 110.)));
+			Set->Other = Other;
+		}
+		Set->Camera = World->SpawnActor<ACameraActor>();
+		Set->Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+		APawn* Hero = PC->GetPawn();
+		Hero->SetActorLocationAndRotation(Set->Floor + FVector(0., -330., 96.), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+		PC->GetHUD()->bShowHUD = false;
+		PC->SetViewTarget(Set->Camera.Get());
+	});
+	const TPair<const TCHAR*, FVector> Sides[] = {{TEXT("1-front"), FVector(1150., 0., 280.)}, {TEXT("2-left"), FVector(450., -1150., 280.)}, {TEXT("3-back"), FVector(-1150., 0., 330.)}, {TEXT("4-right"), FVector(450., 1150., 280.)}};
+	for (const auto& Side : Sides)
+	{
+		Step(.6f, [=]() { Look(Side.Value, FVector(0., 0., 205.), 50.f); });
+		Step(.5f, [=]() { Shoot(Side.Key); });
+	}
+	Step(.5f, [=]()
+	{
+		if (Set->Other.IsValid()) Set->Other->Destroy();
+		PC->GetPawn()->SetActorLocation(Set->Floor + FVector(-900., -1500., 96.), false, nullptr, ETeleportType::TeleportPhysics);
+		Look(FVector(420., -270., 400.), FVector(10., 0., 335.), 46.f);
+	});
+	Step(.5f, [=]() { Shoot(TEXT("5-face")); });
+	// As a hero sees him, near and far
+	Step(.3f, [=]() { Look(FVector(1000., 150., 250.), FVector(0., 0., 190.), 90.f); });
+	Step(.5f, [=]() { Shoot(TEXT("6-hero")); });
+	Step(.3f, [=]() { Look(FVector(3200., 400., 250.), FVector(0., 0., 190.), 90.f); });
+	Step(.5f, [=]() { Shoot(TEXT("7-far")); });
+
+	// Each attack at the full wind-up, at the blow and after it
+	struct FShot { const TCHAR* Name; ECrowPose Pose; float Duration; float At[3]; };
+	static const FShot Shots[] = {
+		{TEXT("CutRight"), ECrowPose::CutRight, .5f, {.4f, .5f, .58f}}, {TEXT("CutLeft"), ECrowPose::CutLeft, .46f, {.36f, .46f, .54f}}, {TEXT("Chop"), ECrowPose::Chop, .95f, {.8f, .95f, 1.1f}},
+		{TEXT("Thrust"), ECrowPose::Thrust, .6f, {.5f, .66f, -1.f}}, {TEXT("Throw"), ECrowPose::Throw, .6f, {.48f, .66f, -1.f}}, {TEXT("Clap"), ECrowPose::Clap, .6f, {.48f, .64f, -1.f}},
+		{TEXT("Gather"), ECrowPose::Gather, .35f, {.2f, .34f, -1.f}}, {TEXT("Roar"), ECrowPose::Roar, .7f, {.4f, .85f, -1.f}}, {TEXT("Worn"), ECrowPose::Worn, 0.f, {.7f, -1.f, -1.f}},
+		{TEXT("Tumble"), ECrowPose::Tumble, 0.f, {.25f, -1.f, -1.f}}, {TEXT("Dive"), ECrowPose::Dive, .7f, {.6f, .95f, -1.f}}, {TEXT("Perch"), ECrowPose::Perch, 0.f, {.6f, -1.f, -1.f}}, {TEXT("Death"), ECrowPose::Death, 2.1f, {.4f, 1.2f, 1.95f}}
+	};
+	Step(.1f, [=]() { Look(FVector(860., -660., 380.), FVector(40., 0., 205.), 56.f); });
+	for (const FShot& Shot : Shots)
+	{
+		float Last = 0.f;
+		Step(.35f, [=]() { if (Set->Crow.IsValid()) Set->Crow->Strike(0); });
+		Step(.3f, [=]() { if (Set->Crow.IsValid()) Set->Crow->Strike(uint8(Shot.Pose), Shot.Duration); });
+		for (int32 I = 0; I < 3 && Shot.At[I] > 0.f; ++I)
+		{
+			// A picture stalls the game, so wait for the time of the pose.
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=]()
+			{
+				if (!Set->Crow.IsValid() || Set->Crow->GetPoseTime() < Shot.At[I] - .012f) return false;
+				Shoot(FString::Printf(TEXT("pose-%s-%d"), Shot.Name, I));
+				return true;
+			}));
+		}
+	}
+	// Walks and runs past the camera
+	for (const float Speed : {320.f, 950.f})
+	{
+		Step(.4f, [=]() { if (Set->Crow.IsValid()) Set->Crow->Strike(0); });
+		TSharedRef<float> Age = MakeShared<float>(0.f);
+		TSharedRef<int32> Taken = MakeShared<int32>(0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=]()
+		{
+			if (!Set->Crow.IsValid()) return true;
+			*Age += World->GetDeltaSeconds();
+			AActor* Actor = Set->Crow->GetOwner();
+			Actor->SetActorLocationAndRotation(Set->Floor + FVector(-1300. + *Age * Speed, 0., 0.), FRotator::ZeroRotator);
+			Look(FVector(-1300. + *Age * Speed + 300., -920., 270.), FVector(-1300. + *Age * Speed, 0., 205.), 50.f);
+			if (*Age > .7f + .13f * *Taken && *Taken < 4) Shoot(FString::Printf(TEXT("%s-%d"), Speed > 500.f ? TEXT("run") : TEXT("walk"), (*Taken)++));
+			return *Age > 1.9f;
+		}));
+	}
+	Step(.5f, []() {});
+	return true;
+}
+
+namespace
+{
+	using C = ECrowAttack;
+
+	ADuckCrowKing* FindKing(UWorld* World)
+	{
+		TActorIterator<ADuckCrowKing> It(World);
+		return It && !It->IsDead() ? *It : nullptr;
+	}
+	template <typename T> int32 CountOf(UWorld* World)
+	{
+		int32 Found = 0;
+		for (TActorIterator<T> It(World); It; ++It) Found += IsValid(*It);
+		return Found;
+	}
+
+	/** Walks out of every mark after a quarter of a second, and dashes only when walking is too slow. */
+	struct FCrowDodger
+	{
+		TMap<TWeakObjectPtr<ADuckFoxMark>, float> Seen;
+		float SinceDash = 9.f;
+		int32 Dashes = 0;
+
+		void Think(ADuckPlayerCharacter& Hero, float DeltaTime)
+		{
+			const FVector Me = Hero.GetCharacterMovement()->GetActorFeetLocation();
+			const double Walk = Hero.GetCharacterMovement()->MaxWalkSpeed * .85;
+			FVector Way = FVector::ZeroVector;
+			bool bHurry = false;
+			SinceDash += DeltaTime;
+			for (TActorIterator<ADuckFoxMark> It(Hero.GetWorld()); It; ++It)
+			{
+				if ((Seen.FindOrAdd(*It) += DeltaTime) < .25f) continue;
+				const FVector Ahead = It->GetActorForwardVector(), To = Me - It->GetActorLocation();
+				const double Left = FMath::Max(0.f, It->Duration - It->GetAge());
+				if (It->Shape == EDuckFoxMarkShape::Lane)
+				{
+					const FVector Side(-Ahead.Y, Ahead.X, 0.);
+					const double Off = FVector::DotProduct(To, Side), Along = FVector::DotProduct(To, Ahead), Need = It->Width + 70.;
+					if (Along < -100. || Along > It->Length + 100. || FMath::Abs(Off) > Need) continue;
+					Way += Side * (Off >= 0. ? 1. : -1.);
+					bHurry |= Need - FMath::Abs(Off) > Left * Walk;
+				}
+				else if (It->Shape == EDuckFoxMarkShape::Fan)
+				{
+					if (To.Size2D() > It->Length + 50.) continue;
+					if (It->Width < 180.f && To.Size2D() > 90. && FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < FMath::Cos(FMath::DegreesToRadians(It->Width + 6.f))) continue;
+					Way += To.GetSafeNormal2D();
+					bHurry |= It->Length + 50. - To.Size2D() > Left * Walk;
+				}
+			}
+			if (Way.IsNearlyZero()) return;
+			Hero.AddMovementInput(Way.GetSafeNormal2D(), 1.f);
+			if (!bHurry || SinceDash < .4f || Hero.GetDashCharges() <= 0) return;
+			SinceDash = 0.f;
+			++Dashes;
+			const auto* PS = Hero.GetPlayerState<ADuckPlayerState>();
+			Hero.GetDuckASC()->TryActivateAbilityByClass(TSubclassOf<UGameplayAbility>(PS->GetSelectedClass()->UtilityAbility.Get()), true);
+		}
+	};
+
+	struct FCrowCase { const TCHAR* Name; C Attack; double Distance; bool bAnswer; };
+
+	/** One attack against a hero who stands still, or against one who answers the marks. */
+	class FCrowCaseCommand : public IAutomationLatentCommand
+	{
+	public:
+		FCrowCaseCommand(FAutomationTestBase* InTest, UWorld* InWorld, const FCrowCase& InCase, const FString& InOutput) : Test(InTest), World(InWorld), Case(InCase), Output(InOutput) {}
+		virtual ~FCrowCaseCommand() override { if (Watched.IsValid()) Watched->OnDamageTaken.Remove(Listener); }
+
+		virtual bool Update() override
+		{
+			auto* Hero = Cast<ADuckPlayerCharacter>(World->GetFirstPlayerController()->GetPawn());
+			ADuckCrowKing* King = FindKing(World);
+			if (!Hero || !King) { Test->AddError(TEXT("The hero or the king is missing")); return true; }
+			const FString Name = FString(Case.Name) + (Case.bAnswer ? TEXT(", answered") : TEXT(", ignored"));
+			const FVector Floor = World->GetAuthGameMode<ADuckGameMode>()->GetWorldBuilder()->BossArenaCenter - FVector(0., 0., 140.);
+			auto* Stats = Hero->GetDuckAttributeSet();
+			const float DeltaTime = World->GetDeltaSeconds();
+			if (Age == 0.f)
+			{
+				King->SetActorLocation(Floor + FVector(0., 0., UDuckCrowBody::HalfHeight + 2.), false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->SetActorLocation(Floor + FVector(-Case.Distance, 0., 96.), false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->GetCharacterMovement()->StopMovementImmediately();
+				Hero->GetDuckASC()->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Invulnerable));
+				Hero->RefillDashCharges();
+				World->GetFirstPlayerController()->SetControlRotation(FRotator(-10.f, 0.f, 0.f));
+				Watched = Stats;
+				Listener = Stats->OnDamageTaken.AddLambda([this](AActor*, float Damage, bool, FVector) { if (Age > .0f) Hits.Add(Damage); });
+				const bool bStarted = Case.Attack == C::Road ? King->ForceRoad(Floor + FVector(-Case.Distance, 330., 0.)) : King->ForceAttack(int32(Case.Attack));
+				if (!Test->TestTrue(Name + TEXT(" starts"), bStarted)) return true;
+			}
+			Age += FMath::Max(DeltaTime, KINDA_SMALL_NUMBER);
+			Hero->GetDuckASC()->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Stats->GetMaxHealth());
+			if (Case.bAnswer) Dodger.Think(*Hero, DeltaTime);
+			bHint |= World->GetGameState<ADuckGameState>()->BossGimmickPrompt.Contains(TEXT("·"));
+			Most = FMath::Max(Most, King->GetRoads().Num());
+			static const float Times[] = {.45f, .9f, 1.35f, 1.9f, 2.5f, 3.2f, 4.f, 5.f};
+			if (!Case.bAnswer && FParse::Param(FCommandLine::Get(), TEXT("DuckShots")) && Shot < UE_ARRAY_COUNT(Times) && Age > Times[Shot])
+				FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-%s-%d.png"), Case.Name, Shot++), true, false);
+			if (King->GetCrowAttack() == Case.Attack && Age < 15.f) return false;
+			FString List;
+			for (float Hit : Hits) List += FString::Printf(TEXT(" %.0f"), Hit);
+			UE_LOG(LogTemp, Display, TEXT("CROWCASE %s: %.2f s, hits:%s, dashes %d"), *Name, Age, List.IsEmpty() ? TEXT(" none") : *List, Dodger.Dashes);
+			Test->TestTrue(Name + TEXT(" comes to an end"), Age < 15.f);
+			Test->TestTrue(Name + TEXT(" shows a hint"), bHint);
+			if (Case.bAnswer) Test->TestEqual(Name + TEXT(": nothing hits"), Hits.Num(), 0);
+			else Test->TestTrue(Name + TEXT(": it hits"), Hits.Num() > 0);
+			if (Case.Attack == C::Chain && !Case.bAnswer) Test->TestEqual(TEXT("All three cuts hit whoever stands still"), Hits.Num(), 3);
+			if (Case.Attack == C::Plant) Test->TestTrue(TEXT("Feathers stay in the floor"), Most >= 2);
+			return true;
+		}
+
+	private:
+		FAutomationTestBase* Test;
+		UWorld* World;
+		FCrowCase Case;
+		FString Output;
+		FCrowDodger Dodger;
+		TArray<float> Hits;
+		TWeakObjectPtr<UDuckAttributeSet> Watched;
+		FDelegateHandle Listener;
+		float Age = 0.f;
+		int32 Shot = 0, Most = 0;
+		bool bHint = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuckCrowKingTest, "Duck.Boss.Crow",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+/** Every attack with and without an answer, feathers that break, phases in order, and nothing left behind. */
+bool FDuckCrowKingTest::RunTest(const FString& Parameters)
+{
+	FString Output;
+	UWorld* World = CrowWorld(*this, Output);
+	if (!World) return false;
+	auto* Mode = World->GetAuthGameMode<ADuckGameMode>();
+	auto* State = World->GetGameState<ADuckGameState>();
+	auto Step = [](float Delay, TFunction<void()> Work)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FDelayedFunctionLatentCommand([Work = MoveTemp(Work)]() { Work(); }, Delay));
+	};
+	auto GetHero = [World]() { return Cast<ADuckPlayerCharacter>(World->GetFirstPlayerController()->GetPawn()); };
+	auto Hit = [=](AActor* Target, float Damage) { GetHero()->GetDuckASC()->ApplyDamageToTarget(Target, Damage, 0.f, DuckTags::Damage_Physical, 0.f, GetHero()); };
+
+	TestTrue(TEXT("The last stage is his"), ADuckBossCharacter::GetStageBossClass(5) == ADuckCrowKing::StaticClass());
+	Mode->StartSinglePlayerRun(0);
+	Step(.5f, [=]() { Mode->StartStage(5); });
+	Step(1.f, [=]()
+	{
+		Mode->ThreatDirector->SetDirectorPaused(true);
+		Mode->ThreatDirector->ClearAllNonBossEnemies();
+		Mode->ActivateBossPortal();
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=]() { return State->StagePhase == EDuckStagePhase::BossFight && FindKing(World); },
+		[this]() { AddError(TEXT("The king never came")); return true; }, 15.f));
+	Step(.3f, []() {});
+
+	static const FCrowCase Later[3][8] = {
+		{{TEXT("Dive"), C::Dive, 1000., false}, {TEXT("Dive"), C::Dive, 1000., true}, {TEXT("Rows"), C::Rows, 1200., false}, {TEXT("Rows"), C::Rows, 1200., true}}, {}, {}};
+	static const FCrowCase Cases[] = {
+		{TEXT("Chain"), C::Chain, 700., false}, {TEXT("Chain"), C::Chain, 700., true}, {TEXT("Chain"), C::Chain, 300., true},
+		{TEXT("Plant"), C::Plant, 900., false}, {TEXT("Plant"), C::Plant, 900., true},
+		{TEXT("Road"), C::Road, 1400., false}, {TEXT("Road"), C::Road, 1400., true},
+		{TEXT("Lunge"), C::Lunge, 1100., false}, {TEXT("Lunge"), C::Lunge, 1100., true},
+		{TEXT("Clap"), C::Clap, 250., false}, {TEXT("Clap"), C::Clap, 250., true}
+	};
+	for (const FCrowCase& Case : Cases) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
+
+	// A feather takes three blows. Broken while he is on his way, it throws him to the ground.
+	Step(.2f, [=, this]()
+	{
+		ADuckCrowKing* King = FindKing(World);
+		if (!King || !GetHero()) return;
+		const FVector Floor = Mode->GetWorldBuilder()->BossArenaCenter - FVector(0., 0., 140.);
+		King->SetActorLocation(Floor + FVector(0., 0., UDuckCrowBody::HalfHeight + 2.), false, nullptr, ETeleportType::TeleportPhysics);
+		GetHero()->SetActorLocation(Floor + FVector(-1400., 0., 96.), false, nullptr, ETeleportType::TeleportPhysics);
+		TestTrue(TEXT("He sets out"), King->ForceRoad(Floor + FVector(-1400., 330., 0.)));
+	});
+	for (int32 Blow = 0; Blow < 3; ++Blow) Step(.13f, [=, this]()
+	{
+		ADuckCrowKing* King = FindKing(World);
+		const auto Roads = King ? King->GetRoads() : TArray<ADuckCrowRoad*>();
+		if (!TestEqual(TEXT("The feather stands until the third blow"), Roads.Num(), 1)) return;
+		Hit(Roads[0], 50.f);
+		if (Blow == 2) TestEqual(TEXT("Then it is gone"), King->GetRoads().Num(), 0);
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=]() { ADuckCrowKing* King = FindKing(World); return !King || King->GetBody()->GetPose() == uint8(ECrowPose::Tumble); },
+		[this]() { AddError(TEXT("He did not fall")); return true; }, 3.f));
+	Step(.6f, [=, this]()
+	{
+		ADuckCrowKing* King = FindKing(World);
+		if (!King) return;
+		TestTrue(TEXT("He lies there, and can be hit"), !King->IsBurrowed() && State->BossGimmickPrompt.Contains(TEXT("WORN OUT")));
+		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) FScreenshotRequest::RequestScreenshot(Output / TEXT("fight-Fallen.png"), true, false);
+	});
+
+	// No blow skips a phase.
+	for (int32 Phase = 2; Phase <= 4; ++Phase)
+	{
+		Step(.3f, [=, this]()
+		{
+			ADuckCrowKing* King = FindKing(World);
+			if (!King) return;
+			for (int32 I = 0; I < 3; ++I) Hit(King, 1.e7f);
+			static const float Starts[] = {.70f, .45f, .18f};
+			TestFalse(TEXT("A huge blow does not end it"), King->IsDead());
+			TestEqual(TEXT("It stops where the next phase starts"), King->GetHealthPercent(), Starts[Phase - 2], .002f);
+		});
+		Step(.15f, [=, this]()
+		{
+			if (ADuckCrowKing* King = FindKing(World))
+			{
+				TestEqual(TEXT("Phases come in order"), King->BossPhase, Phase);
+				TestEqual(TEXT("Nothing of the last phase is left"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World), 0);
+			}
+		});
+		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.8f, [=]()
+		{
+			ADuckCrowKing* King = FindKing(World);
+			if (!King) return;
+			// Seen from a few steps away
+			const FVector Back = (GetHero()->GetActorLocation() - King->GetActorLocation()).GetSafeNormal2D() * 900.;
+			GetHero()->SetActorLocation(King->GetActorLocation() + Back, false, nullptr, ETeleportType::TeleportPhysics);
+			World->GetFirstPlayerController()->SetControlRotation((-Back).Rotation());
+		});
+		if (FParse::Param(FCommandLine::Get(), TEXT("DuckShots"))) Step(.15f, [=]() { FScreenshotRequest::RequestScreenshot(Output / FString::Printf(TEXT("fight-Entrance-%d.png"), Phase), true, false); });
+		Step(.9f, []() {});
+		for (const FCrowCase& Case : Later[Phase - 2]) if (Case.Name) ADD_LATENT_AUTOMATION_COMMAND(FCrowCaseCommand(this, World, Case, Output));
+	}
+	Step(.2f, [=, this]() { if (ADuckCrowKing* King = FindKing(World)) TestTrue(TEXT("Something to clean up"), King->ForceAttack(int32(C::Plant))); });
+	Step(.5f, [=, this]()
+	{
+		ADuckCrowKing* King = FindKing(World);
+		if (!King) return;
+		TestTrue(TEXT("There are marks"), CountOf<ADuckFoxMark>(World) > 0);
+		Hit(King, 1.e7f);
+		TestTrue(TEXT("Now he dies"), King->IsDead());
+	});
+	Step(.3f, [=, this]()
+	{
+		TestEqual(TEXT("Nothing is left behind"), CountOf<ADuckFoxMark>(World) + CountOf<ADuckCrowRoad>(World) + CountOf<ADuckCrowSwarm>(World) + CountOf<ADuckHazardZone>(World), 0);
+	});
+	Step(3.2f, [=, this]() { TestEqual(TEXT("His body is gone"), CountOf<ADuckCrowKing>(World), 0); });
+	return true;
+}
+#endif

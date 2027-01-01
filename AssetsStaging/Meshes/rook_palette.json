@@ -1,0 +1,182 @@
+{
+ "RookSnow": {
+  "BaseColor": [
+   0.8,
+   0.88,
+   0.95
+  ],
+  "AccentColor": [
+   1,
+   1,
+   1
+  ],
+  "EmissiveColor": [
+   0.8,
+   0.88,
+   0.95
+  ],
+  "EmissiveIntensity": 0.3,
+  "Metallic": 0.05,
+  "Roughness": 0.8
+ },
+ "RookPale": {
+  "BaseColor": [
+   0.43,
+   0.58,
+   0.76
+  ],
+  "AccentColor": [
+   0.62,
+   0.76,
+   0.9
+  ],
+  "EmissiveColor": [
+   0.43,
+   0.58,
+   0.76
+  ],
+  "EmissiveIntensity": 0.28,
+  "Metallic": 0.05,
+  "Roughness": 0.7
+ },
+ "RookStone": {
+  "BaseColor": [
+   0.2,
+   0.33,
+   0.53
+  ],
+  "AccentColor": [
+   0.36,
+   0.52,
+   0.74
+  ],
+  "EmissiveColor": [
+   0.2,
+   0.33,
+   0.53
+  ],
+  "EmissiveIntensity": 0.25,
+  "Metallic": 0.05,
+  "Roughness": 0.7
+ },
+ "RookDeep": {
+  "BaseColor": [
+   0.035,
+   0.075,
+   0.18
+  ],
+  "AccentColor": [
+   0.1,
+   0.18,
+   0.36
+  ],
+  "EmissiveColor": [
+   0.035,
+   0.075,
+   0.18
+  ],
+  "EmissiveIntensity": 0.2,
+  "Metallic": 0.05,
+  "Roughness": 0.5
+ },
+ "RookIce": {
+  "BaseColor": [
+   0.09,
+   0.46,
+   0.9
+  ],
+  "AccentColor": [
+   0.28,
+   0.74,
+   1
+  ],
+  "EmissiveColor": [
+   0.09,
+   0.46,
+   0.9
+  ],
+  "EmissiveIntensity": 0.35,
+  "Metallic": 0.1,
+  "Roughness": 0.15
+ },
+ "RookLight": {
+  "BaseColor": [
+   0.3,
+   0.88,
+   1
+  ],
+  "AccentColor": [
+   0.55,
+   0.95,
+   1
+  ],
+  "EmissiveColor": [
+   0.3,
+   0.88,
+   1
+  ],
+  "EmissiveIntensity": 3.2,
+  "Metallic": 0.05,
+  "Roughness": 0.1
+ },
+ "RookCrack": {
+  "BaseColor": [
+   0.1,
+   0.19,
+   0.34
+  ],
+  "AccentColor": [
+   0.2,
+   0.35,
+   0.55
+  ],
+  "EmissiveColor": [
+   0.1,
+   0.19,
+   0.34
+  ],
+  "EmissiveIntensity": 0.001,
+  "Metallic": 0.05,
+  "Roughness": 0.4
+ },
+ "RookGold": {
+  "BaseColor": [
+   0.95,
+   0.5,
+   0.06
+  ],
+  "AccentColor": [
+   1,
+   0.74,
+   0.25
+  ],
+  "EmissiveColor": [
+   0.95,
+   0.5,
+   0.06
+  ],
+  "EmissiveIntensity": 0.4,
+  "Metallic": 0.3,
+  "Roughness": 0.35
+ },
+ "RookCloth": {
+  "BaseColor": [
+   0.5,
+   0.035,
+   0.075
+  ],
+  "AccentColor": [
+   0.72,
+   0.08,
+   0.12
+  ],
+  "EmissiveColor": [
+   0.5,
+   0.035,
+   0.075
+  ],
+  "EmissiveIntensity": 0.45,
+  "Metallic": 0.05,
+  "Roughness": 0.9
+ }
+}

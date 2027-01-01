@@ -1,6 +1,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Boss/DuckBossCharacter.h"
+#include "Boss/DuckDuelBoss.h"
 #include "Character/DuckPlayerCharacter.h"
 #include "Combat/DuckHazardZone.h"
 #include "Combat/DuckProjectile.h"
@@ -108,7 +109,7 @@ bool FDuckBossPressureTest::RunTest(const FString& Parameters)
 			Mode->ActivateBossPortal();
 		}, 0.35f));
 
-		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=, this, bCheckedForm = false, bSeenOpeningSpell = false, Before = -1.f]() mutable
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([=, this, bCheckedForm = false, bSeenOpeningSpell = false, Before = -1.f, bHurtBeside = false, bTold = true, Near = 0.f, Seen = TSet<int32>()]() mutable
 		{
 			if (State->StagePhase != EDuckStagePhase::BossFight) return false;
 			auto* Player = Cast<ADuckPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
@@ -122,6 +123,28 @@ bool FDuckBossPressureTest::RunTest(const FString& Parameters)
 			{
 				bCheckedForm = true;
 				TestTrue(FString::Printf(TEXT("Stage %d spawns expected boss form (%s)"), Spec.Stage, Spec.Name), Boss->Form == Spec.Form);
+			}
+
+			// The jointed bosses have no common counter. Whoever stands still beside one must be hurt by an attack
+			// of the first phase that was announced, and it must go on with another one.
+			if (const auto* Duel = Cast<ADuckDuelBoss>(Boss))
+			{
+				auto* ASC = Player->GetDuckASC();
+				const UDuckAttributeSet* Life = Player->GetDuckAttributeSet();
+				if (Life->GetHealth() + Life->GetShield() < Life->GetMaxHealth() - 1.f) bHurtBeside |= Near > .5f;
+				if (Player->IsDead()) Player->ReviveAtLocation(Player->GetActorLocation());
+				ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(DuckTags::State_Invulnerable));
+				ASC->SetNumericAttributeBase(UDuckAttributeSet::GetHealthAttribute(), Life->GetMaxHealth());
+				const double Away = FVector::Dist2D(Player->GetActorLocation(), Boss->GetActorLocation());
+				Near = Away < 1100. ? Near + World->GetDeltaSeconds() : 0.f;
+				if (Duel->GetAttack())
+				{
+					Seen.Add(Duel->GetAttack());
+					bTold &= State->BossGimmickPrompt.Contains(TEXT("·"));
+				}
+				if (!bHurtBeside || Seen.Num() < 2) return false;
+				TestTrue(FString::Printf(TEXT("Stage %d (%s) announces its attacks"), Spec.Stage, Spec.Name), bTold);
+				return true;
 			}
 
 			UDuckAbilitySystemComponent* PlayerASC = Player->GetDuckASC();
