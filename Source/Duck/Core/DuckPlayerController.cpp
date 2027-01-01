@@ -422,9 +422,9 @@ void ADuckPlayerController::RebuildInputMappings()
 	DefaultIMC->MapKey(IA_Slot3, EKeys::Three);
 	DefaultIMC->MapKey(IA_Slot4, EKeys::Four);
 	DefaultIMC->MapKey(IA_Slot5, EKeys::Five);
-	DefaultIMC->MapKey(IA_DebugBoss, EKeys::F8);
+	DefaultIMC->MapKey(IA_DebugBoss, EKeys::K);
 	DefaultIMC->MapKey(IA_DebugRestart, EKeys::F6);
-	DefaultIMC->MapKey(IA_DebugLoot, EKeys::F7);
+	DefaultIMC->MapKey(IA_DebugLoot, EKeys::L);
 
 	// Gamepad Movement (Left Stick 2D with radial deadzone)
 	{

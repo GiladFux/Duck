@@ -4,7 +4,7 @@
 - **Equip:** **SKINS** column (or Up/Down) on Champion Select or main menu **COLLECTION**; saved per champion, visible in co-op.
 - **Unlocks:** Rare/Epic/Legendary per champion (1 achievement each; locked shows rule, hides model). Collection hides relics/equipment until first pickup (drops unchanged).
 - **Achievements:** none fits in one normal run. Most add up over all runs, the others count the runs that reached an amount; COLLECTION says which. F6 and Embark both start a new run.
-- **Rules & save:** Sandbox, Duck Playtest, and F7/F8 runs (until Embark) don't count. Saved in `Saved/SaveGames/DuckProfile.sav` (delete to reset).
+- **Rules & save:** Sandbox, Duck Playtest, and L/K runs (until Embark) don't count. Saved in `Saved/SaveGames/DuckProfile.sav` (delete to reset).
 - **Dev preview:** `U` or **DEV: UNLOCK ALL** in COLLECTION (session-only, never writes save, omitted in Shipping).
 
 ## Developers

@@ -5,7 +5,7 @@ Refs: `AGENTS.md`, `HANDOFF.md`. Unrooted paths -> `Source/Duck/`.
 ## Controls & Playtest
 - **Inputs:** Enter Play, 1-5/A/D preview, Enter Embark (mouse OK); WASD/mouse, Space jump, LCtrl sprint, LShift dash, LMB/RMB, R special, Q active, E interact, hold Tab (relics/tooltips), C class, P Options (PIE eats Esc).
 - **Playtest:** **Duck Playtest** toolbar/Tools/`Duck.Playtest` (enemies/rate/cap/elite %, class/stage/difficulty/invuln -> **Play With These Settings**; live edits). `Source/DuckEditor`, `Core/DuckPlaytestSettings`; read via `UDuckPlaytestSettings::GetActive()` only (null in Play/packaged).
-- **Dev & Options:** F6/"Try again" = a clean run with the same champions, like Embark (`ResetForNewRun`; sandbox F6 only resets combat), F7 loot, F8 boss portal (PIE ejects: rift or `activate_boss_portal()`). **Embark** resets stats/inv/relics. Options: local `[Duck.Options]` (`GameUserSettings.ini`), blur off, quality standalone-only, non-pausing.
+- **Dev & Options:** F6/"Try again" = a clean run with the same champions, like Embark (`ResetForNewRun`; sandbox F6 only resets combat), L loot, K boss portal (F8 is the editor's eject key) (PIE ejects: rift or `activate_boss_portal()`). **Embark** resets stats/inv/relics. Options: local `[Duck.Options]` (`GameUserSettings.ini`), blur off, quality standalone-only, non-pausing.
 
 ## Core Subsystems
 Server-authoritative; replicate state, cosmetic feedback.
