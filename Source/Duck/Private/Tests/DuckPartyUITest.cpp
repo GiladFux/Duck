@@ -150,7 +150,8 @@ bool FDuckPartyUIStep::Update()
 		Test->TestEqual(TEXT("Inactive players are not listed"), HUD->GetPartyView().Members.Num(), 3);
 		Test->TestTrue(TEXT("The host is listed first"), HUD->GetPartyView().Members[0].Get() == PS);
 		Test->TestTrue(TEXT("The lobby offers a difficulty"), bool(HUD->GetDifficultyRectForTest().bIsValid));
-		Test->TestTrue(TEXT("The host is told the key"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("Difficulty, [G] or gamepad Y")));
+		Test->TestTrue(TEXT("The host is told the key"), HUD->DrawnTextForTest.IsSet() && HUD->DrawnTextForTest->Contains(TEXT("Difficulty"))
+			&& HUD->DrawnTextForTest->Contains(TEXT("G")) && HUD->DrawnTextForTest->Contains(TEXT("or gamepad Y")));
 		HUD->DrawnTextForTest = TArray<FString>();
 		GS->Difficulty = EDuckDifficulty::Hard;
 		State->Mates[2]->SetIsInactive(false);

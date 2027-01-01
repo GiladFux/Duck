@@ -1,6 +1,7 @@
 #include "UI/DuckHUD.h"
 #include "UI/DuckHUDStyle.h"
 #include "UI/DuckHUDMenuSpace.h"
+#include "UI/DuckHUDMenuKit.h"
 #include "Core/DuckCampaign.h"
 #include "UI/DuckIconPaths.h"
 #include "Haven/DuckHaven.h"
@@ -3528,116 +3529,83 @@ void ADuckHUD::DrawHoverTooltip()
 
 void ADuckHUD::DrawClassSelectionModal(ADuckPlayerState* PS)
 {
-	if (!PS) return;
-
-	const float ClipX = Canvas->ClipX;
-	const float ClipY = Canvas->ClipY;
-
-	const float ModalW = FMath::Min(ClipX - 24.f, FMath::Clamp(ClipX * 0.82f, 920.f, 1140.f));
-	const float ModalH = FMath::Min(ClipY - 22.f, FMath::Clamp(ClipY * 0.84f, 590.f, 690.f));
-	const float X = (ClipX - ModalW) * 0.5f;
-	const float Y = (ClipY - ModalH) * 0.5f;
-
-	const float HeaderH = 66.f;
-	DrawWindow(X, Y, 1.f, ModalW, ModalH, HeaderH);
-	DrawStyledText(TEXT("Change class"), Feather(1.f), X + 24.f, Y + 14.f, EDuckTextStyle::HeroTitle, EDuckTextAlign::Left, 26.f);
-
-	const ADuckPlayerController* DuckPC = Cast<ADuckPlayerController>(GetOwningPlayerController());
-	const FString CloseKey = DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::ClassMenu) : TEXT("C");
-	DrawPillBadge(
-		X + ModalW - 124.f, Y + 16.f, 104.f, 32.f,
-		FString::Printf(TEXT("[%s] Close"), *CloseKey), Plank(), Feather());
-
 	UDuckContentRegistry* Reg = UDuckContentRegistry::Get(GetWorld());
-	if (!Reg) return;
-
+	if (!PS || !Reg) return;
 	const auto& AllClasses = Reg->GetAllClasses();
 	const int32 NumCards = FMath::Min(AllClasses.Num(), 5);
 	if (NumCards <= 0) return;
 
-	const float Pad = 14.f;
-	const float CardGap = 12.f;
-	const float CardW = (ModalW - Pad * 2.f - CardGap * (NumCards - 1)) / static_cast<float>(NumCards);
-	const float CardY = Y + HeaderH + 16.f;
-	const float CardH = (Y + ModalH - 16.f) - CardY;
+	constexpr float PanelW = 1200.f;
+	constexpr float PanelH = 620.f;
+	constexpr float Margin = 24.f;
+	constexpr float Top = 88.f;
+	const float S = FMath::Min3(Canvas->ClipX / 1250.f, Canvas->ClipY / 680.f, 2.2f);
+	const FMenuSpace U(*this, (Canvas->ClipX - PanelW * S) * 0.5f, (Canvas->ClipY - PanelH * S) * 0.5f, S);
+	ADuckPlayerController* PC = Cast<ADuckPlayerController>(GetOwningPlayerController());
+	DrawWindow(U.X, U.Y, S, PanelW, PanelH, 72.f);
+	U.Text(TEXT("Change class"), Margin + 8.f, 38.f, 32.f, 500.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	U.Text(TEXT("Close"), PanelW - Margin - 8.f, 38.f, 16.f, 80.f, Reed(), EDuckTextAlign::Right);
+	const FString CloseKey = PC ? PC->GetBoundKeyLabel(EDuckBindableAction::ClassMenu) : TEXT("C");
+	const float CloseW = FMath::Max(26.f, U.Width(CloseKey, 15.f, EDuckTextStyle::BadgeCompact) + 14.f);
+	DrawKeyCap(U, CloseKey, PanelW - Margin - 18.f - U.Width(TEXT("Close"), 16.f) - CloseW, 38.f, 26.f);
 
 	const UDuckCharacterClassData* CurrentCls = PS->GetSelectedClass();
-
-	for (int32 i = 0; i < NumCards; ++i)
+	const float Pitch = (PanelW - Margin * 2.f + 12.f) / NumCards;
+	const float CardW = Pitch - 12.f;
+	const float CardH = PanelH - Top - 24.f;
+	for (int32 I = 0; I < NumCards; ++I)
 	{
-		UDuckCharacterClassData* C = AllClasses[i];
+		const UDuckCharacterClassData* C = AllClasses[I];
 		if (!C) continue;
+		const bool bCurrent = CurrentCls == C;
+		const float In = Arrive(DuckMenuKit::Key(TEXT("ClassCard"), I), 0.2f, I * 0.02f);
+		const FMenuSpace P(*this, U.X, U.Y + 16.f * (1.f - In) * S, S);
+		const float CX = Margin + I * Pitch;
+		const float X = CX + 14.f;
+		const float InnerW = CardW - 28.f;
+		if (bCurrent) P.Focus(CX, Top, CardW, CardH);
+		P.Board(bCurrent ? BottleLit() : Hollow(0.8f), CX, Top, CardW, CardH);
 
-		const float CX = X + Pad + i * (CardW + CardGap);
-		const bool bIsSelected = (CurrentCls == C);
+		P.Portrait(GetEquippedPortrait(C), X + 2.f, Top + 16.f, 66.f, C->PrimaryColor);
+		P.Text(C->DisplayName.ToString(), X + 82.f, Top + 30.f, 21.f, InnerW - 82.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		P.Paragraph(C->RoleTitle.ToString(), X + 82.f, Top + 54.f, 14.f, 17.f, InnerW - 82.f, 2, Reed());
 
-		if (bIsSelected) DrawFocusRim(CX, CardY, CardW, CardH);
-		DrawBoard(CX, CardY, CardW, CardH, bIsSelected ? BottleLit() : Hollow(0.8f));
-
-		// Compact portrait centered near top of card (fits 5 columns cleanly!)
-		const float PortSz = FMath::Clamp(CardW * 0.34f, 48.f, 64.f);
-		const float PortX = CX + 12.f;
-		const float PortY = CardY + 12.f;
-
-		FMenuSpace(*this, 0.f, 0.f, 1.f).Portrait(GetEquippedPortrait(C), PortX, PortY, PortSz, C->PrimaryColor);
-
-		// Class Name + Role Title
-		const float InfoX = PortX + PortSz + 10.f;
-		const float InfoMaxW = FMath::Max(40.f, (CX + CardW - 10.f) - InfoX);
-		DrawFittedText(C->DisplayName.ToString(), Feather(1.f), InfoX, CardY + 14.f, InfoMaxW, EDuckTextStyle::SectionHeader, EDuckTextAlign::Left, 18.f);
-		DrawFittedText(C->RoleTitle.ToString(), Reed(), InfoX, CardY + 42.f, InfoMaxW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-
-		// Compact Stat Readout (2 lines)
-		const float StatY = CardY + PortSz + 22.f;
-		const FString StatLine1 = FString::Printf(TEXT("%.0f health, %.0f barrier"), C->BaseMaxHealth, C->BaseMaxShield);
-		const FString StatLine2 = FString::Printf(TEXT("%.0f attack, %.0f%% crit, %.0f speed"), C->BaseAttackPower, C->BaseCritChance * 100.f, C->BaseMoveSpeed);
-		DrawFittedText(StatLine1, Feather(), CX + 12.f, StatY, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-		DrawFittedText(StatLine2, Feather(), CX + 12.f, StatY + 20.f, CardW - 24.f, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-
-		// Ability kit
-		float AbY = StatY + 48.f;
-		AbY += 6.f;
-
-		struct FClassAbSlot
-		{
-			TSubclassOf<UDuckGameplayAbility> Cls;
-			FString Key;
+		const TPair<const TCHAR*, FString> Stats[] = {
+			{ TEXT("Health"), FString::Printf(TEXT("%.0f"), C->BaseMaxHealth) }, { TEXT("Barrier"), FString::Printf(TEXT("%.0f"), C->BaseMaxShield) },
+			{ TEXT("Attack"), FString::Printf(TEXT("%.0f"), C->BaseAttackPower) }, { TEXT("Speed"), FString::Printf(TEXT("%.0f"), C->BaseMoveSpeed) },
+			{ TEXT("Crit"), FString::Printf(TEXT("%.0f%%"), C->BaseCritChance * 100.f) }
 		};
-		const TArray<FClassAbSlot> Kit = {
-			{ C->PrimaryAbility,   DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Primary)   : TEXT("LMB") },
-			{ C->SecondaryAbility, DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Secondary) : TEXT("RMB") },
-			{ C->UtilityAbility,   DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Dash)      : TEXT("SHIFT") },
-			{ C->SpecialAbility,   DuckPC ? DuckPC->GetBoundKeyLabel(EDuckBindableAction::Special)   : TEXT("R") }
-		};
-
-		const float BtnH = 34.f;
-		const float BtnY = CardY + CardH - BtnH - 12.f;
-		const float KitAvailH = FMath::Max(160.f, (BtnY - 10.f) - AbY);
-		const float KitRowH = FMath::Clamp(KitAvailH / Kit.Num(), 32.f, 58.f);
-
-		for (int32 k = 0; k < Kit.Num(); ++k)
+		for (int32 Stat = 0; Stat < int32(UE_ARRAY_COUNT(Stats)); ++Stat)
 		{
-			const float KY = AbY + k * KitRowH;
-			const float RowBoxH = KitRowH - 5.f;
-			const UDuckGameplayAbility* CDO = Kit[k].Cls ? Kit[k].Cls->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
-			const FLinearColor AbCol = CDO ? CDO->AbilityAccentColor : C->AccentColor;
+			const float SX = X + (Stat % 2) * InnerW * 0.54f;
+			const float SY = Top + 106.f + Stat / 2 * 20.f;
+			P.Text(Stats[Stat].Key, SX, SY, 14.f, 54.f, Reed());
+			P.Text(Stats[Stat].Value, SX + InnerW * 0.46f, SY, 14.5f, 40.f, Feather(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+		}
+		P.Fill(BrassRule(0.4f), X, Top + 164.f, InnerW, 1.f / S);
 
-			const float IconSz = FMath::Min(34.f, RowBoxH - 4.f);
-			const float IconY = KY + (RowBoxH - IconSz) * 0.5f;
-			DrawAbilityIconTile(CDO, CX + 16.f, IconY, IconSz, AbCol, 0.f);
-
-			const float TextX = CX + 16.f + IconSz + 8.f;
-			const float TextW = FMath::Max(32.f, (CX + CardW - 14.f) - TextX);
-			if (CDO)
-			{
-				DrawFittedText(FString::Printf(TEXT("[%s] %s"), *Kit[k].Key, *CDO->AbilityDisplayName.ToString()), Feather(1.f), TextX, KY + 3.f, TextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-				if (RowBoxH >= 35.f) DrawFittedText(GetAbilityShortTag(CDO), Reed(0.95f), TextX, KY + 20.f, TextW, EDuckTextStyle::BadgeCompact, EDuckTextAlign::Left, 13.f);
-			}
+		const TPair<TSubclassOf<UDuckGameplayAbility>, EDuckBindableAction> Kit[] = {
+			{ C->PrimaryAbility, EDuckBindableAction::Primary }, { C->SecondaryAbility, EDuckBindableAction::Secondary },
+			{ C->UtilityAbility, EDuckBindableAction::Dash }, { C->SpecialAbility, EDuckBindableAction::Special }
+		};
+		for (int32 K = 0; K < int32(UE_ARRAY_COUNT(Kit)); ++K)
+		{
+			const UDuckGameplayAbility* Ability = Kit[K].Key ? Kit[K].Key->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
+			if (!Ability) continue;
+			const float Y = Top + 176.f + K * 68.f;
+			DrawAbilityIconTile(Ability, P.X + X * S, P.Y + Y * S, 42.f * S, Ability->AbilityAccentColor, 0.f);
+			P.Text(Ability->AbilityDisplayName.ToString(), X + 52.f, Y + 9.f, 15.5f, InnerW - 52.f, Feather());
+			P.Paragraph(GetAbilityShortTag(Ability), X + 52.f, Y + 28.f, 13.f, 16.f, InnerW - 52.f, 2, Reed());
 		}
 
-		// Bottom Action Button
-		DrawPillBadge(CX + 12.f, BtnY, CardW - 24.f, BtnH, bIsSelected ? FString(TEXT("Playing")) : FString::Printf(TEXT("[%d] Choose"), i + 1),
-			bIsSelected ? Bill() : Plank(), ButtonInk(bIsSelected), 14.f);
+		const float ButtonY = Top + CardH - 52.f;
+		P.Board(bCurrent ? Bill() : Plank(), X, ButtonY, InnerW, 38.f, 4.f);
+		if (bCurrent) P.Text(TEXT("Playing"), CX + CardW * 0.5f, ButtonY + 17.f, 17.f, InnerW - 16.f, Bark(), EDuckTextAlign::Center);
+		else
+		{
+			DrawKeyCap(P, FString::FromInt(I + 1), CX + CardW * 0.5f - 46.f, ButtonY + 17.f);
+			P.Text(TEXT("Choose"), CX + CardW * 0.5f - 14.f, ButtonY + 17.f, 17.f, 80.f, Feather());
+		}
 	}
 }
 
@@ -3665,7 +3633,7 @@ TArray<FString> ADuckHUD::WrapStyledText(const FString& Text, float MaxWidth, ED
 }
 
 // ============================================================================
-// TITLE SCREEN: A SIGNPOST IN FRONT OF THE LIVE WORLD
+// TITLE SCREEN: LOGO AND LIST IN FRONT OF THE LIVE WORLD
 // ============================================================================
 
 void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
@@ -3676,34 +3644,34 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 	const float Scale = FMath::Min3(Canvas->ClipX / 1240.f, Canvas->ClipY / 700.f, FMath::Max(0.75f, Canvas->ClipY / 900.f));
 	const FMenuSpace U(*this, 0.f, 0.f, Scale, PC);
 	const float High = Canvas->ClipY / Scale;
-	const float Left = FMath::Max(56.f, Canvas->ClipX / Scale * 0.06f);
+	const float Left = FMath::Max(64.f, Canvas->ClipX / Scale * 0.065f);
 
-	// Subtle atmospheric left-edge vignette scrim anchoring the title & menu while keeping the sunlit archway bright.
-	DuckHudGeom::PushHorizontalGradient(Canvas, 0.f, 0.f, Canvas->ClipX * 0.46f, Canvas->ClipY, PondShade(0.62f), PondShade(0.f));
+	// A soft dusk from the left carries the title and the list. The archway stays bright.
+	DuckHudGeom::PushHorizontalGradient(Canvas, 0.f, 0.f, Canvas->ClipX * 0.52f, Canvas->ClipY, PondShade(0.78f), PondShade(0.f));
 
 	// The painted wordmark, or carved lettering while its picture is missing
-	constexpr float LogoW = 440.f;
-	const float LogoY = High * 0.075f;
-	float LogoH = 180.f;
+	const float LogoW = FMath::Min(560.f, High * 0.62f);
+	const float LogoY = High * 0.05f;
+	float LogoH = LogoW * 0.417f;
 	const FString LogoPackage = TEXT("/Game/Duck/Textures/UI/T_UI_Logo");
-	if (FPackageName::DoesPackageExist(LogoPackage))
+	UTexture2D* Logo = FPackageName::DoesPackageExist(LogoPackage) ? LoadCachedTexture(LogoPackage + TEXT(".T_UI_Logo")) : nullptr;
+	if (Logo)
 	{
-		if (UTexture2D* Logo = LoadCachedTexture(LogoPackage + TEXT(".T_UI_Logo")))
-		{
-			LogoH = LogoW * Logo->GetSizeY() / FMath::Max(1, Logo->GetSizeX());
-			DrawTexture(Logo, Left * Scale, LogoY * Scale, LogoW * Scale, LogoH * Scale, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Translucent);
-		}
+		LogoH = LogoW * Logo->GetSizeY() / FMath::Max(1, Logo->GetSizeX());
+		// The picture has a small empty margin, so the letters start on the list's edge.
+		DrawTexture(Logo, (Left - LogoW * 0.03f) * Scale, LogoY * Scale, LogoW * Scale, LogoH * Scale, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Translucent);
 	}
 	else U.Text(TEXT("Duck"), Left, LogoY + LogoH * 0.5f, 120.f, LogoW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::BannerDisplay);
-	U.Text(TEXT("Shattered Realms"), Left + 12.f, LogoY + LogoH + 18.f, 21.f, LogoW, NeckRing(), EDuckTextAlign::Left, EDuckTextStyle::MenuText);
+	const float TagY = LogoY + LogoH + 16.f;
+	U.Text(TEXT("Shattered Realms"), Left, TagY, 25.f, LogoW, NeckRing(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 
 	static const FString Labels[] = { TEXT("Play"), TEXT("Co-op"), TEXT("Collection"), TEXT("Options"), TEXT("Quit") };
 	constexpr int32 LabelCount = UE_ARRAY_COUNT(Labels);
-	constexpr float ButtonW = 308.f;
-	constexpr float SelectedW = 322.f;
-	constexpr float RowH = 58.f;
-	constexpr float Pitch = 68.f;
-	const float FirstY = FMath::Max(High * 0.48f, LogoY + LogoH + 84.f);
+	constexpr float PlateX = 22.f;
+	constexpr float PlateW = 392.f;
+	const float FirstY = FMath::Max(High * 0.41f, TagY + 40.f);
+	const float Pitch = FMath::Min(68.f, (High - FirstY - 140.f) / LabelCount);
+	const float RowH = Pitch - 4.f;
 
 	// Resolve focus once before painting so only one row lights up on a transition.
 	if (U.bMouse)
@@ -3713,8 +3681,7 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 		const bool bMoved = Mouse != LastMainMenuMouse;
 		LastMainMenuMouse = Mouse;
 		const int32 Index = FMath::FloorToInt((U.MY - FirstY) / Pitch);
-		const float HitW = (Index == PC->HoveredMainMenuIndex) ? (SelectedW + 14.f) : ButtonW;
-		if ((bMoved || bClick) && Index >= 0 && Index < LabelCount && U.Over(Left, FirstY + Index * Pitch, HitW, RowH))
+		if ((bMoved || bClick) && Index >= 0 && Index < LabelCount && U.Over(Left - PlateX, FirstY + Index * Pitch, PlateW, Pitch))
 		{
 			PC->HoveredMainMenuIndex = Index;
 			if (bClick)
@@ -3732,34 +3699,43 @@ void ADuckHUD::DrawMainMenu(ADuckPlayerController* PC)
 		}
 	}
 
+	// One brass plate glides between the entries.
+	const float Plate = Ease(DuckMenuKit::Key(TEXT("TitlePlate")), PC->HoveredMainMenuIndex, 0.16f);
+	U.Board(Bill(), Left - PlateX, FirstY + Plate * Pitch + 2.f, PlateW, RowH, 5.f);
+
 	const auto* Profile = UDuckProfileSubsystem::Get(this);
 	for (int32 Index = 0; Index < LabelCount; ++Index)
 	{
-		const float Y = FirstY + Index * Pitch;
-		const bool bSelected = PC->HoveredMainMenuIndex == Index;
-		const float X = bSelected ? Left + 14.f : Left;
-		const float W = bSelected ? SelectedW : ButtonW;
-		if (bSelected) U.Focus(X, Y, W, RowH);
-		U.Board(bSelected ? Bill() : BottleLit(0.94f), X, Y, W, RowH, 5.f);
-		if (!bSelected)
-		{
-			// Crisp warm burnished-amber left accent bar inset neatly inside the chamfered slate button
-			const float BtnChamfer = DuckHudGeom::ComputeChamfer(Canvas, W * Scale, RowH * Scale, 0.16f, 10.f) / Scale;
-			U.Fill(Bill(0.92f), X + 3.f, Y + BtnChamfer, 4.f, FMath::Max(12.f, RowH - 5.f - BtnChamfer * 2.f));
-		}
-		U.Text(Labels[Index], X + 24.f, Y + RowH * 0.46f, 27.f, W - 40.f, ButtonInk(bSelected), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const float On = 1.f - FMath::Clamp(FMath::Abs(Plate - Index), 0.f, 1.f);
+		const float In = Arrive(DuckMenuKit::Key(TEXT("TitleRow"), Index), 0.22f, Index * 0.02f);
+		const FLinearColor Ink = FMath::Lerp(Feather(), Bark(), On);
+		const float X = Left + 10.f * On - 18.f * (1.f - In);
+		const float CY = FirstY + Index * Pitch + 2.f + RowH * 0.46f;
+		const float Size = FMath::Min(36.f, RowH * 0.58f);
+		U.Text(Labels[Index], X, CY, Size, PlateW - 60.f, WithAlpha(Ink, In), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const float After = X + U.Width(Labels[Index], Size, EDuckTextStyle::SectionHeader) + 20.f;
+		if (Index == 1) U.Text(TEXT("2 to 4 players"), After, CY + 2.f, 18.f, 150.f, WithAlpha(FMath::Lerp(Reed(), Bark(), On), In));
 		if (Index == 2 && Profile && Profile->HasUnseen())
 		{
-			U.Board(bSelected ? Bottle(0.96f) : Bill(), X + W - 78.f, Y + RowH * 0.46f - 14.f, 58.f, 28.f);
-			U.Text(TEXT("New"), X + W - 49.f, Y + RowH * 0.46f, 16.f, 50.f, bSelected ? BillLit() : Bark(), EDuckTextAlign::Center);
+			U.Board(On > 0.5f ? Bottle(0.96f) : Bill(), After, CY - 13.f, 58.f, 28.f);
+			U.Text(TEXT("New"), After + 29.f, CY + 1.f, 16.f, 50.f, On > 0.5f ? BillLit() : Bark(), EDuckTextAlign::Center);
 		}
 	}
 
-	DrawTitleNotice(Left, FirstY - 62.f, FirstY - 8.f, 460.f, Scale);
+	DrawTitleNotice(Left - PlateX, FirstY + LabelCount * Pitch + 16.f, 500.f, Scale);
+
+	const float HintY = High - 32.f;
+	float X = Left;
+	X += DrawKeyCap(U, TEXT("^"), X, HintY) + 4.f;
+	X += DrawKeyCap(U, TEXT("v"), X, HintY) + 9.f;
+	U.Text(TEXT("Choose"), X, HintY, 15.f, 90.f, Reed());
+	X += U.Width(TEXT("Choose"), 15.f) + 26.f;
+	X += DrawKeyCap(U, TEXT("Enter"), X, HintY) + 9.f;
+	U.Text(TEXT("Select"), X, HintY, 15.f, 90.f, Reed());
 }
 
 // ============================================================================
-// CHAMPION SELECT: THE LIVE DUCK, FIVE PORTRAITS AND A BOARD ABOUT THE CHOSEN ONE
+// CHAMPION SELECT: THE LIVE DUCK, A SHELF WITH SKINS AND CHAMPIONS, AND A BOARD ABOUT THE CHOSEN ONE
 // ============================================================================
 
 void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
@@ -3775,12 +3751,11 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 	const UDuckCharacterClassData* Hero = Classes[Selected];
 	if (!Hero) return;
 
-	// Lay out in 720p units so the portrait strip, lettering and hit areas scale together.
-	// Keep the space between the title and portraits open for the live entrance.
+	// Three zones in 720p units: the live duck with its name, the shelf with skins and champions beneath it,
+	// and on the right the board about the duck with the button that starts.
 	const float S = Canvas->ClipY / 720.f;
 	const float W = Canvas->ClipX / S;
 	const FMenuSpace U(*this, 0.f, 0.f, S, PC);
-	const float CenterX = W * 0.31f;
 	const float PanelX = W * 0.60f;
 	const float PanelW = W - PanelX - 18.f;
 	const float Left = PanelX + 27.f;
@@ -3789,146 +3764,151 @@ void ADuckHUD::DrawCharacterSelectScreen(ADuckPlayerController* PC)
 	const bool bClick = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
 
 	if (PartyView.bChoosingChampion) DrawChampionBackdrop(Hero, S, PanelX);
-	U.Board(Bottle(0.92f), 18.f, 16.f, 300.f, 46.f, 4.f);
-	U.Text(TEXT("Choose your duck"), 34.f, 37.f, 23.f, 270.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+
+	// The board is there at once; what it says about another duck slides in.
+	const float In = Arrive(DuckMenuKit::Key(TEXT("Dossier"), Selected), 0.22f);
+	const float Slide = 20.f * (1.f - In);
+	auto Fade = [In](const FLinearColor& C) { return WithAlpha(C, C.A * In); };
+
+	// --- The duck's name over the live world ---
+	DuckHudGeom::PushHorizontalGradient(Canvas, 0.f, 0.f, PanelX * 0.62f * S, Canvas->ClipY, PondShade(0.60f), PondShade(0.f));
+	U.Text(TEXT("Choose your duck"), 26.f, 20.f, 15.f, 300.f, Reed());
+	U.Text(Hero->DisplayName.ToString(), 24.f - Slide, 55.f, 46.f, PanelX - 60.f, Fade(Feather()), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 
 	// --- Board about the duck. Its head is painted in the duck's own colour. ---
-	constexpr float HeadH = 94.f;
+	constexpr float HeadH = 54.f;
 	DrawMallardBoard(PanelX * S, 14.f * S, PanelW * S, 692.f * S, HeadH * S, SlotPaint(Hero->PrimaryColor), Bottle(0.98f));
-	U.Text(Hero->DisplayName.ToString(), Left, 47.f, 32.f, InnerW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
-	FString RoleText = Hero->RoleTitle.ToString();
-	const auto* Profile = UDuckProfileSubsystem::Get(this);
-	if (const FDuckSkinDef* Worn = Profile ? DuckSkins::Find(Profile->GetEquippedSkin(Hero->ClassId)) : nullptr; Worn && !Worn->IsDefault())
-	{
-		RoleText += FString::Printf(TEXT(" wearing %s"), *Worn->DisplayName);
-	}
-	U.Text(RoleText, Left, 82.f, 16.f, InnerW, Feather());
+	const FMenuSpace P(*this, Slide * S, 0.f, S);
+	P.Text(Hero->RoleTitle.ToString(), Left, 40.f, 22.f, InnerW, Fade(Feather()), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 
-	// The same lines hold the duck's story, or a hovered ability's full effect.
 	const TSubclassOf<UDuckGameplayAbility> Kit[] = {
 		Hero->PrimaryAbility, Hero->SecondaryAbility, Hero->UtilityAbility, Hero->SpecialAbility
 	};
-	FString Detail = Hero->Description.ToString();
+	const UDuckGameplayAbility* Hovered = nullptr;
 	const bool bDetails = PC->WantsDetails();
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Kit)); ++I)
 	{
 		const UDuckGameplayAbility* Ability = Kit[I] ? Kit[I]->GetDefaultObject<UDuckGameplayAbility>() : nullptr;
 		if (!Ability) continue;
-		const float CY = 330.f + 80.f * I;
-		constexpr float IconSize = 60.f;
-		const bool bHover = U.Over(Left - 8.f, CY - 38.f, InnerW + 16.f, 76.f);
-		if (bHover)
-		{
-			Detail = Ability->GetFormattedDescription().ToString();
-			U.Board(BottleLit(), Left - 8.f, CY - 38.f, InnerW + 16.f, 76.f);
-		}
-		DrawAbilityIconTile(Ability, Left * S, (CY - IconSize * 0.5f) * S, IconSize * S, Ability->AbilityAccentColor, 0.f);
-		const float TextX = Left + IconSize + 15.f;
-		const float TextW = Right - TextX - 66.f;
-		U.Text(Ability->AbilityDisplayName.ToString(), TextX, CY - 13.f, 19.f, TextW, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
-		U.Text(bDetails ? Ability->GetProcText() : GetAbilityShortTag(Ability), TextX, CY + 14.f, 14.f, bDetails ? Right - TextX : TextW, bDetails ? BillLit() : Reed());
+		constexpr float RowPitch = 64.f;
+		const float CY = 242.f + RowPitch * I;
+		constexpr float IconSize = 52.f;
+		const bool bHover = U.Over(Left - 10.f, CY - RowPitch * 0.5f, InnerW + 20.f, RowPitch);
+		const float Glow = Ease(DuckMenuKit::Key(TEXT("KitRow"), I), bHover ? 1.f : 0.f);
+		if (bHover) Hovered = Ability;
+		if (Glow > 0.01f) U.Board(BottleLit(Glow), Left - 10.f, CY - 31.f, InnerW + 20.f, 62.f);
+		DrawAbilityIconTile(Ability, P.X + Left * S, (CY - IconSize * 0.5f) * S, IconSize * S, Ability->AbilityAccentColor, 0.f);
 		const EDuckBindableAction KitActions[] = {
 			EDuckBindableAction::Primary, EDuckBindableAction::Secondary, EDuckBindableAction::Dash, EDuckBindableAction::Special
 		};
 		static_assert(UE_ARRAY_COUNT(KitActions) == UE_ARRAY_COUNT(Kit));
 		const FString BoundKey = PC->GetBoundKeyLabel(KitActions[I]);
-		const float KeyW = FMath::Clamp(U.Width(BoundKey, 14.f) + 14.f, 28.f, 62.f);
-		U.Board(Plank(), Right - KeyW, CY - 25.f, KeyW, 24.f, 2.f);
-		U.Text(BoundKey, Right - KeyW * 0.5f, CY - 14.f, 14.f, KeyW - 8.f, Feather(), EDuckTextAlign::Center);
-		if (Ability->BaseCooldown >= 1.f && !bDetails)
+		const float KeyW = FMath::Max(22.f, U.Width(BoundKey, 13.5f, EDuckTextStyle::BadgeCompact) + 14.f);
+		DrawKeyCap(U, BoundKey, Right - KeyW, CY - 13.f);
+		const float TextX = Left + IconSize + 15.f;
+		P.Text(Ability->AbilityDisplayName.ToString(), TextX, CY - 12.f, 19.f, Right - KeyW - 10.f - TextX, Fade(Feather()), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		const bool bCooldown = Ability->BaseCooldown >= 1.f && !bDetails;
+		P.Text(bDetails ? Ability->GetProcText() : GetAbilityShortTag(Ability), TextX, CY + 14.f, 14.5f, Right - TextX - (bCooldown ? 52.f : 0.f), Fade(bDetails ? BillLit() : Reed()));
+		if (bCooldown) P.Text(FString::Printf(TEXT("%.1f s"), Ability->BaseCooldown), Right, CY + 14.f, 14.5f, 48.f, Fade(Reed()), EDuckTextAlign::Right);
+	}
+
+	// Above the abilities stand the duck's story and figures, or all about the ability under the mouse.
+	if (Hovered)
+	{
+		const FString Detail = Hovered->GetFormattedDescription().ToString();
+		const float Pt = FMath::Max(15.f, 13.f / S);
+		const int32 Lines = WrapStyledText(Detail, InnerW * S, EDuckTextStyle::MenuText, Pt * S / CachedUiScale).Num();
+		U.Paragraph(Detail, Left, 90.f, Pt, FMath::Min(22.f, 120.f / FMath::Max(1, Lines - 1)), InnerW, 7, Feather());
+	}
+	else
+	{
+		P.Paragraph(Hero->Description.ToString(), Left, 88.f, 15.f, 20.f, InnerW, 3, Fade(Feather()));
+		// The last column is the widest, for "Attack speed".
+		const float ColX[] = { 0.f, InnerW * 0.30f, InnerW * 0.60f, InnerW };
+		auto Stat = [&](int32 Col, float Y, const TCHAR* Key, const FString& Value)
 		{
-			U.Text(FString::Printf(TEXT("%.1f s"), Ability->BaseCooldown), Right, CY + 14.f, 14.f, 60.f, Reed(), EDuckTextAlign::Right);
-		}
+			const float X = Left + ColX[Col];
+			const float ColW = ColX[Col + 1] - ColX[Col];
+			P.Text(Key, X, Y, 14.f, ColW * 0.64f, Fade(Reed()));
+			P.Text(Value, X + ColW - (Col == 2 ? 0.f : 20.f), Y, 15.5f, ColW * 0.34f, Fade(Feather()), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
+		};
+		Stat(0, 156.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxHealth));
+		Stat(1, 156.f, TEXT("Barrier"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxShield));
+		Stat(2, 156.f, TEXT("Attack speed"), FString::Printf(TEXT("%.2fx"), Hero->BaseAttackSpeed));
+		Stat(0, 178.f, TEXT("Attack"), FString::Printf(TEXT("%.0f"), Hero->BaseAttackPower));
+		Stat(1, 178.f, TEXT("Crit"), FString::Printf(TEXT("%.0f%%"), Hero->BaseCritChance * 100.f));
+		Stat(2, 178.f, TEXT("Speed"), FString::Printf(TEXT("%.0f"), Hero->BaseMoveSpeed));
+		U.Text(bDetails ? TEXT("Proc coefficients") : TEXT("Hold Alt for proc coefficients"), Right, 200.f, 13.f, InnerW * 0.55f, Faded(), EDuckTextAlign::Right);
+		if (Hero->BaseBonusJumps >= 1.f) P.Text(FString::Printf(TEXT("%.0f extra jump in the air"), Hero->BaseBonusJumps), Left, 200.f, 14.f, InnerW * 0.43f, Fade(BillLit()));
 	}
 
-	const float DetailPt = FMath::Max(14.f, 13.f / S);
-	const int32 Lines = WrapStyledText(Detail, InnerW * S, EDuckTextStyle::MenuText, DetailPt * S / CachedUiScale).Num();
-	const float LineH = FMath::Min(22.f, 80.f / FMath::Max(1, Lines));
-	U.Paragraph(Detail, Left, 126.f, FMath::Min(DetailPt, LineH * 0.72f), LineH, InnerW, 6, Feather());
-
-	U.Board(Hollow(0.8f), Left - 8.f, 196.f, InnerW + 16.f, 62.f);
-	// The last column is the widest, for "Attack speed".
-	const float ColX[] = { 0.f, InnerW * 0.29f, InnerW * 0.59f, InnerW };
-	auto Stat = [&](int32 Col, float Y, const TCHAR* Key, const FString& Value)
-	{
-		const float X = Left + ColX[Col];
-		const float ColW = ColX[Col + 1] - ColX[Col];
-		U.Text(Key, X + 4.f, Y, 14.f, ColW * 0.62f, Reed());
-		U.Text(Value, X + ColW - (Col == 2 ? 4.f : 16.f), Y, 15.f, ColW * 0.34f, Feather(), EDuckTextAlign::Right);
-	};
-	Stat(0, 214.f, TEXT("Health"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxHealth));
-	Stat(1, 214.f, TEXT("Barrier"), FString::Printf(TEXT("%.0f"), Hero->BaseMaxShield));
-	Stat(2, 214.f, TEXT("Attack speed"), FString::Printf(TEXT("%.2fx"), Hero->BaseAttackSpeed));
-	Stat(0, 239.f, TEXT("Attack"), FString::Printf(TEXT("%.0f"), Hero->BaseAttackPower));
-	Stat(1, 239.f, TEXT("Crit"), FString::Printf(TEXT("%.0f%%"), Hero->BaseCritChance * 100.f));
-	Stat(2, 239.f, TEXT("Speed"), FString::Printf(TEXT("%.0f"), Hero->BaseMoveSpeed));
-
-	U.Text(bDetails ? TEXT("Proc coefficients") : TEXT("Hold Alt for proc coefficients"), Right, 274.f, 13.f, InnerW * 0.6f, Reed(), EDuckTextAlign::Right);
-	if (Hero->BaseBonusJumps >= 1.f)
-	{
-		U.Text(FString::Printf(TEXT("%.0f extra jump in the air"), Hero->BaseBonusJumps), Left, 274.f, 14.f, InnerW * 0.45f, BillLit());
-	}
-
+	// --- Difficulty and the way into the game ---
+	U.Fill(BrassRule(0.45f), Left, DuckMenuKit::DifficultyY - 6.f, InnerW, 1.f / S);
+	DrawDifficultyPicker(PC, S, PanelX);
 	if (PartyView.bInParty)
 	{
 		if (DrawPartyLobby(PC, S, PanelX, Left, Right)) return;
 	}
 	else
 	{
-		auto Action = [&](float X, float Y, float Width, float Height, const TCHAR* Label, float Size, bool bPrimary)
+		auto Action = [&](float X, float Width, const TCHAR* Label, float Size, bool bPrimary)
 		{
-			const bool bHover = U.Over(X, Y, Width, Height);
-			U.Button(Label, X, Y, Width, Height, Size, bPrimary, bHover);
+			const bool bHover = U.Over(X, DuckMenuKit::ActionY, Width, DuckMenuKit::ActionH);
+			DrawButtonBoard(X * S, DuckMenuKit::ActionY * S, Width * S, DuckMenuKit::ActionH * S, bPrimary, bHover);
+			U.Text(Label, X + Width * 0.5f, DuckMenuKit::ActionY + DuckMenuKit::ActionH * 0.46f, Size, Width - 14.f, ButtonInk(bPrimary), EDuckTextAlign::Center,
+				bPrimary ? EDuckTextStyle::SectionHeader : EDuckTextStyle::MenuText);
 			return bClick && bHover;
 		};
-		if (Action(Left - 8.f, 632.f, InnerW * 0.20f, 58.f, TEXT("Back"), 17.f, false))
+		const float BackW = InnerW * 0.26f;
+		if (Action(Left, BackW, TEXT("Back"), 18.f, false))
 		{
 			PC->OpenMainMenu();
 			return;
 		}
-		// Two ways to test share the place of one button
-		const float SmallX = Left + InnerW * 0.20f;
-		const float SmallW = InnerW * 0.36f;
-		if (Action(SmallX, 632.f, SmallW, 27.f, TEXT("[B] Sandbox"), 14.f, false))
-		{
-			PC->EmbarkSandbox();
-			return;
-		}
-		if (Action(SmallX, 663.f, SmallW, 27.f, TEXT("[R] Old maps (test)"), 14.f, false))
-		{
-			PC->EmbarkOldMaps();
-			return;
-		}
-		const float EmbarkX = SmallX + SmallW + 8.f;
-		if (Action(EmbarkX, 632.f, Right + 8.f - EmbarkX, 58.f, TEXT("Embark"), 24.f, true))
+		if (Action(Left + BackW + 12.f, InnerW - BackW - 12.f, TEXT("Embark"), 30.f, true))
 		{
 			PC->EmbarkSelectedClass();
 			return;
 		}
+		// Two ways to test, for those who know them
+		if (DrawQuietLink(U, TEXT("B"), TEXT("Sandbox"), Left, DuckMenuKit::LinkY, bClick))
+		{
+			PC->EmbarkSandbox();
+			return;
+		}
+		if (DrawQuietLink(U, TEXT("R"), TEXT("Old maps (test)"), Left + BackW + 12.f, DuckMenuKit::LinkY, bClick))
+		{
+			PC->EmbarkOldMaps();
+			return;
+		}
 	}
 
-	DrawSkinPicker(PC, Hero, S, PanelX);
-	DrawDifficultyPicker(PC, S, PanelX);
+	// --- The shelf beneath the duck ---
+	const float ShelfW = DuckMenuKit::ShelfWidth(PanelX);
+	U.Board(Bottle(0.95f), DuckMenuKit::ShelfX, DuckMenuKit::ShelfY, ShelfW, DuckMenuKit::ShelfBottom - DuckMenuKit::ShelfY, 5.f);
+	DrawSkinShelf(PC, Hero, S, PanelX);
+	const float RuleY = DuckMenuKit::ShelfY + DuckMenuKit::SkinsH;
+	U.Fill(BrassRule(0.45f), DuckMenuKit::ShelfX + 16.f, RuleY, ShelfW - 32.f, 1.f / S);
 
-	// Square portraits preserve the painted aspect ratio. Keep a small gutter for the lifted selection.
-	const float Pitch = FMath::Min(141.f, (PanelX - 55.f) / Count);
-	const float SideLen = FMath::Min(111.f, Pitch - 10.f);
-	constexpr float CardY = 563.f;
-	const float ShelfW = Pitch * Count + 10.f;
-	U.Board(Bottle(0.92f), CenterX - ShelfW * 0.5f, CardY - 14.f, ShelfW, 706.f - CardY + 14.f, 5.f);
+	const float Pitch = (ShelfW - 16.f) / Count;
+	const float Side = FMath::Min(96.f, Pitch - 12.f);
+	const float CardY = RuleY + 13.f + (96.f - Side) * 0.5f;
 	for (int32 I = 0; I < Count; ++I)
 	{
 		const UDuckCharacterClassData* Candidate = Classes[I];
 		if (!Candidate) continue;
-		const float CX = CenterX + (I - (Count - 1) * 0.5f) * Pitch;
-		const float X = CX - SideLen * 0.5f;
+		const float CX = DuckMenuKit::ShelfX + 8.f + (I + 0.5f) * Pitch;
 		const bool bSelected = I == Selected;
-		const bool bHover = U.Over(CX - Pitch * 0.5f, CardY - 9.f, Pitch, SideLen + 39.f);
-		const float Y = CardY - (bSelected ? 8.f : bHover ? 3.f : 0.f);
-		U.Portrait(GetEquippedPortrait(Candidate), X, Y, SideLen, bSelected ? Bill() : bHover ? NeckRing() : Hollow(),
-			bSelected || bHover ? FLinearColor::White : SRGB(202, 198, 194), bSelected ? 4.f : 2.5f);
-		U.Text(FString::Printf(TEXT("%d  %s"), I + 1, *Candidate->DisplayName.ToString()), CX, CardY + SideLen + 14.f, 14.f, Pitch - 12.f,
-			bSelected ? BillLit() : Feather(), EDuckTextAlign::Center);
+		const bool bHover = U.Over(CX - Pitch * 0.5f, RuleY + 2.f, Pitch, DuckMenuKit::ShelfBottom - RuleY - 4.f);
+		const float On = Ease(DuckMenuKit::Key(TEXT("Champion"), I), bSelected ? 1.f : bHover ? 0.4f : 0.f);
+		U.Portrait(GetEquippedPortrait(Candidate), CX - Side * 0.5f, CardY - 4.f * On, Side, bSelected ? Bill() : bHover ? NeckRing() : Hollow(),
+			FMath::Lerp(SRGB(178, 174, 172), FLinearColor::White, FMath::Min(1.f, On * 2.f)), 2.f + 2.f * On);
+		const FString Name = Candidate->DisplayName.ToString();
+		const float NameW = FMath::Min(U.Width(Name, 15.f), Pitch - 36.f);
+		const float NameX = CX - (NameW + 27.f) * 0.5f;
+		const float NameY = CardY + Side + 17.f;
+		DrawKeyCap(U, FString::FromInt(I + 1), NameX, NameY, 20.f, bSelected);
+		U.Text(Name, NameX + 27.f, NameY, 15.f, NameW, bSelected ? BillLit() : Feather());
 		if (bClick && bHover)
 		{
 			PC->PreviewMenuClass(I);
@@ -3945,311 +3925,313 @@ void ADuckHUD::DrawOptionsMenu(ADuckPlayerController* PC)
 {
 	if (!PC || !Canvas || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
 
-	// Keep the engraving, tabs, sliders, keybind grid and hit areas together in an 820 x 660 design space.
-	constexpr float PanelW = 820.f;
-	constexpr float PanelH = 660.f;
-	constexpr float MidX = PanelW * 0.5f;
-	constexpr float ActionY = 614.f;
-	const float S = FMath::Min3(Canvas->ClipX / 900.f, Canvas->ClipY / 740.f, 2.0f);
-	const float X = (Canvas->ClipX - PanelW * S) * 0.5f;
-	const float Y = (Canvas->ClipY - PanelH * S) * 0.5f;
-	const FMenuSpace U(*this, X, Y, S, PC);
-	const float MX = U.MX, MY = U.MY;
-	const bool bHasMouse = U.bMouse;
-	// While awaiting a keybind capture, suppress HUD button clicks so binding LMB never activates menu buttons.
-	const bool bClick = !PC->bAwaitingRebind && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
-	const float RealTime = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.f;
+	// Two columns of settings in a 980 x 630 design space
+	constexpr float PanelW = 980.f;
+	constexpr float PanelH = 630.f;
+	constexpr float Margin = 46.f;
+	constexpr float ColW = 420.f;
+	constexpr float ColX[] = { Margin, PanelW - Margin - ColW };
+	constexpr float ActionY = 576.f;
+	const float S = FMath::Min3(Canvas->ClipX / 1040.f, Canvas->ClipY / 690.f, 2.2f);
+	const FMenuSpace U(*this, (Canvas->ClipX - PanelW * S) * 0.5f, (Canvas->ClipY - PanelH * S) * 0.5f, S, PC);
 
-	auto Inscription = [&](const FString& Text, float TX, float CY, float Size, float MaxW, FLinearColor Color, EDuckTextAlign Align,
-		EDuckTextStyle Style = EDuckTextStyle::MenuText)
+	// The key that opened this screen, or that was just bound, must not press anything in it.
+	const bool bFresh = OptionsFrame + 1 != GFrameCounter;
+	if (bFresh && OptionsFrame != 0)
 	{
-		U.Text(Text, TX, CY, Size, MaxW, Color, Align, Style);
-	};
+		OptionsFocus = 2;
+		bOptionsKeys = false;
+	}
+	OptionsFrame = PC->bAwaitingRebind ? 0 : GFrameCounter;
+	const bool bListen = !bFresh && !PC->bAwaitingRebind;
+	const bool bClick = bListen && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	if (!PC->IsInputKeyDown(EKeys::LeftMouseButton)) OptionsDrag = INDEX_NONE;
 
-	DrawWindow(X, Y, S, PanelW, PanelH, 82.f);
+	auto Pressed = [&](std::initializer_list<FKey> Keys)
+	{
+		for (const FKey& Key : Keys) if (bListen && PC->WasInputKeyJustPressed(Key)) return true;
+		return false;
+	};
+	int32 Step = Pressed({ EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down }) ? 1
+		: Pressed({ EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up }) ? -1 : 0;
+	int32 Turn = Pressed({ EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_LeftStick_Right }) ? 1
+		: Pressed({ EKeys::Left, EKeys::A, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_LeftStick_Left }) ? -1 : 0;
+	bool bEnter = Pressed({ EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom });
+	if (bClick || FVector2D(U.MX, U.MY) != OptionsMouse) bOptionsKeys = false;
+	OptionsMouse = FVector2D(U.MX, U.MY);
+	if (Step || Turn || bEnter)
+	{
+		// The first press only shows where the focus is.
+		if (!bOptionsKeys) Step = Turn = 0, bEnter = false;
+		bOptionsKeys = true;
+	}
+	if (Step && OptionsCount > 0) OptionsFocus = (OptionsFocus + Step + OptionsCount) % OptionsCount;
+	OptionsFocus = FMath::Clamp(OptionsFocus, 0, FMath::Max(0, OptionsCount - 1));
+	if (Pressed({ EKeys::Tab })) PC->ActiveOptionsTab = PC->ActiveOptionsTab == 1 ? 0 : 1;
+
+	// Everything to press takes the next number. Keys and mouse light it the same way.
+	int32 Item = 0;
+	int32 NextFocus = OptionsFocus;
+	auto Hot = [&](float RX, float RY, float RW, float RH)
+	{
+		const int32 Index = Item++;
+		if (PC->bAwaitingRebind) return false;
+		if (bOptionsKeys) return Index == OptionsFocus;
+		const bool bOver = U.Over(RX, RY, RW, RH);
+		if (bOver) OptionsFocus = NextFocus = Index;
+		return bOver;
+	};
+	auto Hit = [&](bool bHot) { return bHot && (bOptionsKeys ? bEnter : bClick); };
+
+	DrawWindow(U.X, U.Y, S, PanelW, PanelH, 78.f);
 	const bool bIsSoloPaused = PC->IsSoloPaused();
-	const bool bInGameplay = (PC->OptionsReturnScreen == EDuckMenuScreen::None);
-	Inscription(TEXT("Options"), 42.f, 44.f, 32.f, 400.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	const bool bInGameplay = PC->OptionsReturnScreen == EDuckMenuScreen::None;
+	U.Text(TEXT("Options"), Margin, 41.f, 34.f, 400.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 	if (bIsSoloPaused || bInGameplay)
 	{
-		Inscription(bIsSoloPaused ? TEXT("The game is paused") : TEXT("The game goes on while you are here"), PanelW - 42.f, 45.f, 16.f, 360.f, Feather(), EDuckTextAlign::Right);
+		U.Text(bIsSoloPaused ? TEXT("The game is paused") : TEXT("The game goes on while you are here"), PanelW - Margin, 42.f, 16.f, 360.f, Reed(), EDuckTextAlign::Right);
 	}
 
-	// --- Tabs ---
-	const int32 ActiveTab = (PC->ActiveOptionsTab == 1) ? 1 : 0;
+	// --- Tabs: one track, and the brass plate slides to the open one ---
 	{
-		constexpr float TabY = 100.f;
+		constexpr float TabY = 94.f;
 		constexpr float TabH = 40.f;
-		constexpr float TabW = 362.f;
-		auto DrawTab = [&](int32 TabIdx, float TX, const TCHAR* Label)
+		constexpr float TabW = (PanelW - 2.f * Margin) * 0.5f;
+		static const TCHAR* Tabs[] = { TEXT("Game and sound"), TEXT("Controls") };
+		const int32 Open = PC->ActiveOptionsTab == 1 ? 1 : 0;
+		const float Plate = Ease(DuckMenuKit::Key(TEXT("OptionsTab")), Open, 0.16f);
+		U.Board(Hollow(), Margin, TabY, 2.f * TabW, TabH);
+		U.Board(Bill(), Margin + 3.f + Plate * TabW, TabY + 3.f, TabW - 6.f, TabH - 6.f, 3.f);
+		for (int32 I = 0; I < 2; ++I)
 		{
-			const bool bHover = !PC->bAwaitingRebind && U.Over(TX, TabY, TabW, TabH);
-			U.Button(Label, TX, TabY, TabW, TabH, 17.f, ActiveTab == TabIdx, bHover);
-			if (bHover && bClick) PC->ActiveOptionsTab = TabIdx;
-		};
-		DrawTab(0, 42.f, TEXT("Game and sound"));
-		DrawTab(1, PanelW - 42.f - TabW, TEXT("Controls"));
+			const bool bHot = Hot(Margin + I * TabW, TabY, TabW, TabH);
+			if (bHot) U.Focus(Margin + 3.f + I * TabW, TabY + 3.f, TabW - 6.f, TabH - 6.f);
+			U.Text(Tabs[I], Margin + (I + 0.5f) * TabW, TabY + TabH * 0.47f, 18.f, TabW - 90.f, FMath::Lerp(Feather(), Bark(), 1.f - FMath::Abs(Plate - I)), EDuckTextAlign::Center);
+			if (Hit(bHot)) PC->ActiveOptionsTab = I;
+			if (bHot && bOptionsKeys && Turn) NextFocus = Turn > 0 ? 1 : 0;
+		}
 	}
 
-	// =========================================================================
-	// TAB 0: GENERAL & AUDIO
-	// =========================================================================
+	const float In = Arrive(DuckMenuKit::Key(TEXT("OptionsPage"), PC->ActiveOptionsTab), 0.18f);
+	const FMenuSpace P(*this, U.X + 14.f * (1.f - In) * S, U.Y, S);
+	constexpr float CaptionY = 162.f;
+
 	if (PC->ActiveOptionsTab != 1)
 	{
-		constexpr float LeftArrow = 468.f;
-		constexpr float RightArrow = 736.f;
-		constexpr float TrackL = LeftArrow + 31.f;
-		constexpr float TrackR = RightArrow - 31.f;
+		constexpr float FirstRowY = 198.f;
+		constexpr float RowStep = 48.f;
+		constexpr float SecondY = 184.f;	// From the first block's caption and rows to the second's
+		constexpr float TrackL = 190.f;
+		constexpr float TrackR = 332.f;
 
-		auto DrawRow = [&](const TCHAR* Label, float CY, bool bToggle, bool bCanDecrease, bool bCanIncrease)
+		auto RowBack = [&](const TCHAR* Label, float X, float CY)
 		{
-			const bool bHover = bHasMouse && FMath::Abs(MY - CY) < 18.f && MX >= (bToggle ? 44.f : LeftArrow - 22.f) && MX <= RightArrow + 22.f;
-			if (bHover) U.Board(BottleLit(0.85f), 42.f, CY - 17.f, PanelW - 84.f, 34.f);
-			Inscription(Label, 58.f, CY, 17.5f, 280.f, Feather(), EDuckTextAlign::Left);
+			const int32 Index = Item;
+			const bool bHot = Hot(X - 12.f, CY - 22.f, ColW + 24.f, 44.f) || OptionsDrag == Index;
+			const float Glow = Ease(DuckMenuKit::Key(TEXT("OptionsRow"), Index), bHot ? 1.f : 0.f);
+			if (Glow > 0.01f) U.Board(BottleLit(Glow), X - 12.f, CY - 22.f, ColW + 24.f, 44.f);
+			if (bHot && bOptionsKeys) U.Focus(X - 12.f, CY - 22.f, ColW + 24.f, 44.f);
+			P.Text(Label, X, CY, 17.5f, 158.f, Feather());
+			return bHot;
+		};
+		// A click or drag on the rail snaps to the same increments as the arrows.
+		auto Slider = [&](const TCHAR* Label, int32 Col, float CY, float& Value, float Low, float High, float Increment, const FString& Readout)
+		{
+			const int32 Index = Item;
+			const float X = ColX[Col];
+			const bool bHot = RowBack(Label, X, CY);
+			const float MX = U.MX - X;
+			const bool bKeys = bHot && bOptionsKeys;
 			for (float Side : { -1.f, 1.f })
 			{
-				const float AX = Side < 0.f ? LeftArrow : RightArrow;
-				const bool bEnabled = Side < 0.f ? bCanDecrease : bCanIncrease;
-				const bool bLit = bEnabled && bHover && (bToggle || FMath::Abs(MX - AX) <= 22.f);
-				U.Arrow(!bEnabled ? Hollow() : bLit ? NeckRing() : Bill(), AX, CY, Side, bLit ? 15.f : 13.f);
+				const bool bCan = Side < 0.f ? Value > Low : Value < High;
+				const float AX = Side < 0.f ? TrackL - 20.f : TrackR + 20.f;
+				P.Arrow(!bCan ? Seam() : bHot && (bKeys || FMath::Abs(MX - AX) <= 13.f) ? NeckRing() : Bill(), X + AX, CY, Side, 13.f);
 			}
-			return bHover;
-		};
-
-		// Clicking the rail snaps to the same increments as the individual arrow presses.
-		auto Slider = [&](const TCHAR* Label, float CY, float& Value, float Low, float High, float Step, const FString& Readout)
-		{
-			const bool bHover = DrawRow(Label, CY, false, Value > Low, Value < High);
-			Inscription(Readout, 438.f, CY, 16.5f, 96.f, Feather(), EDuckTextAlign::Right);
 			const float Pos = FMath::Clamp((Value - Low) / (High - Low), 0.f, 1.f);
-			const float Pip = FMath::Lerp(TrackL, TrackR, Pos);
-			DrawProgressBar(U.X + TrackL * S, U.Y + (CY - 5.f) * S, (TrackR - TrackL) * S, 10.f * S, Pos, Bill(), Hollow(), TEXT(""), 0);
-			U.Board(bHover ? BillLit() : NeckRing(), Pip - 6.f, CY - 11.f, 12.f, 22.f, 2.f);
-			if (!bClick || !bHover) return false;
+			const float Shown = Ease(DuckMenuKit::Key(TEXT("OptionsKnob"), Index), Pos, 0.08f);
+			DrawProgressBar(P.X + (X + TrackL) * S, P.Y + (CY - 4.f) * S, (TrackR - TrackL) * S, 8.f * S, Shown, Bill(), Hollow(), TEXT(""), 0);
+			const float Knob = X + FMath::Lerp(TrackL, TrackR, Shown);
+			P.Disc(OutlineInk(0.9f), Knob, CY, 11.f, 11.f);
+			P.Disc(bHot ? BillLit() : NeckRing(), Knob, CY, 9.f, 9.f);
+			P.Text(Readout, X + ColW, CY, 16.5f, 62.f, Feather(), EDuckTextAlign::Right);
 
 			const float Previous = Value;
-			if (MX <= LeftArrow + 22.f)
-			{
-				if (Value <= Low) return false;
-				Value -= Step;
-			}
-			else if (MX >= RightArrow - 22.f)
-			{
-				if (Value >= High) return false;
-				Value += Step;
-			}
+			if (bKeys && Turn) Value += Increment * Turn;
+			else if (bHot && bClick && MX >= TrackL - 33.f && MX < TrackL - 9.f) Value -= Increment;
+			else if (bHot && bClick && MX > TrackR + 9.f && MX <= TrackR + 33.f) Value += Increment;
 			else
 			{
-				const float Fraction = (MX - TrackL) / (TrackR - TrackL);
-				Value = Low + Step * FMath::RoundToInt(Fraction * (High - Low) / Step);
+				if (bHot && bClick && MX >= TrackL - 9.f && MX <= TrackR + 9.f) OptionsDrag = Index;
+				if (OptionsDrag != Index) return false;
+				Value = Low + Increment * FMath::RoundToInt(FMath::Clamp((MX - TrackL) / (TrackR - TrackL), 0.f, 1.f) * (High - Low) / Increment);
 			}
-			Value = FMath::Clamp(Value, Low, High);
+			// A value already outside the rail only moves back onto it.
+			if (Previous < Low && Value <= Previous) Value = Previous;
+			else Value = FMath::Clamp(Value, Low, High);
 			return !FMath::IsNearlyEqual(Previous, Value);
 		};
-		auto Toggle = [&](const TCHAR* Label, float CY, bool& bEnabled)
+		auto Toggle = [&](const TCHAR* Label, int32 Col, float CY, bool& bOn)
 		{
-			const bool bHover = DrawRow(Label, CY, true, true, true);
-			const bool bChanged = bHover && bClick;
-			if (bChanged) bEnabled = !bEnabled;
-			Inscription(bEnabled ? TEXT("On") : TEXT("Off"), (LeftArrow + RightArrow) * 0.5f, CY, 17.5f, 130.f,
-				bEnabled ? BillLit() : Reed(), EDuckTextAlign::Center);
+			const int32 Index = Item;
+			const float X = ColX[Col];
+			const bool bHot = RowBack(Label, X, CY);
+			const bool bChanged = Hit(bHot) || (bHot && bOptionsKeys && Turn && bOn != (Turn > 0));
+			if (bChanged) bOn = !bOn;
+			const float On = Ease(DuckMenuKit::Key(TEXT("OptionsSwitch"), Index), bOn ? 1.f : 0.f, 0.12f);
+			constexpr float W = 54.f;
+			P.Board(FMath::Lerp(Hollow(), Bill(), On), X + TrackL, CY - 13.f, W, 26.f);
+			P.Disc(OutlineInk(0.5f), X + TrackL + FMath::Lerp(14.f, W - 14.f, On), CY, 10.5f, 10.5f);
+			P.Disc(FMath::Lerp(Reed(), Feather(), On), X + TrackL + FMath::Lerp(14.f, W - 14.f, On), CY, 9.f, 9.f);
+			P.Text(bOn ? TEXT("On") : TEXT("Off"), X + TrackL + W + 14.f, CY, 16.5f, 60.f, bOn ? Feather() : Reed());
 			return bChanged;
 		};
-
-		constexpr float FirstRowY = 180.f;
-		constexpr float RowStep = 36.5f;
-		bool bSave = false;
-		bSave |= Slider(TEXT("Mouse sensitivity"), FirstRowY + 0.f * RowStep, PC->OptionMouseSensitivity, 0.20f, 1.60f, 0.05f, FString::Printf(TEXT("%.2f"), PC->OptionMouseSensitivity));
-		bSave |= Toggle(TEXT("Invert look"),       FirstRowY + 1.f * RowStep, PC->OptionInvertLook);
-		bSave |= Slider(TEXT("Field of view"),     FirstRowY + 2.f * RowStep, PC->OptionFieldOfView, 75.f, 110.f, 5.f, FString::Printf(TEXT("%.0f°"), PC->OptionFieldOfView));
-		bSave |= Toggle(TEXT("Motion blur"),       FirstRowY + 3.f * RowStep, PC->OptionMotionBlur);
-		bSave |= Toggle(TEXT("Camera shake"),      FirstRowY + 4.f * RowStep, PC->OptionCameraShake);
-		bSave |= Toggle(TEXT("Damage numbers"),    FirstRowY + 5.f * RowStep, PC->OptionShowDamageNumbers);
-
-		bool bAudioChanged = false;
-		bAudioChanged |= Slider(TEXT("Volume"), FirstRowY + 6.f * RowStep, PC->OptionMasterVolume, 0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionMasterVolume * 100.f));
-		bAudioChanged |= Slider(TEXT("Music"),  FirstRowY + 7.f * RowStep, PC->OptionMusicVolume,  0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionMusicVolume * 100.f));
-		bAudioChanged |= Slider(TEXT("Sound effects"),    FirstRowY + 8.f * RowStep, PC->OptionSfxVolume,    0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionSfxVolume * 100.f));
-		if (bAudioChanged)
+		auto Caption = [&](const TCHAR* Label, int32 Col, float Y)
 		{
-			PC->ApplyAudioOptions();
-			bSave = true;
-		}
+			P.Text(Label, ColX[Col], Y, 19.f, ColW, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+			U.Fill(BrassRule(0.35f), ColX[Col], Y + 15.f, ColW, 1.f / S);
+		};
+		auto RowY = [&](int32 Block, int32 Row) { return FirstRowY + Block * SecondY + Row * RowStep; };
 
-		if (bSave) PC->SaveOptions();
+		Caption(TEXT("View"), 0, CaptionY);
+		bool bSave = Slider(TEXT("Mouse sensitivity"), 0, RowY(0, 0), PC->OptionMouseSensitivity, 0.20f, 1.60f, 0.05f, FString::Printf(TEXT("%.2f"), PC->OptionMouseSensitivity));
+		bSave |= Toggle(TEXT("Invert look"), 0, RowY(0, 1), PC->OptionInvertLook);
+		bSave |= Slider(TEXT("Field of view"), 0, RowY(0, 2), PC->OptionFieldOfView, 75.f, 110.f, 5.f, FString::Printf(TEXT("%.0f°"), PC->OptionFieldOfView));
+		Caption(TEXT("Effects"), 0, CaptionY + SecondY);
+		bSave |= Toggle(TEXT("Motion blur"), 0, RowY(1, 0), PC->OptionMotionBlur);
+		bSave |= Toggle(TEXT("Camera shake"), 0, RowY(1, 1), PC->OptionCameraShake);
+		bSave |= Toggle(TEXT("Damage numbers"), 0, RowY(1, 2), PC->OptionShowDamageNumbers);
 
+		Caption(TEXT("Sound"), 1, CaptionY);
+		bool bAudioChanged = Slider(TEXT("Volume"), 1, RowY(0, 0), PC->OptionMasterVolume, 0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionMasterVolume * 100.f));
+		bAudioChanged |= Slider(TEXT("Music"), 1, RowY(0, 1), PC->OptionMusicVolume, 0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionMusicVolume * 100.f));
+		bAudioChanged |= Slider(TEXT("Sound effects"), 1, RowY(0, 2), PC->OptionSfxVolume, 0.f, 1.f, 0.10f, FString::Printf(TEXT("%.0f%%"), PC->OptionSfxVolume * 100.f));
+		if (bAudioChanged) PC->ApplyAudioOptions();
+		if (bSave || bAudioChanged) PC->SaveOptions();
+
+		Caption(TEXT("Picture"), 1, CaptionY + SecondY);
 		static const TCHAR* QualityNames[] = { TEXT("Custom"), TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
 		const int32 QualityLevel = FMath::Clamp(ADuckPlayerController::GetGraphicsQuality(), -1, 4);
 		float Quality = QualityLevel;
-		if (Slider(TEXT("Graphics quality"), FirstRowY + 9.f * RowStep, Quality, 0.f, 3.f, 1.f, QualityNames[QualityLevel + 1]))
+		if (Slider(TEXT("Graphics quality"), 1, RowY(1, 0), Quality, 0.f, 3.f, 1.f, QualityNames[QualityLevel + 1]))
 		{
 			ADuckPlayerController::SetGraphicsQuality(FMath::RoundToInt(Quality));
 		}
-
 		// The step past 100% hands the choice to the engine.
 		constexpr float AutoResolution = 110.f;
 		float Resolution = ADuckPlayerController::GetRenderResolution();
 		if (Resolution <= 0.f) Resolution = AutoResolution;
-		if (Slider(TEXT("Render resolution"), FirstRowY + 10.f * RowStep, Resolution, 50.f, AutoResolution, 10.f,
+		if (Slider(TEXT("Render resolution"), 1, RowY(1, 1), Resolution, 50.f, AutoResolution, 10.f,
 			Resolution > 100.f ? FString(TEXT("Auto")) : FString::Printf(TEXT("%.0f%%"), Resolution)))
 		{
 			ADuckPlayerController::SetRenderResolution(Resolution > 100.f ? 0.f : Resolution);
 		}
 	}
-	// =========================================================================
-	// TAB 1: CONTROLS & KEYBINDS (2-COLUMN GRID + GAMEPAD LAYOUT)
-	// =========================================================================
 	else
 	{
 		constexpr int32 ActionCount = static_cast<int32>(EDuckBindableAction::MAX);
 		const int32 RowsPerCol = FMath::DivideAndRoundUp(ActionCount, 2);
-
-		constexpr float Col0X = 42.f;
-		constexpr float Col1X = 424.f;
-		constexpr float ColW = 354.f;
-		constexpr float HeaderY = 172.f;
-		constexpr float FirstRowY = 208.f;
-		constexpr float RowStep = 38.f;
-
-		for (int32 Col = 0; Col < 2; ++Col)
+		constexpr float FirstRowY = 196.f;
+		constexpr float RowStep = 40.f;
+		constexpr float KeyX = 160.f;
+		constexpr float KeyW = 116.f;
+		constexpr float PadX = 292.f;
+		for (float X : ColX)
 		{
-			const float CX = (Col == 0) ? Col0X : Col1X;
-			Inscription(TEXT("Keyboard"), CX + 206.f, HeaderY, 13.f, 130.f, Reed(), EDuckTextAlign::Center);
-			Inscription(TEXT("Gamepad"), CX + 309.f, HeaderY, 13.f, 74.f, Reed(), EDuckTextAlign::Center);
+			P.Text(TEXT("Keyboard"), X + KeyX + KeyW * 0.5f, CaptionY, 15.f, KeyW, BillLit(), EDuckTextAlign::Center);
+			P.Text(TEXT("Gamepad"), X + (PadX + ColW) * 0.5f, CaptionY, 15.f, 120.f, BillLit(), EDuckTextAlign::Center);
+			U.Fill(BrassRule(0.35f), X, CaptionY + 13.f, ColW, 1.f / S);
 		}
-
-		const float Pulse = 0.5f + 0.5f * FMath::Sin(RealTime * 7.5f);
-
+		const int32 FirstKey = Item;
 		for (int32 Idx = 0; Idx < ActionCount; ++Idx)
 		{
 			const EDuckBindableAction Action = static_cast<EDuckBindableAction>(Idx);
-			const int32 Col = Idx / RowsPerCol;
-			const int32 Row = Idx % RowsPerCol;
-			const float CX = (Col == 0) ? Col0X : Col1X;
-			const float CY = FirstRowY + Row * RowStep;
+			const float X = ColX[Idx / RowsPerCol];
+			const float CY = FirstRowY + Idx % RowsPerCol * RowStep;
+			const bool bListening = PC->bAwaitingRebind && PC->PendingRebindAction == Action;
+			const bool bHot = Hot(X - 8.f, CY - RowStep * 0.5f, ColW + 16.f, RowStep);
+			if (bHot || bListening) U.Board(BottleLit(), X - 8.f, CY - 19.f, ColW + 16.f, 38.f);
+			FString Name = ADuckPlayerController::GetBindableActionDisplayName(Action);
+			Name = Name.Left(1) + Name.Mid(1).ToLower();
+			P.Text(Name, X, CY, 16.5f, KeyX - 12.f, Feather());
 
-			const float BtnX = CX + 150.f;
-			const float BtnW = 112.f;
-			const float BtnH = 28.f;
-			const float BtnY = CY - BtnH * 0.5f;
-
-			const bool bListening = PC->bAwaitingRebind && (PC->PendingRebindAction == Action);
-			const bool bBtnHover = bHasMouse && !PC->bAwaitingRebind && MX >= BtnX && MX <= BtnX + BtnW && MY >= BtnY && MY <= BtnY + BtnH;
-			const bool bRowHover = bHasMouse && !PC->bAwaitingRebind && MX >= CX && MX <= CX + ColW && FMath::Abs(MY - CY) < RowStep * 0.5f;
-
-			if (bRowHover || bListening) U.Board(BottleLit(0.85f), CX, CY - 18.f, ColW, 36.f);
-
-			// Action Display Name
-			const FString ActionName = ADuckPlayerController::GetBindableActionDisplayName(Action);
-			Inscription(ActionName, CX + 8.f, CY, 15.f, 136.f,
-				Feather(),
-				EDuckTextAlign::Left, EDuckTextStyle::MenuText);
-
-			// The key itself, to click and change
+			// A wide cap to click and change
 			if (bListening)
 			{
-				U.Button(TEXT("Press a key"), BtnX, BtnY, BtnW, BtnH, 14.f, true, Pulse > 0.5f);
+				const bool bBlink = FMath::Sin(GetWorld()->GetRealTimeSeconds() * 7.5f) > 0.f;
+				U.Button(TEXT("Press a key"), X + KeyX, CY - 15.f, KeyW, 30.f, 14.f, true, bBlink);
 			}
 			else
 			{
-				if (bBtnHover) U.Focus(BtnX, BtnY, BtnW, BtnH);
-				U.Board(bBtnHover ? Bill() : Plank(), BtnX, BtnY, BtnW, BtnH, 2.5f);
-				Inscription(PC->GetBoundKeyLabel(Action), BtnX + BtnW * 0.5f, CY - 1.f, 14.f, BtnW - 12.f, ButtonInk(bBtnHover), EDuckTextAlign::Center);
-
-				if (bBtnHover && bClick)
-				{
-					PC->BeginRebind(Action);
-				}
+				if (bHot) U.Focus(X + KeyX, CY - 15.f, KeyW, 30.f);
+				P.Board(bHot ? Bill() : SRGB(74, 69, 86), X + KeyX, CY - 15.f, KeyW, 30.f, 4.f);
+				P.Text(PC->GetBoundKeyLabel(Action), X + KeyX + KeyW * 0.5f, CY - 2.f, 15.f, KeyW - 14.f, ButtonInk(bHot), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
 			}
-
-			const FString PadLabel = ADuckPlayerController::GetGamepadBindLabel(Action);
-			const float PadX = CX + 272.f;
-			const float PadW = 74.f;
-			U.Board(Hollow(), PadX, CY - 13.f, PadW, 26.f);
-			Inscription(PadLabel, PadX + PadW * 0.5f, CY, 13.f, PadW - 8.f, Reed(), EDuckTextAlign::Center);
-		}
-
-		// Rebind Hint Strip at the bottom of the Controls tab
-		const float HintY = 555.f;
-		Inscription(PC->bAwaitingRebind ? TEXT("Press any key or mouse button, or Esc to cancel") : TEXT("Click a key to change it. The gamepad layout is fixed."),
-			MidX, HintY, 15.f, 660.f, PC->bAwaitingRebind ? BillLit() : Reed(), EDuckTextAlign::Center);
-	}
-
-	// =========================================================================
-	// BOTTOM ACTION BAR (RESET DEFAULTS on Controls tab + RESUME / MAIN MENU / BACK)
-	// =========================================================================
-	auto Action = [&](const TCHAR* Label, float CX, float HalfW, float Size = 18.f, bool bPrimary = false)
-	{
-		const float ButtonW = HalfW * 2.f - 12.f;
-		const bool bHover = !PC->bAwaitingRebind && U.Over(CX - ButtonW * 0.5f, ActionY - 23.f, ButtonW, 46.f);
-		U.Button(Label, CX - ButtonW * 0.5f, ActionY - 23.f, ButtonW, 46.f, Size, bPrimary, bHover);
-		return bHover && bClick;
-	};
-
-	const auto GoBack = [PC]()
-	{
-		// The title never appears while connected, so return to the screen that opened Options.
-		if (PC->OptionsReturnScreen == EDuckMenuScreen::CharacterSelect) PC->OpenCharacterSelect();
-		else if (PC->OptionsReturnScreen == EDuckMenuScreen::Multiplayer) PC->OpenMultiplayer();
-		else PC->OpenMainMenu();
-	};
-
-	if (PartyView.bInParty)
-	{
-		if (IsLeaveArmed(PC))
-		{
-			Inscription(TEXT("End the game for everyone?"), 58.f, ActionY, 17.f, 320.f, Feather(), EDuckTextAlign::Left);
-			if (Action(TEXT("End game"), 502.f, 104.f)) RequestLeaveParty(PC);
-			else if (Action(TEXT("Cancel"), 690.f, 84.f)) DisarmLeave();
-			return;
-		}
-		struct FPartyAction { const TCHAR* Label; TFunction<void()> Run; bool bPrimary = false; };
-		TArray<FPartyAction, TInlineAllocator<4>> Actions;
-		if (ActiveTab == 1) Actions.Add({ TEXT("Reset keys"), [PC]() { PC->ResetKeybindsToDefault(); } });
-		if (bInGameplay)
-		{
-			Actions.Add({ TEXT("Resume"), [PC]() { PC->CloseMenusToGameplay(); }, true });
-			if (PartyView.bHost) Actions.Add({ TEXT("To lobby"), [PC]() { PC->ServerReturnToMainMenu(); } });
-		}
-		else
-		{
-			Actions.Add({ TEXT("Back"), GoBack });
-		}
-		Actions.Add({ TEXT("Leave party"), [this, PC]() { RequestLeaveParty(PC); } });
-		const float Cell = (PanelW - 76.f) / Actions.Num();
-		for (int32 I = 0; I < Actions.Num(); ++I)
-		{
-			if (Action(Actions[I].Label, 38.f + Cell * (I + 0.5f), FMath::Min(127.f, Cell * 0.5f - 4.f), Actions.Num() > 3 ? 14.f : 18.f, Actions[I].bPrimary))
+			P.Text(ADuckPlayerController::GetGamepadBindLabel(Action), X + (PadX + ColW) * 0.5f, CY, 15.f, ColW - PadX, Reed(), EDuckTextAlign::Center);
+			if (Hit(bHot)) PC->BeginRebind(Action);
+			else if (bHot && bOptionsKeys && Turn)
 			{
-				Actions[I].Run();
-				return;
+				if (const int32 Across = Idx + Turn * RowsPerCol; Across >= 0 && Across < ActionCount) NextFocus = FirstKey + Across;
 			}
 		}
+		U.Text(PC->bAwaitingRebind ? TEXT("Press any key or mouse button, or Esc to cancel") : TEXT("Choose a key to change it. The gamepad layout is fixed."),
+			PanelW * 0.5f, 522.f, 15.f, 660.f, PC->bAwaitingRebind ? BillLit() : Reed(), EDuckTextAlign::Center);
 	}
-	else if (PC->ActiveOptionsTab == 1)
+
+	// --- Ways out ---
+	struct FMenuAction { const TCHAR* Label; TFunction<void()> Run; bool bPrimary = false; };
+	TArray<FMenuAction, TInlineAllocator<4>> Actions;
+	const bool bArmed = PartyView.bInParty && IsLeaveArmed(PC);
+	if (bArmed)
 	{
-		if (PC->OptionsReturnScreen == EDuckMenuScreen::None)
-		{
-			if (Action(TEXT("Reset keys"), 176.f, 128.f)) PC->ResetKeybindsToDefault();
-			if (Action(TEXT("Resume"),     422.f, 102.f, 18.f, true)) PC->CloseMenusToGameplay();
-			if (Action(TEXT("Main menu"),      652.f, 108.f)) PC->ServerReturnToMainMenu();
-		}
-		else
-		{
-			if (Action(TEXT("Reset keys"), 256.f, 126.f)) PC->ResetKeybindsToDefault();
-			if (Action(TEXT("Back"),           564.f, 126.f)) GoBack();
-		}
+		U.Text(TEXT("End the game for everyone?"), Margin, ActionY, 19.f, 330.f, Feather());
+		Actions.Add({ TEXT("End game"), [this, PC]() { RequestLeaveParty(PC); } });
+		Actions.Add({ TEXT("Cancel"), [this]() { DisarmLeave(); } });
 	}
 	else
 	{
-		if (PC->OptionsReturnScreen == EDuckMenuScreen::None)
+		if (PC->ActiveOptionsTab == 1) Actions.Add({ TEXT("Reset keys"), [PC]() { PC->ResetKeybindsToDefault(); } });
+		if (bInGameplay)
 		{
-			if (Action(TEXT("Resume"),    256.f, 127.f, 18.f, true)) PC->CloseMenusToGameplay();
-			if (Action(TEXT("Main menu"), 564.f, 127.f)) PC->ServerReturnToMainMenu();
+			if (!PartyView.bInParty) Actions.Add({ TEXT("Main menu"), [PC]() { PC->ServerReturnToMainMenu(); } });
+			else
+			{
+				Actions.Add({ TEXT("Leave party"), [this, PC]() { RequestLeaveParty(PC); } });
+				if (PartyView.bHost) Actions.Add({ TEXT("To lobby"), [PC]() { PC->ServerReturnToMainMenu(); } });
+			}
+			Actions.Add({ TEXT("Resume"), [PC]() { PC->CloseMenusToGameplay(); }, true });
 		}
-		else if (Action(TEXT("Back"), MidX, 127.f))
+		else
 		{
-			GoBack();
+			if (PartyView.bInParty) Actions.Add({ TEXT("Leave party"), [this, PC]() { RequestLeaveParty(PC); } });
+			Actions.Add({ TEXT("Back"), [PC]()
+			{
+				// The title never appears while connected, so return to the screen that opened Options.
+				if (PC->OptionsReturnScreen == EDuckMenuScreen::CharacterSelect) PC->OpenCharacterSelect();
+				else if (PC->OptionsReturnScreen == EDuckMenuScreen::Multiplayer) PC->OpenMultiplayer();
+				else PC->OpenMainMenu();
+			}, true });
 		}
+	}
+	// From the right edge, the way on always in the same place
+	constexpr float ButtonW = 206.f;
+	constexpr float ButtonPitch = ButtonW + 14.f;
+	const int32 FirstAction = Item;
+	TFunction<void()> Run;
+	for (int32 I = 0; I < Actions.Num(); ++I)
+	{
+		const float X = PanelW - Margin - ButtonW - (Actions.Num() - 1 - I) * ButtonPitch;
+		const bool bHot = Hot(X, ActionY - 24.f, ButtonW, 48.f);
+		U.Button(Actions[I].Label, X, ActionY - 24.f, ButtonW, 48.f, 18.f, Actions[I].bPrimary, bHot);
+		if (Hit(bHot)) Run = Actions[I].Run;
+		if (bHot && bOptionsKeys && Turn) NextFocus = FirstAction + FMath::Clamp(I + Turn, 0, Actions.Num() - 1);
+	}
+	OptionsCount = Item;
+	OptionsFocus = NextFocus;
+	if (Run)
+	{
+		Run();
+		// After the question, the keys rest on the harmless answer.
+		if (!bArmed && IsLeaveArmed(PC)) OptionsFocus = FirstAction + 1;
 	}
 }

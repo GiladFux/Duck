@@ -1,15 +1,20 @@
 // Host/join screen, party lobby and in-run party HUD. Draws from FDuckPartyView and calls the controller; no rules live here.
 #include "UI/DuckHUD.h"
 #include "UI/DuckHUDMenuSpace.h"
+#include "UI/DuckHUDMenuKit.h"
+#include "UI/DuckCollectionCatalog.h"
 #include "Boss/DuckBossCharacter.h"
 #include "Character/DuckCharacterClassData.h"
 #include "Character/DuckPlayerCharacter.h"
+#include "Core/DuckAchievements.h"
 #include "Core/DuckGameState.h"
 #include "Core/DuckParty.h"
+#include "Core/DuckProfileSubsystem.h"
 #include "Core/DuckProgression.h"
 #include "Core/DuckPlayerController.h"
 #include "Core/DuckPlayerState.h"
 #include "Core/DuckSessionSubsystem.h"
+#include "Core/DuckSkins.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "GAS/DuckAttributeSet.h"
@@ -29,9 +34,6 @@ namespace DuckPartyHud
 	}
 
 	static FLinearColor DownedRed() { return Danger(); }
-
-	/** Leaves the champion clear on a 720p-unit screen */
-	static float LobbyRosterWidth(float PanelX) { return FMath::Clamp(PanelX * 0.26f, 172.f, 236.f); }
 
 	static FString JoinNames(const TArray<FString>& Names)
 	{
@@ -166,14 +168,115 @@ void ADuckHUD::DrawWindow(float X, float Y, float S, float PanelW, float PanelH,
 	DrawMallardBoard(X, Y, PanelW * S, PanelH * S, HeadH * S, BottleLit(), Bottle(0.985f));
 }
 
-void ADuckHUD::DrawTitleNotice(float Left, float Top, float Bottom, float Width, float Scale)
+// ============================================================================
+// PIECES SHARED BY THE MENUS
+// ============================================================================
+
+float ADuckHUD::DrawKeyCap(const FMenuSpace& U, const FString& Label, float X, float CY, float H, bool bLit)
+{
+	const bool bArrow = Label == TEXT("^") || Label == TEXT("v") || Label == TEXT("<") || Label == TEXT(">");
+	const float Size = FMath::Max(13.5f, H * 0.58f);
+	const float W = bArrow ? H : FMath::Max(H, U.Width(Label, Size, EDuckTextStyle::BadgeCompact) + 14.f);
+	U.Board(bLit ? Bill() : SRGB(74, 69, 86), X, CY - H * 0.5f, W, H, 3.f);
+	if (bArrow)
+	{
+		const FVector2D Way = Label == TEXT("^") ? FVector2D(0.f, -1.f) : Label == TEXT("v") ? FVector2D(0.f, 1.f) : Label == TEXT("<") ? FVector2D(-1.f, 0.f) : FVector2D(1.f, 0.f);
+		DrawPointer(FVector2D(U.X + (X + W * 0.5f) * U.S, U.Y + (CY - 1.5f) * U.S) + Way * H * 0.2f * U.S, Way, H * 0.4f * U.S, ButtonInk(bLit));
+	}
+	else U.Text(Label, X + W * 0.5f, CY - 1.5f, Size, W - 6.f, ButtonInk(bLit), EDuckTextAlign::Center, EDuckTextStyle::BadgeCompact);
+	return W;
+}
+
+bool ADuckHUD::DrawQuietLink(const FMenuSpace& U, const TCHAR* Key, const TCHAR* Label, float X, float CY, bool bClick, bool bEnabled)
+{
+	const float TextW = U.Width(Label, 14.f);
+	const float KeyW = DrawKeyCap(U, Key, X, CY, 20.f);
+	const bool bOver = bEnabled && U.Over(X - 4.f, CY - 13.f, KeyW + TextW + 16.f, 26.f);
+	U.Text(Label, X + KeyW + 8.f, CY, 14.f, TextW + 4.f, !bEnabled ? Faded() : bOver ? BillLit() : Reed());
+	if (bOver) U.Fill(BillLit(0.8f), X + KeyW + 8.f, CY + 10.f, TextW, 1.f);
+	return bOver && bClick;
+}
+
+void ADuckHUD::DrawTitleNotice(float Left, float Top, float Width, float Scale)
 {
 	if (PartyView.Notice.IsEmpty()) return;
-	const FMenuSpace U(*this, 0.f, 0.f, Scale);
-	U.Board(Chestnut(0.95f), Left, Top, Width, Bottom - Top);
-	const float LineH = (Bottom - Top - 8.f) * 0.5f;
-	const bool bTwo = WrapStyledText(PartyView.Notice.Left(120), (Width - 32.f) * Scale, EDuckTextStyle::MenuText, 15.f * Scale / CachedUiScale).Num() > 1;
-	U.Paragraph(PartyView.Notice.Left(120), Left + 16.f, (Top + Bottom) * 0.5f - (bTwo ? LineH * 0.5f : 0.f), 15.f, LineH, Width - 32.f, 2, Feather());
+	const float In = Arrive(DuckMenuKit::Key(TEXT("TitleNotice")));
+	const FMenuSpace U(*this, -18.f * (1.f - In) * Scale, 0.f, Scale);
+	const FString Shown = PartyView.Notice.Left(120);
+	const bool bTwo = WrapStyledText(Shown, (Width - 44.f) * Scale, EDuckTextStyle::MenuText, 17.f * Scale / CachedUiScale).Num() > 1;
+	const float H = bTwo ? 62.f : 42.f;
+	U.Board(Chestnut(0.95f * In), Left, Top, Width, H);
+	U.Paragraph(Shown, Left + 22.f, Top + H * 0.5f - (bTwo ? 11.f : 0.f), 17.f, 22.f, Width - 44.f, 2, Feather(In));
+}
+
+// ============================================================================
+// THE SKINS ON THE SHELF BENEATH THE DUCK
+// ============================================================================
+
+void ADuckHUD::DrawSkinShelf(ADuckPlayerController* PC, const UDuckCharacterClassData* Hero, float S, float PanelX)
+{
+	auto* Profile = UDuckProfileSubsystem::Get(this);
+	const TArray<const FDuckSkinDef*> Skins = DuckSkins::GetForClass(Hero->ClassId);
+	if (!Profile || Skins.Num() == 0) return;
+	// Another champion starts from the skin it wears.
+	if (const FDuckSkinDef* Old = DuckSkins::Find(PC->FocusedSkinId); !Old || Old->ClassId != Hero->ClassId) PC->FocusedSkinId = NAME_None;
+	const FDuckSkinDef* Focus = DuckCollection::GetFocusedSkin(*PC, Hero->ClassId);
+	const FName Worn = Profile->GetEquippedSkin(Hero->ClassId);
+
+	const FMenuSpace U(*this, 0.f, 0.f, S, PC);
+	const bool bClick = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	const float W = DuckMenuKit::ShelfWidth(PanelX);
+	const float Side = FMath::Clamp(W * 0.085f, 44.f, 60.f);
+	const float Pitch = Side + 9.f;
+	const float X0 = DuckMenuKit::ShelfX + 16.f;
+	const float Y = DuckMenuKit::ShelfY + (DuckMenuKit::SkinsH - Side) * 0.5f;
+	for (int32 I = 0; I < Skins.Num(); ++I)
+	{
+		const FDuckSkinDef& Skin = *Skins[I];
+		const float X = X0 + I * Pitch;
+		const bool bOwned = Profile->IsSkinUnlocked(Skin.SkinId);
+		const bool bOver = U.Over(X - 4.f, Y - 6.f, Pitch, Side + 12.f);
+		const bool bFocus = &Skin == Focus;
+		if (bOwned) U.Portrait(GetPortraitForSkin(&Skin), X, Y, Side, bFocus ? Bill() : bOver ? NeckRing() : Hollow(), FLinearColor::White, bFocus ? 3.f : 1.5f);
+		else U.LockedCard(X, Y, Side, bOver || bFocus, true, true);
+		if (Skin.SkinId == Worn)
+		{
+			U.Fill(Bill(), X, Y + Side - 17.f, Side, 17.f);
+			U.Text(TEXT("Worn"), X + Side * 0.5f, Y + Side - 8.5f, 13.f, Side - 4.f, Bark(), EDuckTextAlign::Center);
+		}
+		if (Profile->IsUnseen(Skin.SkinId))
+		{
+			if (bOver || bFocus) Profile->MarkSeen(Skin.SkinId);
+			else U.NewDot(X + Side - 2.f, Y + 2.f);
+		}
+		if (bOver && bClick) DuckCollection::FocusSkin(*PC, Skin.SkinId);
+	}
+
+	// The caps stand one above the other, as up and down walk through the skins.
+	const float CapX = DuckMenuKit::ShelfX + W - 16.f - 22.f;
+	const float Mid = DuckMenuKit::ShelfY + DuckMenuKit::SkinsH * 0.5f;
+	DrawKeyCap(U, TEXT("^"), CapX, Mid - 13.f);
+	DrawKeyCap(U, TEXT("v"), CapX, Mid + 13.f);
+
+	const int32 Shown = Skins.Find(Focus);
+	const float In = Arrive(DuckMenuKit::Key(TEXT("SkinText"), HashCombineFast(GetTypeHash(Hero->ClassId), GetTypeHash(Shown))), 0.18f);
+	const float TX = X0 + Skins.Num() * Pitch + 9.f + 12.f * (1.f - In);
+	const float TW = CapX - 14.f - TX;
+	const float TY = DuckMenuKit::ShelfY + 21.f;
+	const bool bOwned = Profile->IsSkinUnlocked(Focus->SkinId);
+	const FString Name = bOwned ? Focus->DisplayName : FString(TEXT("???"));
+	U.Text(Name, TX, TY, 19.f, TW * 0.6f, Feather(In), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	const float NameW = FMath::Min(U.Width(Name, 19.f, EDuckTextStyle::SectionHeader), TW * 0.6f);
+	if (bOwned)
+	{
+		U.Text(Focus->IsDefault() ? FString(TEXT("Original look")) : DuckColors::GetRarityName(Focus->Rarity), TX + NameW + 12.f, TY + 1.f, 14.f, TW - NameW - 12.f, GetRichRarityColor(Focus->Rarity, In));
+		U.Paragraph(Focus->Flavor, TX, TY + 23.f, 14.f, 18.f, TW, 3, Reed(In));
+	}
+	else if (const FDuckAchievementDef* Def = DuckAchievements::Find(Focus->AchievementId))
+	{
+		U.Progress(Profile->GetProgress(Def->Id), Def->Target, TX + NameW + 16.f, TY, FMath::Min(260.f, TW - NameW - 16.f));
+		U.Paragraph(Def->Description, TX, TY + 23.f, 14.f, 18.f, TW, 3, Reed(In));
+	}
 }
 
 // ============================================================================
@@ -184,13 +287,13 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 {
 	if (!PC || !Canvas || Canvas->ClipX <= 0.f || Canvas->ClipY <= 0.f) return;
 
-	constexpr float PanelW = 1040.f;
+	constexpr float PanelW = 1080.f;
 	constexpr float PanelH = 660.f;
-	constexpr float LeftX = 52.f;
-	constexpr float LeftW = 384.f;
-	constexpr float RightX = 484.f;
-	constexpr float RightW = PanelW - 52.f - RightX;
-	const float S = FMath::Min3(Canvas->ClipX / 1100.f, Canvas->ClipY / 720.f, 2.f);
+	constexpr float LeftX = 44.f;
+	constexpr float LeftW = 408.f;
+	constexpr float RightX = LeftX + LeftW + 40.f;
+	constexpr float RightW = PanelW - LeftX - RightX;
+	const float S = FMath::Min3(Canvas->ClipX / 1140.f, Canvas->ClipY / 710.f, 2.2f);
 	FMenuSpace U(*this, (Canvas->ClipX - PanelW * S) * 0.5f, (Canvas->ClipY - PanelH * S) * 0.5f, S, PC);
 	const float Time = GetWorld()->GetRealTimeSeconds();
 	const bool bBusy = PartyView.Connection == EDuckConnection::StartingHost || PartyView.Connection == EDuckConnection::Joining;
@@ -201,7 +304,7 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 	LastMainMenuMouse = Mouse;
 
 	DrawWindow(U.X, U.Y, S, PanelW, PanelH, 82.f);
-	U.Text(TEXT("Play together"), LeftX, 44.f, 32.f, 700.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+	U.Text(TEXT("Play together"), LeftX, 43.f, 36.f, 420.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
 
 	int32 Clicked = INDEX_NONE;
 	// The pointer only takes focus when it moves, so arrow keys and a gamepad are not fought by a resting mouse.
@@ -214,10 +317,10 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 		}
 		return PC->FocusedMultiplayerRow == Index;
 	};
-	auto Button = [&](int32 Index, const TCHAR* Label, float X, float Y, float W, float H, float Size, bool bDim = false)
+	auto Button = [&](int32 Index, const TCHAR* Label, float X, float Y, float W, float H, float Size, bool bLit = false, bool bDim = false)
 	{
 		const bool bFocus = Row(Index, X, Y, W, H);
-		U.Button(Label, X, Y, W, H, Size, false, bFocus, !bDim || bFocus);
+		U.Button(Label, X, Y, W, H, Size, bLit, bFocus, !bDim || bFocus);
 	};
 	auto Field = [&](int32 Index, EDuckTextField Type, const FString& Value, const TCHAR* Placeholder, const TCHAR* IdleHint, float X, float Y, float W, float H)
 	{
@@ -226,7 +329,7 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 		if (bEditing || bFocus) U.Focus(X, Y, W, H);
 		U.Board(bEditing ? PondShade(1.f) : Hollow(), X, Y, W, H);
 		const float CY = Y + H * 0.5f;
-		const float HintW = bEditing || Value.IsEmpty() ? 0.f : U.Width(IdleHint, 13.f) + 12.f;
+		const float HintW = bEditing || Value.IsEmpty() ? 0.f : U.Width(IdleHint, 14.f) + 12.f;
 		const float Room = W - 30.f - HintW;
 		// Keep the end in view, where the caret is.
 		FString Shown = Value.Right(64);
@@ -237,40 +340,47 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 		{
 			U.Fill(BillLit(), X + 15.f + (Shown.IsEmpty() ? 0.f : U.Width(Shown, 18.f)), CY - 11.f, 2.f, 22.f);
 		}
-		if (HintW > 0.f) U.Text(IdleHint, X + W - 12.f, CY, 13.f, HintW, bFocus ? BillLit() : Reed(), EDuckTextAlign::Right);
+		if (HintW > 0.f) U.Text(IdleHint, X + W - 12.f, CY, 14.f, HintW, bFocus ? BillLit() : Reed(), EDuckTextAlign::Right);
 	};
 
-	// --- Left: who you are, then the two ways to play ---
-	U.Caption(TEXT("Your name"), LeftX, 112.f, LeftW);
-	Field(1, EDuckTextField::PlayerName, PartyView.NameText, TEXT("Enter a name"), TEXT("Change"), LeftX, 128.f, LeftW, 40.f);
+	// --- Head: who you are ---
+	U.Text(TEXT("Your name"), PanelW - LeftX - 292.f, 42.f, 16.f, 110.f, Reed(), EDuckTextAlign::Right);
+	Field(1, EDuckTextField::PlayerName, PartyView.NameText, TEXT("Enter a name"), TEXT("Change"), PanelW - LeftX - 280.f, 22.f, 280.f, 40.f);
 
+	// --- Left: the two ways to play, equally large ---
+	constexpr float HostY = 106.f;
+	constexpr float HostH = 176.f;
+	constexpr float JoinY = HostY + HostH + 18.f;
 	{
-		constexpr float Y = 190.f;
-		constexpr float H = 124.f;
-		const bool bFocus = Row(0, LeftX, Y, LeftW, H);
-		if (bFocus) U.Focus(LeftX, Y, LeftW, H);
-		U.Board(Bill(), LeftX, Y, LeftW, H, 6.f);
-		U.Text(TEXT("Host a game"), LeftX + 24.f, Y + 45.f, 34.f, LeftW - 48.f, Bark(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
-		U.Text(TEXT("Friends join you, up to 4 players"), LeftX + 24.f, Y + 86.f, 17.f, LeftW - 48.f, Bark());
+		const bool bFocus = Row(0, LeftX, HostY, LeftW, HostH);
+		const float Glow = Ease(DuckMenuKit::Key(TEXT("HostCard")), bFocus ? 1.f : 0.f);
+		if (bFocus) U.Focus(LeftX, HostY, LeftW, HostH);
+		U.Board(FMath::Lerp(Bill(), BillLit(), 0.3f * Glow), LeftX, HostY, LeftW, HostH, 6.f);
+		U.Text(TEXT("Host a game"), LeftX + 24.f, HostY + 46.f, 36.f, LeftW - 48.f, Bark(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		U.Text(TEXT("You start it, up to 3 friends join you."), LeftX + 24.f, HostY + 88.f, 17.f, LeftW - 48.f, Bark());
+		U.Text(TEXT("Your lobby shows the address they need."), LeftX + 24.f, HostY + 112.f, 17.f, LeftW - 48.f, Bark());
+		for (int32 Pip = 0; Pip < DuckParty::MaxPlayers; ++Pip) U.Disc(Pip ? Bark(0.32f) : Bark(), LeftX + 32.f + Pip * 22.f, HostY + 145.f, 7.5f, 7.5f, 24);
 	}
-
-	U.Caption(TEXT("Join by address"), LeftX, 346.f, LeftW);
-	Field(2, EDuckTextField::JoinAddress, PartyView.AddressText, TEXT("192.168.1.20:7777"), TEXT(""), LeftX, 362.f, LeftW - 116.f, 44.f);
-	Button(3, TEXT("Join"), LeftX + LeftW - 104.f, 362.f, 104.f, 44.f, 19.f, PartyView.AddressText.IsEmpty());
-	U.Text(PartyView.ActiveField == EDuckTextField::JoinAddress ? TEXT("Ctrl+V to paste, Enter to join") : TEXT("The host's lobby shows the address to type or paste"),
-		LeftX, 426.f, 14.f, LeftW, Reed());
+	{
+		U.Board(BottleLit(), LeftX, JoinY, LeftW, HostH, 6.f);
+		U.Text(TEXT("Join a friend"), LeftX + 24.f, JoinY + 42.f, 36.f, LeftW - 48.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::HeroTitle);
+		Field(2, EDuckTextField::JoinAddress, PartyView.AddressText, TEXT("192.168.1.20:7777"), TEXT(""), LeftX + 24.f, JoinY + 74.f, LeftW - 156.f, 46.f);
+		Button(3, TEXT("Join"), LeftX + LeftW - 122.f, JoinY + 74.f, 98.f, 46.f, 20.f, !PartyView.AddressText.IsEmpty(), PartyView.AddressText.IsEmpty());
+		U.Text(PartyView.ActiveField == EDuckTextField::JoinAddress ? TEXT("Ctrl+V to paste, Enter to join") : TEXT("Type or paste the address from their lobby"),
+			LeftX + 24.f, JoinY + 143.f, 15.f, LeftW - 48.f, Reed());
+	}
 
 	// --- Right: games on this network ---
-	U.Caption(TEXT("Games nearby"), RightX, 112.f, 220.f);
+	U.Text(TEXT("Games nearby"), RightX, 124.f, 25.f, 260.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 	if (PartyView.bSearching)
 	{
-		U.Text(TEXT("Searching"), RightX + RightW - 178.f, 112.f, 14.f, 120.f, Reed(), EDuckTextAlign::Right);
-		U.Pulse(RightX + RightW - 148.f, 112.f, Time, 4.f);
+		U.Text(TEXT("Searching"), RightX + RightW - 190.f, 124.f, 14.f, 120.f, Reed(), EDuckTextAlign::Right);
+		U.Pulse(RightX + RightW - 158.f, 124.f, Time, 4.f);
 	}
-	Button(4, TEXT("Refresh"), RightX + RightW - 112.f, 97.f, 112.f, 30.f, 14.f);
+	Button(4, TEXT("Refresh"), RightX + RightW - 116.f, 107.f, 116.f, 34.f, 15.f);
 
-	constexpr float ListY = 138.f;
-	constexpr float RowH = 60.f;
+	constexpr float ListY = 152.f;
+	constexpr float RowH = 62.f;
 	constexpr float RowPitch = 68.f;
 	constexpr int32 Visible = 5;
 	const int32 Count = PartyView.Games.Num();
@@ -290,6 +400,9 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 	}
 	GameListOffset = FMath::Clamp(GameListOffset, 0, MaxOffset);
 
+	// One recessed list, so an empty or short one still shows where games turn up.
+	constexpr float ListH = Visible * RowPitch - 6.f;
+	U.Board(Hollow(0.72f), RightX, ListY - 2.f, RightW, ListH + 4.f);
 	for (int32 I = GameListOffset; I < FMath::Min(Count, GameListOffset + Visible); ++I)
 	{
 		const FDuckFoundGame& Game = PartyView.Games[I];
@@ -297,50 +410,59 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 		const float CY = Y + RowH * 0.5f;
 		const bool bFull = Game.IsFull();
 		const bool bFocus = Row(First + I, RightX, Y, RightW, RowH);
-		const FLinearColor Ink = bFull ? Faded() : Feather();
+		const float In = Arrive(HashCombineFast(DuckMenuKit::Key(TEXT("FoundGame")), GetTypeHash(Game.Address)), 0.22f, (I - GameListOffset) * 0.02f);
+		const float X = RightX + 16.f * (1.f - In);
+		const FLinearColor Ink = bFull ? Faded(In) : Feather(In);
+		const FLinearColor Quiet = bFull ? Faded(In) : Reed(In);
 		if (bFocus) U.Focus(RightX, Y, RightW, RowH);
-		U.Board(bFull ? Hollow(0.8f) : BottleLit(), RightX, Y, RightW, RowH, bFull ? 0.f : 3.f);
-		U.Name(CleanPlayerName(Game.HostName), RightX + 20.f, CY - 11.f, 19.f, 236.f, Ink, EDuckTextStyle::SectionHeader);
-		U.Text(Game.StageIndex > 0 ? FString::Printf(TEXT("Stage %d"), Game.StageIndex) : FString(TEXT("In lobby")), RightX + 20.f, CY + 14.f, 14.f, 160.f,
-			bFull ? Faded() : Reed());
+		if (!bFull) U.Board(bFocus ? Plank(In) : BottleLit(In), RightX, Y, RightW, RowH, 3.f);
+		U.Name(CleanPlayerName(Game.HostName), X + 20.f, CY - 11.f, 20.f, 232.f, Ink, EDuckTextStyle::SectionHeader);
+		U.Text(Game.StageIndex > 0 ? FString::Printf(TEXT("Stage %d"), Game.StageIndex) : FString(TEXT("In lobby")), X + 20.f, CY + 14.f, 15.f, 160.f, Quiet);
 
 		const int32 Slots = FMath::Clamp(Game.MaxPlayers, 1, DuckParty::MaxPlayers);
-		const float PipX = RightX + 276.f;
+		const float PipX = X + 280.f;
 		for (int32 Pip = 0; Pip < Slots; ++Pip)
 		{
-			const bool bTaken = Pip < Game.Players;
-			U.Disc(!bTaken ? Hollow() : bFull ? Faded() : NeckRing(), PipX + Pip * 17.f, CY - 11.f, 6.f, 6.f, 20);
+			U.Disc(Pip >= Game.Players ? Hollow(In) : bFull ? Faded(In) : NeckRing(In), PipX + Pip * 17.f, CY - 11.f, 6.f, 6.f, 20);
 		}
-		U.Text(FString::Printf(TEXT("%d of %d"), Game.Players, Game.MaxPlayers), PipX - 5.f, CY + 14.f, 14.f, 90.f, Ink);
-		U.Text(FString::Printf(TEXT("%d ms"), FMath::Clamp(Game.PingMs, 0, 999)), RightX + 404.f, CY, 14.f, 64.f, bFull ? Faded() : Reed(), EDuckTextAlign::Right);
-		U.Text(bFull ? TEXT("Full") : TEXT("Join"), RightX + RightW - 18.f, CY, 18.f, 70.f, bFull ? Faded() : BillLit(), EDuckTextAlign::Right);
+		U.Text(FString::Printf(TEXT("%d of %d"), Game.Players, Game.MaxPlayers), PipX - 5.f, CY + 14.f, 15.f, 90.f, Ink);
+		U.Text(FString::Printf(TEXT("%d ms"), FMath::Clamp(Game.PingMs, 0, 999)), X + 414.f, CY, 15.f, 64.f, Quiet, EDuckTextAlign::Right);
+		U.Text(bFull ? TEXT("Full") : TEXT("Join"), RightX + RightW - 20.f, CY, 20.f, 70.f, bFull ? Faded(In) : BillLit(In), EDuckTextAlign::Right, EDuckTextStyle::SectionHeader);
 	}
 	if (Count > Visible)
 	{
-		const float TrackH = Visible * RowPitch - 8.f;
-		U.Fill(Hollow(), RightX + RightW + 8.f, ListY, 5.f, TrackH);
-		U.Fill(Reed(), RightX + RightW + 8.f, ListY + TrackH * GameListOffset / Count, 5.f, TrackH * Visible / Count);
+		U.Fill(Hollow(), RightX + RightW + 9.f, ListY, 6.f, ListH);
+		U.Fill(Reed(), RightX + RightW + 9.f, ListY + ListH * GameListOffset / Count, 6.f, ListH * Visible / Count);
 	}
 	if (Count == 0)
 	{
-		const float H = Visible * RowPitch - 8.f;
 		const float CX = RightX + RightW * 0.5f;
-		U.Board(Hollow(0.8f), RightX, ListY, RightW, H);
-		if (PartyView.bSearching) U.Pulse(CX, ListY + 116.f, Time, 9.f);
-		U.Text(PartyView.bSearching ? TEXT("Looking for games") : TEXT("No games nearby yet"), CX, ListY + 164.f, 24.f, RightW - 60.f, Feather(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
-		U.Text(TEXT("Games on your network appear here on their own."), CX, ListY + 208.f, 15.f, RightW - 50.f, Reed(), EDuckTextAlign::Center);
-		U.Text(TEXT("Ask a friend to host, or host one yourself."), CX, ListY + 232.f, 15.f, RightW - 50.f, Reed(), EDuckTextAlign::Center);
+		U.Text(PartyView.bSearching ? TEXT("Looking for games") : TEXT("No games nearby yet"), CX, ListY + 66.f, 26.f, RightW - 60.f, Feather(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
+		if (PartyView.bSearching) U.Pulse(CX, ListY + 104.f, Time, 7.f);
+		const TCHAR* Steps[] = {
+			TEXT("Ask a friend to choose \"Host a game\"."),
+			TEXT("On your network, their game appears here by itself."),
+			TEXT("If it does not, paste the address from their lobby on the left.")
+		};
+		for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Steps)); ++I)
+		{
+			const float Y = ListY + 152.f + I * 46.f;
+			U.Disc(BottleLit(), RightX + 46.f, Y, 15.f, 15.f, 32);
+			U.Text(FString::FromInt(I + 1), RightX + 46.f, Y, 16.f, 24.f, BillLit(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
+			U.Text(Steps[I], RightX + 76.f, Y, 16.f, RightW - 96.f, Feather());
+		}
 	}
 
-	// --- Footer: what went wrong, how to reach friends elsewhere, and the way out ---
+	// --- Foot: what went wrong, how to reach friends elsewhere, and the way out ---
 	if (!PartyView.Notice.IsEmpty())
 	{
-		U.Board(Chestnut(), LeftX, 498.f, PanelW - 2.f * LeftX, 40.f);
-		U.Text(PartyView.Notice.Left(140), LeftX + 18.f, 518.f, 16.f, PanelW - 2.f * LeftX - 36.f, Feather());
+		const float In = Arrive(HashCombineFast(DuckMenuKit::Key(TEXT("JoinNotice")), GetTypeHash(PartyView.Notice)));
+		U.Board(Chestnut(In), LeftX, 514.f, PanelW - 2.f * LeftX, 46.f);
+		U.Text(PartyView.Notice.Left(140), LeftX + 24.f + 14.f * (1.f - In), 537.f, 17.f, PanelW - 2.f * LeftX - 48.f, Feather(In));
 	}
-	U.Paragraph(TEXT("To play over the internet, the host forwards UDP port 7777, or everyone uses the same VPN, such as Tailscale."),
-		LeftX, 604.f, 15.f, 21.f, 620.f, 2, Reed());
-	Button(5, TEXT("Back"), PanelW - LeftX - 180.f, 594.f, 180.f, 42.f, 18.f);
+	U.Text(TEXT("Playing over the internet?"), LeftX, 588.f, 16.f, 400.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Text(TEXT("Use the same VPN, such as Tailscale, or let the host forward UDP port 7777."), LeftX, 612.f, 15.f, 740.f, Reed());
+	Button(5, TEXT("Back"), PanelW - LeftX - 180.f, 578.f, 180.f, 48.f, 19.f);
 
 	if (bBusy)
 	{
@@ -366,13 +488,15 @@ void ADuckHUD::DrawMultiplayerScreen(ADuckPlayerController* PC)
 void ADuckHUD::DrawConnectingCard(ADuckPlayerController* PC, FMenuSpace& U, bool bClick)
 {
 	const bool bJoining = PartyView.Connection == EDuckConnection::Joining;
-	constexpr float W = 540.f;
-	constexpr float X = 520.f - W * 0.5f;
-	constexpr float Y = 206.f;
-	const float H = bJoining ? 238.f : 178.f;
-	DrawRect(PondShade(0.76f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
-	DrawMallardBoard(U.X + X * U.S, U.Y + Y * U.S, W * U.S, H * U.S, 62.f * U.S, BottleLit(), Bottle(1.f));
-	U.Text(bJoining ? TEXT("Joining") : TEXT("Opening your game"), 520.f, Y + 32.f, 26.f, W - 60.f, Feather(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
+	constexpr float Mid = 540.f;
+	constexpr float W = 560.f;
+	constexpr float X = Mid - W * 0.5f;
+	const float H = bJoining ? 262.f : 190.f;
+	const float In = Arrive(DuckMenuKit::Key(TEXT("Connecting")));
+	const float Y = 330.f - H * 0.5f + 16.f * (1.f - In);
+	DrawRect(PondShade(0.76f * In), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	DrawMallardBoard(U.X + X * U.S, U.Y + Y * U.S, W * U.S, H * U.S, 68.f * U.S, BottleLit(), Bottle(1.f));
+	U.Text(bJoining ? TEXT("Joining") : TEXT("Opening your game"), Mid, Y + 35.f, 30.f, W - 60.f, Feather(), EDuckTextAlign::Center, EDuckTextStyle::SectionHeader);
 
 	FString Target = TEXT("Your lobby is almost ready");
 	if (bJoining)
@@ -383,15 +507,15 @@ void ADuckHUD::DrawConnectingCard(ADuckPlayerController* PC, FMenuSpace& U, bool
 			if (Game.Address == PartyView.Target) Target = FString::Printf(TEXT("%s at %s"), *CleanPlayerName(Game.HostName), *Target);
 		}
 	}
-	U.Text(Target, 520.f, Y + 94.f, 17.f, W - 60.f, Feather(), EDuckTextAlign::Center);
-	U.Pulse(520.f, Y + 134.f, GetWorld()->GetRealTimeSeconds(), 8.f);
+	U.Text(Target, Mid, Y + 104.f, 19.f, W - 60.f, Feather(), EDuckTextAlign::Center);
+	U.Pulse(Mid, Y + 146.f, GetWorld()->GetRealTimeSeconds(), 8.f);
 	if (!bJoining) return;
 
-	constexpr float BtnW = 190.f;
-	const float BtnX = 520.f - BtnW * 0.5f;
-	const float BtnY = Y + H - 62.f;
-	const bool bHover = U.Over(BtnX, BtnY, BtnW, 40.f);
-	U.Button(TEXT("Cancel"), BtnX, BtnY, BtnW, 40.f, 18.f, false, bHover);
+	constexpr float BtnW = 200.f;
+	constexpr float BtnX = Mid - BtnW * 0.5f;
+	const float BtnY = 330.f + H * 0.5f - 70.f;	// Where it comes to rest
+	const bool bHover = U.Over(BtnX, BtnY, BtnW, 46.f);
+	U.Button(TEXT("Cancel"), BtnX, BtnY, BtnW, 46.f, 19.f, false, bHover);
 	if (bHover && bClick)
 	{
 		if (UDuckSessionSubsystem* Session = UDuckSessionSubsystem::Get(PC)) Session->CancelJoin();
@@ -399,7 +523,7 @@ void ADuckHUD::DrawConnectingCard(ADuckPlayerController* PC, FMenuSpace& U, bool
 }
 
 // ============================================================================
-// LOBBY ROSTER ON THE CHAMPION SCREEN
+// THE PARTY ON THE CHAMPION SCREEN
 // ============================================================================
 
 void ADuckHUD::DrawChampionBackdrop(const UDuckCharacterClassData* Hero, float S, float PanelX)
@@ -407,10 +531,9 @@ void ADuckHUD::DrawChampionBackdrop(const UDuckCharacterClassData* Hero, float S
 	// A late joiner has no pawn yet, so a painting stands in for the live champion.
 	const FMenuSpace U(*this, 0.f, 0.f, S);
 	U.Fill(Hollow(1.f), 0.f, 0.f, Canvas->ClipX / S, 720.f);
-	const float RosterRight = 18.f + LobbyRosterWidth(PanelX);
-	const float PaintingRight = PanelX - SkinPickerWidth;
-	const float Side = FMath::Clamp(PaintingRight - RosterRight - 44.f, 120.f, 384.f);
-	U.Portrait(GetEquippedPortrait(Hero), (PaintingRight + RosterRight - Side) * 0.5f, 290.f - Side * 0.5f, Side, NeckRing(), FLinearColor::White, 6.f);
+	const float RosterRight = DuckMenuKit::ShelfX + DuckMenuKit::PlayersWidth(PanelX);
+	const float Side = FMath::Clamp(PanelX - RosterRight - 60.f, 120.f, 368.f);
+	U.Portrait(GetEquippedPortrait(Hero), (PanelX - 14.f + RosterRight - Side) * 0.5f + 7.f, 266.f - Side * 0.5f, Side, NeckRing(), FLinearColor::White, 5.f);
 }
 
 bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, float Left, float Right)
@@ -420,28 +543,33 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 	const ADuckPlayerState* Self = PC->GetPlayerState<ADuckPlayerState>();
 	const ADuckGameState* GS = GetWorld()->GetGameState<ADuckGameState>();
 	const double Now = FPlatformTime::Seconds();
-	const float Time = GetWorld()->GetRealTimeSeconds();
 	const bool bLobby = !PartyView.bChoosingChampion;
 	const int32 Size = PartyView.Members.Num();
 
-	// --- Roster: a narrow column left of the champion, above the portrait strip ---
-	const float X = 18.f;
-	const float W = LobbyRosterWidth(PanelX);
-	constexpr float SlotH = 74.f;
-	constexpr float Pitch = 81.f;
-	constexpr float FirstY = 100.f;
-	U.Board(Bottle(0.92f), X, 70.f, W, 28.f);
-	U.Text(FString::Printf(TEXT("%d of %d players"), Size, DuckParty::MaxPlayers), X + 11.f, 84.f, 15.f, W - 20.f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	// --- One board: who is here, and at its foot how friends get in ---
+	const float X = DuckMenuKit::ShelfX;
+	const float W = DuckMenuKit::PlayersWidth(PanelX);
+	constexpr float HeadH = 32.f;
+	constexpr float RowH = 62.f;
+	const float FirstY = DuckMenuKit::PlayersY + HeadH;
+	const bool bInvite = bLobby && PartyView.bHost;
+	const float ListBottom = FirstY + DuckParty::MaxPlayers * RowH;
+	U.Board(Bottle(0.90f), X, DuckMenuKit::PlayersY, W, ListBottom - DuckMenuKit::PlayersY + (bInvite ? 94.f : 6.f), 4.f);
+	U.Text(TEXT("Players"), X + 14.f, DuckMenuKit::PlayersY + 17.f, 17.f, W * 0.5f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	U.Text(FString::Printf(TEXT("%d of %d"), Size, DuckParty::MaxPlayers), X + W - 14.f, DuckMenuKit::PlayersY + 17.f, 15.f, W * 0.4f, Reed(), EDuckTextAlign::Right);
 
 	TArray<FString> NotReady;
 	for (int32 Slot = 0; Slot < DuckParty::MaxPlayers; ++Slot)
 	{
-		const float Y = FirstY + Slot * Pitch;
+		const float Y = FirstY + Slot * RowH;
+		const float CY = Y + RowH * 0.5f;
+		U.Fill(Seam(0.7f), X + 12.f, Y, W - 24.f, 1.f / S);
 		const ADuckPlayerState* Member = PartyView.Members.IsValidIndex(Slot) ? PartyView.Members[Slot].Get() : nullptr;
 		if (!Member)
 		{
-			U.Board(PondShade(0.62f), X, Y, W, SlotH);
-			U.Text(TEXT("Room for a friend"), X + 14.f, Y + SlotH * 0.5f, 15.f, W - 28.f, Reed());
+			U.Frame(Seam(), X + 14.f, CY - 23.f, 46.f, 46.f);
+			U.Text(TEXT("+"), X + 37.f, CY - 1.f, 24.f, 30.f, Faded(), EDuckTextAlign::Center);
+			U.Text(TEXT("Room for a friend"), X + 72.f, CY, 15.f, W - 84.f, Reed());
 			continue;
 		}
 
@@ -449,10 +577,9 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 		const bool bSelf = Member == Self;
 		const bool bHost = Member->IsPartyHost();
 		const UDuckCharacterClassData* Cls = Member->GetSelectedClass();
-		const FLinearColor Tint = SlotColor(Slot);
 		FString State = TEXT("Choosing");
 		FLinearColor StateColor = Reed();
-		if (bHost && bLobby) { State = TEXT("Host"); StateColor = Feather(); }
+		if (bHost && bLobby) { State = TEXT("Host"); StateColor = BillLit(); }
 		else if (bLobby && Member->IsReady()) { State = TEXT("Ready"); StateColor = Leaf(); }
 		else if (!bLobby && !Member->IsChoosingChampion())
 		{
@@ -461,34 +588,43 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 		}
 		if (bLobby && !bHost && !Member->IsReady()) NotReady.Add(Name);
 
-		U.Board(bSelf ? BottleLit(0.96f) : Bottle(0.94f), X, Y, W, SlotH, 3.f);
-		U.Portrait(GetPortraitForPlayer(Member), X + 11.f, Y + 9.f, 54.f, Tint);
-		const float TX = X + 74.f;
-		const float YouW = bSelf ? 40.f : 0.f;
-		U.Name(Name, TX, Y + 18.f, 16.f, W - 82.f - YouW, Feather(), EDuckTextStyle::SectionHeader);
-		if (bSelf) U.Text(TEXT("You"), X + W - 11.f, Y + 18.f, 13.f, YouW, Reed(), EDuckTextAlign::Right, EDuckTextStyle::BadgeCompact);
-		U.Text(Cls ? Cls->DisplayName.ToString() : FString(TEXT("No champion")), TX, Y + 37.f, 14.f, W - 84.f, Reed());
-		U.Text(State, TX, Y + 56.f, 14.f, W - 84.f, StateColor, EDuckTextAlign::Left, EDuckTextStyle::BadgeCompact);
+		// Whoever joins slides in.
+		const float In = Arrive(DuckMenuKit::Key(TEXT("LobbyMember"), Member->GetPlayerId()), 0.24f, Slot * 0.02f);
+		const float PX = X + 14.f - 18.f * (1.f - In);
+		if (bSelf) U.Fill(BottleLit(In), X + 3.f, Y + 1.f, W - 6.f, RowH - 1.f);
+		U.Portrait(GetPortraitForPlayer(Member), PX, CY - 23.f, 46.f, SlotColor(Slot));
+		const float TX = PX + 58.f;
+		const float End = X + W - 14.f;
+		const float YouW = bSelf ? 30.f : 0.f;
+		U.Name(Name, TX, CY - 12.f, 17.f, End - TX - YouW, Feather(In), EDuckTextStyle::SectionHeader);
+		if (bSelf) U.Text(TEXT("You"), End, CY - 12.f, 14.f, YouW, Reed(In), EDuckTextAlign::Right);
+		// What matters first: the state, with a light in its colour. Where there is room, the champion too.
+		U.Disc(StateColor, TX + 5.f, CY + 13.f, 4.5f, 4.5f, 20);
+		U.Text(State, TX + 16.f, CY + 12.f, 15.f, End - TX - 16.f, WithAlpha(StateColor, In));
+		const float StateEnd = TX + 16.f + U.Width(State, 15.f) + 10.f;
+		if (Cls && End - StateEnd > 56.f) U.Text(Cls->DisplayName.ToString(), End, CY + 12.f, 14.f, End - StateEnd, Reed(In), EDuckTextAlign::Right);
 	}
 
-	// --- Below the roster: how friends get in ---
-	const float InviteY = FirstY + 4.f * Pitch;
-	if (bLobby && PartyView.bHost)
+	if (bInvite)
 	{
-		const bool bAlternate = PartyView.InviteAddresses.Num() > 1;
-		const float H = bAlternate ? 100.f : 82.f;
 		const FString Address = PartyView.InviteAddresses.Num() > 0 ? PartyView.InviteAddresses[0] : FString();
-		U.Board(Bottle(0.94f), X, InviteY, W, H, 3.f);
-		U.Text(TEXT("Friends join at"), X + 11.f, InviteY + 16.f, 13.f, W - 20.f, Reed());
-		U.Text(Address.IsEmpty() ? FString(TEXT("Finding your address")) : Address, X + 11.f, InviteY + 37.f, 17.f, W - 22.f, Feather());
-		if (bAlternate) U.Text(TEXT("or ") + PartyView.InviteAddresses[1], X + 11.f, InviteY + 57.f, 13.5f, W - 22.f, Reed());
+		const bool bAlternate = PartyView.InviteAddresses.Num() > 1;
+		U.Fill(BrassRule(0.6f), X + 12.f, ListBottom, W - 24.f, 1.f / S);
+		U.Text(TEXT("Friends join at"), X + 14.f, ListBottom + 15.f, 14.f, W - 28.f, Reed());
+		if (bAlternate) U.Text(TEXT("or ") + PartyView.InviteAddresses[1], X + W - 14.f, ListBottom + 15.f, 13.f, W - 42.f - U.Width(TEXT("Friends join at"), 14.f), Reed(), EDuckTextAlign::Right);
+		U.Text(Address.IsEmpty() ? FString(TEXT("Finding your address")) : Address, X + 14.f, ListBottom + 38.f, 21.f, W - 28.f, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
 		if (!Address.IsEmpty())
 		{
 			const bool bFeedback = Now < CopiedUntil;
-			const float BY = InviteY + H - 30.f;
-			const bool bHover = U.Over(X + 9.f, BY, W - 18.f, 23.f);
-			U.Button(!bFeedback ? TEXT("Copy") : bCopyWorked ? TEXT("Copied") : TEXT("Copying failed"), X + 9.f, BY, W - 18.f, 23.f, 13.f, false, bHover);
-			if (bHover && bClick)
+			const float BY = ListBottom + 56.f;
+			const bool bHover = U.Over(X + 12.f, BY, W - 24.f, 30.f);
+			DrawButtonBoard((X + 12.f) * S, BY * S, (W - 24.f) * S, 30.f * S, bFeedback && bCopyWorked, bHover);
+			const TCHAR* Label = !bFeedback ? TEXT("Copy address") : bCopyWorked ? TEXT("Copied") : TEXT("Copying failed");
+			const float LabelW = U.Width(Label, 15.f);
+			const float LX = X + (W - LabelW - (bFeedback ? 0.f : 28.f)) * 0.5f;
+			if (!bFeedback) DrawKeyCap(U, TEXT("C"), LX, BY + 14.f, 20.f);
+			U.Text(Label, LX + (bFeedback ? 0.f : 28.f), BY + 13.5f, 15.f, LabelW + 4.f, ButtonInk(bFeedback && bCopyWorked));
+			if ((bHover && bClick) || PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))
 			{
 				const UDuckSessionSubsystem* Session = UDuckSessionSubsystem::Get(PC);
 				bCopyWorked = Session && Session->CopyInviteAddress();
@@ -499,46 +635,35 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 	}
 
 	// What the party size does to the run, straight from the shared scaling rules.
-	FString Info;
-	if (!bLobby)
+	if (bLobby)
 	{
-		Info = GS && GS->StagePhase == EDuckStagePhase::TeamWipe
-			? FString(TEXT("The party has fallen. You can drop in once the host rises again."))
-			: FString::Printf(TEXT("Stage %d is under way on %s. Pick a champion and drop in."), GS ? GS->StageIndex : 1, DuckScaling::DifficultyName(GS ? GS->Difficulty : EDuckDifficulty::Normal));
+		const FString Info = Size <= 1 ? FString(TEXT("Every friend who joins makes the run harder, and the loot richer."))
+			: FString::Printf(TEXT("%d players: threat +%d%%, boss health +%d%%, chests +%d%%, shared gold"), Size,
+				FMath::RoundToInt((DuckScaling::StartThreat(Size) - 1.f) * 100.f),
+				FMath::RoundToInt((DuckParty::BossHealthMult(Size) - 1.f) * 100.f),
+				FMath::RoundToInt(DuckParty::Get().ChestsPerPlayer * (Size - 1) * 100.f));
+		U.Paragraph(Info, Left, DuckMenuKit::DifficultyY + 105.f, 14.f, 16.f, Right - Left, 2, Reed());
 	}
-	else if (Size <= 1)
-	{
-		Info = TEXT("Every friend who joins makes the run harder, and the loot richer.");
-	}
-	else
-	{
-		Info = FString::Printf(TEXT("With %d players: threat +%d%%, boss health +%d%%, chests +%d%%, shared gold"), Size,
-			FMath::RoundToInt((DuckScaling::StartThreat(Size) - 1.f) * 100.f),
-			FMath::RoundToInt((DuckParty::BossHealthMult(Size) - 1.f) * 100.f),
-			FMath::RoundToInt(DuckParty::Get().ChestsPerPlayer * (Size - 1) * 100.f));
-	}
-	const float InfoLeft = X + W + 20.f;
-	const float InfoW = PanelX - 24.f - InfoLeft;
-	// The lobby shares this ribbon with the difficulty's description.
-	U.Board(Bottle(0.92f), InfoLeft, bLobby ? 503.f : 509.f, InfoW, bLobby ? 40.f : 28.f);
-	U.Text(Info, InfoLeft + InfoW * 0.5f, bLobby ? 532.f : 522.5f, 14.5f, InfoW - 16.f, Feather(0.95f), EDuckTextAlign::Center);
 
 	// --- Actions ---
 	const float InnerW = Right - Left;
+	const float SideW = InnerW * 0.26f;
+	const float MainX = Left + SideW + 12.f;
+	const float MainW = InnerW - SideW - 12.f;
 	auto Action = [&](float AX, float Width, const FString& Label, const FString& Note, bool bPrimary, bool bEnabled)
 	{
-		const bool bHover = bEnabled && U.Over(AX, 634.f, Width, 58.f);
+		constexpr float AY = DuckMenuKit::ActionY;
+		constexpr float AH = DuckMenuKit::ActionH;
+		const bool bHover = bEnabled && U.Over(AX, AY, Width, AH);
 		const float CX = AX + Width * 0.5f;
 		const FLinearColor Ink = ButtonInk(bPrimary, bEnabled);
-		DrawButtonBoard(AX * S, 634.f * S, Width * S, 58.f * S, bPrimary, bHover, bEnabled);
-		U.Text(Label, CX, Note.IsEmpty() ? 660.f : 652.f, bPrimary ? 22.f : 17.f, Width - 20.f, bEnabled ? Ink : Faded(), EDuckTextAlign::Center,
+		DrawButtonBoard(AX * S, AY * S, Width * S, AH * S, bPrimary, bHover, bEnabled);
+		U.Text(Label, CX, AY + (Note.IsEmpty() ? 27.f : 19.f), bPrimary ? 25.f : 18.f, Width - 20.f, Ink, EDuckTextAlign::Center,
 			bPrimary ? EDuckTextStyle::SectionHeader : EDuckTextStyle::MenuText);
-		if (!Note.IsEmpty()) U.Text(Note, CX, 675.f, 13.f, Width - 12.f, bEnabled ? Ink : Reed(), EDuckTextAlign::Center);
+		if (!Note.IsEmpty()) U.Text(Note, CX, AY + 41.f, 14.f, Width - 12.f, bEnabled ? Ink : Reed(), EDuckTextAlign::Center);
 		return bHover && bClick;
 	};
 
-	const float SideW = InnerW * 0.32f;
-	const float MainW = InnerW * 0.65f;
 	if (IsLeaveArmed(PC))
 	{
 		if (Action(Left, SideW, TEXT("Cancel"), FString(), false, true))
@@ -546,36 +671,21 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 			DisarmLeave();
 			return true;
 		}
-		if (Action(Right - MainW, MainW, TEXT("End game"), TEXT("This closes the party for everyone"), true, true))
+		if (Action(MainX, MainW, TEXT("End game"), TEXT("This closes the party for everyone"), true, true))
 		{
 			RequestLeaveParty(PC);
 			return true;
 		}
 		return false;
 	}
-	if (bLobby && PartyView.bHost)
-	{
-		// The host's test map shares the place of the leave button
-		auto Small = [&](float Y, const TCHAR* Label, bool bEnabled)
-		{
-			const bool bHover = bEnabled && U.Over(Left, Y, SideW, 27.f);
-			U.Button(Label, Left, Y, SideW, 27.f, 14.f, false, bHover, bEnabled);
-			return bHover && bClick;
-		};
-		if (Small(634.f, TEXT("Leave"), true))
-		{
-			RequestLeaveParty(PC);
-			return true;
-		}
-		if (Small(665.f, TEXT("[R] Old maps (test)"), PartyView.bCanStart))
-		{
-			PC->EmbarkOldMaps();
-			return true;
-		}
-	}
-	else if (Action(Left, SideW, TEXT("Leave"), FString(), false, true))
+	if (Action(Left, SideW, TEXT("Leave"), FString(), false, true))
 	{
 		RequestLeaveParty(PC);
+		return true;
+	}
+	if (bLobby && PartyView.bHost && DrawQuietLink(U, TEXT("R"), TEXT("Old maps (test)"), MainX, DuckMenuKit::LinkY, bClick, PartyView.bCanStart))
+	{
+		PC->EmbarkOldMaps();
 		return true;
 	}
 
@@ -598,7 +708,7 @@ bool ADuckHUD::DrawPartyLobby(ADuckPlayerController* PC, float S, float PanelX, 
 		Label = PartyView.bReady ? TEXT("Not ready") : TEXT("Ready");
 		Note = PartyView.bReady ? TEXT("You are ready. Waiting for the host") : TEXT("Tells the host you can start");
 	}
-	if (Action(Right - MainW, MainW, Label, Note, !PartyView.bReady || PartyView.bHost || !bLobby, bEnabled))
+	if (Action(MainX, MainW, Label, Note, !PartyView.bReady || PartyView.bHost || !bLobby, bEnabled))
 	{
 		PC->ConfirmChampion();
 		return true;
@@ -626,44 +736,59 @@ void ADuckHUD::DrawDifficultyPicker(ADuckPlayerController* PC, float S, float Pa
 {
 	DifficultyRect = FBox2D(ForceInit);
 	const auto* GS = GetWorld()->GetGameState<ADuckGameState>();
-	if (!GS || PartyView.bChoosingChampion) return;	// A late joiner reads it in the ribbon
+	if (!GS) return;
 
 	const FMenuSpace U(*this, 0.f, 0.f, S, PC);
-	const bool bParty = PartyView.bInParty;
-	const bool bReadOnly = bParty && !PartyView.bHost;
-	// Between the roster and the skins. Solo it sits under the title.
-	const float RoomLeft = bParty ? 18.f + LobbyRosterWidth(PanelX) + 20.f : 24.f;
-	const float RoomRight = PanelX - SkinPickerWidth - 14.f;
-	const float W = FMath::Min(318.f, RoomRight - RoomLeft);
-	const float Mid = FMath::Clamp(bParty ? (RoomLeft + RoomRight) * 0.5f : Canvas->ClipX / S * 0.31f, RoomLeft + W * 0.5f, RoomRight - W * 0.5f);
-	const float X = Mid - W * 0.5f;
-	const float RibbonMid = bParty ? (RoomLeft + PanelX - 24.f) * 0.5f : Mid;
-	const float RibbonW = 2.f * FMath::Min(RibbonMid - RoomLeft, PanelX - 24.f - RibbonMid);
-	constexpr float Y = 446.f;
-	constexpr float H = 54.f;
-	constexpr float ButtonY = Y + 23.f;
-	constexpr float ButtonH = 26.f;
-	U.Board(Bottle(0.92f), X, Y, W, H);
-	U.Text(bReadOnly ? TEXT("Difficulty, chosen by the host") : TEXT("Difficulty, [G] or gamepad Y"), Mid, Y + 11.f, 13.f, W - 16.f, Feather(), EDuckTextAlign::Center);
+	const float X = PanelX + 27.f;
+	const float W = Canvas->ClipX / S - 45.f - X;
+	constexpr float Y = DuckMenuKit::DifficultyY;
+	if (PartyView.bChoosingChampion)
+	{
+		const FString Info = GS->StagePhase == EDuckStagePhase::TeamWipe
+			? FString(TEXT("You can drop in once the host rises again."))
+			: FString::Printf(TEXT("Stage %d is under way on %s. Pick a champion and drop in."), GS->StageIndex, DuckScaling::DifficultyName(GS->Difficulty));
+		U.Text(GS->StagePhase == EDuckStagePhase::TeamWipe ? TEXT("The party has fallen") : TEXT("The run has begun"), X, Y + 26.f, 20.f, W, BillLit(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+		U.Paragraph(Info, X, Y + 54.f, 16.f, 22.f, W, 3, Feather());
+		return;
+	}
 
+	const bool bReadOnly = PartyView.bInParty && !PartyView.bHost;
+	U.Text(bReadOnly ? TEXT("Difficulty, chosen by the host") : TEXT("Difficulty"), X, Y + 14.f, 17.f, W * 0.7f, Feather(), EDuckTextAlign::Left, EDuckTextStyle::SectionHeader);
+	if (!bReadOnly)
+	{
+		const float PadW = U.Width(TEXT("or gamepad Y"), 14.f);
+		U.Text(TEXT("or gamepad Y"), X + W, Y + 14.f, 14.f, PadW + 2.f, Reed(), EDuckTextAlign::Right);
+		DrawKeyCap(U, TEXT("G"), X + W - PadW - 30.f, Y + 14.f);
+	}
+
+	// One track with three places; the brass plate slides to the chosen one.
+	constexpr float TrackY = Y + 30.f;
+	constexpr float TrackH = 36.f;
+	constexpr int32 Choices = int32(EDuckDifficulty::Hard) + 1;
+	const float Pitch = W / Choices;
+	const float Plate = Ease(DuckMenuKit::Key(TEXT("Difficulty")), float(GS->Difficulty), 0.14f);
+	U.Board(Hollow(), X, TrackY, W, TrackH);
+	U.Board(bReadOnly ? Reed() : Bill(), X + Plate * Pitch + 3.f, TrackY + 3.f, Pitch - 6.f, TrackH - 6.f, 3.f);
 	EDuckDifficulty Shown = GS->Difficulty;
-	const float Pitch = (W - 8.f) / 3.f;
-	for (int32 I = 0; I <= int32(EDuckDifficulty::Hard); ++I)
+	for (int32 I = 0; I < Choices; ++I)
 	{
 		const auto Choice = EDuckDifficulty(I);
-		const float BX = X + 6.f + I * Pitch;
-		const float BW = Pitch - 4.f;
-		const bool bPicked = Choice == GS->Difficulty;
-		const bool bOver = U.Over(BX, ButtonY, BW, ButtonH);
-		const bool bLit = bOver && !bReadOnly;
+		const bool bOver = U.Over(X + I * Pitch, TrackY, Pitch, TrackH);
 		if (bOver) Shown = Choice;
-		U.Button(DuckScaling::DifficultyName(Choice), BX, ButtonY, BW, ButtonH, 14.f, bPicked, bLit, bPicked || !bReadOnly);
-		if (bLit && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) PC->ChooseDifficulty(Choice);
+		if (bOver && !bReadOnly)
+		{
+			U.Focus(X + I * Pitch + 3.f, TrackY + 3.f, Pitch - 6.f, TrackH - 6.f);
+			if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) PC->ChooseDifficulty(Choice);
+		}
+		const float On = 1.f - FMath::Clamp(FMath::Abs(Plate - I), 0.f, 1.f);
+		U.Text(DuckScaling::DifficultyName(Choice), X + (I + 0.5f) * Pitch, TrackY + TrackH * 0.46f, 17.f, Pitch - 16.f,
+			FMath::Lerp(bReadOnly ? Faded() : Feather(), Bark(), On), EDuckTextAlign::Center);
 	}
-	DifficultyRect = FBox2D(FVector2D(X, Y) * S, FVector2D(X + W, Y + H) * S);
+	DifficultyRect = FBox2D(FVector2D(X, TrackY) * S, FVector2D(X + W, TrackY + TrackH) * S);
 
-	if (!bParty) U.Board(Bottle(0.92f), RibbonMid - RibbonW * 0.5f, 508.f, RibbonW, 29.f);
-	U.Text(DescribeDifficulty(Shown), RibbonMid, bParty ? 514.f : 522.5f, 14.5f, RibbonW - 16.f, DifficultyInk(Shown), EDuckTextAlign::Center);
+	const FString Effect = DescribeDifficulty(Shown);
+	if (U.Width(Effect, 14.5f) * 0.9f <= W) U.Text(Effect, X, Y + 82.f, 14.5f, W, DifficultyInk(Shown));
+	else U.Paragraph(Effect, X, Y + 78.f, 13.f, 14.f, W, 2, DifficultyInk(Shown));
 }
 
 // ============================================================================
