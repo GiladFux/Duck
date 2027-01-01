@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 import hub
 import steps
+import usage
 
 FAKE = '''#!/usr/bin/env python3
 import json, sys, time
@@ -187,15 +188,49 @@ class HubTest(unittest.TestCase):
                            [("g1", json.dumps([self.root.as_uri()]), 0), ("g2", json.dumps([self.root.as_uri()]), 1)])
         db.close()
         with mock.patch.object(hub.Path, "home", lambda: home):
-            (item,) = hub.terminal_sessions(set())[0]
+            (item,) = hub.terminal_sessions(set())
         self.assertEqual((item["title"], item["last"], item["provider"]), ("Boots", "It broke.", "gemini"))
         cards = steps.build(self.hub.sessions.events("gemini", item["path"]))[0]["steps"]
         self.assertEqual([(c["kind"], c["title"], c["errors"]) for c in cards],
                          [("added", "Boots", 0), ("tested", "Test workflow", 1), ("note", "It broke", 0)])
         report = {"command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [
             {"window": "weekly", "remaining_fraction": .78}, {"window": "5h", "remaining_fraction": .16}]}]}}}
-        with mock.patch.object(hub, "run", lambda *a, **k: mock.Mock(stdout=json.dumps(report))):
-            self.assertEqual(hub.gemini_usage(), {"5h": 84, "week": 22})
+        with mock.patch.object(usage, "run", lambda *a, **k: mock.Mock(stdout=json.dumps(report))):
+            self.assertEqual(usage.gemini("agy", None), {"5h": 84, "week": 22})
+
+    def test_claude_usage_stops_if_it_ever_costs_tokens(self):
+        text = "Current session: 41% used\nCurrent week (all models): 63% used"
+        answer = {"num_turns": 0, "total_cost_usd": 0, "usage": {"output_tokens": 0}, "result": text}
+        with mock.patch.object(usage.subprocess, "run", lambda *a, **k: mock.Mock(stdout=json.dumps(answer))), \
+                mock.patch.object(usage, "claude_allowed", True), mock.patch("builtins.print"):
+            self.assertEqual(usage.claude("claude", None), {"5h": 41, "week": 63})
+            answer["num_turns"] = 1
+            self.assertIsNone(usage.claude("claude", None))
+            self.assertFalse(usage.claude_allowed)
+
+    def test_viewing_the_site_never_runs_an_ai(self):
+        self.jobs(ja="pass")
+        one = self.make()
+        self.settle(one)
+        number = self.hub.run_checks({"folder": str(self.root), "jobs": ["ja"]})
+        self.finish(number)
+        server = hub.ThreadingHTTPServer(("127.0.0.1", 0), hub.Handler)
+        hub.Handler.hub, hub.Handler.port = self.hub, server.server_port
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        ran, real = [], subprocess.Popen
+
+        def watch(argv, *args, **options):
+            ran.append(Path(str(argv[0])).name)
+            return real(argv, *args, **options)
+        with mock.patch.object(subprocess, "Popen", watch), mock.patch.object(hub.Path, "home", lambda: self.root):
+            for path in ("", "app.js", "api/state", f"api/agent?id={one}", f"api/changes?id={one}", f"api/map?source=agent-{one}",
+                         f"api/log?pipeline={number}&job=ja", "api/skills", "api/team"):
+                urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/{path}").read()
+            for work in (self.hub.tick, self.hub.pipelines.tick, self.hub.scan):
+                work()
+        self.assertEqual(set(ran), {"git"})
 
     def test_map_shows_pipelines_and_keeps_ai_titles(self):
         self.jobs(ja="pass")

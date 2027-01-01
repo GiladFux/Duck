@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from common import (LOCK, ROOT, HubError, changed_files, child_env, clip, git, proc_start, run, spawn, stop_tree, write_json)
 import steps
+import usage
 from pipelines import Pipelines, load_config
 
 HERE = Path(__file__).resolve().parent
@@ -80,7 +81,7 @@ def command(provider, access, model, session, prompt):
 
 
 def parse(provider, line, view):
-    """Fold one line of CLI output into view: events, session, error, denied, tokens, limits."""
+    """Fold one line of CLI output into view: events, session, error, denied, tokens."""
     try:
         data = json.loads(line)
     except ValueError:
@@ -115,11 +116,6 @@ def parse(provider, line, view):
                 for event in events[-20:]:
                     if event.get("id") in made and event.get("files"):
                         event["new"] = True
-        elif kind == "rate_limit_event":
-            windows = (data.get("rate_limit_info") or {}).get("unifiedWindows") or {}
-            view["limits"] = {label: round(100 * windows[key]["utilization"]) for key, label in
-                              (("five_hour", "5h"), ("seven_day", "week"))
-                              if windows.get(key, {}).get("utilization") is not None}
         elif kind == "result":
             view["tokens"] += (data.get("usage") or {}).get("output_tokens", 0)
             view["denied"] = [d.get("tool_name", "tool") for d in data.get("permission_denials") or []]
@@ -234,7 +230,7 @@ class Hub:
         """Parse any new output. The raw CLI files are the only record, so restarts lose nothing."""
         view = self.views.setdefault(agent["id"], {
             "events": [], "session": None, "error": None, "denied": [], "tokens": 0,
-            "limits": None, "turn": -1, "offset": 0})
+            "turn": -1, "offset": 0})
         for index, turn in enumerate(agent["turns"]):
             if index < view["turn"]:
                 continue
@@ -257,8 +253,6 @@ class Hub:
                     print(f"Skipped a {agent['provider']} line: {error!r}", flush=True)
         if view["session"]:
             agent["session"] = view["session"]
-        if view["limits"]:
-            self.limits["claude"] = view["limits"]
         return view
 
     def alive(self, agent):
@@ -632,12 +626,19 @@ class Hub:
             diff += git("diff", "--no-index", "--no-color", "--no-ext-diff", "--", os.devnull, name, cwd=folder).stdout
         return {"files": changed_files(folder), "diff": clip(diff, 200_000)}
 
-    def usage(self):
-        """Ask agy now and then; Claude and Codex usage comes from their own logs."""
-        used = gemini_usage()
-        if used:
-            with LOCK:
-                self.limits["gemini"] = used
+    def read_usage(self):
+        """Each tool reports its own plan usage. None of these calls runs a model."""
+        def read(name):
+            exe = shutil.which(PROVIDERS[name])
+            try:
+                return usage.READERS[name](exe, STATE) if exe else None
+            except (OSError, ValueError, LookupError, TypeError, AttributeError, StopIteration, subprocess.TimeoutExpired) as error:
+                print(f"{name} usage: {error!r}", flush=True)
+                return None
+        with ThreadPoolExecutor(3) as pool:
+            found = dict(zip(PROVIDERS, pool.map(read, PROVIDERS)))
+        with LOCK:  # a failed reading is left out rather than shown as an old number
+            self.limits = {name: value for name, value in found.items() if value}
 
     def scan(self):
         """Slow look at worktrees, ports and terminal sessions, off the request path."""
@@ -650,7 +651,7 @@ class Hub:
         overlaps = [{"file": f, "folders": names} for f, names in sorted(owners.items()) if len(names) > 1]
         with LOCK:
             mine = {a.get("session") for a in self.agents.values()}
-        external, limits = terminal_sessions(mine)
+        external = terminal_sessions(mine)
         paths = {e["id"]: {**e, "path": e.pop("path")} for e in external}
         with LOCK:
             self.paths = paths
@@ -658,7 +659,6 @@ class Hub:
                             "editor": port_open(8000), "blender": port_open(9876),
                             "unreal": unreal_open()}
             self.external = external
-            self.limits.update(limits)
 
 
 def unreal_open():
@@ -755,22 +755,9 @@ def gemini_sessions(mine, cutoff):
     return found
 
 
-def gemini_usage():
-    """Percent of the Gemini plan used, from agy's own report. It uses no quota."""
-    exe = shutil.which(PROVIDERS["gemini"])
-    if not exe:
-        return None
-    report = json.loads(run([exe, "usage", "--json"], timeout=40).stdout)
-    group = next(g for g in report["command"]["data"]["groups"] if "gemini" in g["name"].lower())
-    names = {"5h": "5h", "weekly": "week"}
-    used = {names[b["window"]]: round(100 * (1 - b["remaining_fraction"])) for b in group["buckets"]
-            if b.get("window") in names and b.get("remaining_fraction") is not None}
-    return {k: used[k] for k in ("5h", "week") if k in used}
-
-
 def terminal_sessions(mine):
     """Read-only look at Claude and Codex sessions from the last day in this project."""
-    found, limits, cutoff = [], {}, time.time() - 86400
+    found, cutoff = [], time.time() - 86400
     home = Path.home()
     encoded = re.sub(r"[^A-Za-z0-9]", "-", str(ROOT))
     for path in glob.glob(str(home / ".claude/projects" / (glob.escape(encoded) + "*") / "*.jsonl")):
@@ -796,7 +783,6 @@ def terminal_sessions(mine):
             continue
         if inside(item["folder"]) and not scripted:
             found.append({**item, "changed": changed})
-    newest = 0
     for path in glob.glob(str(home / ".codex/sessions/*/*/*/*.jsonl")):
         try:
             changed = os.path.getmtime(path)
@@ -815,13 +801,6 @@ def terminal_sessions(mine):
                         item["title"] = clip(text, 90)
                 elif body.get("type") == "message" and body.get("role") == "assistant":
                     item["last"] = text_of(body.get("content")) or item["last"]
-                elif body.get("type") == "token_count" and body.get("rate_limits") and changed > newest:
-                    now = time.time()
-                    limits["codex"] = {
-                        "5h" if w.get("window_minutes") == 300 else "week": round(w["used_percent"])
-                        for w in (body["rate_limits"].get("primary"), body["rate_limits"].get("secondary"))
-                        if w and w.get("used_percent") is not None and (w.get("resets_at") or now + 1) > now}
-            newest = max(newest, changed)
         except (OSError, ValueError):
             continue
         if inside(item["folder"]) and meta.get("id") not in mine and not helper:
@@ -830,7 +809,7 @@ def terminal_sessions(mine):
     for item in found:
         item["active"] = time.time() - item["changed"] < 90
         item["title"], item["last"] = item["title"] or "Untitled session", clip(item["last"], 1500)
-    return sorted(found, key=lambda s: -s["changed"])[:20], limits
+    return sorted(found, key=lambda s: -s["changed"])[:20]
 
 
 # ---------------------------------------------------------------- skills and team
@@ -993,7 +972,7 @@ def main():
     repeat(Handler.hub.tick, 1)
     repeat(Handler.hub.pipelines.tick, 1)
     repeat(Handler.hub.scan, 10)
-    repeat(Handler.hub.usage, 180)
+    repeat(Handler.hub.read_usage, 180)
     print(f"Agent hub: http://127.0.0.1:{args.port}  (Ctrl+C stops the page; running agents carry on)", flush=True)
     try:
         server.serve_forever()
