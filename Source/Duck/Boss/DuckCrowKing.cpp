@@ -599,12 +599,12 @@ TConstArrayView<float> ADuckCrowKing::PhaseStarts() const
 	return Starts;
 }
 
-bool ADuckCrowKing::ForceRoad(const FVector& Floor)
+bool ADuckCrowKing::ForceRoad(const FVector& Floor, ECrowAttack Next)
 {
 	ResetMove(.1f);
 	Roads.Add(ADuckCrowRoad::Plant(*this, Floor, 0.f));
 	TGuardValue<bool> Keep(bKeepRoads, true);
-	return ForceAttack(int32(ECrowAttack::Road));
+	return ForceAttack(int32(Next));
 }
 
 TArray<ADuckCrowRoad*> ADuckCrowKing::GetRoads() const
@@ -679,7 +679,7 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 			Shockwave(Feet(), 180.f, 1100.f + 200.f * GetRays(), 950.f, .6f, .4f);
 			if (GetRays() == 4) Shockwave(Feet(), 180.f, 1900.f, 950.f, .6f, 1.15f);
 		});
-		After(End + .25f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.15f); });
+		After(End + .25f, [this]() { Strike(ECrowPose::Worn); FinishAttack(Breath(1.15f)); });
 		return true;
 	case ECrowAttack::Plant:
 		End = Throw(0.f, BossPhase == 1 ? 3 : 4);
@@ -690,7 +690,7 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		End = StepOut(0.f, true);
 		// A second one, if there is another way
 		End = StepOut(End + .1f, false);
-		After(End + .3f, [this]() { Strike(ECrowPose::Worn); FinishAttack(.7f); });
+		After(End + .3f, [this]() { Strike(ECrowPose::Worn); FinishAttack(Breath(.7f)); });
 		return true;
 	case ECrowAttack::Lunge:
 		End = Dart(SideStep(0.f), .66f * Haste, false);
@@ -717,7 +717,7 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 	case ECrowAttack::Dive:
 		End = Swoop(TakeOff(0.f), false);
 		End = Swoop(End + .1f, true);
-		After(End + .1f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.5f); });
+		After(End + .1f, [this]() { Strike(ECrowPose::Worn); FinishAttack(Breath(1.5f)); });
 		return true;
 	case ECrowAttack::Rows:
 		End = TakeOff(0.f);
@@ -731,7 +731,7 @@ bool ADuckCrowKing::BeginAttack(int32 Next, ADuckPlayerCharacter& Target)
 		End = Row(End + .1f, 550.f);
 		End = Row(End, 0.f);
 		End = Swoop(End + .2f, true);
-		After(End + .1f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.7f); });
+		After(End + .1f, [this]() { Strike(ECrowPose::Worn); FinishAttack(Breath(1.7f)); });
 		return true;
 	case ECrowAttack::Pincer:
 	case ECrowAttack::Scissors:

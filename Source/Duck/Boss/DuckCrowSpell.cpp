@@ -41,6 +41,8 @@ void ADuckCrowSpell::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME_CONDITION(ADuckCrowSpell, Pace, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ADuckCrowSpell, Angle, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(ADuckCrowSpell, Hand, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(ADuckCrowSpell, SawAngle, COND_InitialOnly);
+	DOREPLIFETIME(ADuckCrowSpell, Orbit);
 	DOREPLIFETIME(ADuckCrowSpell, Back);
 	DOREPLIFETIME(ADuckCrowSpell, Broken);
 	DOREPLIFETIME(ADuckCrowSpell, Spot);
@@ -163,7 +165,7 @@ bool ADuckCrowSpell::GetFence(int32 Index, float Age, FVector& From, FVector& To
 namespace
 {
 	// When the storm turns how fast
-	constexpr float Whirls[][2] = {{ADuckCrowSpell::StormRise, 0.f}, {2.1f, .50f}, {ADuckCrowSpell::TurnSign, .50f}, {5.0f, 0.f}, {ADuckCrowSpell::TurnBack, 0.f}, {6.4f, -.62f}, {ADuckCrowSpell::StormSeconds, -.62f}};
+	constexpr float Whirls[][2] = {{ADuckCrowSpell::StormRise, 0.f}, {2.0f, .58f}, {ADuckCrowSpell::TurnSign, .58f}, {5.0f, 0.f}, {ADuckCrowSpell::TurnBack, 0.f}, {6.3f, -.64f}, {ADuckCrowSpell::StormSeconds, -.64f}};
 }
 
 float ADuckCrowSpell::Whirl(float Age)
@@ -173,15 +175,26 @@ float ADuckCrowSpell::Whirl(float Age)
 	return 0.f;
 }
 
-float ADuckCrowSpell::GetArm(int32 Index, double Radius, float Age) const
+float ADuckCrowSpell::Turned(float Age) const
 {
-	float Turned = 0.f;
+	float Sum = 0.f;
 	for (int32 I = 1; I < UE_ARRAY_COUNT(Whirls) && Age > Whirls[I - 1][0]; ++I)
 	{
 		const float Till = FMath::Min(Age, Whirls[I][0]);
-		Turned += (Till - Whirls[I - 1][0]) * .5f * (Whirls[I - 1][1] + Whirl(FMath::Min(Till, Whirls[I][0] - .0001f)));
+		Sum += (Till - Whirls[I - 1][0]) * .5f * (Whirls[I - 1][1] + Whirl(FMath::Min(Till, Whirls[I][0] - .0001f)));
 	}
-	return Angle + Hand * (Turned - float(Radius - StormEye) * .00028f) + Index * UE_TWO_PI / Arms;
+	return Sum;
+}
+
+FVector ADuckCrowSpell::GetSaw(int32 Index, float Age, double Radius) const
+{
+	const float At = SawAngle + Index * UE_TWO_PI / Saws - Hand * SawPace * Turned(Age);
+	return FVector(GetActorLocation().X, GetActorLocation().Y, FloorHeight) + FVector(FMath::Cos(At), FMath::Sin(At), 0.) * Radius;
+}
+
+float ADuckCrowSpell::GetArm(int32 Index, double Radius, float Age) const
+{
+	return Angle + Hand * (Turned(Age) - float(Radius - StormEye) * .00028f) + Index * UE_TWO_PI / Arms;
 }
 
 float ADuckCrowSpell::Touch(const ADuckPlayerCharacter& Player)
@@ -237,9 +250,11 @@ float ADuckCrowSpell::Touch(const ADuckPlayerCharacter& Player)
 			const double Off = FMath::Abs(FMath::FindDeltaAngleRadians(float(FMath::Atan2(To.Y, To.X)), GetArm(I, Radius, Age))) * Radius;
 			bIn = Radius < StormReach && Off * FMath::Cos(FMath::Atan(Radius * .00028)) < ArmWidth + 15.;
 		}
-		if (!bIn) return 0.f;
+		bool bSawn = false;
+		for (int32 I = 0; I < Saws; ++I) bSawn |= Near(GetSaw(I, Age - Step, Orbit), GetSaw(I, Age, Orbit)) < SawWidth + 20. && Foot.Z - GetActorLocation().Z < 220.;
+		if (!bIn && !bSawn) return 0.f;
 		Last = Now;
-		return .5f;
+		return bSawn ? .7f : .5f;
 	}
 	return 0.f;
 }
@@ -303,8 +318,9 @@ void ADuckCrowSpell::BeginPlay()
 		Dark->SetupAttachment(RootComponent);
 		Dark->RegisterComponent();
 	}
-	if (Kind == EDuckCrowSpell::Scythe)
+	if (Kind == EDuckCrowSpell::Scythe || Kind == EDuckCrowSpell::Storm)
 	{
+		ShownOrbit = Orbit;
 		auto Part = [this](const TCHAR* Name)
 		{
 			auto* Mesh = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
@@ -315,8 +331,8 @@ void ADuckCrowSpell::BeginPlay()
 			Mesh->RegisterComponent();
 			return Mesh;
 		};
-		Blade = Part(TEXT("Blade"));
-		for (int32 I = 0; I < 2; ++I)
+		for (int32 I = 0; I < (Kind == EDuckCrowSpell::Storm ? Saws : 1); ++I) Blades.Add(Part(TEXT("Blade")));
+		for (int32 I = 0; I < 2 * Blades.Num(); ++I)
 		{
 			Arcs.Add(Part(TEXT("Slash")));
 			Arcs.Last()->SetCastShadow(false);
@@ -408,7 +424,7 @@ void ADuckCrowSpell::DrawScythe(float Age)
 	if (!Home.Places.IsEmpty()) Rails(Home, ReturnTime(), Circles);
 
 	const bool bFlies = IsFlying(Age);
-	Blade->SetVisibility(bFlies);
+	Blades[0]->SetVisibility(bFlies);
 	for (UStaticMeshComponent* Arc : Arcs) Arc->SetVisibility(bFlies);
 	Light->SetVisibility(bFlies);
 	if (!bFlies) return;
@@ -417,17 +433,23 @@ void ADuckCrowSpell::DrawScythe(float Age)
 	// Out of his hand, low over the floor, and up into his hand again
 	const double Height = 95. + 120. * FMath::Square(FMath::Clamp(1.f - FMath::Min(Flown, End) / .3f, 0.f, 1.f));
 	const FVector Center = GetBlade(Age) + FVector(0., 0., Height);
+	Spin(0, Center, Flown * 19.f * Hand, Age);
+	Light->SetWorldLocation(Center + FVector(0., 0., 60.));
+}
+
+/** A blade that turns flat over the floor, with two arcs of light behind its edge */
+void ADuckCrowSpell::Spin(int32 Index, const FVector& Center, float Turn, float Age)
+{
+	const float Side = Turn < 0.f ? -1.f : 1.f;
 	const FQuat Lean(FRotator(9.f * FMath::Sin(Age * 3.f), 0.f, 9.f * FMath::Cos(Age * 3.f)));
-	const float Turn = Flown * 19.f * Hand;
-	const FVector Tip = Lean.RotateVector(FVector(FMath::Cos(Turn), FMath::Sin(Turn), 0.)), Lead = Lean.RotateVector(FVector(-FMath::Sin(Turn), FMath::Cos(Turn), 0.)) * Hand;
+	const FVector Tip = Lean.RotateVector(FVector(FMath::Cos(Turn), FMath::Sin(Turn), 0.)), Lead = Lean.RotateVector(FVector(-FMath::Sin(Turn), FMath::Cos(Turn), 0.)) * Side;
 	constexpr double Size = 1.3;
-	Blade->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZX(Tip, Lead).ToQuat(), Center - Tip * 80. * Size, FVector(Size)));
+	Blades[Index]->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZX(Tip, Lead).ToQuat(), Center - Tip * 80. * Size, FVector(Size)));
 	for (int32 I = 0; I < 2; ++I)
 	{
-		const FQuat Spin = Lean * FQuat(FVector::UpVector, Turn - Hand * (.75f + I * UE_PI));
-		Arcs[I]->SetWorldTransform(FTransform(Spin, Center, FVector(I ? 2.1 : 2.8, I ? 2.1 : 2.8, 3.)));
+		const FQuat Spin = Lean * FQuat(FVector::UpVector, Turn - Side * (.75f + I * UE_PI));
+		Arcs[2 * Index + I]->SetWorldTransform(FTransform(Spin, Center, FVector(I ? 2.1 : 2.8, I ? 2.1 : 2.8, 3.)));
 	}
-	Light->SetWorldLocation(Center + FVector(0., 0., 60.));
 }
 
 /** Threads at the height of a knee. A spark runs along each stroke before it snaps. */
@@ -476,6 +498,25 @@ void ADuckCrowSpell::DrawWeb(float Age)
 
 void ADuckCrowSpell::DrawStorm(float Age)
 {
+	// The scythes that come the other way, and the piece of their circle that they cross next
+	ShownOrbit = FMath::FInterpTo(ShownOrbit, Orbit, GetWorld()->GetDeltaSeconds(), 12.f);
+	const bool bSaws = Age > .5f && Age < StormSeconds;
+	for (UStaticMeshComponent* Mesh : Blades) Mesh->SetVisibility(bSaws);
+	for (UStaticMeshComponent* Arc : Arcs) Arc->SetVisibility(bSaws && Age > StormRise);
+	Light->SetVisibility(bSaws);
+	if (bSaws) for (int32 I = 0; I < Saws; ++I)
+	{
+		const float Drop = 1.f - FMath::Clamp((Age - .5f) / (StormRise - .5f), 0.f, 1.f);
+		const FVector Center = GetSaw(I, Age, ShownOrbit) + FVector(0., 0., 95. + 900. * Drop * Drop);
+		Spin(I, Center, -Hand * (1.f + Age * 17.f), Age);
+		if (!I) Light->SetWorldLocation(Center + FVector(0., 0., 60.));
+		constexpr int32 Pieces = 9;
+		for (int32 Piece = 0; Piece < Pieces; ++Piece) for (double Edge : {-1., 1.})
+		{
+			const float A = FMath::Max(Age, StormRise) + .1f * Piece, B = A + .1f;
+			Bar(Piece < 4 ? HotBars : DimBars, GetSaw(I, A, ShownOrbit + Edge * SawWidth), GetSaw(I, B, ShownOrbit + Edge * SawWidth), 13.f, 6.f, 7.f);
+		}
+	}
 	const FVector Middle(GetActorLocation().X, GetActorLocation().Y, FloorHeight);
 	const float Come = FMath::Clamp(Age / (StormRise * .8f), 0.f, 1.f), Leave = FMath::Clamp((StormSeconds + .35f - Age) / .35f, .01f, 1.f);
 	const bool bSign = Age > TurnSign && Age < TurnBack;

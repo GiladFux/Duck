@@ -338,7 +338,7 @@ public:
 	TArray<ADuckCrowSpark*> GetSparks() const;
 	void TakeForShade(AActor* InstigatorActor, float Damage, bool bWasCrit, const FVector& HitLocation);
 	/** For tests and pictures: plants one feather and begins to step out of it */
-	bool ForceRoad(const FVector& Floor);
+	bool ForceRoad(const FVector& Floor, ECrowAttack Next = ECrowAttack::Road);
 	/** For tests and pictures: so many rays reach him */
 	void ForceRays(int32 Count);
 	/** Each ray makes him quicker, without any he is slow. Never below what one can answer. */
@@ -350,7 +350,7 @@ protected:
 	virtual bool BeginAttack(int32 Next, ADuckPlayerCharacter& Target) override;
 	virtual float BeginPhase(int32 Phase) override;
 	virtual void Appear(bool bSeen) override;
-	virtual float Pause() const override { return BossPhase == 4 ? .75f - .135f * GetRays() : .45f - .06f * BossPhase; }
+	virtual float Pause() const override { return BossPhase == 4 ? .75f - .135f * GetRays() : BossPhase <= 2 ? .2f : .27f; }
 	virtual void Stalk(ADuckPlayerCharacter& Target, float DeltaTime) override;
 	virtual void TickKind(float DeltaTime) override;
 	virtual void ClearKind() override;
@@ -430,6 +430,9 @@ private:
 	bool BeginNightfall();
 	void Rake(float At);
 	void Pound(float At);
+	void Lash(float At, float Heat, int32 Most, bool bOnlyOutside);
+	/** How long he is open after an attack. He hardly tires in the first half of the fight. */
+	float Breath(float Rest) const { return BossPhase <= 2 ? Rest * .7f : Rest; }
 	void Ascend();
 	float Crash(float At, float Hunt, float Notice, bool bLast);
 	float Scatter(float At);

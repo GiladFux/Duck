@@ -305,6 +305,18 @@ namespace
 					if (FMath::Abs(Off) < FMath::Abs(Gap)) Gap = Off;
 				}
 				if (FMath::Abs(Gap) > .12) Way += Round * (Gap > 0. ? 1. : -1.);
+				// Off the circle of a scythe that comes the other way
+				for (int32 I = 0; I < ADuckCrowSpell::Saws; ++I) for (float In = 0.f; In < .9f && Age + In > ADuckCrowSpell::StormRise - .6f; In += .05f)
+				{
+					const double Need = ADuckCrowSpell::SawWidth + 75.;
+					if (FVector::Dist2D(Spell.GetSaw(I, Age + In, Spell.Orbit), Me + Hero.GetVelocity() * In) > Need) continue;
+					const double Off = Radius - Spell.Orbit;
+					// Inward if there is room: further out nobody keeps up with the gap.
+					const bool bIn = Radius > 620. ? Off < 90. : Radius > 480. && Off < -25.;
+					Way += Out * (bIn ? -2.5 : 2.5);
+					bHurry |= Need - FMath::Abs(Off) > In * Walk;
+					break;
+				}
 				if (Radius > 800.) Way -= Out * .8;
 				if (Radius < 560.) Way += Out * .8;
 			}
@@ -478,6 +490,15 @@ namespace
 			const FVector Floor = World->GetAuthGameMode<ADuckGameMode>()->GetWorldBuilder()->BossArenaCenter - FVector(0., 0., 140.);
 			auto* Stats = Hero->GetDuckAttributeSet();
 			const float DeltaTime = World->GetDeltaSeconds();
+			// One feather stands beside them and joins his cuts.
+			const bool bLashed = FCString::Stricmp(Case.Name, TEXT("Lashed")) == 0;
+			// Walks out of the star as soon as it hangs
+			if (!bLeft && FCString::Stricmp(Case.Name, TEXT("WebOut")) == 0 && King->GetSpell() && King->GetSpell()->Kind == EDuckCrowSpell::Web)
+			{
+				bLeft = true;
+				const FVector Star = King->GetSpell()->GetActorLocation();
+				Hero->SetActorLocation(Star + (Floor - Star).GetSafeNormal2D().RotateAngleAxis(90., FVector::UpVector) * 1250. + FVector(0., 0., 96.), false, nullptr, ETeleportType::TeleportPhysics);
+			}
 			if (Age == 0.f)
 			{
 				King->SetActorLocation(Floor + FVector(0., 0., UDuckCrowBody::HalfHeight + 2.), false, nullptr, ETeleportType::TeleportPhysics);
@@ -488,7 +509,7 @@ namespace
 				World->GetFirstPlayerController()->SetControlRotation(FRotator(-10.f, 0.f, 0.f));
 				Watched = Stats;
 				Listener = Stats->OnDamageTaken.AddLambda([this](AActor*, float Damage, bool, FVector) { if (Age > .0f) Hits.Add(Damage); });
-				const bool bStarted = Case.Attack == C::Road ? King->ForceRoad(Floor + FVector(-Case.Distance, 330., 0.)) : King->ForceAttack(int32(Case.Attack));
+				const bool bStarted = bLashed ? King->ForceRoad(Floor + FVector(-Case.Distance - 250., 650., 0.), C::Chain) : Case.Attack == C::Road ? King->ForceRoad(Floor + FVector(-Case.Distance, 330., 0.)) : King->ForceAttack(int32(Case.Attack));
 				if (!Test->TestTrue(Name + TEXT(" starts"), bStarted)) return true;
 			}
 			++Frames;
@@ -512,6 +533,7 @@ namespace
 			else Test->TestTrue(Name + TEXT(": it hits"), Hits.Num() > 0);
 			// In the last phase his afterimage repeats them.
 			if (Case.Attack == C::Chain && !Case.bAnswer && King->BossPhase == 4) Test->TestTrue(TEXT("All three cuts and their echo hit whoever stands still"), Hits.Num() > 3);
+			else if (bLashed && !Case.bAnswer) Test->TestTrue(TEXT("The feather strikes too"), Hits.Num() > 3);
 			else if (Case.Attack == C::Chain && !Case.bAnswer) Test->TestEqual(TEXT("All three cuts hit whoever stands still"), Hits.Num(), 3);
 			if (IsShadow(Case.Attack))
 			{
@@ -546,6 +568,7 @@ namespace
 		FDelegateHandle Listener;
 		float Age = 0.f;
 		int32 Shot = 0, Most = 0, Frames = 0;
+		bool bLeft = false;
 		bool bHint = false, bFlew = false;
 	};
 }
@@ -584,7 +607,9 @@ bool FDuckCrowKingTest::RunTest(const FString& Parameters)
 	// New attacks per part of the fight. Each part keeps to its own list.
 	static const TArray<FCrowCase> BladeOne = {
 		{TEXT("Reaper"), C::Reaper, 950., false}, {TEXT("Reaper"), C::Reaper, 950., true}, {TEXT("Reaper"), C::Reaper, 350., true},
-		{TEXT("Web"), C::Web, 900., false}, {TEXT("Web"), C::Web, 900., true}
+		{TEXT("Web"), C::Web, 900., false}, {TEXT("Web"), C::Web, 900., true},
+		{TEXT("WebOut"), C::Web, 900., false}, {TEXT("WebOut"), C::Web, 900., true},
+		{TEXT("Lashed"), C::Chain, 700., false}, {TEXT("Lashed"), C::Chain, 700., true}
 	};
 	static const TArray<FCrowCase> BladeTwo = {
 		{TEXT("Maelstrom"), C::Maelstrom, 1000., false}, {TEXT("Maelstrom"), C::Maelstrom, 1000., true},

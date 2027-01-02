@@ -149,7 +149,7 @@ bool ADuckCrowKing::BeginReaper()
 				MulticastSpawnVfx(Feet() + FVector(0., 0., 180.), GetSpellColor(), 40.f, 240.f, .25f, EDuckVfxShape::SphereBurst);
 			});
 			// Its weight pulls him round and down on his knee.
-			After(Arrives + .5f, [this]() { Strike(ECrowPose::Worn); FinishAttack(1.35f); });
+			After(Arrives + .5f, [this]() { Strike(ECrowPose::Worn); FinishAttack(Breath(1.35f)); });
 		});
 	});
 	return true;
@@ -171,6 +171,52 @@ void ADuckCrowKing::Pound(float At)
 		Cry(TEXT("SFX_StoneSlam"), 1.f, .9f);
 		HitFan(Feet(), GetActorForwardVector(), Reach, 180.f, 190.f, .55f, 750.f);
 		Shockwave(Feet(), Reach, 2000.f, 1050.f, .5f);
+	});
+}
+
+/** Threads shoot out of the nearest feathers that still stand, straight through each hero. Breaking feathers ends it. */
+void ADuckCrowKing::Lash(float At, float Heat, int32 Most, bool bOnlyOutside)
+{
+	After(At, [=, this]()
+	{
+		struct FThread { TWeakObjectPtr<ADuckCrowRoad> Feather; FVector From, To; };
+		TArray<FThread> Threads;
+		for (const ADuckPlayerCharacter* Player : LivingPlayers())
+		{
+			const FVector Foot = Player->GetCharacterMovement()->GetActorFeetLocation();
+			if (bOnlyOutside)
+			{
+				if (!Spell.IsValid() || Spell->Kind != EDuckCrowSpell::Web || Spell->Points.Num() < 5) return;
+				bool bInside = true;
+				for (int32 I = 0; I < 5; ++I)
+				{
+					const FVector A = Spell->Points[I], Side = FVector(Spell->Points[(I + 1) % 5]) - A;
+					bInside &= Side.X * (Foot.Y - A.Y) - Side.Y * (Foot.X - A.X) > 0.;
+				}
+				if (bInside) continue;
+			}
+			TArray<ADuckCrowRoad*> Near = GetRoads().FilterByPredicate([&](const ADuckCrowRoad* Road) { const double Far = FVector::Dist2D(Road->GetFloor(), Foot); return Far > 120. && Far < 2400.; });
+			Near.Sort([&](const ADuckCrowRoad& A, const ADuckCrowRoad& B) { return FVector::Dist2D(A.GetFloor(), Foot) < FVector::Dist2D(B.GetFloor(), Foot); });
+			for (int32 I = 0; I < FMath::Min(Most, Near.Num()); ++I)
+			{
+				const FVector From = Near[I]->GetFloor(), Way = (Lead(*Player, .12f) - From).GetSafeNormal2D();
+				Threads.Add({Near[I], From, From + Way * (FVector::Dist2D(From, Foot) + 700.)});
+				WarnLane(From, Threads.Last().To, ADuckCrowSpell::StrokeWidth, Heat);
+			}
+		}
+		if (Threads.IsEmpty()) return;
+		Cry(TEXT("SFX_ShadowCast"), 1.5f, .6f);
+		After(GetAttackTime() + Heat, [this, Threads]()
+		{
+			for (const FThread& Thread : Threads)
+			{
+				if (!Thread.Feather.IsValid() || !Thread.Feather->IsStanding()) continue;
+				MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc"), (Thread.From + Thread.To) * .5, .8f, 1.3f);
+				MulticastSpawnVfx(Thread.To, GetSpellColor(), 30.f, 200.f, .25f, EDuckVfxShape::SphereBurst);
+				HitLane(Thread.From, Thread.To, ADuckCrowSpell::StrokeWidth, 190.f, .5f, 0.f);
+				if (IsDead()) return;
+			}
+		});
 	});
 }
 
@@ -201,7 +247,7 @@ void ADuckCrowKing::Rake(float At)
 bool ADuckCrowKing::BeginWeb()
 {
 	constexpr double Wide = 760.;
-	constexpr float Windup = .7f;
+	constexpr float Windup = .55f;
 	After(0.f, [this]()
 	{
 		ADuckPlayerCharacter* Target = Aim();
@@ -278,19 +324,26 @@ bool ADuckCrowKing::BeginWeb()
 				if (!Spell.IsValid() || !Spell->GetStroke(I, A, B)) return;
 				MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_LightningArc.SFX_LightningArc"), (A + B) * .5, .7f, .9f + .12f * I);
 			});
+			// Whoever has left the star is hunted by its feathers, in the same rhythm.
+			for (int32 I = 0; I < ADuckCrowSpell::Strokes; ++I) Lash(From + ADuckCrowSpell::SnapTime(I) - ADuckCrowSpell::StrokeHeat + .06f, ADuckCrowSpell::StrokeHeat, 1, true);
 			After(From + ADuckCrowSpell::NooseStart, [this]()
 			{
 				// He takes the fence in both hands, and pulls.
 				Strike(ECrowPose::Pull, ADuckCrowSpell::NooseWarn);
 				Cry(TEXT("SFX_DuckQuack"), .5f, 1.1f);
 			});
-			After(From + ADuckCrowSpell::NooseStart + ADuckCrowSpell::NooseWarn, [this, Middle]() { MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), Middle, 1.2f, .7f); });
+			After(From + ADuckCrowSpell::NooseStart + ADuckCrowSpell::NooseWarn, [this, Middle]() 
+			{
+				MulticastWorldSfx(TEXT("/Game/Duck/Audio/SFX_DashWhoosh.SFX_DashWhoosh"), Middle, 1.2f, .7f);
+				// Inward goes the fence, outward a wave: both have to be jumped.
+				Shockwave(Middle, 800.f, 2800.f, 1000.f, .5f);
+			});
 			After(From + ADuckCrowSpell::WebSeconds, [this, Middle]()
 			{
 				MulticastSpawnVfx(Middle + FVector(0., 0., 40.), GetSpellColor(), 30.f, 260.f, .3f, EDuckVfxShape::SphereBurst);
 				EndSpell(0.f);
 				Strike(ECrowPose::Worn);
-				FinishAttack(1.1f);
+				FinishAttack(Breath(1.1f));
 			});
 		});
 	});
@@ -324,9 +377,17 @@ bool ADuckCrowKing::BeginMaelstrom()
 			It.Hand = FMath::RandBool() ? 1.f : -1.f;
 			// His prey begins in the middle of a gap.
 			const double Own = FMath::Atan2(To.Y, To.X) + UE_PI / ADuckCrowSpell::Arms;
+			It.SawAngle = float(FMath::Atan2(To.Y, To.X) + UE_PI * .5);
+			It.Orbit = float(FMath::Clamp(To.Size2D(), 480., 1900.));
 			It.Angle = float(Own) + It.Hand * float(FMath::Max(0., To.Size2D() - ADuckCrowSpell::StormEye)) * .00028f;
 		});
 		Cry(TEXT("SFX_DuckQuack"), .42f, 1.3f);
+	});
+	After(Starts + .5f, [this]()
+	{
+		// His own blade is one of the three.
+		SetArmed(false);
+		Cry(TEXT("SFX_ScytheThrow"), .6f, 1.2f);
 	});
 	After(Squat + Climb + .05f, [this]() { Aim(); Strike(ECrowPose::Conduct); });
 	for (float Gust : {ADuckCrowSpell::StormRise, 3.f, 6.1f, 7.5f}) After(Starts + Gust, [this]() { Cry(TEXT("SFX_GaleCast"), .6f, .9f); });
@@ -342,6 +403,7 @@ bool ADuckCrowKing::BeginMaelstrom()
 	After(Starts + ADuckCrowSpell::StormSeconds, [this]()
 	{
 		// The crows leave him, and he drops like a stone.
+		SetArmed(true);
 		EndSpell(.35f);
 		FVector Floor;
 		if (!FindRoom(FVector(ArenaCenter.X, ArenaCenter.Y, FloorZ()), Floor)) Floor = FVector(ArenaCenter.X, ArenaCenter.Y, FloorZ());
@@ -354,7 +416,7 @@ bool ADuckCrowKing::BeginMaelstrom()
 		Land();
 		Cry(TEXT("SFX_StoneSlam"), 1.3f, .9f);
 		MulticastSpawnVfx(Feet() + FVector(0., 0., 20.), GetSpellColor(), 60.f, 300.f, .35f, EDuckVfxShape::ShockwaveRing);
-		FinishAttack(2.3f);
+		FinishAttack(Breath(2.3f));
 	});
 	return true;
 }
@@ -377,15 +439,16 @@ bool ADuckCrowKing::BeginNightfall()
 	});
 	After(Fold, [this]() { Ascend(); });
 	float End = Fold + .2f;
-	End = Crash(End, 1.35f, .8f, false);
-	End = Crash(End + .5f, .95f, .68f, false);
-	End = Crash(End + .5f, .7f, .6f, true);
+	End = Crash(End, 1.1f, .7f, false);
+	End = Crash(End + .5f, .8f, .62f, false);
+	End = Crash(End + .5f, .65f, .57f, false);
+	End = Crash(End + .5f, .55f, .55f, true);
 	After(End + .05f, [this]()
 	{
 		// The blade is in the floor up to its barbs. He tears at it.
 		EndSpell(.5f);
 		Strike(ECrowPose::Stuck);
-		FinishAttack(2.4f);
+		FinishAttack(Breath(2.4f));
 	});
 	return true;
 }
@@ -485,6 +548,13 @@ void ADuckCrowKing::TickBlade(float DeltaTime)
 		}
 		return;
 	}
+	if (Spell->Kind == EDuckCrowSpell::Storm)
+	{
+		// The scythes creep to the circle on which the nearest hero runs.
+		double Nearest = 1.e9;
+		for (const ADuckPlayerCharacter* Player : LivingPlayers()) Nearest = FMath::Min(Nearest, FVector::Dist2D(Player->GetActorLocation(), Spell->GetActorLocation()));
+		if (Nearest < 1.e8) Spell->Orbit = FMath::FInterpConstantTo(Spell->Orbit, float(FMath::Clamp(Nearest, 480., 1900.)), DeltaTime, ADuckCrowSpell::SawCreep);
+	}
 	for (ADuckPlayerCharacter* Player : LivingPlayers())
 	{
 		const float Damage = Spell->Touch(*Player);
@@ -555,19 +625,22 @@ float ADuckCrowKing::Scatter(float At)
 float ADuckCrowKing::CutDance()
 {
 	float End = 0.f;
+	// Quicker while he is fresh, and the feathers that stand around join in.
+	const float Q = BossPhase <= 2 ? .88f : 1.f;
+	auto Join = [this](float At) { if (BossPhase <= 2) Lash(At, .7f, 2, false); return At; };
 	switch (Dance = (Dance + FMath::RandRange(1, 2)) % 3)
 	{
 	case 0:
-		End = Cut(Close(End, 330.), true, .5f, .8f);
-		End = Cut(Scatter(End + .14f), false, .5f, .8f);
-		return Chop(Close(End + .1f, 290.), .95f);
+		End = Cut(Close(End, 330.), true, .5f * Q, .8f);
+		End = Cut(Scatter(End + .14f), false, .5f * Q, .8f);
+		return Chop(Join(Close(End + .1f, 290.)), .95f * Q);
 	case 1:
-		End = Cut(Close(End, 330.), true, .5f, .8f);
-		End = Cut(Close(End + .06f, 330.), false, .46f, .8f);
-		return Chop(Scatter(End + .3f), .9f);
+		End = Cut(Close(End, 330.), true, .5f * Q, .8f);
+		End = Cut(Close(End + .06f, 330.), false, .46f * Q, .8f);
+		return Chop(Join(Scatter(End + .3f)), .9f * Q);
 	default:
-		End = Cut(Scatter(End), true, .52f, .8f);
-		End = Cut(Close(End + .3f, 330.), false, .48f, .8f);
-		return Chop(Scatter(End + .14f), .9f);
+		End = Cut(Scatter(End), true, .52f * Q, .8f);
+		End = Cut(Close(End + .3f, 330.), false, .48f * Q, .8f);
+		return Chop(Join(Scatter(End + .14f)), .9f * Q);
 	}
 }

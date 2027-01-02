@@ -64,8 +64,8 @@ public:
 
 	// The web
 	static constexpr int32 Strokes = 5;
-	static constexpr float WebGrow = .6f, StrokeStep = .45f, StrokeHeat = .75f, StrokeWidth = 62.f;
-	static constexpr float NooseStart = WebGrow + 4 * StrokeStep + StrokeHeat + .25f, NooseWarn = .7f, NooseSeconds = .95f;
+	static constexpr float WebGrow = .6f, StrokeStep = .38f, StrokeHeat = .66f, StrokeWidth = 62.f;
+	static constexpr float NooseStart = WebGrow + 4 * StrokeStep + StrokeHeat + .25f, NooseWarn = .6f, NooseSeconds = .85f;
 	static constexpr float WebSeconds = NooseStart + NooseWarn + NooseSeconds;
 	static constexpr float FenceHeight = 50.f;
 	/** One stroke of the star. False when a feather of it is gone. */
@@ -79,6 +79,12 @@ public:
 	static constexpr float StormRise = 1.35f, TurnSign = 4.6f, TurnBack = 5.7f, StormSeconds = 8.9f;
 	static float Whirl(float Age);		// Radians a second, before Hand
 	float GetArm(int32 Index, double Radius, float Age) const;
+	// Three scythes run against the storm, on a circle that creeps to where its prey runs.
+	static constexpr int32 Saws = 3;
+	static constexpr float SawWidth = 115.f, SawPace = 1.8f, SawCreep = 170.f;
+	UPROPERTY(Replicated) float SawAngle = 0.f;		// Of the first one at the start, radians
+	UPROPERTY(Replicated) float Orbit = 900.f;
+	FVector GetSaw(int32 Index, float Age, double Radius) const;
 
 	// The shadow
 	static constexpr float ShadowRadius = 290.f;
@@ -106,13 +112,16 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Hot;		// The same, about to strike
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Bodies;
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Wings;
-	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Blade;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Arcs;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Light;
 	UPROPERTY(Transient) TObjectPtr<UPostProcessComponent> Dark;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Pool;
 	TArray<FTransform> DimBars, HotBars, Birds, Feathers;
 
+	float Turned(float Age) const;		// Radians the storm has turned, before Hand
+	void Spin(int32 Index, const FVector& Center, float Turn, float Age);
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Blades;
+	float ShownOrbit = 0.f;
 	FCurve Out, Home;
 	float FloorHeight = 0.f;
 	FVector Shown = FVector::ZeroVector;
